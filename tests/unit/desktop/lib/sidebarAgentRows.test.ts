@@ -117,9 +117,9 @@ describe('empty direct conversations in the desktop and phone one list', () => {
 // gugu-dev#2304 — where a just-created agent's row goes in the chat list. The list hands it the rows that are not
 // pinned, in its own order (newest first); the row must land where the agent's conversation will, so it never moves.
 describe('a task without a conversation among the conversations', () => {
-  const chat = (id: string, at: string): { id: string; at: number; join?: { pos: 'first' | 'middle' | 'last'; onScreen: boolean } } => ({ id, at: Date.parse(at) })
+  const chat = (id: string, at: string) => ({ id, at: Date.parse(at) })
   const activityOf = (row: { at: number }) => row.at
-  const order = (lines: ReturnType<typeof sidebarTaskLines<{ sessionId: string; time: number }, { id: string; at: number; join?: { pos: 'first' | 'middle' | 'last'; onScreen: boolean } }>>) =>
+  const order = (lines: ReturnType<typeof sidebarTaskLines<{ sessionId: string; time: number }, { id: string; at: number }>>) =>
     lines.map((line) => line.task ? `task:${line.task.sessionId}` : line.chat.id)
 
   it('is placed by its time, as its conversation will be placed by its activity', () => {
@@ -151,14 +151,5 @@ describe('a task without a conversation among the conversations', () => {
     const chats = [chat('held-first', '2026-12-05T10:00:00.000Z'), chat('just-spoke', '2026-12-05T12:00:00.000Z')]
     const tasks = [{ sessionId: 't', time: Date.parse('2026-12-05T11:00:00.000Z') }]
     expect(order(sidebarTaskLines(tasks, chats, activityOf))).toEqual(['task:t', 'held-first', 'just-spoke'])
-  })
-
-  it('rows joined into one box count as one, at its newest: a task never goes into it', () => {
-    const box = [
-      { ...chat('a', '2026-12-05T08:00:00.000Z'), join: { pos: 'first' as const, onScreen: true } },
-      { ...chat('b', '2026-12-05T12:00:00.000Z'), join: { pos: 'last' as const, onScreen: true } },
-    ]
-    const tasks = [{ sessionId: 'between', time: Date.parse('2026-12-05T10:00:00.000Z') }]
-    expect(order(sidebarTaskLines(tasks, [...box, chat('c', '2026-12-05T07:00:00.000Z')], activityOf))).toEqual(['a', 'b', 'task:between', 'c'])
   })
 })

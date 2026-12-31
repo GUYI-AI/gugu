@@ -534,3 +534,22 @@ it('draws my tasks while the chat list is still loading', async () => {
     await act(async () => { publishSidebarTasks([]); publishSidebarChatView({ focusedChatId: null, groups: [], oneList: false }); });
   }
 });
+
+it.each([['with no task', false], ['with a task', true]])('keeps joined rows together when rows are joined while the pointer holds the list: %s', async (_name, withTask) => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width: 320px; height: 600px; overflow-y: auto;';
+  publishSidebarChatView({ focusedChatId: null, oneList: true, groups: [] });
+  publishSidebarTasks(withTask ? [task('t', base - 30_000)] : []);
+  const boxed = () => [...harness.container.querySelectorAll<HTMLElement>('[data-chat-row]')]
+    .sort((left, right) => left.getBoundingClientRect().top - right.getBoundingClientRect().top).map((row) => `${row.dataset.chatRow}${row.dataset.join ? ':' + row.dataset.join : ''}`);
+  try {
+    await render(groups.slice(0, 4));
+    await until('the rows', () => mounted().length === (withTask ? 5 : 4));
+    const row = harness.container.querySelector<HTMLElement>('[data-chat-row]')!;
+    await act(async () => { row.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' })); });
+    await act(async () => publishSidebarChatView({ focusedChatId: null, oneList: true, groups: [{ members: ['chat:g-0', 'chat:g-2'], onScreen: true }] }));
+    expect(boxed()).toEqual(['g-0:first', 'g-2:last', ...(withTask ? ['task:t'] : []), 'g-1', 'g-3']);
+  } finally {
+    await act(async () => { publishSidebarTasks([]); publishSidebarChatView({ focusedChatId: null, groups: [], oneList: false }); });
+  }
+});

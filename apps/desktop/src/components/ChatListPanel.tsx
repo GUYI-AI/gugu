@@ -305,7 +305,16 @@ export function ChatListPanel({
     return found ? rows : rows.sort(byTime)
   }
   const pinnedChats = useHeldOrder(sidebarPinned.map(({ chat }) => chat).concat(section(true)), chatIdOf, pointer.held)
-  const normalChats = useHeldOrder(section(false), chatIdOf, pointer.held)
+  // My tasks without a conversation here (just created, or without an identity) are drawn among the conversations by
+  // time, where a conversation of theirs would be, so a row stays put when one takes its place (gugu-dev#2304).
+  const taskRows = !oneList ? [] : grouped.sessions.size ? [...tasks, ...grouped.sessions.values()] : tasks
+  // One held order for conversations and tasks, so neither moves under the pointer. Rows are joined into boxes after it:
+  // a box is made of the groups as they are now, so it is whole whatever order is held.
+  const normalHeld = useHeldOrder<SidebarLine>(
+    sidebarTaskLines(taskRows, section(false).map((row) => ({ row })), ({ row }) => activityOf(row))
+      .map((line) => line.task ? { task: line.task } : line.chat),
+    sidebarLineKey, pointer.held)
+  const normalChats = normalHeld.flatMap((line) => line.row ? [line.row] : [])
   const joinedGroups = inSidebar ? sidebarView.groups : NO_JOINED_GROUPS
   const pinnedMatches = pinnedChats.filter(matchesFilters)
   const normalMatches = normalChats.filter(matchesFilters)
@@ -313,14 +322,11 @@ export function ChatListPanel({
   const runningRows = (rows: ChatItem[]) => runningOnly && running ? rows.filter(row => running.rows.has(row.id)) : rows
   const pinnedRows = joinRows(runningRows(pinnedMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
   const restoredId = (chat: ChatItem) => chat.kind === 'dm' && chat.peer_user_id ? restoredPeers.get(chat.peer_user_id) : undefined
-  const normalLines = joinRows(runningRows(normalMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
-  // My tasks without a conversation here (just created, or without an identity) are drawn among these by time, where a
-  // conversation of theirs would be, so a row stays put when one takes its place (gugu-dev#2304).
-  const taskRows = !oneList ? [] : grouped.sessions.size ? [...tasks, ...grouped.sessions.values()] : tasks
-  // The hold under the pointer covers these rows too: a task does not move when a row beside it gets a message.
-  const normalAndTasks = useHeldOrder<SidebarLine>(taskRows.length > 0
-    ? sidebarTaskLines(taskRows, normalLines, ({ row }) => activityOf(row)).map((line) => line.task ? { task: line.task } : line.chat)
-    : normalLines, sidebarLineKey, pointer.held)
+  const shownRows = new Set(runningRows(normalMatches))
+  const normalAndTasks: SidebarLine[] = joinRows<SidebarLine>(normalHeld.filter((line) => !line.row || shownRows.has(line.row)),
+    (line) => line.row ? blockKey.chat(line.row.id) : sidebarLineKey(line), joinedGroups)
+    .map(({ row: line, join }) => line.row ? { row: line.row, join } : line)
+  const normalLines = normalAndTasks.flatMap((line) => line.row ? [{ row: line.row, join: line.join }] : [])
   // 键盘上下走的次序与画出来的一致:并过组之后的次序。
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
   const visibleChats = shownChats
