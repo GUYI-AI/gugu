@@ -23,8 +23,11 @@ export type ExpertSkillRow = { expert_id: string; name: string; description: str
 
 const MISSING_FILES = '\n> The other files of this skill (scripts, references, assets) could not be downloaded for this session.\n'
 const STAGING = '.staging'
-/** How long a session start waits for a skill's files; a slower download goes on and serves the next start. */
-const WAIT_MS = 45_000
+/**
+ * How long a session start waits for skill files, all skills together. They download at once; one that is not there by
+ * then goes on in the background and serves a later start.
+ */
+const WAIT_MS = 10_000
 export const KEEP_MS = 30 * 24 * 60 * 60 * 1000
 const STAGING_KEEP_MS = 24 * 60 * 60 * 1000
 
@@ -102,16 +105,50 @@ export async function sweepExpertSkills(root: string, now = Date.now()): Promise
   }
 }
 
+/** Folders a start of this run waited out its time for: later starts still try them, without waiting. */
+const missed = new Set<string>()
+
 /** `work`, or a failure after `ms`; the work itself goes on. */
-async function within(work: Promise<void>, ms: number): Promise<void> {
+async function within(work: Promise<void>, ms: number, onLate: () => void): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`still downloading after ${ms} ms`)), ms)
+    timer = setTimeout(() => {
+      onLate()
+      reject(new Error(`still downloading after ${ms} ms`))
+    }, ms)
   })
   try {
     await Promise.race([work, late])
   } finally {
     clearTimeout(timer)
+  }
+}
+
+/** The folder one row's skill is read from, whole or with SKILL.md saying its other files are not there. */
+async function skillFolder(root: string, row: ExpertSkillRow, deadline: number, fetchFiles?: FetchSkill): Promise<string> {
+  // The database already holds these shapes; a row that is not one never becomes a path.
+  if (!NAME.test(row.name) || !SAFE_ID.test(row.expert_id)) throw new Error(`expert skill ${row.expert_id}/${row.name} has an unsafe name`)
+  const document = skillDocument(row)
+  const source = row.source
+  const dir = folderOf(root, row, document, source?.sha256 ?? '')
+  if (!source) {
+    await writeFolder(root, dir, document)
+    return dir
+  }
+  if (existsSync(join(dir, 'SKILL.md'))) return dir
+  try {
+    const written = writeFolder(root, dir, document, async (staged) => {
+      if (!fetchFiles) throw new Error('this computer does not fetch skill files')
+      await fetchFiles(source, staged)
+    })
+    await within(written, missed.has(dir) ? 0 : Math.max(0, deadline - Date.now()), () => missed.add(dir))
+    return dir
+  } catch (error) {
+    createLogger('expert-skills').warn({ skill: row.name, error: (error as Error).message }, 'skill files left out of the session')
+    // Its own folder (the text differs), so a later session start looks for the files again.
+    const bare = folderOf(root, row, document + MISSING_FILES, '')
+    await writeFolder(root, bare, document + MISSING_FILES)
+    return bare
   }
 }
 
@@ -121,32 +158,13 @@ export async function writeExpertSkills(
   fetchFiles?: FetchSkill,
   waitMs = WAIT_MS,
 ): Promise<ExtensionSkill[]> {
-  const skills: ExtensionSkill[] = []
-  for (const row of rows) {
-    // The database already holds these shapes; a row that is not one never becomes a path.
-    if (!NAME.test(row.name) || !SAFE_ID.test(row.expert_id)) throw new Error(`expert skill ${row.expert_id}/${row.name} has an unsafe name`)
-    const document = skillDocument(row)
-    const source = row.source
-    let dir = folderOf(root, row, document, source?.sha256 ?? '')
-    try {
-      const written = writeFolder(root, dir, document, source
-        ? async (staged) => {
-            if (!fetchFiles) throw new Error('this computer does not fetch skill files')
-            await fetchFiles(source, staged)
-          }
-        : undefined)
-      await (source ? within(written, waitMs) : written)
-    } catch (error) {
-      if (!source) throw error
-      createLogger('expert-skills').warn({ skill: row.name, error: (error as Error).message }, 'skill files left out of the session')
-      // Its own folder (the text differs), so the next session start looks for the files again.
-      dir = folderOf(root, row, document + MISSING_FILES, '')
-      await writeFolder(root, dir, document + MISSING_FILES)
-    }
+  const deadline = Date.now() + waitMs
+  const skills = await Promise.all(rows.map(async (row) => {
+    const dir = await skillFolder(root, row, deadline, fetchFiles)
     const now = new Date()
     await utimes(join(dir, '..'), now, now)
-    skills.push({ extensionId: EXPERT_SKILL_APP_ID, name: row.name, description: row.description, dir })
-  }
+    return { extensionId: EXPERT_SKILL_APP_ID, name: row.name, description: row.description, dir }
+  }))
   void sweepExpertSkills(root).catch((error: Error) => createLogger('expert-skills').warn({ error: error.message }, 'old skill folders kept'))
   return skills
 }

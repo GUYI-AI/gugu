@@ -122,8 +122,24 @@ describe('expert skills', () => {
     const [early] = await writeExpertSkills(rows, dir, slow, 10)
     expect(readFileSync(join(early!.dir, 'SKILL.md'), 'utf8')).toContain('could not be downloaded')
     release()
-    const [later] = await writeExpertSkills(rows, dir, slow)
-    expect(script(later!.dir)).toBe('v1')
+    await expect.poll(async () => readdirSync((await writeExpertSkills(rows, dir, slow))[0]!.dir)).toContain('scripts')
+  })
+
+  it('waits once for all skills together, and not again for one it waited for in vain', async () => {
+    const dir = root()
+    const one = version('v1')
+    const rows = ['a-a', 'b-b', 'c-c'].map((name) => ({ ...row, name, source: one.source }))
+    let started = 0
+    const never = () => { started += 1; return new Promise<void>(() => {}) }
+    let from = Date.now()
+    const skills = await writeExpertSkills(rows, dir, never, 300)
+    expect(Date.now() - from).toBeLessThan(800)
+    expect(started).toBe(3)
+    expect(skills.map((skill) => skill.name)).toEqual(['a-a', 'b-b', 'c-c'])
+    from = Date.now()
+    await writeExpertSkills(rows, dir, never, 5_000)
+    expect(Date.now() - from).toBeLessThan(800)
+    expect(started).toBe(3)
   })
 
   it('removes only the folders no session start has asked for in a long while', async () => {
