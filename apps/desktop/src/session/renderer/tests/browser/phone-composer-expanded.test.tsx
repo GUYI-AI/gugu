@@ -4,6 +4,7 @@ import { page } from 'vitest/browser'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider } from '@/i18n'
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
+import { PhoneComposerControlRow } from '@/mobile/composer/PhoneComposerControls'
 import { until, untilStable, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import '@/i18n/registerMessagingCatalog'
@@ -23,7 +24,7 @@ async function mount(width = 390, isGroupChat = false, keyboardVisible: boolean 
   const send = vi.fn(async () => {})
   root = createRoot(host)
   const keyboard = { viewportHeight: null, viewportOffsetTop: 0, inputFocused: false, keyboardVisible }
-  root.render(<LocalizationProvider><PhoneViewportContext.Provider value={keyboard}><ChatMessageComposer onSend={send} isGroupChat={isGroupChat} /></PhoneViewportContext.Provider></LocalizationProvider>)
+  root.render(<LocalizationProvider><PhoneViewportContext.Provider value={keyboard}><ChatMessageComposer onSend={send} isGroupChat={isGroupChat} roomControls={isGroupChat ? <PhoneComposerControlRow hideWithKeyboard><span /></PhoneComposerControlRow> : undefined} /></PhoneViewportContext.Provider></LocalizationProvider>)
   await until('phone editor mounted', () => !!host?.querySelector('[contenteditable]'))
   return { editor: host.querySelector<HTMLElement>('[contenteditable]')!, send }
 }

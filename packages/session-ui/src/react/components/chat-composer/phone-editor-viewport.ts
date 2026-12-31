@@ -60,7 +60,8 @@ export function growPhoneEditor(root: HTMLElement, compact: DOMRect, direction: 
   // the attach key is in the card, left 84px and held by its middle one caption line up).
   const place = line && getComputedStyle(line);
   const inline = root.hasAttribute('data-phone-inline-tools');
-  const notice = place ? [line.animate([{ left: inline ? '84px' : '44px', bottom: inline ? 'var(--lh-caption)' : '6px' }, { left: place.left, bottom: place.bottom }], timing)] : [];
+  const held = inline ? { left: '84px', bottom: 'var(--lh-caption)', maxWidth: 'calc(100% - 92px - var(--gg-phone-draft-inline-end, 44px))' } : { left: '44px', bottom: '6px' };
+  const notice = place ? [line.animate([held, { left: place.left, bottom: place.bottom, ...(inline && { maxWidth: place.maxWidth }) }], timing)] : [];
   return [bar.animate([
     { left: `${compact.left}px`, top: `${compact.top}px`, width: `${compact.width}px`, height: `${compact.height}px`, padding: '0px', borderRadius: '20px' },
     { left: full.left, top: full.top, width: full.width, height: full.height, padding: full.padding, borderRadius: full.borderRadius },

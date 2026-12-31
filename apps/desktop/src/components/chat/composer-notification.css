@@ -13,7 +13,10 @@
 /* Where the attach key is inside the card it has the start of the key row, and the editor key stands after it. */
 [data-phone-capsule][data-phone-inline-tools] { --gg-phone-notice-shift: 40px; }
 /* That row is 40px shorter for the line: the words give up most of their side padding so they stay whole. */
-[data-slot='composer'][data-phone-capsule][data-phone-inline-tools] .composer-notification button.composer-notification-label { padding-inline: 2px; white-space: normal; text-align: start; }
+[data-slot='composer'][data-phone-capsule][data-phone-inline-tools] .composer-notification button.composer-notification-label {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-box-pack: center; -webkit-line-clamp: 2;
+  padding: 0 2px; white-space: normal; text-align: start;
+}
 /* Beside five keys long words or a larger system text take a second line. The line is held by its middle, so one line
    stands where it did and two grow both ways; the key row grows only where two lines are taller than it. */
 [data-phone-capsule][data-phone-inline-tools] .composer-notification { bottom: var(--lh-caption); translate: 0 50%; }
