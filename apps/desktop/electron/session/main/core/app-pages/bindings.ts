@@ -1,4 +1,4 @@
-import { webContents } from 'electron';
+import { BrowserWindow, webContents } from 'electron';
 import { workspaceSession, type AppWhere, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionOperator, ExtensionSurfaceMetrics } from '@shared/extensions/bridge-protocol';
 import type { AppHostAction, AppHostActionResult, PageExitCommand } from '@shared/extensions/host-actions';
@@ -138,9 +138,10 @@ export async function forwardPageExit(webContentsId: number, command: PageExitCo
   const binding = bindings.get(webContentsId);
   if (!binding || binding.modal || binding.widget || binding.embedderId === null) return;
   // The page is a native view: what the window focuses in its own document gets no keys while the page holds them.
-  // A page without them (keys sent from another computer) takes nothing from this one.
+  // A page without them, or in a window behind another (keys sent from another computer or by an agent), takes nothing:
+  // focusing can bring the app forward.
   const page = webContents.fromId(webContentsId), embedder = webContents.fromId(binding.embedderId);
-  if (page?.isFocused() && embedder && !embedder.isDestroyed()) embedder.focus();
+  if (page?.isFocused() && embedder && !embedder.isDestroyed() && BrowserWindow.fromWebContents(embedder)?.isFocused()) embedder.focus();
   await deliver(binding, { kind: 'leavePage', command });
 }
 
