@@ -175,7 +175,7 @@ function Delete({ target, endsAt }: { target: CloudComputerDeleteTarget; endsAt:
   // 弹出时看着的那一台:确认框开着时机器换了,删的仍是看过的那台,管家会以 target_changed 拒掉。
   const [asked, setAsked] = useState<CloudComputerDeleteTarget | null>(null)
   return (
-    <SettingsGroup>
+    <>
       <SettingsRow stack="wrap" title={t('delete.title')} description={t('delete.hint')}
         control={<Button size="sm" variant="danger" data-testid="cloud-computer-delete" onClick={() => setAsked(target)}>{t('delete.action')}</Button>} />
       {asked && (
@@ -184,7 +184,7 @@ function Delete({ target, endsAt }: { target: CloudComputerDeleteTarget; endsAt:
           action={t('delete.action')} busy={busy} onClose={() => setAsked(null)}
           onConfirm={() => run(() => removeCloudComputer(asked).finally(() => setAsked(null)))} />
       )}
-    </SettingsGroup>
+    </>
   )
 }
 
@@ -195,10 +195,11 @@ function Computer({ data, view, period, onBack, onNewAgent, onOpenAgent }: Props
   const gone = view.trouble === 'gone'
   const hero = useHero(view, period, data.snapshot.reason)
   const foot = useFoot(view, offerOf(data.billing, view.planId)?.priceCny, onNewAgent)
+  const remove = data.snapshot.deleteTarget && <Delete target={data.snapshot.deleteTarget} endsAt={period.endsAt} />
   return (
     <Page back={onBack} title={t('title')} foot={foot}>
       <Hero title={hero.title} bad={!!view.trouble} description={hero.description} control={view.trouble ? undefined : <Nap power={view.power} />} />
-      {view.trouble === 'lost' ? <Lost data={data} /> : (
+      {view.trouble === 'lost' ? <><Lost data={data} />{remove && <SettingsGroup>{remove}</SettingsGroup>}</> : (
         <>
           <SettingsGroup title={t('manage.hoursGroup')}>
             <Hours data={data} />
@@ -207,10 +208,10 @@ function Computer({ data, view, period, onBack, onNewAgent, onOpenAgent }: Props
           <Agents agents={agents} partial={partial} onOpen={onOpenAgent} />
           <SettingsGroup title={t('manage.machine')}>
             <SettingsRow title={words.name(view.planId)} description={words.spec(period)} />
+            {remove}
           </SettingsGroup>
         </>
       )}
-      {data.snapshot.deleteTarget && <Delete target={data.snapshot.deleteTarget} endsAt={period.endsAt} />}
     </Page>
   )
 }
