@@ -14,9 +14,9 @@ export const auxLeadingReserve = (): number => (readRendererPlatform() === 'mac'
 const CLOSE_DOT_DIAMETER_PX = 12;
 const SIDEBAR_RESTORE_GAP_PX = 10;
 
-/** Restore a Mac group window's folded list under its native close dot; other windows keep the title-row slot. */
-export function auxSidebarRestorePosition(groupWindow: boolean) {
-  if (!groupWindow || readRendererPlatform() !== 'mac') return { left: auxLeadingReserve() };
+/** A folded list comes back from under the Mac's native close dot; elsewhere, from the window's left edge. */
+export function auxSidebarRestorePosition() {
+  if (readRendererPlatform() !== 'mac') return { left: 0 };
   return {
     left: TRAFFIC_LIGHT_POSITION.x + CLOSE_DOT_DIAMETER_PX / 2,
     top: TRAFFIC_LIGHT_POSITION.y + CLOSE_DOT_DIAMETER_PX + SIDEBAR_RESTORE_GAP_PX,

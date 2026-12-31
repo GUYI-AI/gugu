@@ -80,7 +80,7 @@ function expectExpandedSidebar() {
   expect(expand().query()).toBeNull();
 }
 
-function expectMacGroupRestore() {
+function expectMacRestore() {
   const button = expand().element();
   const box = button.getBoundingClientRect();
   // Electron draws the dot, not Chromium. The design gives its 12px diameter; our reference is the native inset.
@@ -93,15 +93,20 @@ function expectMacGroupRestore() {
   expect.soft(getComputedStyle(button.parentElement!).getPropertyValue('-webkit-app-region')).toBe('no-drag');
 }
 
-it.each(['light', 'dark'])('aligns the collapsed Mac group window with the close dot (%s)', async (theme) => {
-  await mount(detached(groupEntry), 'mac', theme);
+it.each([
+  ['group', 'light', groupEntry],
+  ['group', 'dark', groupEntry],
+  ['topic', 'light', { kind: 'chat', chatId: topic.id }],
+  ['topic', 'dark', { kind: 'chat', chatId: topic.id }],
+] as const)('aligns the collapsed Mac %s window with the close dot (%s)', async (kind, theme, entry) => {
+  await mount(detached(entry), 'mac', theme);
   await expect.element(collapse()).toBeVisible();
   expectExpandedSidebar();
-  await capture(`${theme}-aux-expanded`);
+  await capture(`${theme}-aux-${kind}-expanded`);
   await collapse().click();
   await expect.element(expand()).toBeVisible();
-  expectMacGroupRestore();
-  await capture(`${theme}-aux-collapsed`);
+  expectMacRestore();
+  await capture(`${theme}-aux-${kind}-collapsed`);
   await expand().click();
   await expect.element(collapse()).toBeVisible();
   expectExpandedSidebar();
@@ -122,16 +127,11 @@ it.each(['light', 'dark'])('keeps the original main-window restore lane (%s)', a
   await expect.element(collapse()).toBeVisible();
 });
 
-it.each([
-  ['mac', { kind: 'chat', chatId: topic.id }, 72],
-  ['win', groupEntry, 0],
-  ['linux', groupEntry, 0],
-  ['other', groupEntry, 0],
-] as const)('does not move the restore button on %s with entry %j unless the group owns a Mac window', async (platform, entry, left) => {
-  await mount(detached(entry), platform, 'light');
+it.each(['win', 'linux', 'other'])('keeps the restore button in the top-left corner on %s, where the system draws the title bar', async (platform) => {
+  await mount(detached(groupEntry), platform, 'light');
   await collapse().click();
   await expect.element(expand()).toBeVisible();
   const box = expand().element().getBoundingClientRect();
-  expect(box.left - frame().left).toBe(left);
+  expect(box.left - frame().left).toBe(0);
   expect(box.top - frame().top).toBe(4);
 });
