@@ -129,6 +129,8 @@ export class PlacedPage {
   raise(): void {
     const host = this.runtime.host;
     if (!host || host.isDestroyed()) return;
+    // 这扇窗里别的网页正全屏:它铺满整扇窗,❌ 压到它上面。
+    if (!this.fullscreen && [...placedPages].some((page) => page.fullscreen && page.runtime.host === host)) return;
     this.runtime.raise();
     raiseWindowLayers(host);
   }

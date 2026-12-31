@@ -730,6 +730,21 @@ describe('App-native presentation lease', () => {
     lease.close();
   });
 
+  it('leaves another page\'s full screen on top when the App moves the borrowed page', async () => {
+    const borrowed = mount('b1').view; await settled(borrowed);
+    const video = mount('b2').view; await settled(video);
+    layoutBrowserPage({ browserId: 'b2', windowName: '', rect: RECT, mode: 'shown' });
+    const lease = leaseBrowserPagePresentation('b1', mainWindow as any);
+    lease.layout(RECT);
+    video.webContents.emit('enter-html-full-screen');
+    lease.layout({ ...RECT, x: 99 });
+    expect(mainWindow.children.at(-1)).toBe(video);
+    video.webContents.emit('leave-html-full-screen');
+    lease.layout(RECT);
+    expect(mainWindow.children.at(-1)).toBe(borrowed);
+    lease.close();
+  });
+
   it('a page has one view: the App draws it while the App is on screen, its own tab while it is not', async () => {
     const { view } = mount('b1'); await settled(view);
     const tab = (mode: 'shown' | 'background', rect = RECT) => layoutBrowserPage({ browserId: 'b1', windowName: '', rect, mode });
