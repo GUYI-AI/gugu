@@ -91,3 +91,7 @@
   .composer-notification-row:hover:not([data-disabled]) .composer-notification-at { display: block; }
 }
 @media (prefers-reduced-motion: reduce) { .composer-notification-avatar { transform: none; } }
+/* A narrow phone's key row has no room for faces and words: the words give the number and open the same list. */
+@container (max-width: 340px) {
+  [data-phone-inline-tools] .composer-notification-stack { display: none; }
+}

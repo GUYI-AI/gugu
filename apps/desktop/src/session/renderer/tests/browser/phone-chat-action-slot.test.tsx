@@ -348,7 +348,7 @@ it.each([
     expect(glyph.x + glyph.width / 2).toBe(box.x + box.width / 2)
     expect(glyph.y + glyph.height / 2).toBe(box.y + box.height / 2)
     // The topics glyph is drawn heavier so that it reads like its neighbours.
-    expect(parseFloat(getComputedStyle(icon).strokeWidth)).toBeCloseTo(back ? 1.2 : button.dataset.testid === 'phone-room-topics' ? 2.16 : 1.75, 2)
+    expect(parseFloat(getComputedStyle(icon).strokeWidth)).toBeCloseTo(back ? 1.2 : button.getAttribute('data-testid') === 'phone-room-topics' ? 2.16 : 1.75, 2)
     expect(getComputedStyle(icon).color).toBe(iconColor)
   }
 
