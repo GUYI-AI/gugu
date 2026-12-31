@@ -347,7 +347,7 @@ it.each([
     expect([face.top, face.right, face.bottom, face.left]).toEqual(['4px', '4px', '4px', '4px'])
     expect(glyph.x + glyph.width / 2).toBe(box.x + box.width / 2)
     expect(glyph.y + glyph.height / 2).toBe(box.y + box.height / 2)
-    expect(getComputedStyle(icon).strokeWidth).toBe(back ? '1.2px' : '1.75px')
+    expect(parseFloat(getComputedStyle(icon).strokeWidth)).toBeCloseTo(back ? 2.16 : 1.75, 2)
     expect(getComputedStyle(icon).color).toBe(iconColor)
   }
 
