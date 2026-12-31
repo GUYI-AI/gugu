@@ -114,3 +114,22 @@ it('a retry reads only its own request: another row is not read again', async ()
     expect(failed).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
 });
+
+it('stops retrying while a task is archived, and opens its address once it is unarchived and takes a turn', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    queueNativeConversationInbox('s', fixture.db);
+    const open = vi.fn(async (_target: { sessionId: string }): Promise<string> => { throw new Error('offline'); });
+    host = startNativeConversationInboxHost({ open, failed: () => {} });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.sqlite.prepare("UPDATE sessions SET archived_at = '2026-12-31T00:00:00Z' WHERE id = 's'").run();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(open).toHaveBeenCalledTimes(1);
+    fixture.sqlite.prepare("UPDATE sessions SET archived_at = NULL WHERE id = 's'").run();
+    open.mockImplementation(async () => 'dm');
+    expect(queueNativeConversationInbox('s', fixture.db)).toBe(true);
+    publishNativeConversationInbox(); await host.flush();
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(pendingNativeConversationInbox()).toEqual([]);
+  } finally { vi.useRealTimers(); }
+});

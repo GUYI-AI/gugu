@@ -54,6 +54,8 @@ export default {
   },
   "confirmations": {
     "archiveAgent": "归档智能体「{{name}}」？保留对话历史、文件和配置。",
+    "archiveOfflineAgent": "「{{name}}」所在的电脑离线，只能移除：和它的私聊会消失，它会退出所有群聊，无法恢复。电脑上线后会停止它的任务，历史和文件仍保留在那台电脑上。",
+    "archiveOfflineAgents": "以下智能体所在的电脑离线，只能移除，无法恢复：{{names}}",
     "archiveAgentNoTask": "该智能体没有关联设备。移出群聊和通讯录后无法恢复。",
     "archiveAgents": "保留各自的对话历史、文件和配置。\n{{names}}",
     "moreNames": "等 {{count}} 个",
@@ -379,6 +381,10 @@ export default {
     "archivedAgents_one": "已归档 {{count}} 个智能体",
     "archivedAgents_other": "已归档 {{count}} 个智能体",
     "archiveAgentsPartial": "已归档 {{archived}}/{{count}} 个智能体，以下未归档：",
+    "removedAgents": "已移除 {{count}} 个智能体",
+    "removedAgents_one": "已移除 {{count}} 个智能体",
+    "removedAgents_other": "已移除 {{count}} 个智能体",
+    "removeAgentsPartial": "已移除 {{removed}}/{{count}} 个智能体，以下未移除：",
     "deletedContact": "已删除联系人",
     "leaveFailed": "退出群聊失败",
     "leftGroup": "已退出群聊"

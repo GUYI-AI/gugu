@@ -54,6 +54,8 @@ export default {
   },
   "confirmations": {
     "archiveAgent": "Archive agent “{{name}}”? Its conversation history, files and configuration are kept.",
+    "archiveOfflineAgent": "The computer running “{{name}}” is offline, so it can only be removed. Its direct chat disappears and it leaves every group, and this cannot be undone. The computer stops its task when it reconnects and keeps its history and files.",
+    "archiveOfflineAgents": "These agents' computers are offline, so they can only be removed, which cannot be undone: {{names}}",
     "archiveAgentNoTask": "This agent has no linked device. Removing it from groups and contacts cannot be undone.",
     "archiveAgents": "Their conversation history, files and configuration are kept.\n{{names}}",
     "moreNames": "and {{count}} more",
@@ -379,6 +381,10 @@ export default {
     "archivedAgents_one": "Archived {{count}} agent",
     "archivedAgents_other": "Archived {{count}} agents",
     "archiveAgentsPartial": "Archived {{archived}} of {{count}} agents. Not archived:",
+    "removedAgents": "Removed {{count}} agents",
+    "removedAgents_one": "Removed {{count}} agent",
+    "removedAgents_other": "Removed {{count}} agents",
+    "removeAgentsPartial": "Removed {{removed}} of {{count}} agents. Not removed:",
     "deletedContact": "Contact deleted",
     "leaveFailed": "Could not leave group chat",
     "leftGroup": "Left group chat"
