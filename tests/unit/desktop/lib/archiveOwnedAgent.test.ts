@@ -51,7 +51,7 @@ vi.mock('@/platform', () => ({ platform: mocks.platform }))
 vi.mock('@renderer/features/sessions/archive-session-flow', () => ({ confirmArchive: mocks.confirmArchive }))
 vi.mock('@/i18n', () => ({ i18n: { t: (key: string) => key } }))
 
-const { archiveOwnedAgent, archiveServerBoundAgent, confirmOwnedAgentArchive } = await import('@/lib/agents/archiveOwnedAgent')
+const { archiveOwnedAgent, archiveServerBoundAgent, confirmOwnedAgentArchive, confirmOwnedAgentsArchive } = await import('@/lib/agents/archiveOwnedAgent')
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -95,10 +95,20 @@ describe('owned agent cloud removal', () => {
   it('removes the identity of an agent on an offline computer without contacting it', async () => {
     mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true))
     await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).resolves.toBe('toast.deletedAgent')
-    expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ identity: 'only', irreversible: true, description: 'confirmations.archiveOfflineAgent' }))
+    expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ identity: 'only', irreversible: true, description: 'confirmations.archiveOfflineAgent', title: 'devices.replaced.remove', confirmLabel: 'devices.replaced.remove' }))
     expect(mocks.rpc).toHaveBeenCalledWith('archive_user', { p_user_id: 'ordinary', p_remove_social_identity: true })
     expect(mocks.rpcOn).not.toHaveBeenCalled()
     expect(mocks.machineRpc).not.toHaveBeenCalled()
+  })
+
+  it('calls a batch a removal only when nothing in it can be kept', async () => {
+    mocks.confirmArchive.mockImplementation(({ onCancel }) => onCancel())
+    const agents = [{ id: 'first', name: 'First' }, { id: 'second', name: 'Second' }]
+    await confirmOwnedAgentsArchive(agents, archiveOwnedAgent)
+    expect(mocks.confirmArchive).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'devices.replaced.remove', confirmLabel: 'devices.replaced.remove', description: 'confirmations.archiveOfflineAgents' }))
+    mocks.listDevices.mockImplementationOnce(async () => [{ ...mocks.device, is_online: true }])
+    await confirmOwnedAgentsArchive(agents, archiveOwnedAgent)
+    expect(mocks.confirmArchive).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'confirmations.archiveAgentsTitle', confirmLabel: 'confirmations.archiveAgentsTitle', description: 'confirmations.archiveAgents\n\nconfirmations.archiveOfflineAgents' }))
   })
 
   it('does not turn a reversible confirmation into removal when the computer goes offline', async () => {

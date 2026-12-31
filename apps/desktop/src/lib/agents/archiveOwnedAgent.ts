@@ -175,6 +175,11 @@ type ArchiveMode = Awaited<ReturnType<typeof archiveConfirmationMode>>
 type ArchiveAgent = { id: string; name: string }
 type ArchivePlan = { agent: ArchiveAgent; mode: ArchiveMode; removeSocialIdentity: boolean }
 
+/** An offline computer is involved and nothing selected can be kept: the confirmation is a removal, not an archive. */
+function isOfflineRemoval(modes: ArchiveMode[]): boolean {
+  return modes.includes('offline') && modes.every((mode) => mode === 'offline' || mode === 'only')
+}
+
 /** One agent's sentence, or for several the count, their names and a line for each that cannot take the identity choice. */
 function archiveDescription(planned: { agent: ArchiveAgent; mode: ArchiveMode }[]): string {
   const t = (key: string, values: Record<string, unknown>) => i18n.t(key, { ns: 'contacts', ...values })
@@ -189,7 +194,8 @@ function archiveDescription(planned: { agent: ArchiveAgent; mode: ArchiveMode }[
     .filter(([mode]) => names(mode).length > 0)
     .map(([mode, key]) => t(key, { names: shortNameList(names(mode)).join(', ') }))
   const list = shortNameList(planned.map((plan) => `· ${plan.agent.name}`)).join('\n')
-  return [t('confirmations.archiveAgents', { names: list }), ...notes].join('\n\n')
+  // Nothing is retained in a removal, so it has no "keeps history" lead: the notes name every agent.
+  return [...(isOfflineRemoval(planned.map((plan) => plan.mode)) ? [] : [t('confirmations.archiveAgents', { names: list })]), ...notes].join('\n\n')
 }
 
 /** At most five names; the rest become one「等 N 个」entry (the confirmation and the failure notice both list this way). */
@@ -209,7 +215,8 @@ async function confirmArchivePlan(agents: ArchiveAgent[]): Promise<ArchivePlan[]
   const planned = agents.map((agent, index) => ({ agent, mode: modes[index]! }))
   const irreversible = modes.includes('only') || modes.includes('offline')
   const identity = modes.includes('choice') ? 'choice' : irreversible ? 'only' : 'keep'
-  const title = agents.length > 1 ? i18n.t('confirmations.archiveAgentsTitle', { ns: 'contacts', count: agents.length }) : undefined
+  const title = isOfflineRemoval(modes) ? i18n.t('devices.replaced.remove', { ns: 'settings' })
+    : agents.length > 1 ? i18n.t('confirmations.archiveAgentsTitle', { ns: 'contacts', count: agents.length }) : undefined
   const choice = await new Promise<boolean | null>((resolve) => confirmArchive({
     childCount: 0,
     title,
