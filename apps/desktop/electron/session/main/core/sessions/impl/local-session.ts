@@ -1,3 +1,4 @@
+import { withCommandNotices } from '../command-notices';
 import { catalogAllowsAutoReview } from '@gugu/session-core/acp/client';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { randomUUID } from 'node:crypto';
@@ -235,6 +236,7 @@ type LocalStartPreparation = Awaited<ReturnType<LocalSessionProvider['prepareSta
 };
 
 type PtyLaunch = {
+  releaseTerminalFiles?: () => Promise<void>;
   agentCommand: AgentCommand;
   sessionpageOverride: SessionpageOverride | undefined;
   sessionpageEnv: Record<string, string>;
@@ -429,7 +431,7 @@ export class LocalSessionProvider implements SessionProvider {
       recordSessionProcess(session.id, {
         home: attempt.tmuxEnabled ? 'tmux' : 'host',
         start: launch.start,
-        releaseTerminalFiles: launch.sessionpageOverride?.releaseTerminalFiles,
+        releaseTerminalFiles: launch.releaseTerminalFiles,
       });
       attempt.spawnAccepted = true;
       this.attachStartedPty(attempt, preparation, launch, {
@@ -802,7 +804,12 @@ export class LocalSessionProvider implements SessionProvider {
         args: sessionpageOverride.args,
       };
     }
-    return { agentCommand, sessionpageOverride, sessionpageEnv, tmuxSessionName, start };
+    const launch = await withCommandNotices(
+      { agentCommand, releaseTerminalFiles: sessionpageOverride?.releaseTerminalFiles },
+      session.providerId, start, preparation.runContext.sandbox?.handed,
+    );
+    if (start === 'fresh') attempt.releaseUnspawnedFiles = launch.releaseTerminalFiles;
+    return { ...launch, sessionpageOverride, sessionpageEnv, tmuxSessionName, start };
   }
 
   private async ensureAiReviewAvailable(attempt: LocalStart, preparation: LocalStartPreparation): Promise<void> {
@@ -1058,7 +1065,7 @@ export class LocalSessionProvider implements SessionProvider {
       rows: spawnSize.rows,
     });
     attempt.releaseUnspawnedFiles = undefined;
-    const releaseTerminalFiles = sessionpageOverride?.releaseTerminalFiles;
+    const { releaseTerminalFiles } = launch;
     // For a direct launch only PTY exit proves death, not kill() or an invalidated supervisor token.
     if (!tmuxEnabled && releaseTerminalFiles) pty.onExit(() => {
       void releaseTerminalFiles().catch(error => log.error('Failed to remove terminal files', { error }));

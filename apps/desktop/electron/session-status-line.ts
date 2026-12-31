@@ -58,8 +58,9 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
   /** 上一批写完(或没写成)。 */
   let written: Promise<void> = Promise.resolve()
 
-  async function write(agentUserId: string, sessionId: string): Promise<void> {
+  async function write(ownerId: string, agentUserId: string, sessionId: string): Promise<void> {
     const modelId = await deps.model()
+    if (await deps.owner() !== ownerId) return
     if (!modelId) return deps.publish(agentUserId, '')
     const { heard, rounds } = readStatusActivity(await deps.turns(sessionId))
     if (!heard.length && !rounds.length) return
@@ -67,6 +68,7 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
     const instructions = statusInstructions(heard, senders.length ? await deps.own(senders) : new Set())
     const asking = JSON.stringify([modelId, instructions, rounds])
     if (unusable.get(agentUserId) === asking) return
+    if (await deps.owner() !== ownerId) return
     const answer = await deps.generate({
       agentUserId,
       sessionId,
@@ -74,7 +76,7 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
       body: (route, efforts) => sessionStatusRequestBody(route, efforts, { instructions, rounds, english: deps.english() }),
     })
     // 问的这会儿设置改了:回话作废。
-    if ((await deps.model()) !== modelId) return
+    if ((await deps.model()) !== modelId || await deps.owner() !== ownerId) return
     if (answer.outcome === 'unavailable') return deps.publish(agentUserId, '')
     if (answer.outcome !== 'answered') return
     const line = parseSessionStatusReply(answer.content ?? '')
@@ -91,17 +93,22 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
   }
 
   async function writeAsked(ownerId: string): Promise<void> {
+    if (await deps.owner() !== ownerId) return
     const agents = await deps.agents(ownerId)
     if (!agents.size) return
     const asked = await deps.take([...agents.keys()])
-    await mapWithConcurrency(asked, (agentUserId) => write(agentUserId, agents.get(agentUserId)!).catch((error: unknown) =>
+    await mapWithConcurrency(asked, (agentUserId) => write(ownerId, agentUserId, agents.get(agentUserId)!).catch((error: unknown) =>
       log.warn({ agentUserId, err: error }, 'session status: could not write the line')), WRITES_AT_ONCE)
   }
 
   /** 按登录着的账号订上或退订。 */
+  let revision = 0
   async function follow(): Promise<void> {
+    const generation = ++revision
     const ownerId = await deps.owner()
+    if (generation !== revision) return
     if (ownerId === (listening?.ownerId ?? null)) return
+    unusable.clear()
     void listening?.stop.then((stop) => stop(), () => {})
     const next = ownerId ? { ownerId, stop: deps.listen(ownerId, () => answer(ownerId)) } : null
     listening = next

@@ -7,6 +7,7 @@ import { fileNameParts, fileRowStyle } from '@gugu/session-shared/file-row'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import '@gugu/session-shared/file-row.css'
 import type { ResourceContext } from '@/session/shared/resource-actions'
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { ResourceMenu } from '../ResourceMenu'
 import { IconButton } from '../ui/IconButton'
 import { useTranslation } from 'react-i18next'
@@ -33,16 +34,17 @@ export function FileAttachmentCard({ file, isMine = false, details, readOnly = f
   const type = attachmentTypeKey(file)
   const name = fileNameParts(file.fileName)
   const metadata = [readOnly ? t('attachmentView.readOnly') : null, formatAttachmentSize(file.sizeBytes), type ? t(`attachmentView.types.${type}`) : null].filter(Boolean).join(metadataSeparator())
+  const limit = resourceLimitMessage(details)
   const card = (
     <div className="gg-file-rows gg-hfile" data-mine={isMine || undefined} style={fileRowStyle() as CSSProperties}>
       <div className="gg-file-row" data-kind="file">
-        <button type="button" data-pane-opener="" className="gg-file-row-main" onClick={onOpen} disabled={!onOpen} aria-label={file.fileName} title={file.fileName}>
+        <button type="button" data-pane-opener="" className="gg-file-row-main" onClick={onOpen} disabled={!onOpen} aria-label={file.fileName} title={limit ?? file.fileName}>
           <span className="gg-file-row-icon">
             <FileMark name={file.fileName} mime={file.mimeType} off={file.kind === 'image'} />
           </span>
           <span className="gg-file-row-text">
             <span className="gg-file-row-name"><span>{name.stem}</span>{name.suffix}</span>
-            <span className="gg-file-row-detail">{!details && readOnly ? <Lock size={12} aria-hidden="true" className="mr-0.5 inline-block align-[-1px]" /> : null}{details ?? metadata}</span>
+            <span className="gg-file-row-detail">{!details && readOnly ? <Lock size={12} aria-hidden="true" className="mr-0.5 inline-block align-[-1px]" /> : null}{limit ? metadata : details ?? metadata}</span>
           </span>
         </button>
         {onDownload && (

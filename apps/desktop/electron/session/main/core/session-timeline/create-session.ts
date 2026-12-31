@@ -1,4 +1,5 @@
 import { timelineFailure as fail } from './timeline-failure';
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit';
 import { platformModelIdFromOption } from '@shared/platform-model-id';
 import { buildSessionPermissionOptions } from '@shared/session-permission-options';
 import { customModelEffortCapability, customModelEfforts, customModelRefFromOption, customModelServedEntry, runtimeModelId } from '@gugu/session-core/models/custom-model';
@@ -662,7 +663,7 @@ async function createSessionSteps(
       };
 
       const prepared = await createSessionOps.prepareCreateSession(params, provider === 'codex');
-      if (!prepared.success) return failStart('create_task_failed', JSON.stringify(prepared.error), provider, requestedPlatform);
+      if (!prepared.success) return failStart('create_task_failed', resourceLimitMessage(prepared.error) ?? JSON.stringify(prepared.error), provider, requestedPlatform);
 
       const convRow = db.transaction(tx => createSessionOps.commitCreateSession(prepared.data, tx));
       createSessionOps.finalizeCreateSession(prepared.data, convRow);
@@ -685,10 +686,16 @@ async function createSessionSteps(
         // Created in a chat: the engine starts while the chat answers; a refusal takes the creation back whole.
         createSessionOps.creationAdmitted(prepared.data),
       ]);
-      if (!admitted.success) {
+      function creationRefusal() {
+        if (!admitted.success) return resourceLimitMessage(admitted.error) ?? JSON.stringify(admitted.error);
+        if (!launched.ok && launched.code === 'session_start_failed') return resourceLimitMessage(launched.detail);
+        return null;
+      }
+      const refusal = creationRefusal();
+      if (refusal) {
         const { withdrawRefusedCreation } = await import('@main/core/sessions/session-birth-identity');
         await withdrawRefusedCreation(projectId, sessionId);
-        return failStart('create_task_failed', JSON.stringify(admitted.error), provider, requestedPlatform);
+        return failStart('create_task_failed', refusal, provider, requestedPlatform);
       }
       if (!launched.ok) {
         const code = classifyCreateFailure(launched.code, launched.detail, { platformModel: requestedPlatform });

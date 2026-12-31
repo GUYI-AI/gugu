@@ -26,6 +26,7 @@ import { translateSessionMessage } from '../../session/renderer/localization/loc
 import { useDraftAttachmentPreview } from './useDraftAttachmentPreview'
 import { useChatDraftState, makeDraftAttachment } from './useChatDraft'
 import { useChatMessageSend } from './useChatMessageSend'
+import { useFileStorageNotice } from './useFileStorageNotice'
 import { ComposerToolbarButton, ComposerAttachButton } from './ComposerAttachButton'
 import { draftPhoto, useDraftPhotos } from './draftPhotos'
 import ExpressionPicker from './ComposerExpressionPicker'
@@ -101,9 +102,10 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     mentionTargets.length ? activeMentionPicks(draft.live.read(), mentionTargets, members).map(target => target.userId) : [],
   ))
   const strayImage = draft.attachments.find((item) => item.onlyTo && item.onlyTo !== privatePeer)?.onlyTo
-  const heldBack = strayImage ? t('composer.imageOnlyTo', { name: nameOf(strayImage) }) : undefined
+  const storage = useFileStorageNotice(attachments.length && !privatePeer && chatId ? chatId : undefined)
+  const heldBack = strayImage ? t('composer.imageOnlyTo', { name: nameOf(strayImage) }) : storage?.hold
   const { sending, handleSend, planFor } = useChatMessageSend({ ...deliveryProps, disabled, disabledReason, heldBack }, draft, members, annotationDraft, inputRef, mobile)
-  const canSubmit = canSubmitDraft(hasWords, attachments.length, annotationDraft?.items ?? [], !!props.onSendAttachments)
+  const canSubmit = !storage?.hold && canSubmitDraft(hasWords, attachments.length, annotationDraft?.items ?? [], !!props.onSendAttachments)
   // Never deliver an in-flight sticker to another account, conversation, or whisper audience.
   const shelfOwner = props.personalStickerShelf && chatId ? currentUserId : null
   const scope = JSON.stringify([currentUserId, chatId, privatePeer, quoteContent?.messageId,
@@ -225,7 +227,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
       <div {...hintEvents} title={disabledReason} data-chat-composer-host="" data-sending={sending} hidden={hidden || takenOver}>
         <input ref={fileInputRef} type="file" multiple hidden onChange={(event) => { enqueueFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
         {tray.photoInputs}
-        <ChatComposerContextBands {...deliveryProps} phone={mobile} />
+        <ChatComposerContextBands {...deliveryProps} phone={mobile} hasDraftFile={attachments.length > 0} />
+        {storage?.line}
         {invitation}
         <ChatComposer voiceButton={ComposerToolbarButton} key={chatId} voiceEnabled={!hidden && !takenOver} editorApiRef={editorApiRef} editorOptions={editorOptions} mobile={mobile}
           disabled={disabled} disabledPlaceholder={placeholder ?? disabledReason} canSubmit={!sending && canSubmit}

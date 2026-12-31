@@ -18,7 +18,7 @@ type NativeFileHostDependencies = {
   /** Several files published with their messages as one send (gugu#4903); null when this device uploads what it sends. */
   publishSend?(chatId: string, files: readonly { file: SelectedProjectFile; message: ProjectFileMessage }[], owner: string): Promise<unknown>
   /** This device keeps what it sends (its own file storage setting, read now): the composer plans a send by it. */
-  publication?(): Promise<boolean>
+  publication?(chatId: string, actor: string): Promise<boolean>
   /** This machine's bytes of a sha (`desktopFileAccess.here`), held until disposed: asked only for a read already authorized. */
   stored?(sha256: string): Promise<FileBytes & { path?: string } | null>
   /** The files this account read or sent here (`desktopFileAccess`): as it opens offline, one it sent, one refused. */
@@ -154,7 +154,7 @@ class NativeFileCapabilities {
     await this.check(scope, owner, epoch)
     const row = request.files ? await deps.publishSend!(request.chatId, request.files, owner)
       : request.file ? await deps.publish(request.chatId, request.file, owner, request.message)
-      : await deps.publication!()
+      : await deps.publication!(request.chatId, owner)
     await this.check(scope, owner, epoch)
     return row
   }

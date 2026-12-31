@@ -1,3 +1,4 @@
+import { NotificationSlot } from '@/components/needsYou/NotificationSlot';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { ChevronDown, ListTree, X } from '@/lib/icons';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuGroup, DropdownMenuSeparator, MenuSearch, useMenuSearch, searchableMenuClassName } from '@/components/ui/Menu';
@@ -23,7 +24,7 @@ export function SidebarConversationFilters() {
   return (
     <div ref={rowRef} className="grid shrink-0" data-sidebar-filters="">
       <div className="min-h-0">
-        <FilterControls />
+        <FilterControls extra={<NotificationSlot part="toggle" location="filters" tone="strong" />} />
       </div>
     </div>
   );

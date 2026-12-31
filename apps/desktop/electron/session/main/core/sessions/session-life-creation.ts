@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import type { Session } from '@shared/core/sessions/sessions';
@@ -98,7 +99,7 @@ export function claimIdentityCreation(agentUserId: string): () => void {
 export function bindAtCreation(sessionId: string): (answering: boolean) => Promise<string | null> {
   const begun = Date.now();
   const { outcome, cancel } = sessionLife().awaitStartIdentity(sessionId);
-  const failed = outcome.catch((error: unknown) => `failed: ${String(error)}`);
+  const failed = outcome.catch((error: unknown) => resourceLimitMessage(error) ?? `failed: ${String(error)}`);
   return async (answering) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const result = answering ? await Promise.race([failed, new Promise<string>((resolve) => { timer = setTimeout(resolve, 15_000, 'timeout'); })]) : 'ended';

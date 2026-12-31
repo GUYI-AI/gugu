@@ -122,7 +122,7 @@ it('creating from the plus menu opens an empty page while the cards are drawn', 
   await clickElement(h.container.querySelector<HTMLElement>('[data-testid="chat-list-plus-button"]')!)
   const createAgent = () => document.querySelector<HTMLElement>('[data-testid="phone-plus-menu"] [data-testid="mobile-session-create-action"]')
   await until('the new agent menu item', () => !!createAgent())
-  expect(createAgent()!.textContent).toContain('新建智能体')
+  expect(createAgent()!.textContent).toContain('新建员工')
   await clickElement(createAgent()!)
   expect(open).toHaveBeenCalledTimes(1)
   expect([draft().prompt, draft().pending]).toEqual(['', []])

@@ -1,37 +1,116 @@
-// 买一台:选配置,看清一个月大概多少钱、什么时候会停,然后去网页上付款。
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { setPayingCloudComputer, type CloudComputerOffer, type MyCloudComputer } from '@/lib/billing/myCloudComputer'
-import { ArrowUpRight, Clock, Coins, Files, Moon, ShieldCheck, SquareTerminal } from '@/lib/icons'
-import { openDashboard } from '@/lib/session/openDashboard'
+import type { CloudComputerOffer, MyCloudComputer } from '@/lib/billing/myCloudComputer'
+import { Clock, Coins, Files, Moon, ShieldCheck, SquareTerminal } from '@/lib/icons'
+import { SearchField } from '@/components/ui/SearchField'
+import { useToast } from '@/components/toastContext'
+import { useAuth } from '@/store/auth'
+import { checkComputerOrder, submitComputerOrder, usePendingComputer } from '@/lib/billing/cloudComputerCheckout'
+import { computerRefusal, computerTarget, prepareComputerOrder, type ComputerOrder, type ComputerRefusal } from '@/lib/billing/cloudComputerOrder'
 import { Page } from './parts'
-import { usePlanWords } from './words'
+import { day, usePlanWords } from './words'
 
-/** 一个月每天醒这么多小时要多少钱:1 元买 1 积分,超出含的时长才扣。 */
+/** 本期预计用掉的积分，含时长内不产生额外费用。 */
 function monthly(offer: CloudComputerOffer, hoursADay: number): { price: number; over: boolean } {
   const extra = Math.max(0, hoursADay * offer.periodDays - offer.includedHours)
-  return { price: Math.round(offer.priceCny + extra * offer.overageCreditsPerHour), over: extra > 0 }
+  return { price: Math.round((offer.priceCredits + extra * offer.overageCreditsPerHour) * 100) / 100, over: extra > 0 }
 }
 
-export function BuyPage({ billing, onBack, onPaying }: { billing: MyCloudComputer; onBack: () => void; onPaying: () => void }) {
-  const { t } = useTranslation('cloudComputers')
-  const words = usePlanWords()
-  const phone = useMobileShell()
-  const [chosen, setChosen] = useState<string | null>(null)
-  const offer = billing.onSale.find((one) => one.planId === chosen) ?? billing.onSale[0]
-  if (!offer) return <Page back={onBack} title={t('buyPage.title')}>{null}</Page>
+type Props = { billing: MyCloudComputer; renewOwn: boolean; onBack: () => void; onPurchased: () => void }
 
-  const rate = (one: CloudComputerOffer) => t('rate', { hours: one.includedHours, rate: Number(one.overageCreditsPerHour.toFixed(2)) })
-  const price = (one: CloudComputerOffer) => <>¥{one.priceCny}<small className="text-[length:var(--font-caption)] font-normal text-[var(--muted-fg)]">{t('perDays', { days: one.periodDays })}</small></>
-  const pay = (
-    <Button variant="primary" size="xl" data-testid="cloud-computer-pay" onClick={() => {
-      setPayingCloudComputer(offer.planId)
-      openDashboard({ computer: offer.planId })
-      onPaying()
-    }}>{t('buyPage.pay')}<ArrowUpRight className="size-3" aria-hidden /></Button>
-  )
+function Members({ billing, selected, choose }: {
+  billing: MyCloudComputer; selected: string | null; choose: (id: string) => void
+}) {
+  const { t } = useTranslation('cloudComputers'), words = usePlanWords()
+  const [query, search] = useState('')
+  const rows = billing.members.filter(row => row.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  return <section className="mb-5 grid gap-2">
+    <h2 className="m-0 text-[length:var(--font-body)] font-semibold">{t('checkout.member')}</h2>
+    <SearchField value={query} placeholder={t('checkout.search')} aria-label={t('checkout.search')} onChange={event => search(event.target.value)} />
+    <div className="grid max-h-56 gap-1 overflow-y-auto" role="radiogroup" aria-label={t('checkout.member')}>
+      {rows.map(({ name, memberId, mine }) => {
+        const line = mine?.canReopen ? t('checkout.errors.can_reopen') : mine?.state === 'being_delivered' ? t('checkout.delivering')
+          : mine && (mine.state === 'active' || mine.state === 'expired')
+            ? [words.name(mine.planId), mine.endsAt ? t(mine.state === 'expired' ? 'manage.expiredOn' : 'manage.until', { date: day(mine.endsAt) }) : ''].join(' · ')
+            : t('emptyTitle')
+        return <Button key={memberId} role="radio" aria-checked={selected === memberId} variant="option" size="option"
+          className="flex-wrap justify-between gap-1" onClick={() => choose(memberId)}>
+          <span className="break-all">{name}</span>
+          <span className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">{line}</span>
+        </Button>
+      })}
+      {!rows.length && <p className="text-[var(--text-secondary)]">{t('checkout.noMember')}</p>}
+    </div>
+  </section>
+}
+
+function Review({ order, billing, back, onPurchased }: Pick<Props, 'billing' | 'onPurchased'> & { order: ComputerOrder; back: () => void }) {
+  const { t } = useTranslation('cloudComputers'), words = usePlanWords(), { toast } = useToast()
+  const pending = usePendingComputer()
+  const [failure, setFailure] = useState<ComputerRefusal | 'busy' | 'unknown' | null>(null)
+  const [sending, setSending] = useState(false)
+  const busy = sending || !!pending?.busy
+  const changed = pending ? null : checkComputerOrder(order, billing)
+  const reason = failure ?? changed ?? (pending && !busy ? 'unknown' : null)
+  const { offer, memberName, machineId } = order
+  async function confirm() {
+    if (busy || changed) return
+    setSending(true)
+    setFailure(null)
+    const result = await submitComputerOrder(order)
+    setSending(false)
+    if (!result.ok) { setFailure(result.reason); return }
+    toast(result.endsAt ? t(order.machineId ? 'checkout.renewed' : 'delivery.until', { date: day(result.endsAt) }) : t('checkout.delivering'), 'success')
+    onPurchased()
+  }
+  return <Page title={t('checkout.confirm')} back={busy ? undefined : back} foot={
+    <Button variant="primary" disabled={busy || !!changed} data-testid="cloud-computer-confirm" onClick={() => void confirm()}>
+      {t(busy ? 'checkout.sending' : pending ? 'retry' : machineId ? 'checkout.confirmRenew' : 'checkout.confirmBuy')}
+    </Button>
+  }>
+    <div className="grid gap-3">
+      {memberName && <strong className="break-all">{t('checkout.forMember', { name: memberName })}</strong>}
+      <div>{words.name(offer.planId)} · {words.spec(offer)}</div>
+      <div>{t('checkout.period', { days: offer.periodDays, hours: offer.includedHours, rate: offer.overageCreditsPerHour })}</div>
+      <b className="text-[length:var(--font-title)]">{t(order.payerId ? 'checkout.sharedCharge' : 'checkout.personalCharge', { amount: offer.priceCredits })}</b>
+      <p>{t(machineId ? 'checkout.extends' : 'buyPage.starts')}</p>
+      {order.previousEnd && <p>{t('checkout.previousEnd', { date: day(order.previousEnd) })}</p>}
+      <p className="text-[var(--text-secondary)]">{t('checkout.manual')}</p>
+      {reason && <p role="alert" className="text-[var(--danger-fg)]">{t(`checkout.errors.${reason}`)}</p>}
+    </div>
+  </Page>
+}
+
+export function BuyPage({ billing, renewOwn, onBack, onPurchased }: Props) {
+  const { t } = useTranslation('cloudComputers')
+  const words = usePlanWords(), phone = useMobileShell(), { user } = useAuth()
+  const pending = usePendingComputer()
+  const [order, setOrder] = useState<ComputerOrder>()
+  const [chosen, setChosen] = useState<string | null>(null)
+  const [memberId, setMemberId] = useState<string | null>(() => renewOwn && billing.mine?.machineId
+    ? billing.members.find(row => row.mine?.machineId === billing.mine?.machineId)?.memberId ?? null : null)
+  const review = pending?.order ?? order
+  if (review && review.actor === user?.id && review.payerId === billing.payerId) {
+    return <Review order={review} billing={billing} onPurchased={onPurchased} back={pending ? onBack : () => setOrder(undefined)} />
+  }
+  const target = computerTarget(billing, memberId)
+  const canChooseMember = billing.ownerKind === 'shared' && !billing.purchaseBlocked
+  const selector = canChooseMember && <Members billing={billing} selected={memberId} choose={id => { setMemberId(id); setChosen(null) }} />
+  const offer = target.offers.find(one => one.planId === chosen) ?? target.offers[0]
+  const title = t(target.machineId ? 'checkout.renew' : 'buyPage.title')
+  if (!offer) return <Page back={onBack} title={title}>
+    {selector}
+    {canChooseMember && !memberId && billing.members.length > 0 ? <p>{t('checkout.chooseFirst')}</p>
+      : <p role="status">{t(`checkout.errors.${computerRefusal(target.refusal) ?? 'unknown'}`)}</p>}
+  </Page>
+
+  const rate = (one: CloudComputerOffer) => t('rate', { hours: one.includedHours, rate: one.overageCreditsPerHour })
+  const price = (one: CloudComputerOffer) => <>{t('checkout.credits', { amount: one.priceCredits })}<small className="text-[length:var(--font-caption)] font-normal text-[var(--muted-fg)]">{t('perDays', { days: one.periodDays })}</small></>
+  const pay = <Button variant="primary" size="xl" disabled={!user} data-testid="cloud-computer-pay" onClick={() => {
+    if (user) setOrder(prepareComputerOrder(user.id, billing, memberId, offer.planId))
+  }}>{t('checkout.review')}</Button>
   const fact = (Icon: typeof Moon, text: string) => (
     <li className="flex gap-3"><Icon className="mt-1 size-4 flex-none" aria-hidden />{text}</li>
   )
@@ -43,12 +122,13 @@ export function BuyPage({ billing, onBack, onPaying }: { billing: MyCloudCompute
   )
 
   return (
-    <Page back={onBack} title={t('buyPage.title')} narrow={false} foot={phone ? pay : undefined}>
+    <Page back={onBack} title={title} narrow={false} foot={phone ? pay : undefined}>
       <div className="grid gap-8 min-[720px]:grid-cols-[minmax(0,1fr)_300px]">
         <div>
+          {selector}
           <h2 className="mb-3 mt-0 text-[length:var(--font-body)] font-semibold">{t('buyPage.choose')}</h2>
           <div role="radiogroup" aria-label={t('buyPage.choose')} className="flex flex-col gap-3">
-            {billing.onSale.map((one) => (
+            {target.offers.map((one) => (
               <Button key={one.planId} variant="option" size="option" role="radio" aria-checked={one.planId === offer.planId}
                 className="flex-col items-stretch gap-1 rounded-[var(--radius-document)] px-4 py-4 font-normal" onClick={() => setChosen(one.planId)}>
                 <span className="flex items-baseline justify-between gap-3 text-[length:var(--font-title)] font-semibold">
@@ -67,6 +147,7 @@ export function BuyPage({ billing, onBack, onPaying }: { billing: MyCloudCompute
           </ul>
         </div>
         <aside className="flex flex-col rounded-[var(--radius-document)] bg-foreground/[0.04] p-5">
+          {target.member && <b className="break-all">{t('checkout.forMember', { name: target.member.name })}</b>}
           <span className="text-[var(--text-secondary)]">{t('title')} · {words.name(offer.planId)}</span>
           <b className="text-[length:var(--font-size-xl)] font-semibold leading-[1.4]">{price(offer)}</b>
           <span>{rate(offer)}</span>
@@ -78,14 +159,14 @@ export function BuyPage({ billing, onBack, onPaying }: { billing: MyCloudCompute
                   const cost = monthly(offer, hours)
                   return [
                     <span key={`${hours}h`}>{t('buyPage.day', { hours })}</span>,
-                    <b key={`${hours}c`}>{cost.over ? t('buyPage.about', { price: cost.price }) : `¥${cost.price}`}</b>,
+                    <b key={`${hours}c`}>{cost.over ? t('buyPage.about', { price: cost.price }) : t('checkout.credits', { amount: cost.price })}</b>,
                   ]
                 })}
                 <small className="col-span-2 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('buyPage.assume', { days: offer.periodDays })}</small>
               </span>
             </li>
             {promise(Coins, t('buyPage.stops'), t('buyPage.stopsHint'))}
-            {promise(ShieldCheck, t('buyPage.starts'), t('buyPage.startsHint'))}
+            {promise(ShieldCheck, t(target.machineId ? 'checkout.extends' : 'buyPage.starts'), t('checkout.manual'))}
           </ul>
           {!phone && <div className="mt-6 flex flex-col">{pay}</div>}
         </aside>

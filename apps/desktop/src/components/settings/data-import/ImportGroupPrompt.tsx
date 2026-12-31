@@ -5,6 +5,7 @@ import type { BirthGroup } from '@shared/core/sessions/create-session'
 import { chatService } from '@/lib/chat'
 import { notify } from '@/lib/notices'
 import { confirmNewAgent } from '@/lib/groups/inviteConfirm'
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { messageForUser } from '@/lib/userFacingError'
 import { useAuth } from '@/store/auth'
 import { useChatStore } from '@/store/chatContext'
@@ -33,16 +34,20 @@ export function ImportGroupPrompt({ source, count, onPick, onClose }: {
   const { user } = useAuth()
   const { chats, identitiesById, profilesById } = useChatStore('chats', 'identitiesById', 'profilesById')
   const [query, setQuery] = useState<string | null>(null)
+  const [limit, setLimit] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const groups = sendableConversations(chats.filter((chat) => chat.kind === 'group'), { ownerId: user?.id, displayName: name, identitiesById, profilesById })
 
   async function createGroup() {
     if (busy || !user) return
     setBusy(true)
+    setLimit(null)
     try {
       onPick({ chatId: (await chatService.createGroupChat(t('settings.dataImport.groupPick.newName', { source }), user.id, [])).chat_id, asTask: false })
-    } catch {
-      notify({ tier: 'error', title: t('settings.dataImport.groupPick.failed') })
+    } catch (error) {
+      const refusal = resourceLimitMessage(error)
+      if (refusal) setLimit(refusal)
+      else notify({ tier: 'error', title: t('settings.dataImport.groupPick.failed') })
       setBusy(false)
     }
   }
@@ -79,6 +84,7 @@ export function ImportGroupPrompt({ source, count, onPick, onClose }: {
       </>}
     >
       <AskText>{t('settings.dataImport.groupPick.body')}</AskText>
+      {limit && <div role="alert" className="text-[length:var(--font-caption)] text-[var(--danger-fg)]">{limit}</div>}
     </AskSheet>
   )
 }

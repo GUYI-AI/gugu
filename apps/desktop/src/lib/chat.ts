@@ -126,7 +126,7 @@ function mapGroupChatSettingsRow(row: GroupChatSettingsRow): GroupChatSettings {
     default_agent_type: normalizeGroupAgentType(row.default_agent_type),
     join_token: row.join_token ?? null,
     description: row.description ?? null,
-    max_members: row.max_members ?? 100,
+    max_members: row.max_members ?? 2_147_483_647,
     allow_member_invite: row.allow_member_invite ?? false,
     invite_link_enabled: row.invite_link_enabled ?? true,
     agent_join_approval: row.agent_join_approval ?? false,
@@ -385,6 +385,11 @@ export const chatService = {
       p_join_token: joinToken,
       p_message: message?.trim() || null,
     })
+    if (error?.message.includes('group_join_requires_approval')) {
+      const review = await chatDb.rpc('request_group_join_by_id', { p_public_id: publicId, p_message: message?.trim() || null })
+      if (review.error) throw new Error(review.error.message)
+      if (review.data === 'joined' || review.data === 'pending') return review.data
+    }
     if (error) throw new Error(error.message)
     return data === 'joined' ? 'joined' : 'pending'
   },

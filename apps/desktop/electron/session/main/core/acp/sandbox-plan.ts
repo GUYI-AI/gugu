@@ -1,3 +1,4 @@
+import { currentAgentPolicy, requiresIsolation } from '../../../../permissions/agent-policy';
 import { existsSync } from 'node:fs';
 import { mkdtemp, realpath } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -19,7 +20,7 @@ import { hostText } from '../../../../../shared/host-localization';
 export async function sessionSandboxed(...sessionIds: readonly (string | null | undefined)[]): Promise<boolean> {
   const ids = sessionIds.filter((id): id is string => !!id);
   const rows = await db.select({ config: sessions.config }).from(sessions).where(inArray(sessions.id, ids));
-  return rows.some(({ config }) => config?.sandbox === true);
+  return rows.some(({ config }) => config?.sandbox === true) || await requiresIsolation();
 }
 
 /** This harness's sandbox declaration on this computer; undefined = not tried there, so it cannot be turned on. */
@@ -58,6 +59,20 @@ async function sessionConfigRoot(input: Parameters<typeof planSandbox>[0], bring
   return prepareSandboxHome(input.sessionId, bring, source ? { source, records } : undefined);
 }
 
+async function launchRestrictions(project: string) {
+  const policy = await currentAgentPolicy();
+  const restricted = new Set<string>();
+  for (const path of policy?.deniedFolders ?? []) {
+    if (!isAbsolute(path) || path === sep || path.split(sep).some(segment => segment === '..' || segment === '.')) throw new Error('Invalid restricted folder');
+    restricted.add(path);
+    if (existsSync(path)) restricted.add(await realpath(path));
+  }
+  for (const folder of restricted) {
+    if (project === folder || project.startsWith(folder + sep)) throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
+  }
+  return { restricted, deniedPrograms: policy?.deniedPrograms };
+}
+
 /**
  * Everything one sandboxed start may touch. The model has to come through one of Gugu's local services, which keep the
  * real key outside: a model added in Gugu, or Gugu credits. A harness on its own account signs in from a file every
@@ -78,6 +93,7 @@ export async function planSandbox(
   if (home === project || home.startsWith(project === sep ? sep : project + sep)) {
     throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
   }
+  const { restricted, deniedPrograms } = await launchRestrictions(project);
   const shared = Object.values(runContext.configRootEnv).filter((path) => isAbsolute(path));
   const bring = shared.flatMap((root) => declared.bring.map((name) => join(root, name)));
   const config = await sessionConfigRoot(input, bring);
@@ -87,7 +103,8 @@ export async function planSandbox(
     // The person's skills and instructions, and what Gugu wrote for this start.
     read: [handed!, ...bring.filter((path) => existsSync(path)), ...declared.given(input), ...platformFiles ?? []],
     denyWrite: [sandboxConfigPin(config)],
-    hide: shared,
+    hide: [...shared, ...restricted],
+    deniedPrograms,
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,
     handed: handed!,

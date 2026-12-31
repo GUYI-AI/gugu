@@ -785,6 +785,9 @@ export const appsController = createRPCController({
     }
   },
 
+  copyForShelf: async (args: import('./app-shelf').ShelfSource) => (await import('./app-shelf')).copyForShelf(args),
+  installShelfApp: async (args: import('./app-shelf').ShelfSelection) => (await import('./app-shelf')).installShelfApp(args),
+
   /** #6646 The package's bytes, for the chat to send like any other attachment. */
   packInstalled: async (args: { extensionId: string }) => {
     try {

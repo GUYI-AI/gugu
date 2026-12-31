@@ -636,7 +636,7 @@ class DeviceRuntimeLoop {
     const refusal = machineLimitRefusalFromError(error)
     if (refusal && !this.machineLimitWarned) {
       this.machineLimitWarned = true
-      this.options.warn?.(`[device-runtime] 这台机器没能加入账号:${machineLimitMessage(refusal)}${MACHINE_LIMIT_NEXT_STEP}`)
+      this.options.warn?.(`[device-runtime] 这台机器没能加入账号:${refusal.message ?? machineLimitMessage(refusal) + MACHINE_LIMIT_NEXT_STEP}`)
     }
   }
 
@@ -1129,7 +1129,8 @@ class DeviceRuntimeLoop {
       // auth loss here too (once), so the device can't keep heartbeating-then-failing in silence.
       if (this.handleAuthExpired(error)) return
       noteBackendAnswer(false)
-      this.options.warn?.(`[device-runtime] heartbeat: ${(error as Error).message}`)
+      // The failed registration already reported the limit once. Never log the device list.
+      if (!machineLimitRefusalFromError(error)) this.options.warn?.(`[device-runtime] heartbeat: ${(error as Error).message}`)
     }
   }
 

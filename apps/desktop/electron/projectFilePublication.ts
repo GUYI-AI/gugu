@@ -57,7 +57,7 @@ export function createProjectFilePublisher(deps: {
   accountEnv(accountId: string): NodeJS.ProcessEnv
   rpc(name: string, args: Record<string, unknown>): Promise<unknown>
   /** Files sent from this device go up to the cloud (its own file storage setting, deviceUploads). */
-  uploads(): Promise<boolean>
+  uploads(chatId?: string, actor?: string): Promise<boolean>
   /** Offer an image's preview for its bytes; resolves once it is offered, or after the longest a publication waits for it. */
   preview?(original: Blob, contentType: string, sha256: string): Promise<void>
 }) {
@@ -154,17 +154,27 @@ export function createProjectFilePublisher(deps: {
   /** `folder`: where a new file goes, a path from the top ("" the top); not given, the attachments folder. */
   const publish = async (chatId: string, upload: AppUpload | SelectedProjectFile, folder: string | null | undefined, actor: string,
     options: ProjectFilePublishOptions = {}) => {
-    if (await deps.uploads()) return null
-    return await onDisk(upload, file => publishFile(chatId, file, folder, actor, options))
+    if (await deps.uploads(chatId, actor)) return null
+    return await sendOrUpload(() => onDisk(upload, file => publishFile(chatId, file, folder, actor, options)))
   }
   /** Several files sent at once with their messages (one send); null when this device uploads what it sends. */
   const send = async (chatId: string, files: readonly { file: SelectedProjectFile; message: ProjectFileMessage }[], actor: string): Promise<Published[] | null> => {
-    if (await deps.uploads()) return null
+    if (await deps.uploads(chatId, actor)) return null
     const prepared: Awaited<ReturnType<typeof prepareFile>>[] = []
     const next = async (index: number): Promise<Published[]> => index === files.length ? await sendPrepared(prepared)
       : await onDisk(files[index]!.file, async file => { prepared.push(await prepareFile(chatId, file, undefined, actor, { message: files[index]!.message })); return await next(index + 1) })
-    return await next(0)
+    return await sendOrUpload(() => next(0))
   }
   /** Before a file is chosen to go up (the composer plans its send): this device keeps what it sends. */
-  return Object.assign(publish, { send, async local() { return !await deps.uploads() } })
+  return Object.assign(publish, { send, async local(chatId?: string, actor?: string) { return !await deps.uploads(chatId, actor) } })
+}
+
+// A storage requirement can change between planning and publishing. Only this explicit rejection
+// means the local transaction did not commit and the caller should retry with the ordinary uploader.
+async function sendOrUpload<T>(send: () => Promise<T>): Promise<T | null> {
+  try { return await send() }
+  catch (error) {
+    if (error instanceof Error && error.message === 'managed_storage_required') return null
+    throw error
+  }
 }

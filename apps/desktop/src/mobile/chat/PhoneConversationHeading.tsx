@@ -1,3 +1,5 @@
+import { edition } from '@gugu/edition/renderer'
+import { IdentityDetail } from '@/components/IdentityDetail'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -49,6 +51,7 @@ function ConversationChip({ name, label, identity, onOpen }: HeadingProps & { id
   const { pinChat, setChatNotificationLevel } = useChatStore('pinChat', 'setChatNotificationLevel')
   const [open, setOpen] = useState(false)
   useBackLayer(() => setOpen(false), open)
+  const compact = edition.account.useManaged() && edition.shell.chrome?.compactHeading
   const topic = chat.kind === 'topic'
   const title = topic && !/^[#＃]/.test(name.trimStart()) ? '# ' + name : name
   const owner = source ?? chat
@@ -68,8 +71,9 @@ function ConversationChip({ name, label, identity, onOpen }: HeadingProps & { id
       </Popover.Trigger>
       : <Popover.Trigger aria-label={label} data-phone-header-capsule="" className="gg-phone-conversation-heading gg-room-chip window-no-drag-region">
         {portrait(24)}
-        <span className="min-w-0 text-start"><span className="block truncate">{title}</span></span>
-        <ChevronDown size={16} aria-hidden className="shrink-0" />
+        <span className={compact ? 'flex min-w-0 items-center text-start' : 'min-w-0 text-start'}><span className="block truncate">{title}</span>
+          <IdentityDetail id={chat.peer_user_id} placement="heading" phone /></span>
+        {!compact && <ChevronDown size={16} aria-hidden className="shrink-0" />}
         <CapsuleHalo />
       </Popover.Trigger>}
     {open && <Popover.Portal>
@@ -79,6 +83,7 @@ function ConversationChip({ name, label, identity, onOpen }: HeadingProps & { id
             {topic ? <TopicMark sourceId={chat.source_chat_id} size={52} /> : portrait(52)}
             <div className="min-w-0">
               <strong className="block truncate">{title}</strong>
+              {!topic && <IdentityDetail id={chat.peer_user_id} placement="card" name={name} agent={isAgent} phone />}
               {sourceName && <span className="block truncate text-xs text-[var(--muted-fg)]">{sourceName}</span>}
             </div>
           </div>

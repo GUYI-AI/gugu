@@ -1,3 +1,4 @@
+import { readShellSlots } from '@/lib/shellSlots';
 import { type ReactNode, useCallback, useId, useLayoutEffect, useState } from 'react';
 import { ShellSidebarToggle } from '@renderer/lib/components/titlebar/shell-titlebar';
 import { useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
@@ -10,6 +11,8 @@ import './workspace-surface.css';
 
 /** 侧栏最宽不超过会话页宽度的这个比例 —— 窗口小的时候 520px 会把主区挤没。 */
 const SIDEBAR_MAX_SHARE = 0.4;
+
+const panelSlot = (element: HTMLDivElement | null) => { readShellSlots()?.setSlot('workspace-panel', element); };
 
 interface WorkspaceLayoutProps {
   leftSidebar: ReactNode;
@@ -113,6 +116,7 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
         data-panel-fill=""
       >
         {mainContent}
+        <div ref={panelSlot} className="contents" />
       </div>
       <PanelResizeDragGuard anchor={`${edges}-list`} />
       {isResizing && (

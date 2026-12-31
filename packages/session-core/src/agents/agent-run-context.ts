@@ -34,6 +34,7 @@ export const agentSandboxPlanSchema = z.object({
   denyWrite: z.array(z.string()),
   /** Never readable but for what `read` names in them, wherever they are: the person's config folder of this harness, with its sign-in. */
   hide: z.array(z.string()),
+  deniedPrograms: z.array(z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_.+-]{0,63}$/)).max(100).optional(),
   /** `host:port` of Gugu's own local services, reached without asking; for any other host the person is asked. */
   loopback: z.array(z.string()),
   tmp: z.string(),

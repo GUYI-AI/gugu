@@ -570,12 +570,12 @@ export async function withEmdashMcpInjection<T extends { input: { sessionId: str
 //
 // 钩子抛错就让 startSession 抛出去:选了平台模型却签不出令牌,这条会话本来就不该开。
 /** The one identity step of a start (ACP, or a terminal's with `surface: 'tui'`); everything else reads its binding. */
-export function provisionStartIdentity(
+export async function provisionStartIdentity(
   input: { sessionId: string; sourceSessionId?: string; providerId: string; projectId: string; cwd: string; surface?: 'tui' },
   lifecycle: 'fresh' | 'fork' | 'resume',
   facts: Pick<SessionInjectionFacts, 'agentDisplayName'>,
 ): Promise<EmdashSessionIdentity | null> {
-  return getEmdashIdentityProvisioner()({
+  const identity = await getEmdashIdentityProvisioner()({
     sessionId: input.sessionId,
     sourceSessionId: input.sourceSessionId,
     providerId: input.providerId,
@@ -585,6 +585,8 @@ export function provisionStartIdentity(
     lifecycle,
     ...(input.surface ? { surface: input.surface, deferProvisionedEvent: true } : {}),
   });
+  await identity?.confirmStart?.();
+  return identity;
 }
 
 function trustedSessionStartFacts(

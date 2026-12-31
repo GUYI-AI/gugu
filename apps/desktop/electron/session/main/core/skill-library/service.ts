@@ -1,3 +1,4 @@
+import { currentAgentPolicy } from '../../../../permissions/agent-policy';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { KV } from '@main/db/kv';
@@ -180,7 +181,9 @@ class SkillLibraryService {
     const dirs = await harnessSkillDirs(providerId, projectDir ? { projectDir } : {});
     const own = new Set<string>();
     for (const { dir } of dirs.dirs) for (const folder of readHarnessSkills(dir, dirs.builtIn)) own.add(folder.name);
-    const skills = planLibrarySkills(await this.list(), own, providerId);
+    const sources = (await currentAgentPolicy())?.skillSources;
+    const library = await this.list();
+    const skills = planLibrarySkills(sources ? library.filter(skill => sources.includes(skill.source.kind)) : library, own, providerId);
     return { skills, own: [...own] };
   }
 

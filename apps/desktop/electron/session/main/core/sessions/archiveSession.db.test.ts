@@ -88,10 +88,10 @@ vi.mock('@main/core/pull-requests/pr-sync-engine', () => ({ prSyncEngine: { dele
 
 const { getProjects } = await import('../projects/operations/getProjects');
 const { listSessionHistory } = await import('../session-history/list-session-history');
-const { archiveSession, restoreSession, retryDetachedArchives } = await import('./archiveSession');
+const { archiveSession, rejectOfflineRestore, restoreSession, retryDetachedArchives } = await import('./archiveSession');
 const { setOtherMachines } = await import('./session-family');
 const { events } = await import('@main/lib/events');
-const { sessionCreatedChannel } = await import('@shared/core/sessions/sessionEvents');
+const { sessionChangedChannel, sessionCreatedChannel } = await import('@shared/core/sessions/sessionEvents');
 const { sessionEvents } = await import('./session-events');
 const { setSessionIdentityHost } = await import('./session-identity-host');
 const detach = vi.fn(async (_operation: import('@gugu/core/cloud/sessionArchival').AgentSessionArchivalOperation) => {});
@@ -269,6 +269,52 @@ describe('archiveSession', () => {
     await expect(restoreSession('p1', 'offline')).resolves.toMatchObject({ id: 'offline', archivedAt: null });
     expect(identityHost.archive).not.toHaveBeenCalled();
     expect(identityHost.restore).not.toHaveBeenCalled();
+  });
+
+  it('refuses a retained restore before opening delivery, publishing the row or closing the interval', async () => {
+    const { sessionArchivalState } = await import('./session-archival');
+    const message = '智能体已到上限（137/137）。归档不用的就能再建。';
+    insertSession('denied');
+    await archiveSession('p1', 'denied', { removeSocialIdentity: false });
+    const original = sessionArchivalState('denied');
+    vi.mocked(events.emit).mockClear();
+    setSessionIdentityHost({ ...identityHost, restoreRetained: async (next) => {
+      expect(next).toMatchObject({ sessionId: 'denied', archivedAt: null, revision: 2 });
+      expect(sessionArchivalState('denied')).toEqual(original);
+      throw new Error(message);
+    } });
+    await expect(restoreSession('p1', 'denied')).rejects.toThrow(message);
+    expect(sessionArchivalState('denied')).toEqual(original);
+    expect(mocks.life.restore).not.toHaveBeenCalled();
+    expect(events.emit).not.toHaveBeenCalled();
+  });
+
+  it('undoes only the exact offline restore, without removing its identity, history or another task', async () => {
+    const { sessionArchivalState } = await import('./session-archival');
+    const message = '智能体已到上限（137/137）。归档不用的就能再建。';
+    insertSession('offline-retry');
+    insertSession('other');
+    fixture.sqlite.prepare("INSERT INTO messages (id,session_id,content,sender) VALUES ('kept','offline-retry','history','user')").run();
+    const cycle = async () => {
+      await archiveSession('p1', 'offline-retry', { removeSocialIdentity: false });
+      await restoreSession('p1', 'offline-retry');
+      return sessionArchivalState('offline-retry')!;
+    };
+    const obsolete = await cycle();
+    const current = await cycle();
+    mocks.life.interrupt.mockClear();
+    await rejectOfflineRestore(obsolete, message);
+    expect(archivedAt('offline-retry')).toBeNull();
+    await rejectOfflineRestore(current, message);
+    await rejectOfflineRestore(current, message);
+    expect(archivedByLife()).toEqual(['offline-retry']);
+    expect(archivedAt('offline-retry')).not.toBeNull();
+    expect(archivedAt('other')).toBeNull();
+    expect(identityHost.archive).not.toHaveBeenCalled();
+    expect(fixture.sqlite.prepare('SELECT content FROM messages').all()).toEqual([{ content: 'history' }]);
+    expect(events.emit).toHaveBeenCalledWith(sessionChangedChannel, {
+      sessionId: 'offline-retry', projectId: 'p1', changes: { archivedAt: archivedAt('offline-retry'), restoreRefusal: message },
+    });
   });
 
   it('restores the same session with history, files and config while replacing only its removed identity', async () => {
