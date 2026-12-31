@@ -83,6 +83,34 @@ export interface DirectoryMembers {
   notice: ReactNode
 }
 
+/**
+ * What an organization adds to one group: its own Agents, among the members and on offer, and what has to be settled
+ * before people from outside come in.
+ */
+export interface OrganizationRoom {
+  /** What its Agents are called: their section in the member list, their source in the picker. */
+  label: string
+  /** Those in the group. `line` is their second line; `removable` whether this person may take them out. */
+  agents: ReadonlyMap<string, { line: string | null; removable: boolean }>
+  /** Those that could join. One with `denied` is listed with the reason and cannot be picked. */
+  offers: readonly { contact: ContactUser; line: string | null; denied: string | null }[]
+  /** Said of a person in the picker instead of their number. */
+  personLine: (id: string) => string | undefined
+  add: (id: string) => Promise<'joined' | 'pending_approval'>
+  remove: (id: string) => Promise<void>
+  /**
+   * Asked once for everybody picked, before the first is added. Null: the person said no. Otherwise `go` are the ones to
+   * add now, and `added` is called once they all were.
+   */
+  prepare: (ids: readonly string[]) => Promise<{ go: readonly string[]; added?: () => void } | null>
+  /** The question `prepare` asks. */
+  overlay: ReactNode
+}
+
+/** A choice on a group's management page, drawn as its other choices are. */
+export type RoomChoice = ComponentType<{ title: string; description: string; value: string
+  options: readonly (readonly [value: string, label: string])[]; onChange: (next: string) => void }>
+
 /** One line of a profile: the profile passes its own way of drawing it. */
 export type ProfileLine = ComponentType<{ label: string; value: ReactNode }>
 
@@ -229,9 +257,16 @@ export interface RendererEdition {
     ProfileLines?: ComponentType<{ id: string; Line: ProfileLine }>
     /**
      * What an organization says of a person beside their name, on a group's member list and on the profile card opened
-     * there; an Agent asks about its owner. Draws nothing when there is nothing to say. Absent: no name has any.
+     * there; an Agent (`agentId`) asks about its owner. Draws nothing when there is nothing to say. Absent: no name has any.
      */
-    MemberMark?: ComponentType<{ personId: string }>
+    MemberMark?: ComponentType<{ personId: string; agentId?: string }>
+    /**
+     * A hook. `agents`: the Agents seated now; `people`: those the picker offers who are not in the group, when one is
+     * open. Null while there is no group, or its organization has nothing to say of it. Absent: no group has any.
+     */
+    useRoom?: (chatId: string | null, agents: readonly string[], people?: readonly string[]) => OrganizationRoom | null
+    /** Under a group's invitation link while it is on: whom it lets in. */
+    RoomLink?: ComponentType<{ chatId: string; Choice: RoomChoice }>
   }
   requests: {
     /** The same object until something in it changes. */

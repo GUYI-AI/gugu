@@ -39,6 +39,8 @@ vi.mock('@/lib/replica', async (original) => ({
   ...await original<typeof import('@/lib/replica')>(),
   useReplica: (list: { name: string }) => ({ state: 'value', value: list.name === 'myAgentJoinRequests' ? new Map() : [] }),
 }))
+// No organization speaks of the group.
+vi.mock('@/components/chat/useOrganizationRoom', () => ({ useOrganizationRoom: () => null }))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => false }))
 vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async (original) => ({
   ...await original<typeof import('@/session/renderer/lib/remote-sessions/session-directory')>(),

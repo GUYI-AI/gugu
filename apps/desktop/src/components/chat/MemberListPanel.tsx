@@ -33,6 +33,8 @@ import { useMobileShell } from '../../hooks/useMobileShell'
 import type { MemberProfileChatTarget } from '../MemberProfileCard'
 import type { ActiveMemberProfile, MemberProfileHandle } from '../memberProfileModels'
 import { Popover } from '../ui/Popover'
+import { useOrganizationRoom } from './useOrganizationRoom'
+import type { OrganizationRoom } from '@gugu/edition-api/contract/renderer'
 import { useGroupMemberPanelControls } from './GroupMemberPanelControls'
 import { groupRoleRevision, useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -161,9 +163,9 @@ function ListenModeToggle({
 }
 
 /** The organization speaks of people: an Agent asks about its owner, and one without an owner about nobody. */
-function OrganizationMark({ personId }: { personId: string | null | undefined }) {
+function OrganizationMark({ personId, agentId }: { personId: string | null | undefined; agentId?: string }) {
   const { MemberMark } = edition.directory
-  return MemberMark && personId ? <MemberMark personId={personId} /> : null
+  return MemberMark && personId ? <MemberMark personId={personId} agentId={agentId} /> : null
 }
 
 function MemberRow({
@@ -209,7 +211,7 @@ function MemberRow({
       accessory={(
         <>
           {bot ? <Chip appearance="filled" data-member-bot-tag={memberId}>{t('message.botTag')}</Chip> : null}
-          {bot ? null : <OrganizationMark personId={isAgent ? identity?.owner_user_id : memberId} />}
+          {bot ? null : <OrganizationMark personId={isAgent ? identity?.owner_user_id : memberId} agentId={isAgent ? memberId : undefined} />}
           <ArchivedAgentLabel status={statusBadge} />
           {!mobileRoleBelow && role}
         </>
@@ -292,7 +294,9 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const ownSettings = useGroupChatSettings(settingsState ? null : chatId, snapshot ? groupRoleRevision(snapshot, user?.id) : undefined)
   const { settings, error: settingsError, reload: reloadSettings } = settingsState ?? ownSettings
   const reload = useCallback(async () => { reloadSettings(); await load() }, [reloadSettings, load])
+  const organization = useOrganizationRoom(chatKind === 'group' && snapshot ? chatId : null, agentIds)
   const group = useGroupMemberPanelControls({
+    organization,
     chatId,
     chatKind,
     settings,
@@ -348,14 +352,14 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   ), [tContacts])
 
   const aliases = useContactAliases()
-  const { needle, shownPeople, shownAgents, nothingMatches, myAgents, otherAgents } = visibleMemberRoster(people, agentMembers, {
-    query, aliases, identities, currentUserId: user?.id, engineLabel, deviceLabel, agentModels,
+  const { needle, shownPeople, shownAgents, nothingMatches, myAgents, organizationAgents, otherAgents } = visibleMemberRoster(people, agentMembers, {
+    query, aliases, identities, currentUserId: user?.id, engineLabel, deviceLabel, agentModels, organization,
   })
   const myAgentsOpen = myAgentsExpanded || Boolean(needle)
   const toggleMyAgents = () => setView({ myAgentsExpanded: !myAgentsExpanded })
   const renderAgentRow = (member: UnifiedMember) => memberListAgentRow(member, {
     identities, currentUserId: user?.id, engineLabel, deviceLabel, agentModels, agentStatuses,
-    roleLabel, resolveEditControls, shownAgent, group, bots, t, phone: mobile,
+    roleLabel, resolveEditControls, shownAgent, group, bots, t, phone: mobile, organization,
   })
 
   return (
@@ -387,7 +391,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
             {['w-[40%]', 'w-[32%]', 'w-[46%]'].map(width => <Unknown key={width} className={`block h-8 ${width}`} />)}
           </div></AwaitingNetwork>) : <>
             {memberListPeople(shownPeople, needle, { identities, scroller, roleLabel, group, t, phoneGroup: mobile })}
-            {memberListAgents({ myAgents, otherAgents, shownAgents, myAgentsOpen, toggleMyAgents, needle, scroller, renderAgentRow, t })}
+            {memberListAgents({ myAgents, organizationAgents, organizationLabel: organization?.label, otherAgents, shownAgents, myAgentsOpen, toggleMyAgents, needle, scroller, renderAgentRow, t })}
           </>}
         </div>
         {chatKind === 'group' && <RosterExport chatId={chatId} userId={user?.id} members={unified} />}
@@ -405,13 +409,14 @@ type MemberRowLabels = {
   engineLabel: (agent: GroupAgentItem) => string | null
   deviceLabel: (agentId: string) => string | null
   agentModels: ReturnType<typeof useAgentModelNames>
+  organization: OrganizationRoom | null
 }
 type MemberRowControls = Pick<ReturnType<typeof useGroupMemberPanelControls>, 'profileTrigger' | 'rowActions'>
 
 function visibleMemberRoster(
   people: UnifiedMember[],
   agentMembers: UnifiedMember[],
-  { query, aliases, identities, currentUserId, engineLabel, deviceLabel, agentModels }: MemberRowLabels & { query: string; aliases: Readonly<Record<string, string | null>> },
+  { query, aliases, identities, currentUserId, engineLabel, deviceLabel, agentModels, organization }: MemberRowLabels & { query: string; aliases: Readonly<Record<string, string | null>> },
 ) {
   const needle = query.trim()
   const shownPeople = rankPickMatches(people, needle, member => [aliases[member.id], identities[member.id]?.display_name])
@@ -425,17 +430,21 @@ function visibleMemberRoster(
       engineLabel(agent),
       agentModels[agent.id],
       deviceLabel(agent.id),
+      organization?.agents.get(agent.id)?.line,
     ]
   })
   const nothingMatches = Boolean(needle) && shownPeople.length === 0 && shownAgents.length === 0
   // gugu-dev#181:一个任务一个 agent,群里我的 agent 越开越多 ⇒ 收成一组「我的 agent · N」,点开再看;搜索时摊开。
   const myAgents = shownAgents.filter((member) => identities[member.id]?.owner_user_id === currentUserId)
-  const otherAgents = shownAgents.filter((member) => identities[member.id]?.owner_user_id !== currentUserId)
-  return { needle, shownPeople, shownAgents, nothingMatches, myAgents, otherAgents }
+  // An organization's Agent is nobody's own: it says its title and who is in charge of it, in a section of its own.
+  const notMine = shownAgents.filter((member) => identities[member.id]?.owner_user_id !== currentUserId)
+  const organizationAgents = notMine.filter((member) => organization?.agents.has(member.id))
+  const otherAgents = notMine.filter((member) => !organization?.agents.has(member.id))
+  return { needle, shownPeople, shownAgents, nothingMatches, myAgents, organizationAgents, otherAgents }
 }
 
 function memberListAgentRow(member: UnifiedMember, {
-  identities, currentUserId, engineLabel, deviceLabel, agentModels, agentStatuses, roleLabel, resolveEditControls, shownAgent, group, bots, t, phone,
+  identities, currentUserId, engineLabel, deviceLabel, agentModels, agentStatuses, roleLabel, resolveEditControls, shownAgent, group, bots, t, phone, organization,
 }: MemberRowLabels & {
   phone: boolean
   bots: ReadonlyMap<string, GroupBot>
@@ -451,6 +460,7 @@ function memberListAgentRow(member: UnifiedMember, {
   const device = deviceLabel(agent.id)
   const engine = engineLabel(agent)
   const bot = bots.get(agent.id)
+  const seat = organization?.agents.get(agent.id)
   const controls = identity
     ? resolveEditControls(toAgentProfile(
         agent,
@@ -471,7 +481,7 @@ function memberListAgentRow(member: UnifiedMember, {
       profile={group.profileTrigger(agent.id)}
       actions={group.rowActions(agent.id)}
       bot={!!bot}
-      metaCells={joinMeta([
+      metaCells={joinMeta(seat ? [seat.line] : [
         // 自己的 agent 已在「我的 agent」组里,不再写一遍主人。
         identity?.owner_user_id === currentUserId ? null : <span key="owner" data-agent-meta="owner"><AgentOwnerLabel ownerUserId={identity?.owner_user_id} ownerDisplayName={identity ? agentOwnerDisplayName(identity, identities) : null} /></span>,
         // 机器人没有引擎、模型、设备:它在别处运行,写「外部接入 · 来自哪里」。
@@ -597,9 +607,11 @@ function memberListPeople(shownPeople: UnifiedMember[], needle: string, {
 }
 
 function memberListAgents({
-  myAgents, otherAgents, shownAgents, myAgentsOpen, toggleMyAgents, needle, scroller, renderAgentRow, t,
+  myAgents, organizationAgents, organizationLabel, otherAgents, shownAgents, myAgentsOpen, toggleMyAgents, needle, scroller, renderAgentRow, t,
 }: {
   myAgents: UnifiedMember[]
+  organizationAgents: UnifiedMember[]
+  organizationLabel: string | undefined
   otherAgents: UnifiedMember[]
   shownAgents: UnifiedMember[]
   myAgentsOpen: boolean
@@ -627,9 +639,15 @@ function memberListAgents({
           {myAgentsOpen ? <GrowingList scroller={scroller} count={myAgents.length} getKey={(index) => myAgents[index]!.id} estimateSize={agentRowEstimate} renderLine={(index) => renderAgentRow(myAgents[index]!)} /> : null}
         </section>
       ) : null}
+      {organizationAgents.length > 0 ? (
+        <section data-member-section="agent" data-member-group="organization" style={MEMBER_LIST_NEXT_SECTION_STYLE}>
+          <SectionLabel trailing={<span aria-hidden="true" style={SECTION_COUNT_STYLE}>{organizationAgents.length}</span>}>{organizationLabel}</SectionLabel>
+          <GrowingList scroller={scroller} count={organizationAgents.length} getKey={(index) => organizationAgents[index]!.id} estimateSize={agentRowEstimate} renderLine={(index) => renderAgentRow(organizationAgents[index]!)} />
+        </section>
+      ) : null}
       {otherAgents.length > 0 ? (
         <section data-member-section="agent" data-member-group="others" style={MEMBER_LIST_NEXT_SECTION_STYLE}>
-          <SectionLabel trailing={<span aria-hidden="true" style={SECTION_COUNT_STYLE}>{otherAgents.length}</span>}>{t(myAgents.length > 0 ? 'group.memberList.otherAgents' : 'group.memberList.sectionAgents')}</SectionLabel>
+          <SectionLabel trailing={<span aria-hidden="true" style={SECTION_COUNT_STYLE}>{otherAgents.length}</span>}>{t(myAgents.length + organizationAgents.length > 0 ? 'group.memberList.otherAgents' : 'group.memberList.sectionAgents')}</SectionLabel>
           <GrowingList scroller={scroller} count={otherAgents.length} getKey={(index) => otherAgents[index]!.id} estimateSize={agentRowEstimate} renderLine={(index) => renderAgentRow(otherAgents[index]!)} />
         </section>
       ) : null}

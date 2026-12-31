@@ -87,9 +87,11 @@ type MemberPickerProps = PickerSelection & {
   phoneCreateGroup?: boolean
   /** gugu-dev#2745 This group's removed bots (adding members): listed under 外部接入; the viewer's other bots nowhere. */
   returningBots?: ReadonlyMap<string, string | null>
+  /** The organization's Agents that could join this group; one in `denied` is listed and cannot be picked (`note` says why). */
+  organization?: { label: string; agents: readonly ContactUser[]; denied: ReadonlySet<string> }
 }
 
-export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, note, group, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false, phoneCreateGroup = false, returningBots }: MemberPickerProps) {
+export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, note, group, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false, phoneCreateGroup = false, returningBots, organization }: MemberPickerProps) {
   usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
@@ -109,8 +111,8 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
   const bots = useMemo(() => ({ mine: new Set((myBots ?? []).map((bot) => bot.id)), returning: new Set(returningBots?.keys()) }), [myBots, returningBots])
 
   const model = useMemo(() => pickerModel({ contacts, group, currentUserId, retiredAssistantId, devices, live,
-    recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied, bots }),
-  [contacts, group, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied, bots])
+    recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied, bots, organization }),
+  [contacts, group, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied, bots, organization])
   const { sources } = model
   const labelOf = (source: PickerSource) => pickerSourceLabel(source, t)
   const deviceLabelOf = (id: string): string | null => {
@@ -169,8 +171,9 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
   const { source, searchRows, scopeCounts, projects, showPeopleDenied, visibleRows, letters, activeIndex, showWhere } = readRows()
 
   const isLocked = (id: string) => lockedIds?.has(id) ?? false
+  const isDenied = (id: string) => organization?.denied.has(id) ?? false
   const toggle = (id: string) => {
-    if (isLocked(id)) return
+    if (isLocked(id) || isDenied(id)) return
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : onPick ? [id] : [...prev, id]))
   }
   const confirm = async () => {
@@ -259,7 +262,7 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
         const row = visibleRows[index]!
         const id = row.entry.contact.id
         return (
-          <PickerOption row={row} index={index} mobile={mobile} checkAtEnd={mobile && phoneCreateGroup} active={index === activeIndex} checked={isLocked(id) || selected.includes(id)} locked={isLocked(id)}
+          <PickerOption row={row} index={index} mobile={mobile} checkAtEnd={mobile && phoneCreateGroup} active={index === activeIndex} checked={isLocked(id) || selected.includes(id)} locked={isLocked(id) || isDenied(id)}
             where={showWhere ? deviceLabelOf(id) : null} note={note?.(row.entry.contact)} tag={inOrganization.has(id) ? members.section?.title ?? null : null} bot={bots.returning.has(id) ? { origin: returningBots?.get(id) ?? null } : null} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
         )
       }}

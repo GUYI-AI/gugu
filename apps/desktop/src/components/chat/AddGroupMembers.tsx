@@ -19,6 +19,8 @@ import { groupInviteLinkFor } from '../../lib/groupInviteShareUrl'
 import { confirmInvite } from '../../lib/groups/inviteConfirm'
 import { groupBotPollLine } from '../../lib/groups/groupBots'
 import { useGroupBots } from './useGroupBots'
+import { useOrganizationRoom } from './useOrganizationRoom'
+import { useContactsStore } from '../../store/contactsContext'
 
 const reasonOf = (error: unknown) => String((error as Error)?.message ?? error)
 
@@ -45,6 +47,14 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
   const { identitiesById, sendMessageToChat } = useChatStore('identitiesById', 'sendMessageToChat')
   const members = useMemo(() => new Set([...snapshot.humans.map((h) => h.id), ...snapshot.agents.map((a) => a.id)]), [snapshot.agents, snapshot.humans])
   const requests = useReplica(myAgentJoinRequests, [chatId])
+  const { contacts } = useContactsStore()
+  const agentIds = useMemo(() => snapshot.agents.map((agent) => agent.id), [snapshot.agents])
+  const people = useMemo(() => contacts.flatMap((contact) => contact.type === 'agent' || members.has(contact.id) ? [] : [contact.id]).sort(), [contacts, members])
+  const room = useOrganizationRoom(chatId, agentIds, people)
+  // A topic seats its group's members: an organization's Agent is added to the group.
+  const offers = useMemo(() => new Map(topic ? [] : room?.offers.map((offer) => [offer.contact.id, offer])), [room, topic])
+  const organization = useMemo(() => room && offers.size ? { label: room.label, agents: [...offers.values()].map((offer) => offer.contact),
+    denied: new Set([...offers.values()].filter((offer) => offer.denied !== null).map((offer) => offer.contact.id)) } : undefined, [room, offers])
   const [busy, setBusy] = useState(false)
   // Said once the additions start: while the person is still being asked nothing has, and the button keeps its own words (greyed).
   const [busyLabel, setBusyLabel] = useState<string>()
@@ -81,12 +91,16 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
     setError(null)
     setNotice(null)
     try {
-      const outside = ids.filter((id) => !members.has(id))
+      const picked = ids.filter((id) => !members.has(id))
       // Asked once for everybody picked, before the first of them is added; on a no they stay picked.
-      const go = await confirmInvite(chatId, outside, 'add')
+      const go = await confirmInvite(chatId, picked.filter((id) => !offers.has(id)), 'add')
       if (!go) return ids
+      const cleared = room && picked.length ? await room.prepare(picked) : { go: picked }
+      if (!cleared) return ids
+      const outside = cleared.go
       setBusyLabel(t('group.picker.adding'))
-      const results = await Promise.allSettled(outside.map((id) => chatService.inviteGroupMember(chatId, id, go.confirmed)))
+      const results = await Promise.allSettled(outside.map(async (id): Promise<{ status: string }> => room && offers.has(id)
+        ? { status: await room.add(id) } : chatService.inviteGroupMember(chatId, id, go.confirmed)))
       if (outside.length) await onReload()
       const failed = outside.filter((_, i) => results[i].status === 'rejected')
       const statusOf = (...statuses: string[]) => outside.filter((_, i) => { const r = results[i]; return r.status === 'fulfilled' && statuses.includes(r.value.status) })
@@ -96,6 +110,7 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
       await intoTopic([...ids.filter((id) => members.has(id)), ...statusOf('joined', 'already_member')])
       setNotice(noticeOf(pendingApproval, invited))
       if (failed.length === 0) {
+        cleared.added?.()
         if (pendingApproval === 0 && invited === 0) onClose()
         return []
       }
@@ -123,7 +138,11 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
     : requests.value.get(id) === 'pending' ? t('group.picker.agentRequestPending')
     : requests.value.get(id) === 'rejected' ? t('group.picker.agentRequestRejected') : undefined
   // Into a topic, a person outside the group joins it first. Agents on offer are one's own: they just go in (add_group_agent).
-  const note = (contact: ContactUser) => contact.type === 'agent' ? botNote(contact.id) ?? requestNote(contact.id)
+  const note = (contact: ContactUser) => {
+    const offer = offers.get(contact.id)
+    return offer ? offer.denied ?? offer.line : usualNote(contact) ?? (contact.type === 'agent' ? undefined : room?.personLine(contact.id))
+  }
+  const usualNote = (contact: ContactUser) => contact.type === 'agent' ? botNote(contact.id) ?? requestNote(contact.id)
     : topic && !members.has(contact.id) ? t('topic.joinsGroupFirst') : undefined
   const title = topic ? t('topic.inviteTitle') : t('group.picker.title')
   const requestsError = requests.state === 'error' ? groupPanelError(requests.error) : null
@@ -143,6 +162,7 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
         peopleDenied={canInviteHumans ? undefined : humanDeniedHint ?? t('group.picker.humanPermissionHint')}
         note={note}
         returningBots={returningBots}
+        organization={organization}
         actions={inviteLink ? <GroupInviteActions appearance={mobile ? 'tray' : undefined} inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         empty={inviteLink ? <GroupInviteCode inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         footer={error || notice || requestsError ? (
@@ -151,6 +171,7 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
         onConfirm={add}
         onClose={onClose}
       />
+      {room?.overlay}
     </Sheet>
   )
 }

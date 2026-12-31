@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import { confirmDanger, removeOwnAgentPrompt } from '../../lib/confirmDanger'
 import { useTranslation } from 'react-i18next'
 import type { AgentDisplayStatus, GroupChatSettings, GroupCollabSnapshot, GroupMemberRole, ListenMode } from '@gugu/core/shared/types/chat'
+import type { OrganizationRoom } from '@gugu/edition-api/contract/renderer'
 import { MoreHorizontal } from '@/lib/icons'
 import { chatService } from '../../lib/chat'
 import { groupAgentDisplayStatus } from '../../lib/groupAgentStatus'
@@ -31,7 +32,7 @@ import { readChatSummaries } from '@/lib/chatSummariesBridge'
 
 const errorStyle: CSSProperties = { ...settingsErrorStyle, padding: '4px 14px' }
 
-export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapshot, identities, agentStatuses, currentUserId, onReload, onOpenUserChat, onWhisper }: {
+export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapshot, identities, agentStatuses, currentUserId, onReload, onOpenUserChat, onWhisper, organization = null }: {
   chatId: string
   chatKind: 'group' | 'topic'
   settings: GroupChatSettings | null
@@ -42,6 +43,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   onReload: () => Promise<void>
   onOpenUserChat?: (target: MemberProfileChatTarget) => void
   onWhisper?: (target: MemberProfileChatTarget) => void
+  organization?: OrganizationRoom | null
 }) {
   const { t } = useTranslation(['messaging', 'contacts'])
   const viewerIsManager = settings?.can_manage === true
@@ -97,7 +99,8 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   const isSelfLeaving = useCallback((profile: MemberProfileCardModel) => (
     chatKind === 'topic' && profile.id === currentUserId
   ), [chatKind, currentUserId])
-  const canRemove = useCallback((profile: MemberProfileCardModel) => canManage(profile) || ownsAgent(profile) || isSelfLeaving(profile), [canManage, ownsAgent, isSelfLeaving])
+  const canRemove = useCallback((profile: MemberProfileCardModel) => organization?.agents.get(profile.id)?.removable
+    ?? (canManage(profile) || ownsAgent(profile) || isSelfLeaving(profile)), [canManage, organization, ownsAgent, isSelfLeaving])
   const topicRemovalLabel = useCallback((profile: MemberProfileCardModel) => isSelfLeaving(profile)
     ? t('topic.leave') : t('createGroup.removeMember', { ns: 'contacts', name: memberShownName(profile) }), [isSelfLeaving, t])
   // Leaving a topic only stops its notifications; the source conversation can still read it. Say so where the action is.
@@ -127,13 +130,19 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   }, [ask, chatId, runMutation, t])
   // Removing someone from a group or topic (or leaving it) asks first, from the member menu and the profile card alike.
   const remove = useCallback(async (profile: MemberProfileCardModel) => {
+    if (organization?.agents.has(profile.id)) {
+      if (await ask({ title: t('group.memberList.removeOrganizationAgentTitle', { name: memberShownName(profile) }),
+        description: t('group.memberList.removeOrganizationAgent'), confirmLabel: t('group.memberList.removeOwnAgentConfirm') }))
+        await runMutation(() => organization.remove(profile.id))
+      return
+    }
     const title = !isGroup ? topicRemovalLabel(profile) : t('group.settings.removeMemberTitle')
     const description = !isGroup ? topicRemovalHint(profile) : t('group.settings.removeMember', { name: memberShownName(profile) })
     // My own agent: it stays in the group it lives in, when that is another group I am in (agentHomeGroup).
     const home = isGroup && ownsAgent(profile) ? agentHomeGroup(profile.id, readChatSummaries() ?? new Map()) : null
     if (!(await ask(isGroup && ownsAgent(profile) ? removeOwnAgentPrompt(memberShownName(profile), home && home.chatId !== chatId ? home.name : null) : { title, description, confirmLabel: title }))) return
     await runMutation(async () => { await chatService.removeGroupMember(chatId, profile.id) })
-  }, [ask, chatId, isGroup, ownsAgent, runMutation, t, topicRemovalHint, topicRemovalLabel])
+  }, [ask, chatId, isGroup, organization, ownsAgent, runMutation, t, topicRemovalHint, topicRemovalLabel])
 
   const editControlsFor = useCallback((profile: MemberProfileCardModel): MemberProfileEditControls | undefined => {
     const removable = canRemove(profile)

@@ -1,3 +1,4 @@
+import { edition } from '@gugu/edition/renderer'
 import { useEffect, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMobileShell } from '@/hooks/useMobileShell'
@@ -18,6 +19,7 @@ import {
   settingsSectionLabelStyle,
 } from './groupSettingsStyles'
 
+const { RoomLink } = edition.directory
 const firstSectionLabelStyle: CSSProperties = { ...settingsSectionLabelStyle, marginTop: 0 }
 const limitErrorStyle: CSSProperties = { fontSize: 'var(--font-caption)', color: 'var(--danger-fg)', marginTop: -8, paddingBottom: 8 }
 const limitStyle: CSSProperties = { ...settingsMutedTextStyle, display: 'flex', alignItems: 'center', gap: 4 }
@@ -91,7 +93,7 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
         checked={settings.invite_link_enabled}
         onChange={(next) => { void onUpdate({ invite_link_enabled: next }) }}
       />
-
+      {settings.invite_link_enabled && RoomLink ? <RoomLink chatId={chatId} Choice={SettingsSelectRow} /> : null}
 
       <div className="gg-room-manage-section" style={settingsSectionLabelStyle}>{t('group.settings.sectionAgents')}</div>
       {/* @@@5856 / #5999 agent 数量线(含话题阈值)统一在群设置里管,❌ 回到成员面板。 */}

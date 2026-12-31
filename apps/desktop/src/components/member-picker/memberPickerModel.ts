@@ -32,11 +32,13 @@ export type PickerSource =
   | { key: 'people'; kind: 'people'; entries: PickerEntry[] }
   | { key: string; kind: 'device'; section: ContactsDeviceSection; entries: PickerEntry[] }
   | { key: 'external'; kind: 'external'; entries: PickerEntry[] }
+  | { key: 'organization'; kind: 'organization'; label: string; entries: PickerEntry[] }
 
 export function pickerSourceLabel(source: PickerSource, t: TFunction<'contacts'>): string {
   if (source.kind === 'group') return t('memberPicker.thisGroup')
   if (source.kind === 'recent') return t('memberPicker.recent')
   if (source.kind === 'people') return t('panel.contactSectionTitle')
+  if (source.kind === 'organization') return source.label
   if (source.kind === 'external') return t('panel.externalSectionTitle')
   const { scope, displayLabel, key } = source.section
   if (scope === 'local') return displayLabel ? t('memberPicker.localDevice', { name: displayLabel }) : t('panel.localDeviceSectionTitle')
@@ -90,7 +92,7 @@ export type PickerBots = { mine: ReadonlySet<string>; returning: ReadonlySet<str
 
 const NO_BOTS: PickerBots = { mine: new Set(), returning: new Set() }
 
-export function pickerModel({ contacts, group, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true, bots = NO_BOTS }: {
+export function pickerModel({ contacts, group, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true, bots = NO_BOTS, organization }: {
   contacts: ContactUser[]
   /** Inviting into a topic: its group's members, the 「本群」 source. They are there already, so no contact or invite rule applies. */
   group?: readonly ContactUser[]
@@ -104,6 +106,8 @@ export function pickerModel({ contacts, group, currentUserId, retiredAssistantId
   /** false = 这里不能拉人进来(没有邀请权限):人不进任何来源与搜索,「人」那一项由调用方说原因。 */
   withPeople?: boolean
   bots?: PickerBots
+  /** The organization's Agents that could join this group: nobody's own, so none is among the contacts. */
+  organization?: { label: string; agents: readonly ContactUser[] }
 }): PickerModel {
   const sessions = agentSessions(devices, live)
   const people: PickerEntry[] = []
@@ -125,7 +129,9 @@ export function pickerModel({ contacts, group, currentUserId, retiredAssistantId
       project: session?.project ?? folderName(contact.project_path),
     })
   }
-  const contactEntryOf = new Map([...people, ...agents].map((entry) => [entry.contact.id, entry]))
+  const offered = (organization?.agents ?? []).map((contact): PickerEntry => ({ contact, lastAt: recentChats.get(contact.id) ?? 0, session: null, project: null }))
+  const offeredIds = new Set(offered.map((entry) => entry.contact.id))
+  const contactEntryOf = new Map([...people, ...agents, ...offered].map((entry) => [entry.contact.id, entry]))
   const members = (group ?? []).filter((member) => member.id !== currentUserId)
     .map((member) => contactEntryOf.get(member.id) ?? { contact: member, lastAt: recentChats.get(member.id) ?? 0, session: null, project: null })
   const inGroup = new Set(members.map((entry) => entry.contact.id))
@@ -140,11 +146,12 @@ export function pickerModel({ contacts, group, currentUserId, retiredAssistantId
     { key: 'recent', kind: 'recent', entries: [...people, ...agents].filter(isRecent).sort(byRecent) },
     { key: 'people', kind: 'people', entries: groupContacts(people.map((entry) => entry.contact)).flatMap((group) => group.items.map((contact) => entryOf.get(contact.id)!)) },
     ...sections.map((section): PickerSource => ({ key: section.key, kind: 'device', section, entries: section.agents.map((agent) => entryOf.get(agent.id)!).sort(byRecent) })),
+    ...(offered.length ? [{ key: 'organization', kind: 'organization', label: organization!.label, entries: offered } as const] : []),
     ...(external.length ? [{ key: 'external', kind: 'external', entries: external.sort(byRecent) } as const] : []),
   ]
   return {
     people: [...people, ...groupOnly.filter((entry) => entry.contact.type !== 'agent')],
-    agents: [...agents, ...groupOnly.filter((entry) => entry.contact.type === 'agent')],
+    agents: [...agents, ...offered, ...groupOnly.filter((entry) => entry.contact.type === 'agent')],
     sources,
     lastAt: new Map([...entryOf].map(([id, entry]) => [id, entry.lastAt])),
     sourcesOf: (id) => {
@@ -152,6 +159,7 @@ export function pickerModel({ contacts, group, currentUserId, retiredAssistantId
       if (!entry) return []
       const keys = inGroup.has(id) ? ['group'] : []
       if (!contactEntryOf.has(id)) return keys
+      if (offeredIds.has(id)) return [...keys, 'organization']
       if (isRecent(entry)) keys.push('recent')
       const section = sectionOf.get(id)
       if (bots.returning.has(id)) return [...keys, 'external']

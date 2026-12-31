@@ -13,6 +13,9 @@ const DENIAL_KEYS: Record<string, string> = {
   actor_not_member: 'group.join.denied.notMember',
   // The group changed between the question and the addition (@@@invite-confirm).
   invite_confirmation_required: 'group.join.denied.confirmationRequired',
+  group_link_internal: 'group.join.denied.organizationOnly',
+  managed_external_approval_required: 'group.join.denied.agentNotOutside',
+  managed_group_forbidden: 'group.join.denied.agentForbidden',
   group_archived: 'group.join.denied.groupArchived',
   not_a_group: 'group.join.denied.groupArchived',
   join_request_requester_left: 'group.join.denied.requesterLeft',

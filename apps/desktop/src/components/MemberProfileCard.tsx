@@ -331,7 +331,7 @@ function profileHeader(
   // What the organization says by the name, on a card opened in a group: of the person, or of an Agent's owner.
   const { MemberMark } = edition.directory
   const personId = isAgent ? member.ownerUserId : member.id
-  const mark = MemberMark && inGroup && personId ? <MemberMark personId={personId} /> : null
+  const mark = MemberMark && inGroup && personId ? <MemberMark personId={personId} agentId={isAgent ? member.id : undefined} /> : null
   const marked = (name: ReactNode) => mark ? <div className="flex min-w-0 items-center gap-2">{name}{mark}</div> : name
   return (
     <div className={profileHeaderClass}>
