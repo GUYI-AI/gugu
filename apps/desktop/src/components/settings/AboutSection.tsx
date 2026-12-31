@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { edition } from '@gugu/edition/renderer'
 import { replica, useReplica, type Replica } from '../../lib/replica'
 import { appVersion } from '../../lib/appVersion'
 import { Unknown } from '../ui/Unknown'
@@ -138,6 +139,7 @@ export function AboutSection() {
             components={{ iconSet: <a href="https://github.com/480-Design/Solar-Icon-Set" target="_blank" rel="noreferrer" className="gg-about-credit-link" /> }}
           />
         </SettingsNote>
+        {edition.settings.AboutExtra && <edition.settings.AboutExtra />}
       </div>
     </SettingsPage>
   )

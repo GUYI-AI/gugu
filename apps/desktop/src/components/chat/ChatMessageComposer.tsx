@@ -6,6 +6,7 @@ import { observer } from 'mobx-react-lite'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { AnnotationTray } from '@renderer/features/sessions/annotations/annotation-tray'
 import { useTranslation } from 'react-i18next'
+import { edition } from '@gugu/edition/renderer'
 import { formatAttachmentSize } from '@gugu/core/shared/ui/attachmentModels'
 import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
 import { MessageProvider, type ComposerAttachment, type MentionItem, type PromptEditorRef } from '@gugu/session-ui/react/components'
@@ -50,6 +51,9 @@ import { promptSlashItems, runPromptCommand } from '@renderer/features/library/p
 import './group-mention-hint.css'
 export type { ChatMessageComposerProps } from './chatComposerModels'
 
+const noHint = () => null
+/** An empty box may say the organization's own words. */
+const useOwnHint = edition.chat?.useComposerHint ?? noHint
 const EMPTY_MEMBERS: NonNullable<ChatMessageComposerProps['groupMembers']> = []
 const EMPTY_STATUSES: NonNullable<ChatMessageComposerProps['agentStatuses']> = {}
 const EMPTY_MESSAGES: NonNullable<ChatMessageComposerProps['messages']> = []
@@ -73,7 +77,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const whisperTarget = useMemo(() => privatePeer ? { userId: privatePeer, displayName: nameOf(privatePeer) } : null, [privatePeer, nameOf])
   const onExitWhisper = useCallback(() => { if (chatId) setDraftWhisper(chatId, null) }, [chatId, setDraftWhisper])
   const deliveryProps = { ...props, whisperTarget, onExitWhisper }
-  const { t } = useTranslation('messaging')
+  const { t } = useTranslation('messaging'), ownHint = useOwnHint()
   const replyUnavailable = !delivery || (!!quoteContent?.messageId && !replySource)
   const disabled = props.disabled || replyUnavailable
   const disabledReason = replyUnavailable ? t('composer.replyUnavailable') : props.disabledReason
@@ -232,7 +236,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
         {invitation}
         <ChatComposer voiceButton={ComposerToolbarButton} key={chatId} voiceEnabled={!hidden && !takenOver} editorApiRef={editorApiRef} editorOptions={editorOptions} mobile={mobile}
           disabled={disabled} disabledPlaceholder={placeholder ?? disabledReason} canSubmit={!sending && canSubmit}
-          placeholder={whisperTarget ? t('composer.whisperPlaceholder', { name: whisperTarget.displayName }) : placeholder ?? (mobile ? t('composer.mobilePlaceholder') : t('composer.placeholder'))}
+          placeholder={whisperTarget ? t('composer.whisperPlaceholder', { name: whisperTarget.displayName }) : placeholder ?? ownHint ?? (mobile ? t('composer.mobilePlaceholder') : t('composer.placeholder'))}
           onInputChange={setText} onSubmit={handleSend} onMentionInsert={onMentionInsert}
           mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon} queryCommands={queryPrompts} onCommand={runPromptCommand} dataDropTypes={dataDropTypes} onDataDropped={onDataDropped}
           onFilesDropped={enqueueFiles} onImageFilesDropped={enqueueImages} inlineImages onDirectoriesDropped={onDirectoriesDropped}

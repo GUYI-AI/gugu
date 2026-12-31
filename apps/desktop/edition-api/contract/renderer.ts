@@ -117,7 +117,8 @@ export interface RendererEdition {
   readonly id: string
   shell: {
     connectShelf?: (host:{
-      choices: () => Promise<{app:string;name:string;version:string;installed:boolean;kind:string;needs:string[]}[]>
+      /** `page`: it has a page of its own, so it can stand on the rail. */
+      choices: () => Promise<{app:string;name:string;version:string;installed:boolean;kind:string;needs:string[];page:boolean;iconUrl?:string|null}[]>
       capture: (source:{app:string;version:string;installed:boolean})=>Promise<string>
       versions: (app:string)=>Promise<string[]>
     }) => () => void
@@ -141,6 +142,11 @@ export interface RendererEdition {
         install: (listing: string) => Promise<string>
       }>
     } | null
+    /**
+     * The Apps an account's organization starts it with, first on the rail in this order. Asked for once on a computer:
+     * the shell puts in those that need no permission, stands them on the rail and calls `done`. null: none.
+     */
+    useStartingApps?: () => { apps: readonly string[]; done: () => void } | null
     /** Whether the signed-in account's organization lets this phone's location be read. Throws when that cannot be told. */
     locationAllowed?: () => Promise<boolean>
     /** Starts what the edition listens to for as long as the window lives; returns the stop. */
@@ -198,6 +204,25 @@ export interface RendererEdition {
      * Absent: no Agent does.
      */
     StatusLineSetting?: ComponentType<{ children: ReactNode }>
+    /** Rows an organization adds under the app's own on the help page; none when it has written nothing. */
+    useHelpRows?: () => readonly { id: string; title: string; value?: string; open?: () => void }[]
+    /** Drawn under the app's own on the about page. */
+    AboutExtra?: ComponentType
+  }
+  chat?: {
+    /** What an empty message box says, in place of the app's own words; null keeps those. */
+    useComposerHint?: () => string | null
+    /**
+     * An organization's own stickers: one more tab of the picker, last. null: none. `label` names it. `shown`: that tab is
+     * open, so its pictures are wanted.
+     */
+    useStickers?: (shown: boolean) => {
+      label: string
+      icon: ReactNode
+      /** `thumbnail` is an address this window can draw; "" until its file is here. */
+      items: readonly { id: string; name: string; thumbnail: string }[]
+      read: (id: string, signal: AbortSignal) => Promise<File>
+    } | null
   }
   me: {
     SpaceGroup?: ComponentType<SpaceGroupProps>

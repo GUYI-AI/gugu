@@ -1,12 +1,14 @@
 import { useId, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { useTranslation } from 'react-i18next'
+import { edition } from '@gugu/edition/renderer'
 import { readExpressionPreferences, RECENT_LIMIT, writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
 import { PopoverContent, PopoverTitle } from '../ui/Popover'
 import { Heart, PhoneChatHeart, PhoneChatSmile, Smile, Sticker } from '@/lib/icons'
 import { Hint } from '../ui/Tooltip'
 import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
+import { OwnStickerShelf } from './sticker-library/OwnStickerShelf'
 import { PigeonStickerShelf } from './sticker-library/PigeonStickerShelf'
 import { CustomStickerShelf } from './CustomStickerShelf'
 import { usePhoneEmojiRows } from './use-phone-emoji-rows'
@@ -15,7 +17,9 @@ import { FluentEmoji } from './FluentEmoji'
 import { composerFluentEmoji } from '@/lib/stickers/composerFluentEmojiCatalog'
 import './sticker-library/stickerPicker.css'
 
-type Tab = 'stickers' | 'emoji' | 'pigeon'
+type Tab = 'stickers' | 'emoji' | 'pigeon' | 'own'
+const noStickers: NonNullable<NonNullable<typeof edition.chat>['useStickers']> = () => null
+const useOwnStickers = edition.chat?.useStickers ?? noStickers
 type PackReader = (signal: AbortSignal) => Promise<File>
 /**
  * Every composer opens this one picker. A tab shows only when the composer says where a picked sticker goes:
@@ -42,6 +46,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, mobil
   const favorites = shelfUserId && onSticker ? { userId: shelfUserId, send: onSticker } : null
   const pack = onPackSticker ? { send: onPackSticker } : null
   const [tab, setTab] = useState<Tab>('emoji')
+  const ownStickers = useOwnStickers(tab === 'own'), own = onPackSticker && ownStickers ? { ...ownStickers, send: onPackSticker } : null
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const [prefs] = useState(() => readExpressionPreferences(accountId))
@@ -85,8 +90,9 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, mobil
     {section('all', all, recent.length)}
   </div>
   const panel = mobile ? 'px-3 pb-2' : 'gg-expression-panel'
-  const body = <Tabs.Root data-phone-flow-expression-tabs={mobile || undefined} value={tab} onValueChange={next => {
-    if (next === tab || !(next === 'emoji' || (next === 'stickers' && favorites) || (next === 'pigeon' && pack))) return
+  // The organization may take its stickers away while they are looked at.
+  const body = <Tabs.Root data-phone-flow-expression-tabs={mobile || undefined} value={tab === 'own' && !own ? 'emoji' : tab} onValueChange={next => {
+    if (next === tab || !(next === 'emoji' || (next === 'stickers' && favorites) || (next === 'pigeon' && pack) || (next === 'own' && own))) return
     setTab(next); setQuery(''); setActive(0)
   }}>
     <Tabs.Panel value="emoji" className={panel}>
@@ -102,6 +108,9 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, mobil
     {pack && <Tabs.Panel value="pigeon" className={panel}>
       <PigeonStickerShelf label={tr('pigeonPack')} onPick={pack.send} onSent={finish} />
     </Tabs.Panel>}
+    {own && <Tabs.Panel value="own" className={panel}>
+      <OwnStickerShelf label={own.label} items={own.items} read={own.read} onPick={own.send} onSent={finish} />
+    </Tabs.Panel>}
     <Tabs.List activateOnFocus={false} aria-label={tr('title')} data-expression-footer
       className="flex items-center gap-1 border-t border-[var(--border)] px-2 py-2">
       <Hint side="top" label={tr('emoji')}>
@@ -115,6 +124,10 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, mobil
       {pack && <Hint side="top" label={tr('pigeonPack')}>
         <Tabs.Tab value="pigeon" aria-label={tr('pigeonPack')} render={<Button variant="ghost" size="icon"
           className="gg-composer-expression-tab"><Sticker size={iconSize} aria-hidden="true" /></Button>} />
+      </Hint>}
+      {own && <Hint side="top" label={own.label}>
+        <Tabs.Tab value="own" aria-label={own.label} render={<Button variant="ghost" size="icon"
+          className="gg-composer-expression-tab">{own.icon}</Button>} />
       </Hint>}
     </Tabs.List>
   </Tabs.Root>
