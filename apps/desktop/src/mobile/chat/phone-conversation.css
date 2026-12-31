@@ -14,6 +14,15 @@
   padding-inline: 8px;
   gap: 4px;
 }
+/* Reserve the same space on each side, including the three leading touch targets. */
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has([data-phone-room-tools]) {
+  --room-side: calc(3 * var(--phone-header-hit-size));
+  grid-template-columns: var(--room-side) minmax(0, 1fr) var(--room-side);
+  padding-inline: 0;
+  gap: 0;
+}
+[data-phone-room-tools] { justify-self: start; }
+[data-phone-room-tools] + .gg-pane-heading .gg-room-chip { padding-inline: 4px; }
 [data-phone-chat-surface] [data-chat-area-header] .gg-pane-heading { min-width: 0; }
 [data-phone-chat-surface] [data-chat-area-header] .gg-pane-heading-copy { align-items: center; }
 [data-phone-chat-surface] [data-chat-area-header] .gg-pane-title { overflow: visible; max-width: 100%; }
@@ -23,6 +32,7 @@
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-chat-area-header] .gg-icon-btn[data-slot='icon-button'] {
   justify-self: start;
 }
+[data-phone-room-tools] .gg-phone-room-controls { display: flex; align-items: center; }
 .gg-room-chip {
   position: relative;
   display: flex;

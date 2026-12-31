@@ -30,11 +30,14 @@ it.each([320, 390, 600])('%ipx: the text fills three lines above the microphone 
   const { editor } = await mount(width)
   const input = host!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   expect(host!.querySelector('[data-testid="chat-composer-attach-menu"]')).not.toBeNull()
-  expect(host!.querySelector('[data-phone-send]')).toBeNull()
+  expect(host!.querySelector('[data-phone-send]')).not.toBeNull()
   const height = input.getBoundingClientRect().height
   expect(host!.querySelector('[data-phone-editor-toggle]')).toBeNull()
   await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
-  await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))
+  await until('three rendered lines', () => !!host?.querySelector('[data-phone-attachment-row]'))
+  expect(host!.querySelector('[data-phone-editor-toggle]')).toBeNull()
+  await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行\n第四行')
+  await until('expand control appears on line four', () => !!host?.querySelector('[data-phone-editor-toggle]'))
   const three = input.getBoundingClientRect().height
   expect(three).toBeGreaterThan(height)
   expect(three).toBe(118)
@@ -54,8 +57,8 @@ it.each([320, 390, 600])('%ipx: the text fills three lines above the microphone 
   const card = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!.getBoundingClientRect()
   for (const key of [emoji, attachment]) {
     const box = key.getBoundingClientRect()
-    expect([box.width, box.height, box.top]).toEqual([44, 32, card.bottom])
-    expect(key.contains(document.elementFromPoint(box.left + 22, box.top + 20))).toBe(true)
+    expect([box.width, box.height, box.bottom]).toEqual([36, 32, card.bottom - 4])
+    expect(key.contains(document.elementFromPoint(box.left + 18, box.top + 16))).toBe(true)
   }
   const controls = [mic, send]
   const keyBounds = controls.map(control => control.getBoundingClientRect())
@@ -92,7 +95,7 @@ it.each(['dark', 'light'] as const)('%s: expand/collapse preserves editor identi
   host!.style.isolation = 'isolate'
   host!.style.zIndex = '1'
   const originalTransform = getComputedStyle(host!).transform
-  await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行，继续输入中文')
+  await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行\n第四行，继续输入中文')
   await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))
   const selection = window.getSelection()!
   const range = document.createRange()
@@ -150,7 +153,7 @@ it.each(['dark', 'light'] as const)('%s: expand/collapse preserves editor identi
 it('grows and shrinks over 250 ms while the bottom keys stay put, from the first frame on', async () => {
   await mount()
   await page.viewport(390, 548)
-  await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
+  await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行\n第四行')
   await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))
   const bar = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
   await waitForEntranceSettled(bar)
@@ -177,7 +180,7 @@ it('grows and shrinks over 250 ms while the bottom keys stay put, from the first
 
 it('sending from the expanded editor collapses it and dismisses keyboard focus', async () => {
   const { editor, send } = await mount()
-  await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
+  await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行\n第四行')
   await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))
   await page.getByRole('button', { name: translateSessionMessage('composer.expandEditor') }).click()
   await page.getByRole('button', { name: translateSessionMessage('composer.sendMessage') }).click()
@@ -241,7 +244,7 @@ it.each([false, true])('group chat %s: a long composition, as dictation is, grow
 
 it('leaving the phone layout closes expanded editing without replacing the editor', async () => {
   const { editor } = await mount()
-  await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
+  await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行\n第四行')
   await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))
   await page.getByRole('button', { name: translateSessionMessage('composer.expandEditor') }).click()
   expect(host!.querySelector('[data-phone-expanded]')).not.toBeNull()

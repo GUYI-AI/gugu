@@ -142,7 +142,7 @@ async function readComposer(name: string) {
 
 // Send and Expand stay exactly where they are on every frame while the editor expands and collapses again.
 async function expandAndCollapse(root: HTMLElement, composer: HTMLElement) {
-  await act(async () => writeComposer(root.querySelector('[data-slot="composer"] [contenteditable]'), 'One\nTwo\nThree'))
+  await act(async () => writeComposer(root.querySelector('[data-slot="composer"] [contenteditable]'), 'One\nTwo\nThree\nFour'))
   await until('Expand is offered', () => !!composer.querySelector('[data-phone-editor-toggle]'))
   // A phone keyboard shortens the app's shell and leaves the window as tall as before.
   harness!.container.style.bottom = '296px'

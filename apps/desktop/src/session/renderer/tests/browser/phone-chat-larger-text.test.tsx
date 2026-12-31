@@ -182,7 +182,7 @@ it('a room whose own members are not read, or cannot be, still says who is notif
 it('in full-screen editing the line stands in the key row, between the editor key and the microphone', async () => {
   lookup.active = TEAM.map(agent => agent.id)
   const { of, notice } = await mountRoom('full')
-  await userEvent.keyboard('k'.repeat(50))
+  await userEvent.keyboard('k'.repeat(125))
   await until('who is notified', () => !!notice()?.includes('Notify 16 agents'))
   const place = () => {
     const line = of('.composer-notification').getBoundingClientRect(), keys = of('[data-slot="composer-phone-chat-tools"]').getBoundingClientRect(), editor = of('[data-phone-editor-toggle]').getBoundingClientRect()

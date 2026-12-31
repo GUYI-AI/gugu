@@ -23,6 +23,7 @@ export function usePhoneComposer(
   // The key says what it does next as soon as it is pressed, while the editor is still folding.
   const [folding, setFolding] = useState(false);
   const [multiline, setMultiline] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
   const [attachmentRow, setAttachmentRow] = useState(false);
   const [hasText, setHasText] = useState(false);
   const expandedRef = useRef(false);
@@ -61,6 +62,8 @@ export function usePhoneComposer(
       scrollport?.toggleAttribute('data-phone-draft-overflow', text && height > line * 4 + 1);
       setHasText(text);
       setMultiline(text && (height > line + 1 || (chatDraft && exceedsInlineChatWidth(node, editor))));
+      // Count rendered lines, including soft wraps, independently of when the toolbar moves down.
+      setCanExpand(text && height > line * 3 + 1);
       setAttachmentRow(text && height > line * 2 + 1);
     };
     measure();
@@ -205,5 +208,5 @@ export function usePhoneComposer(
     }
     setExpanded(true);
   };
-  return { expanded: mobile && expanded, folding, multiline: mobile && multiline, attachmentRow: mobile && attachmentRow, hasText: mobile && hasText, toggle, collapse };
+  return { expanded: mobile && expanded, folding, canExpand: mobile && canExpand, multiline: mobile && multiline, attachmentRow: mobile && attachmentRow, hasText: mobile && hasText, toggle, collapse };
 }

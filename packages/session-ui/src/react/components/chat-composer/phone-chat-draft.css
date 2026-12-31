@@ -131,7 +131,7 @@
 /* Fullscreen editing fills the App's visual viewport, never the native status/keyboard area.
    An open keyboard covers the bottom safe area, so the part it covers is no longer padded (@@@phone-keyboard-inset). */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] {
-  --gg-phone-editor-under: calc(var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + 32px);
+  --gg-phone-editor-under: calc(var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + var(--phone-external-tools-height, 32px));
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-bar'] {
   top: calc(var(--phone-editor-viewport-top) + env(safe-area-inset-top));
@@ -263,6 +263,7 @@
 
 /* Direct messages and agent creation keep the attachment and expression keys inside the draft. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-inline-tools] {
+  --phone-external-tools-height: 0px;
   --gg-phone-draft-inline-start: 44px;
   --gg-phone-draft-inline-end: 116px;
   --draft-key-bottom: 8px;

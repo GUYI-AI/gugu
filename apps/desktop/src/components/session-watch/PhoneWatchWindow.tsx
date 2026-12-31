@@ -167,7 +167,7 @@ export function PhoneWatchWindow({ children, sources, selectedId, presentation, 
         : { width: currentBox.width, height: currentBox.height, left: currentBox.x, top: currentBox.y, visibility: small ? undefined : 'hidden' }}>
       {large && <div data-phone-watch-toolbar>
         <IconButton aria-label={t('controlWatch.shrink')} onClick={shrink}><Minimize /></IconButton>
-        <IconButton aria-label={t(landscape ? 'controlWatch.portrait' : 'controlWatch.landscape')} onClick={rotate}><MonitorSmartphone /></IconButton>
+        {phoneWatchCanOrient() && <IconButton aria-label={t(landscape ? 'controlWatch.portrait' : 'controlWatch.landscape')} onClick={rotate}><MonitorSmartphone /></IconButton>}
       </div>}
       {both && <div data-phone-watch-switch role="tablist" aria-label={t('controlWatch.sources')}>
         {sources.map(source => <ButtonPrimitive role="tab" data-live-window-tab key={source.id} aria-selected={source.id === selectedId} onClick={() => dispatch({ type: 'select-source', sourceId: source.id })}>
