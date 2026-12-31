@@ -52,6 +52,7 @@ export default {
   },
   "emptyTitle": "还没有云电脑",
   "emptyBody": "你的电脑关着，它也接着替你干活。",
+  "emptyBodyTrial": "能免费试 {{hours}} 小时，之后 ¥{{price}}/{{days}} 天。",
   "plan": {
     "standard": { "name": "标准", "fit": "定时任务、整理资料、写脚本" },
     "power": { "name": "加强", "fit": "同时跑几个智能体、做开发" }
@@ -140,6 +141,9 @@ export default {
   "manage": {
     "trialStops": "到点停机，购买后接着用",
     "trialStopsNoBuy": "到点停机",
+    "trialStopsBuy": "到点停机，不自动扣费。现在买，{{days}} 天从付款起算",
+    "buyPrice": "¥{{price}} 购买",
+    "filesGo": "过了 {{date}} 删除文件，删了不保证能找回",
     "trialFiles": "购买就接着用。过了 {{date}} 会删除文件，删除后不保证能找回",
     "lostTitle": "这台云电脑用不了了",
     "lostDesc": "云服务商收回了机器，不是你的问题。下面选一种办法。",
@@ -177,7 +181,7 @@ export default {
     "next": "下次 {{when}}",
     "noAgentsHint": "新建成员时选「云电脑」就行",
     "machine": "这台机器",
-    "renewPrice": "续费 ¥{{price}}"
+    "renewPrice": "¥{{price}} 继续用"
   },
   "lost": {
     "swapTrial": "免费，试用时间不变",
@@ -273,7 +277,7 @@ export default {
   "buyPage": {
     "trial": "免费试用 {{hours}} 小时",
     "trialTitle": "试用开通起 {{hours}} 小时到点停机",
-    "trialHint": "睡着也算时间，每个账号和每台设备只能领一次",
+    "trialHint": "不绑卡，不自动扣费。睡着也算时间，每个账号和每台设备只能领一次",
     "title": "购买云电脑",
     "choose": "选一种配置",
     "sleeps": "没活时自己休眠，来活了自己醒。休眠不用时长。",

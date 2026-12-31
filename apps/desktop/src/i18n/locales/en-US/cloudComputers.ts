@@ -52,6 +52,7 @@ export default {
   },
   "emptyTitle": "No cloud computer yet",
   "emptyBody": "It keeps working for you while your own computer is off.",
+  "emptyBodyTrial": "Try it free for {{hours}} hours, then ¥{{price}} per {{days}} days.",
   "plan": {
     "standard": { "name": "Standard", "fit": "Scheduled tasks, sorting files, scripts" },
     "power": { "name": "Power", "fit": "Several agents at once, software projects" }
@@ -140,6 +141,9 @@ export default {
   "manage": {
     "trialStops": "It stops at that time. Buy it to go on",
     "trialStopsNoBuy": "It stops at that time",
+    "trialStopsBuy": "It stops then, with nothing charged. Buy now and {{days}} days start at payment",
+    "buyPrice": "Buy for ¥{{price}}",
+    "filesGo": "Files are deleted after {{date}} and may not be recoverable",
     "trialFiles": "Buy it to go on. Files are deleted after {{date}} and may not be recoverable",
     "lostTitle": "This cloud computer can no longer be used",
     "lostDesc": "The cloud provider took the machine back. This is not your fault. Choose what to do below.",
@@ -177,7 +181,7 @@ export default {
     "next": "next {{when}}",
     "noAgentsHint": "Choose “Cloud computer” when you create an agent",
     "machine": "This machine",
-    "renewPrice": "Renew ¥{{price}}"
+    "renewPrice": "Keep using it for ¥{{price}}"
   },
   "lost": {
     "swapTrial": "Free. The trial ends at the same time",
@@ -273,7 +277,7 @@ export default {
   "buyPage": {
     "trial": "Try free for {{hours}} hours",
     "trialTitle": "The trial stops {{hours}} hours after it starts",
-    "trialHint": "Time asleep counts. Once per account and per device",
+    "trialHint": "No card, nothing charged automatically. Time asleep counts. Once per account and per device",
     "title": "Buy a cloud computer",
     "choose": "Choose a configuration",
     "sleeps": "It sleeps when idle and wakes for new work. Sleeping uses no hours.",

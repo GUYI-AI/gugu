@@ -64,6 +64,7 @@ export function ListPage({ data, onBuy, onOpen }: { data: CloudComputerData; onB
   const pending = usePendingComputer()
   const shared = billing.ownerKind === 'shared'
   const trial = trialOffer(billing)
+  const tried = !shared && offersComputerPurchase(billing) ? billing.onSale.find((offer) => offer.planId === trial?.planId) : undefined
   // 试用中、试用完了都可以买:付了就从那一刻起算。
   const open = view.kind === 'none' || view.kind === 'refunding' || !!billing.mine?.trial
   const canBuy = pending || (!!trial && open) || (offersComputerPurchase(billing) && (shared || open))
@@ -96,6 +97,7 @@ export function ListPage({ data, onBuy, onOpen }: { data: CloudComputerData; onB
           <CloudArt size="empty" />
           <div className="mt-3 text-[length:var(--font-title)] font-semibold">{t('emptyTitle')}</div>
           <div className="text-[var(--text-secondary)]">{t('emptyBody')}</div>
+          {tried && <div className="text-[var(--text-secondary)]">{t('emptyBodyTrial', { hours: trial!.hours, price: tried.price, days: tried.periodDays })}</div>}
         </div>
       )}
     </Page>
