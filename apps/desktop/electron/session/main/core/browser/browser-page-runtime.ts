@@ -261,12 +261,13 @@ export class BrowserPageRuntime {
   }
 
   /**
-   * @@@hidden-frames - What keeps a page painting does not outlive a load, which gives the page new render widgets, the
-   * page's own and its frames'. So both are done again after each one (measured on Electron 45):
-   * - Unthrottling is set on the widget of the moment. Without it again, the new one can count as hidden, in a view that
-   *   is shown too: a screencast then answers that it runs and sends nothing.
-   * - A hidden view has to have been shown, or its new widgets produce no frames. Shown and hidden at once, nothing is
-   *   drawn on screen and the page hears of neither.
+   * @@@hidden-frames - A load can give the page new render widgets, the page's own and its frames', that are hidden.
+   * After each one they are brought up again (measured on Electron 45):
+   * - Electron hands a new widget the unthrottled flag but does not un-hide it; only setBackgroundThrottling(false)
+   *   does, so it is called again, for a shown view too. A screencast on a hidden widget answers that it runs and sends
+   *   nothing.
+   * - A hidden view also has to have been shown, or its new widgets produce no frames. Shown and hidden at once, nothing
+   *   is drawn on screen and the page hears of neither.
    */
   private wake(): void {
     if (this.closed || this.throttled) return;
