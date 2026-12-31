@@ -1,4 +1,4 @@
-import { currentAgentPolicy } from '../../../../permissions/agent-policy';
+import { currentAgentPolicy } from '../../../../../edition-api/lib/agentPolicy';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { KV } from '@main/db/kv';

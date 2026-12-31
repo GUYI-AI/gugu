@@ -1,4 +1,4 @@
-import { allowedIntegrations } from './permissions/agent-policy'
+import { allowedIntegrations } from '../edition-api/lib/agentPolicy'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { integrationMcpTransport, type McpTransportKind } from '@gugu/session-plugins/integrations'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'

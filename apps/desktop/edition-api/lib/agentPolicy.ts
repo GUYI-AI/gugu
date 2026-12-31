@@ -1,11 +1,11 @@
 import type { RuntimeAuthProvider } from '@gugu/core'
-import type { AgentPolicy } from '../../edition-api/contract/main'
+import type { AgentPolicy } from '../contract/main'
 
 type Reader = () => Promise<AgentPolicy | undefined>
 let read: Reader | undefined
 
 /** Installed by the account host. A community host does not read identity or policy for launches. */
-export function installAgentPolicy(provider: () => RuntimeAuthProvider | null, load: import('../../edition-api/contract/main').MainEdition['agentPolicy']) {
+export function installAgentPolicy(provider: () => RuntimeAuthProvider | null, load: import('../contract/main').MainEdition['agentPolicy']) {
   read = load && (async () => {
     const auth = await provider()?.getAuth()
     return auth ? load(auth) : undefined

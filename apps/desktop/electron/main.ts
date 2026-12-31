@@ -1,5 +1,5 @@
 import { edition } from '@gugu/edition/main'
-import { installAgentPolicy } from './permissions/agent-policy'
+import { installAgentPolicy } from '../edition-api/lib/agentPolicy'
 import { registerAgentVoiceCall } from './agent-voice-call'
 import { createVoiceCallGateway } from './agent-voice-call/gateway'
 import { oneVoiceCall } from './agent-voice-call/one-call'
