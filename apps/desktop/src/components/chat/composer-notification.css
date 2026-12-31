@@ -3,13 +3,15 @@
 /* On the phone it is a 24px capsule in the key row, between the editor key and the microphone, as on the desktop:
    the input area plus the keyboard stays within 5/9 of the screen. The composer gives a one-line draft that row too. */
 [data-phone-capsule] .composer-notification {
-  position: absolute; z-index: 2; left: 12px; bottom: 6px; min-height: 24px;
-  max-width: calc(100% - 12px - var(--gg-phone-draft-inline-end, 44px) - 8px);
+  position: absolute; z-index: 2; left: calc(12px + var(--gg-phone-notice-shift, 0px)); bottom: 6px; min-height: 24px;
+  max-width: calc(100% - 12px - var(--gg-phone-notice-shift, 0px) - var(--gg-phone-draft-inline-end, 44px) - 8px);
   padding: 0 2px; border-radius: 12px; background: var(--bg);
 }
-[data-phone-capsule][data-phone-multiline] .composer-notification { left: 44px; max-width: calc(100% - 44px - var(--gg-phone-draft-inline-end, 44px) - 8px); }
+[data-phone-capsule][data-phone-multiline] .composer-notification { left: calc(44px + var(--gg-phone-notice-shift, 0px)); max-width: calc(100% - 44px - var(--gg-phone-notice-shift, 0px) - var(--gg-phone-draft-inline-end, 44px) - 8px); }
 /* Full-screen editing has its keys in the same row, higher up and 12px further in on both sides. */
-[data-phone-capsule][data-phone-expanded] .composer-notification { left: 56px; bottom: calc(6px + var(--gg-phone-editor-under)); max-width: calc(100% - 68px - var(--gg-phone-draft-inline-end, 44px) - 8px); }
+[data-phone-capsule][data-phone-expanded] .composer-notification { left: calc(56px + var(--gg-phone-notice-shift, 0px)); bottom: calc(6px + var(--gg-phone-editor-under)); max-width: calc(100% - 68px - var(--gg-phone-notice-shift, 0px) - var(--gg-phone-draft-inline-end, 44px) - 8px); }
+/* Where the attach key is inside the card it has the start of the key row, and the editor key stands after it. */
+[data-phone-capsule][data-phone-inline-tools] { --gg-phone-notice-shift: 40px; }
 /* Its keys are the 24px capsule itself, as drawn, not the composer's 44px toolbar keys. */
 [data-slot='composer'][data-phone-capsule] .composer-notification button.composer-notification-label {
   min-width: 0; border: 0;

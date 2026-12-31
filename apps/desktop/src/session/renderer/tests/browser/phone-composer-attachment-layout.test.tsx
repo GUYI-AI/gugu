@@ -41,7 +41,7 @@ async function clearComposer(editor: HTMLElement) {
 }
 it('keeps the plus aligned with Send without moving or remounting the editor', async () => {
   const { editor, composer, attach, blur } = await mount()
-  const send = () => composer.querySelector<HTMLElement>('[data-phone-send]')
+  const send = () => composer.querySelector<HTMLButtonElement>('[data-phone-send]')
   expect(attach()).not.toBeNull()
   expect(send()).not.toBeNull()
   await page.getByTestId('chat-composer').fill('一行文字')

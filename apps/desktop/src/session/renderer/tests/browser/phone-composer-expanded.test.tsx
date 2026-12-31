@@ -30,7 +30,7 @@ it.each([320, 390, 600])('%ipx: the text fills three lines above the microphone 
   const { editor } = await mount(width)
   const input = host!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   expect(host!.querySelector('[data-testid="chat-composer-attach-menu"]')).not.toBeNull()
-  expect(host!.querySelector('[data-phone-send]')).not.toBeNull()
+  expect(host!.querySelector<HTMLButtonElement>('[data-phone-send]')!.disabled).toBe(true)
   const height = input.getBoundingClientRect().height
   expect(host!.querySelector('[data-phone-editor-toggle]')).toBeNull()
   await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
@@ -150,8 +150,8 @@ it.each(['dark', 'light'] as const)('%s: expand/collapse preserves editor identi
   expect(compositionEnd).toHaveBeenCalledTimes(1)
 })
 
-it('grows and shrinks over 250 ms while the bottom keys stay put, from the first frame on', async () => {
-  await mount()
+it.each([false, true])('group=%s: grows and shrinks over 250 ms while the bottom keys stay put, from the first frame on', async (group) => {
+  await mount(390, group)
   await page.viewport(390, 548)
   await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行\n第四行')
   await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))

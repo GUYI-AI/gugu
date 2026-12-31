@@ -75,22 +75,24 @@ it.each([true])('group=%s: the session controls stay visible without moving or r
 })
 
 // Owner 2026-11-16 13:29 supersedes the earlier attachment-only DM menu.
-it('human direct messages keep the plus below the composer and open the attachment tray', async () => {
+it('human direct messages keep the plus inside the draft card and open the attachment tray', async () => {
   await page.viewport(390, 844); setLocalePreference('zh-CN'); document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
   await renderWithAppProviders(harness, <LocalizationProvider><ChatBottomDock reserve={false}>
     <ChatMessageComposer chatId="human-direct" currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
   </ChatBottomDock></LocalizationProvider>)
   await until('actual direct composer', () => !!harness!.container.querySelector('[contenteditable]'))
-  expect(harness.container.querySelectorAll('[data-phone-composer-controls] button')).toHaveLength(2)
+  expect(harness.container.querySelector('[data-phone-composer-controls]')).toBeNull()
   const input = harness.container.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   const attachment = harness!.container.querySelector<HTMLElement>('[data-phone-attachment]')!
   expect(input.querySelector('[contenteditable]')?.textContent).toBe('')
   expect(harness!.container.querySelector('[data-phone-editor-toggle]')).toBeNull()
   const clip = attachment.getBoundingClientRect()
   const box = harness.container.querySelector<HTMLElement>('[data-slot="composer"]')!.getBoundingClientRect()
-  const field = input.getBoundingClientRect()
-  expect(clip.top).toBeGreaterThanOrEqual(field.bottom)
+  const card = harness.container.querySelector<HTMLElement>('[data-slot="composer-bar"]')!.getBoundingClientRect()
+  expect([clip.left, clip.bottom]).toEqual([card.left + 4, card.bottom - 8])
+  const text = input.querySelector('[contenteditable]')!.getBoundingClientRect()
+  expect(clip.right, 'the plus stays off the draft').toBeLessThanOrEqual(text.left)
   expect(clip.left).toBeGreaterThanOrEqual(box.left); expect(clip.right).toBeLessThanOrEqual(box.right)
   expect(clip.top).toBeGreaterThanOrEqual(box.top); expect(clip.bottom).toBeLessThanOrEqual(box.bottom)
   await page.getByTestId('chat-composer-attach-menu').click()
@@ -137,7 +139,7 @@ it('selects and removes multiple photos inside one open panel and retains the in
   await until('both selections are removed', () => staged() === 0)
   await expect.element(recent).toBeVisible()
   await expect.element(first).toHaveAttribute('aria-pressed', 'false')
-  await expect.element(page.getByRole('button', { name: '发送消息' })).not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: '发送消息' })).toBeDisabled()
   media.list.mockResolvedValue([])
   await plus.click()
   await plus.click()
