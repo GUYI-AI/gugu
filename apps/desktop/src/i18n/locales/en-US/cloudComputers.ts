@@ -18,7 +18,9 @@ export default {
     "plan_required": "You have not bought this kind of cloud computer.",
     "credits_exhausted": "You have run out of credits. Top up to go on.",
     "expired": "The cloud computer has expired. Renew to go on.",
-    "refund_due": "The cloud computer was not delivered. Your money is being refunded.",
+    "refund_due": "The cloud computer was not delivered. Your money has been refunded or is being refunded.",
+    "refund_pending": "This period is being refunded, so it cannot be reopened.",
+    "membership_expired": "Your membership no longer includes running in the cloud. Renew, or move back to your own computer.",
     "unauthorized": "You have been signed out. Sign in again, then retry.",
     "network": "Could not reach the Gugu service. Check your network and try again.",
     "other": "Something went wrong. Try again later."

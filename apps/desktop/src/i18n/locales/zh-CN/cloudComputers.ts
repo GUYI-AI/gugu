@@ -18,7 +18,9 @@ export default {
     "plan_required": "还没有购买这种云电脑",
     "credits_exhausted": "积分已用完，充值后可继续使用",
     "expired": "云电脑已到期，续费后继续使用",
-    "refund_due": "云电脑没有开成，钱正在退给你",
+    "refund_due": "云电脑没有开成，钱已退或正在退给你",
+    "refund_pending": "这一期正在退款，不能再开",
+    "membership_expired": "当前会员权益不含云端运行，可续费或搬回自己的电脑",
     "unauthorized": "登录已失效，重新登录后再试",
     "network": "连不上咕咕服务，检查网络后再试",
     "other": "出了点问题，请稍后再试"

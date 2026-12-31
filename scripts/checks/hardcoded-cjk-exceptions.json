@@ -51,6 +51,7 @@
     }
 ],
   "exceptions": [
+    { "file": "apps/desktop/src/lib/cloudComputerDevice.ts", "class": "D", "reason": "Wire value, not copy: the name the cloud computer controller registers a delivered computer under, matched so the interface can show its own title for it." },
     { "file": "apps/desktop/src/session/app-runtime/glue-entry.ts", "class": "C", "reason": "App-page runtime bundle without the host catalogs: every sentence is chosen by the page's locale (zh ? … : …) with its English beside it." },
     { "file": "apps/desktop/src/session/app-runtime/markdown-entry.ts", "class": "C", "reason": "App-page runtime bundle: the copy label is chosen by the document language with its English beside it." },
     { "file": "apps/desktop/src/session/app-runtime/ui/ui-core.ts", "class": "C", "reason": "App-page runtime bundle: relative time chosen by locale with its English beside it." },
