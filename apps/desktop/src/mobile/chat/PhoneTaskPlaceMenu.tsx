@@ -105,7 +105,7 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
 function useCloudRows(close: () => void): { words: string; row: ReactNode }[] {
   const cloud = useCloudComputerEntry()
   if (!cloud) return []
-  return [{ words: cloud.label, row: <PlaceRow key="cloud-computer" id="cloud-computer" testId="phone-task-cloud-computer"
+  return [{ words: cloud.label, row: <PlaceRow key="cloud" id="cloud" testId="phone-task-cloud-computer"
     icon={<Cloud className="text-[var(--muted-fg)]" />} name={cloud.label} detail={cloud.hint} dim drill off={false}
     onClick={() => { close(); openCloudComputerOnPhone() }} /> }]
 }
