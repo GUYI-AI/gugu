@@ -5,9 +5,9 @@ import { clientMessageIdOf, echoesIn, echoOf } from './inserts';
 type Message = Extract<TranscriptItem, { kind: 'message' }>;
 
 /**
- * Which standalone inputs have a user message of their own already. This only hides a duplicate row; it never
- * acknowledges a delivery. Only positive evidence survives a page leaving memory: what each read turn showed, by its
- * place (`seq`), which never moves once the fold stored it.
+ * Which standalone inputs have a user message of their own among the turns held in memory: the runtime's, the tail's and
+ * those that left it just now. This only keeps the two from being drawn side by side until the host has written down
+ * that the input is there (@@@one-echo-judgement); it judges no delivery, and no stored turn is read for it.
  */
 export class InsertEchoes {
   private inputs: readonly TimelineInsert[] = [];
@@ -16,10 +16,6 @@ export class InsertEchoes {
   private checked = new WeakMap<readonly TranscriptItem[], Set<string>>();
   private live: readonly Message[] = [];
   private readonly liveIds = new Set<string>();
-  private changes = 0;
-
-  /** A page learning that an input is already shown can retire its published placeholder. */
-  get revision(): number { return this.changes; }
 
   private get needed(): boolean { return this.inputs.length > 0; }
 
@@ -28,10 +24,10 @@ export class InsertEchoes {
   }
 
   /** The inputs now; evidence for one whose words changed is read again, from the turns as they are read next. */
-  sync(inputs: readonly TimelineInsert[]): boolean {
+  sync(inputs: readonly TimelineInsert[]): void {
     const prior = new Map(this.inputs.map(input => [input.id, input.text]));
     const added = inputs.filter(input => prior.get(input.id) !== input.text);
-    if (!added.length && prior.size === inputs.length) return false;
+    if (!added.length && prior.size === inputs.length) return;
     this.inputs = inputs;
     this.checked = new WeakMap();
     const kept = new Set(inputs.filter(input => prior.get(input.id) === input.text).map(input => input.id));
@@ -42,7 +38,6 @@ export class InsertEchoes {
     }
     this.live = [];
     this.liveIds.clear();
-    return true;
   }
 
   /** Only the unadorned user messages of the running and held turns. A fresh object
@@ -88,7 +83,6 @@ export class InsertEchoes {
     this.shown.set(seq, ids);
     for (const id of ids) {
       const n = this.counts.get(id) ?? 0;
-      if (!n) this.changes++;
       this.counts.set(id, n + 1);
     }
   }
@@ -97,7 +91,7 @@ export class InsertEchoes {
     for (const id of this.shown.get(seq) ?? []) {
       const count = this.counts.get(id)! - 1;
       if (count) this.counts.set(id, count);
-      else { this.counts.delete(id); this.changes++; }
+      else this.counts.delete(id);
     }
     this.shown.delete(seq);
   }

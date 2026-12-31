@@ -2,6 +2,7 @@ import { ask, hostAsks } from '../asks/ask';
 import { askSourceSpec } from '../asks/sources';
 import { readAgentQuestionRecords, rememberAgentQuestion } from '../sessions/agent-question-store';
 import { deliverAgentQuestionAnswer, restoredAgentQuestion } from '../sessions/agent-question-delivery';
+import { isInputEcho } from '@gugu/core/local/agent/deliveryIdentity';
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
 import { waitingPrompts } from '@shared/core/sessions/session-life';
 import { type SessionRow } from '@main/db/schema';
@@ -14,7 +15,7 @@ import type { QueuedPrompt } from '@gugu/session-core/acp/client';
 import { onSessionLifeView } from '../sessions/host-session-feeds';
 import { sessionLife } from '../sessions/session-life';
 import { isLifeSession } from '../sessions/session-pending';
-import { onSessionInserts, onTurnSettled, sessionInserts } from '../sessions/session-inserts';
+import { insertsHeard, lingeringInserts, onSessionInserts, onTurnSettled, sessionInserts } from '../sessions/session-inserts';
 
 
 /** 实时流:运行时那一半(待答、排队、直播回复、终端、运行中的一轮)怎么进 timeline。 */
@@ -46,7 +47,8 @@ function attachPendingRequests(entry: TimelineEntry): void {
     }),
     onTurnSettled((sessionId, turn) => { if (sessionId === entry.conversationId) entry.timeline.syncSettledTurn(turn); }),
   ];
-  entry.stopLive = () => { for (const stop of stops) stop(); };
+  const stopDeliveries = entry.stopLive;
+  entry.stopLive = () => { stopDeliveries?.(); for (const stop of stops) stop(); };
   syncQueue();
   syncInserts();
   void watchSessionState(entry.conversationId, (requests, queuedPrompts, liveReply, terminals, activeTurn, runtime) => {
@@ -76,6 +78,28 @@ function attachPendingRequests(entry: TimelineEntry): void {
         error: String(error),
       });
     });
+}
+
+/**
+ * What the session's history says of the messages sent to it goes to their owners (@@@one-echo-judgement): asked once
+ * when it opens and when it is read anew, told from then on as it is read. ❌ worked out by whoever draws them.
+ */
+function attachDeliveries(entry: TimelineEntry): void {
+  const sessionId = entry.conversationId;
+  if (!isLifeSession(sessionId)) return;
+  const hear = () => {
+    void sessionLife().hear(sessionId);
+    const lingering = lingeringInserts(sessionId);
+    if (!lingering.length) return;
+    entry.timeline.hear(lingering).then((heard) => insertsHeard(sessionId, heard.map((one) => one.id)))
+      .catch((error: unknown) => log.warn('sessionTimeline: taken messages could not be looked for', { conversationId: sessionId, error: String(error) }));
+  };
+  entry.stopLive = entry.timeline.onSaid((said) => {
+    if (said === null) { hear(); return; }
+    sessionLife().said(sessionId, said);
+    insertsHeard(sessionId, lingeringInserts(sessionId).flatMap((insert) => (said.some((echo) => isInputEcho(insert, echo)) ? [insert.id] : [])));
+  });
+  hear();
 }
 
 function hostWaiting(sessionId: string) {
@@ -125,6 +149,7 @@ function withdrawOrphanHostAsks(entry: TimelineEntry): void {
 
 export function attachInteractive(entry: TimelineEntry, row: SessionRow): void {
   restoreAgentQuestions(entry, row.projectId);
+  attachDeliveries(entry);
   if (summaryRuntime(row.runtime) === 'acp') attachPendingRequests(entry);
   withdrawOrphanHostAsks(entry);
   if (hostAsks.has(row.id)) syncPending(entry);

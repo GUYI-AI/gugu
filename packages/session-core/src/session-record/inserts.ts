@@ -306,6 +306,18 @@ export class InsertPlaces {
       && entry.insert.sentAt < turn.startedAt! && !echoOf(entry.insert, turn.items) ? [id] : []);
   }
 
+  /** Those the host let go of that still stand on their own: no turn has shown them yet, or the one that did was not seen here. */
+  lingering(): TimelineInsert[] {
+    return [...this.known.values()].flatMap(({ insert, held, place }) => (!held && place === null ? [insert] : []));
+  }
+
+  /** The session's history holds these (`SessionTimeline.hear`): one that lingers is drawn there. True when any did. */
+  heard(ids: readonly string[]): boolean {
+    const over = ids.filter((id) => { const entry = this.known.get(id); return entry !== undefined && !entry.held && entry.place === null; });
+    for (const id of over) this.forget(id);
+    return over.length > 0;
+  }
+
   /** The same list while nothing changed: what is drawn from it is worked out once for it (`drawnWith`). */
   list(): readonly HeldInsert[] {
     return this.listed ??= [...this.known.values()].map(({ insert, place }) => ({ insert, place }));

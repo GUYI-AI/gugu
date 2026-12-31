@@ -56,7 +56,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
       const existing = [...rows.values()].find(row => row.sessionId === input.sessionId && row.message.id === input.messageId);
       if (existing) return { inserted: false, seq: existing.seq, state: existing.state };
       const s = seq(++counter);
-      rows.set(s, { seq: s, sessionId: input.sessionId, sentAt: 0, kind: input.kind, state: 'queued', failure: null, message: { id: input.messageId ?? `local-${seq}`, text: input.text, ...(input.delivery ? { delivery: input.delivery } : {}) }, sources: [], turn: input.turn ?? { kind: 'prompt' } });
+      rows.set(s, { seq: s, sessionId: input.sessionId, sentAt: 0, kind: input.kind, state: 'queued', failure: null, message: { id: input.messageId ?? `local-${seq}`, text: input.text, ...(input.delivery ? { delivery: input.delivery } : {}) }, sources: [], turn: input.turn ?? { kind: 'prompt' }, echoed: null });
       return { inserted: true, seq: s, state: 'queued' };
     },
     commit(id, effects) {
@@ -64,10 +64,11 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
       if (e.e === 'write-hold') records.get(id)!.hold = e.hold;
       if (e.e === 'delete-row') rows.delete(e.seq);
       if (e.e === 'write-receipt') { const row = rows.get(e.seq); assert.ok(row); const r = e.receipt;
-        rows.set(e.seq, { ...row, state: r.state, failure: r.state === 'dispatching' ? row.failure : r.state === 'failed' ? r.cause : r.state === 'queued' ? r.channelLost ?? null : null }); }
+        rows.set(e.seq, { ...row, state: r.state, echoed: null, failure: r.state === 'dispatching' ? row.failure : r.state === 'failed' ? r.cause : r.state === 'queued' ? r.channelLost ?? null : null }); }
     } },
     reviseQueued() { throw new Error('The owner cases do not revise queued rows'); },
     claim(id) { const claimed: Seq[] = []; for (const row of rows.values()) if (row.sessionId === id && row.state === 'dispatching') { rows.set(row.seq, { ...row, state: 'unknown' }); claimed.push(row.seq); } return claimed; },
+    echoed(_id, s, turnId) { rows.set(s, { ...rows.get(s)!, echoed: turnId }); },
     acceptedUnsettled(id) { return [...rows.values()].filter(row => row.sessionId === id && row.state === 'accepted' && !settled.has(row.seq)).map(row => row.seq); },
     settleRead(_id, s) { settled.add(s); },
     remove(id) { records.delete(id); forks.delete(id); for (const row of rows.values()) if (row.sessionId === id) rows.delete(row.seq); },
@@ -113,7 +114,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
   const owner = new SessionLife(ports);
   function session(id = 's', account: string | null = 'A') { records.set(id, { owner: account, hold: null, archived: false }); }
   function fork(id: string, parent = 's') { forks.set(id, parent); records.set(id, { owner: null, hold: null, archived: false }); }
-  function enqueue(id = 's') { const s = seq(++counter); rows.set(s, { seq: s, sessionId: id, sentAt: 0, kind: 'ordinary', state: 'queued', failure: null, message: { id: `m${s}`, text: `input ${s}` }, sources: [], turn: { kind: 'prompt' } }); return s; }
+  function enqueue(id = 's') { const s = seq(++counter); rows.set(s, { seq: s, sessionId: id, sentAt: 0, kind: 'ordinary', state: 'queued', failure: null, message: { id: `m${s}`, text: `input ${s}` }, sources: [], turn: { kind: 'prompt' }, echoed: null }); return s; }
   const send = (id = 's', messageId = `user-${++counter}`) => owner.enqueue({ sessionId: id, messageId, text: messageId, kind: 'ordinary' });
   return { owner, records, rows, active, views, removed, dispatched, failures, marked, trace, facts, blocked, dispatchStarted, receipt, exitCallbacks, agentCallbacks, session, fork, enqueue, send, store };
 }

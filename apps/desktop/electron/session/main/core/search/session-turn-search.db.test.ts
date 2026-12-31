@@ -29,7 +29,10 @@ const { createSessionIndexStore, openSessionIndex, sessionIndexPath } = await im
 const { setSearchBackfillProgress } = await import('@main/db/search-backfill-state');
 let index: Database.Database;
 let store: ReturnType<typeof createSessionIndexStore>;
-const writeSessionIndex = async (id: string, turns: TranscriptTurn[]) => store.finish(id, await store.replace(id, (async function* () { yield turns; })()), null);
+const writeSessionIndex = async (id: string, turns: TranscriptTurn[]) => {
+  await store.follow(id, { generation: 'g', directory: null, read: async function* () {}, tail: turns });
+  store.mark(id, null);
+};
 const updateSessionIndex = (id: string, turns: TranscriptTurn[], removed: string[]) => store.update(id, turns, removed);
 const { resolveConversationMessageReference } = await import('../../../../../../../packages/session-chat-ui/src/state/conversation-messages');
 const { messageQuoteLink } = await import('@gugu/core/shared/ui/messageQuote');

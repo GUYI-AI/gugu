@@ -5,6 +5,8 @@ import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { messageReferenceId } from '@gugu/session-core/acp/client';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { activityPreviewSources } from '@gugu/session-chat-ui/activity-preview';
+import type { StoredTurn } from '@gugu/session-core/session-record';
+import type { TurnDirectory, TurnSpan, WrittenTurn } from '../session-timeline/turn-directory';
 
 export const sessionIndexPath = (database: string) => `${database}.session-search.sqlite`;
 
@@ -19,6 +21,22 @@ export function readIndexState(sqlite: Database.Database, sessionId: string): In
   return sqlite.prepare('SELECT stamp, retry_at FROM session_index_state WHERE session_id = ?').get(sessionId) as IndexState | undefined;
 }
 
+/** Beside the tables an older build knows, which it goes on using as they are: no new version of the file. */
+const FOLLOWED = `
+  CREATE TABLE IF NOT EXISTS session_index_cursor (session_id TEXT PRIMARY KEY, directory TEXT NOT NULL, wrote INTEGER NOT NULL) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS session_index_loose (session_id TEXT NOT NULL, turn_id TEXT NOT NULL, PRIMARY KEY (session_id, turn_id)) WITHOUT ROWID;
+`;
+/** How much of the stored turns is held at once, in bytes of their lines; a longer one is held alone. */
+const BATCH_BYTES = 4 << 20;
+
+/** A session as its fold left it: its stored turns behind their directory (null: none is stored), and the rest. */
+export type FoldedTurns = {
+  generation: string;
+  directory: Pick<TurnDirectory, 'since' | 'byId'> | null;
+  read(spans: readonly TurnSpan[]): AsyncIterable<{ stored: StoredTurn }>;
+  tail: readonly TranscriptTurn[];
+};
+
 /** Keep the old tables intact for downgrade and copy their already indexed rows once, off the main thread. */
 export function openSessionIndex(database: string): Database.Database {
   const path = sessionIndexPath(database);
@@ -29,6 +47,7 @@ export function openSessionIndex(database: string): Database.Database {
   try {
     if (empty) index.pragma('auto_vacuum = INCREMENTAL');
     index.pragma('journal_mode = WAL');
+    index.exec(FOLLOWED);
     if (index.pragma('user_version', { simple: true }) === 1) return index;
     const legacy = new Database(database, { readonly: true });
     try {
@@ -90,10 +109,19 @@ export function createSessionIndexStore(sqlite: Database.Database) {
   const clearStamp = sqlite.prepare('UPDATE session_index_state SET stamp = NULL WHERE session_id = ?');
   const deleteState = sqlite.prepare('DELETE FROM session_index_state WHERE session_id = ?');
 
+  const cursorOf = sqlite.prepare('SELECT directory, wrote FROM session_index_cursor WHERE session_id = ?');
+  const setCursor = sqlite.prepare('INSERT OR REPLACE INTO session_index_cursor VALUES (?, ?, ?)');
+  const dropCursor = sqlite.prepare('DELETE FROM session_index_cursor WHERE session_id = ?');
+  const loosen = sqlite.prepare('INSERT OR IGNORE INTO session_index_loose VALUES (?, ?)');
+  const loosenAll = sqlite.prepare('INSERT OR IGNORE INTO session_index_loose SELECT session_id, turn_id FROM session_index_turns WHERE session_id = ?');
+  const tighten = sqlite.prepare('DELETE FROM session_index_loose WHERE session_id = ? AND turn_id = ?');
+  const looseIds = sqlite.prepare('SELECT turn_id FROM session_index_loose WHERE session_id = ?').pluck();
+
   function dropTurn(sessionId: string, id: string): void {
     removeText.run(sessionId, id);
     removeTurn.run(sessionId, id);
     removeHash.run(sessionId, id);
+    tighten.run(sessionId, id);
   }
 
   function putTurn(sessionId: string, turn: TranscriptTurn): boolean {
@@ -117,45 +145,86 @@ export function createSessionIndexStore(sqlite: Database.Database) {
     return true;
   }
 
-  const putPage = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[]) => {
-    for (const turn of turns) putTurn(sessionId, turn);
+  const putStored = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[], cursor?: { directory: string; wrote: number }) => {
+    for (const turn of turns) { putTurn(sessionId, turn); tighten.run(sessionId, turn.id); }
+    if (cursor) setCursor.run(sessionId, cursor.directory, cursor.wrote);
   });
 
-  const finish = sqlite.transaction((sessionId: string, kept: ReadonlySet<string>, stamp: string | null) => {
-    for (const id of storedIds.all(sessionId) as string[]) if (!kept.has(id)) dropTurn(sessionId, id);
-    markIndexed.run(sessionId, stamp);
+  const putLoose = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[]) => {
+    for (const turn of turns) { putTurn(sessionId, turn); loosen.run(sessionId, turn.id); }
   });
+
+  const begin = sqlite.transaction((sessionId: string, directory: string, gone: readonly string[]) => {
+    clearStamp.run(sessionId);
+    for (const id of gone) loosen.run(sessionId, id);
+    if ((cursorOf.get(sessionId) as { directory: string } | undefined)?.directory === directory) return;
+    loosenAll.run(sessionId);
+    setCursor.run(sessionId, directory, 0);
+  });
+
+  async function putSpans(sessionId: string, folded: FoldedTurns, spans: readonly WrittenTurn[], directory?: string): Promise<void> {
+    for (let at = 0; at < spans.length;) {
+      const batch = [spans[at++]!];
+      for (let bytes = batch[0]!.size; at < spans.length && bytes + spans[at]!.size <= BATCH_BYTES; at += 1) { bytes += spans[at]!.size; batch.push(spans[at]!); }
+      const turns: TranscriptTurn[] = [];
+      for await (const { stored } of folded.read(batch)) turns.push(stored.turn);
+      putStored(sessionId, turns, directory === undefined ? undefined : { directory, wrote: batch.at(-1)!.wrote });
+    }
+  }
 
   /**
-   * A session's turns, page by page as the timeline reads them: one page is held and written at a time. Its stamp is
-   * cleared first and set by `finish`, so a read cut off midway is read again.
+   * @@@index-follows - brings the index up to the session's fold. A stored turn is read once: the cursor is how far into
+   * the writes of the turns' directory the index has come, kept with each batch it writes, so a read cut off goes on from
+   * there. A turn that no store was seen to hold (the fold's tail, a live update; all of them when the directory is
+   * another) is loose: the next call has it from the tail or from the store, or drops it. The stamp is cleared first
+   * and set by `mark`.
    */
-  async function replace(sessionId: string, pages: AsyncIterable<readonly TranscriptTurn[]>): Promise<ReadonlySet<string>> {
-    clearStamp.run(sessionId);
-    const kept = new Set<string>();
-    for await (const page of pages) {
-      putPage(sessionId, page);
-      for (const turn of page) kept.add(turn.id);
-    }
-    return kept;
+  async function follow(sessionId: string, folded: FoldedTurns): Promise<void> {
+    const { directory, generation, tail } = folded;
+    const known = cursorOf.get(sessionId) as { directory: string; wrote: number } | undefined;
+    const [ofGeneration, id] = known?.directory.split('/') ?? [];
+    const news = directory?.since(ofGeneration === generation ? id ?? null : null, known?.wrote ?? 0);
+    const name = `${generation}/${news?.key ?? ''}`;
+    begin(sessionId, name, news?.gone ?? []);
+    if (news) await putSpans(sessionId, folded, news.written, name);
+    const held = new Set(tail.map((turn) => turn.id));
+    const left = (looseIds.all(sessionId) as string[]).filter((one) => !held.has(one));
+    const stored = directory && left.length ? directory.byId(left) : [];
+    await putSpans(sessionId, folded, stored);
+    const kept = new Set(stored.map((one) => one.id));
+    dropAll(sessionId, left.filter((one) => !kept.has(one)));
+    putLoose(sessionId, tail);
   }
+
+  const dropAll = sqlite.transaction((sessionId: string, ids: readonly string[]) => { for (const id of ids) dropTurn(sessionId, id); });
 
   const update = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[], removed: readonly string[]) => {
     let changed = removed.length > 0;
     for (const id of removed) dropTurn(sessionId, id);
-    for (const turn of turns) changed = putTurn(sessionId, turn) || changed;
+    for (const turn of turns) if (putTurn(sessionId, turn)) { changed = true; loosen.run(sessionId, turn.id); }
     if (changed) clearStamp.run(sessionId);
+  });
+
+  /** The session is these turns and no other. */
+  const only = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[]) => {
+    const kept = new Set(turns.map((turn) => turn.id));
+    for (const id of storedIds.all(sessionId) as string[]) if (!kept.has(id)) dropTurn(sessionId, id);
+    putLoose(sessionId, turns);
+    dropCursor.run(sessionId);
+    markIndexed.run(sessionId, null);
   });
 
   const drop = sqlite.transaction((sessionId: string) => {
     for (const id of storedIds.all(sessionId) as string[]) dropTurn(sessionId, id);
     deleteState.run(sessionId);
+    dropCursor.run(sessionId);
   });
 
   const missing = sqlite.prepare(`INSERT INTO session_index_state (session_id, retry_at) VALUES (?, ?)
     ON CONFLICT(session_id) DO UPDATE SET retry_at = excluded.retry_at WHERE retry_at IS NOT NULL`);
 
-  return { replace, finish, update, drop,
+  return { follow, update, only, drop,
+    mark(sessionId: string, stamp: string | null) { markIndexed.run(sessionId, stamp); },
     failed(sessionId: string, retryAt: number) { missing.run(sessionId, retryAt); },
   };
 }

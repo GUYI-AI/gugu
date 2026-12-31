@@ -18,7 +18,7 @@ const inputs = [
 ]
 const messages = [
   { id: 'native-a', text: 'plain words' },
-  { id: `prefix-${long(3)}-suffix`, text: 'other words' },
+  { id: `msg_gugu_${long(3)}`, text: 'other words' },
   { id: 'native-b', text: envelope('s3') },
   { id: 'native-c', text: mergeDeliveryEnvelopes([envelope('s3'), envelope('s2'), envelope('s8')]) },
   { id: 'xshortx', text: 'plain words' },
@@ -28,6 +28,22 @@ const messages = [
   { id: 'native-f', text: '', clientMessageId: 'client-5' },
   { id: long(4), text: '' },
 ]
+
+describe('an input is echoed', () => {
+  it.each([
+    ['by the message of its own id', long(3)],
+    ['where a harness joined its id to a prefix', `msg_gugu_${long(3)}`],
+    ['where its id stands between others', `${long(8)}:message:${long(3)}:0`],
+  ])('%s', (_, id) => {
+    expect(matchesDeliveryIdentity({ id: long(3), text: 'plain words' }, { id, text: '' })).toBe(true)
+  })
+
+  it('not by the same words, a short id inside another, or part of its batch', () => {
+    expect(matchesDeliveryIdentity({ id: long(3), text: 'plain words' }, { id: 'native', text: 'plain words' })).toBe(false)
+    expect(matchesDeliveryIdentity({ id: 'short', text: '' }, { id: 'a:short:b', text: '' })).toBe(false)
+    expect(matchesDeliveryIdentity(inputs[1]!, { id: 'native', text: envelope('s2') })).toBe(false)
+  })
+})
 
 describe('the delivery identity indexes', () => {
   it('find, for every input, the first message matchesDeliveryIdentity matches', () => {
@@ -45,6 +61,6 @@ describe('the delivery identity indexes', () => {
   it('match something in each of the ways', () => {
     const index = deliveryIdentityIndex(messages)
     expect(inputs.map(input => index.first(input)?.id ?? null)).toEqual(
-      ['native-d', 'native-c', `prefix-${long(3)}-suffix`, 'short', long(4), 'native-d', 'native-f'])
+      ['native-d', 'native-c', `msg_gugu_${long(3)}`, 'short', long(4), 'native-d', 'native-f'])
   })
 })

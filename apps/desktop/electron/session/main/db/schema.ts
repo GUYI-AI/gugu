@@ -593,6 +593,8 @@ export const sessionPending = sqliteTable('session_pending', {
   failure: text('failure'),
   enqueuedAt: text('enqueued_at').notNull().default(sql`CURRENT_TIMESTAMP`),
   settledAt: text('settled_at'),
+  /** The turn of the session's history that shows a row left failed or unknown (`SessionLife.heard`): it is not listed beside it. */
+  echoedIn: text('echoed_in'),
 }, table => ({ message: uniqueIndex('idx_session_pending_message').on(table.sessionId, table.messageId),
   queue: index('idx_session_pending_queue').on(table.sessionId, table.state, table.seq) }));
 

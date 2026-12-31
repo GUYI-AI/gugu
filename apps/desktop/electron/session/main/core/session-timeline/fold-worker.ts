@@ -111,11 +111,13 @@ async function foldOnce(id: number, request: FoldRequest): Promise<void> {
     const known = sessions.get(request.checkpoint);
     let withheld: string | null;
     if (known) {
-      withheld = await (await known).opened.write();
+      const { opened } = await known;
+      withheld = await opened.write();
+      await opened.cover();
     } else {
       const opened = await openFold(request, { live: false, receipts: receipts(request.sessionId), warn: warnFor(request),
         started: (fileBytes, at) => send({ id, started: { fileBytes, at } }) });
-      try { withheld = await opened.write(); } finally { opened.fold.dispose(); }
+      try { withheld = await opened.write(); await opened.cover(); } finally { opened.fold.dispose(); }
     }
     // The index reads the checkpoint this fold was asked for: none written is said with its reason, where it happened.
     if (withheld) warnFor(request)(`the fold wrote no checkpoint: ${withheld}`);
@@ -243,7 +245,8 @@ async function dropArchive(id: number, checkpoint: string): Promise<void> {
 function changed(live: Live, change: FoldChange): void {
   const first = live.queued === null;
   live.queued = { ...live.queued, ...change, ...(live.queued?.questions || change.questions ? { questions: [...live.queued?.questions ?? [], ...change.questions ?? []] } : {}),
-    ...(live.queued?.left || change.left ? { left: [...live.queued?.left ?? [], ...change.left ?? []] } : {}) };
+    ...(live.queued?.left || change.left ? { left: [...live.queued?.left ?? [], ...change.left ?? []] } : {}),
+    ...(live.queued?.said || change.said ? { said: [...live.queued?.said ?? [], ...change.said ?? []] } : {}) };
   if (first) setImmediate(() => flush(live));
   live.timer ??= setTimeout(() => {
     live.timer = null;
@@ -335,8 +338,11 @@ async function call(id: number, feed: number, asked: FeedCall): Promise<void> {
   const fold = live.opened.fold;
   try {
     let result: unknown;
-    if ('segment' in asked) result = await fold.segment(asked.segment);
-    else if ('slimSegment' in asked) result = await fold.slimSegment(asked.slimSegment);
+    if ('turns' in asked) result = await fold.turns(asked.turns.from, asked.turns.to);
+    else if ('outline' in asked) result = await fold.outline(asked.outline.from, asked.outline.to);
+    else if ('place' in asked) result = await fold.place(asked.place.name, asked.place.below) ?? null;
+    else if ('began' in asked) result = await fold.began(asked.began);
+    else if ('hear' in asked) result = await fold.hear(asked.hear);
     else if ('toolImage' in asked) result = await fold.readToolImage(asked.toolImage.itemId, asked.toolImage.index);
     else if ('recordedPicture' in asked) {
       const { toolCallId, index } = asked.recordedPicture;

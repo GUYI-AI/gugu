@@ -18,7 +18,8 @@ import type { LifeStatus, LifeView, NativeInputRetryOptions, NativeInputRetryRes
 import { discardable, isCompact, isContinuation, isInserted, type LegAdapter, type LegStartStep, type PendingRow, type QueuedRevision } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
 import { LifeEvents, UncommittedLifeEvent } from './session-life-events';
-import type { NativeInputEvidence, NativeInputLookup } from '@gugu/core/local/agent/deliveryIdentity';
+import { isInputEcho } from '@gugu/core/local/agent/deliveryIdentity';
+import type { HeardInput, HearInput, SaidInput } from '@gugu/session-core/session-record';
 
 export interface LifeStore {
   /** resumes: a start would continue the engine's own session (it has a native session id, or forks one), not open a new one. */
@@ -34,6 +35,8 @@ export interface LifeStore {
   reviseQueued(sessionId: string, revision: QueuedRevision): boolean;
   /** Claim only this session's interrupted dispatches (now unknown, never replayed); returns the rows it claimed. */
   claim(sessionId: string): readonly Seq[];
+  /** The session's history shows this row in `turnId` (`SessionLife.heard`): it is not listed beside it any more. */
+  echoed(sessionId: string, seq: Seq, turnId: string): void;
   acceptedUnsettled(sessionId: string): readonly Seq[];
   settleRead(sessionId: string, seq: Seq): void;
   remove(sessionId: string): void;
@@ -54,8 +57,8 @@ export interface SessionLifePorts {
   reportFailure(rows: readonly PendingRow[], cause: SerializedError): Promise<void>;
   /** A person let a settled row go: its sources are settled first, so no pull hands them over again. */
   letGo(row: PendingRow): Promise<void>;
-  /** A bounded native-source lookup, shared across one reconciliation pass. It never starts an executor. */
-  nativeInputs?(sessionId: string): NativeInputLookup;
+  /** Which of these the session's history holds (@@@one-echo-judgement). It never starts an executor. */
+  hear?(sessionId: string, inputs: readonly HearInput[]): Promise<readonly HeardInput[]>;
   publish(view: LifeView): void;
   removed(sessionId: string): void;
   failed(sessionId: string, error: unknown): void;
@@ -111,35 +114,12 @@ interface ResendConfirmation {
   account: string;
   recoveryEpoch: number;
   seq: Seq;
-  isCurrent?: () => boolean;
 }
 
 interface RecoveryScope {
   account: string | null;
   recoveryEpoch: number;
   observed: Entry | undefined;
-}
-
-interface RecoveryAttempt {
-  account: string;
-  recoveryEpoch: number;
-  resend: boolean;
-  options: NativeInputRetryOptions;
-  confirmation: ResendConfirmation | undefined;
-}
-
-interface RecoveryRow {
-  sessionId: string;
-  messageId: string;
-  entry: Entry;
-  store: LifeStore;
-  row: PendingRow;
-}
-
-interface RecoveryObservation {
-  evidence: NativeInputEvidence;
-  lookupFailed: boolean;
-  lookupError?: unknown;
 }
 
 function same(a: Gen, b: Gen): boolean { return a.attempt === b.attempt; }
@@ -168,49 +148,26 @@ function resendableFailure(row: PendingRow): boolean {
   return row.state === 'failed' && settledByHand(row) && row.kind !== 'inbox-batch';
 }
 
-function claimResendConfirmation(
-  scope: RecoveryScope, messageId: string, resend: boolean, options: NativeInputRetryOptions,
-): ResendConfirmation | undefined {
+function claimResendConfirmation(scope: RecoveryScope, messageId: string, options: NativeInputRetryOptions): ResendConfirmation | undefined {
+  if (options.confirmation === undefined) return undefined;
   const { observed, account, recoveryEpoch } = scope;
-  const confirmation = resend && options.confirmation !== undefined ? observed?.resendConfirmations.get(messageId) : undefined;
-  if (resend && options.confirmation !== undefined) {
-    if (!confirmation || confirmation.token !== options.confirmation || confirmation.account !== account
-      || confirmation.recoveryEpoch !== recoveryEpoch) {
-      throw new Error('The resend confirmation expired; check this message again');
-    }
-    // Claim before any await: a second click cannot reuse the same consent.
-    observed!.resendConfirmations.delete(messageId);
+  const confirmation = observed?.resendConfirmations.get(messageId);
+  if (!confirmation || confirmation.token !== options.confirmation || confirmation.account !== account
+    || confirmation.recoveryEpoch !== recoveryEpoch) {
+    throw new Error('The resend confirmation expired; check this message again');
   }
+  // Claim before any await: a second click cannot reuse the same consent.
+  observed!.resendConfirmations.delete(messageId);
   return confirmation;
 }
 
-function refuseRecovery(resend: boolean, message: string): void {
-  if (resend) throw new Error(message);
+/** What `hear` asks about: a row that came to nothing, as far as the host knows, and that no turn is known to show. */
+function unheard(row: PendingRow): boolean {
+  return (row.state === 'unknown' || row.state === 'failed') && row.echoed === null;
 }
 
-function canRecoverRow(row: PendingRow | undefined, resend: boolean, confirmation: ResendConfirmation | undefined): row is PendingRow {
-  if (!row || !(row.state === 'unknown' || (resend && resendableFailure(row)))) return false;
-  if (confirmation && (confirmation.seq !== row.seq || row.state !== 'unknown')) throw new Error('The message changed after resend confirmation');
-  return true;
-}
-
-function failedRecoveryLookup(error: unknown): RecoveryObservation {
-  return { evidence: { state: 'incomplete', reason: 'native_lookup_failed', detail: String(error) }, lookupFailed: true, lookupError: error };
-}
-
-function checkRecoveryBinding(
-  row: PendingRow, findEcho: NativeInputLookup, confirmation: ResendConfirmation | undefined, observation: RecoveryObservation,
-): RecoveryObservation & { bindingChanged: boolean } {
-  // Ownership may await while the native session is rebound. No await may separate this check from the receipt commit.
-  try {
-    const bindingChanged = row.state === 'unknown' && (findEcho.isCurrent?.() === false || confirmation?.isCurrent?.() === false
-      || observation.evidence.state === 'incomplete' && observation.evidence.reason === 'native_session_changed');
-    return bindingChanged
-      ? { ...observation, bindingChanged, evidence: { state: 'incomplete', reason: 'native_session_changed' } }
-      : { ...observation, bindingChanged };
-  } catch (error) {
-    return { ...failedRecoveryLookup(error), bindingChanged: true };
-  }
+function hearInput(row: PendingRow): HearInput {
+  return { id: row.message.id, text: row.message.text, sentAt: row.sentAt };
 }
 
 /**
@@ -221,8 +178,8 @@ export class SessionLife {
   private readonly entries = new Map<string, Entry>();
   /** IO of a removed entry still running: a new entry of the same id starts behind it. */
   private readonly draining = new Map<string, Promise<void>>();
-  private readonly reconciling = new Map<string, Promise<void>>();
-  private readonly reconcileAgain = new Set<string>();
+  private readonly hearing = new Map<string, Promise<void>>();
+  private readonly hearAgain = new Set<string>();
   /** Callers waiting for a run to come up (startAndAwait); each answers true once it has settled. */
   private readonly startWaiters = new Map<string, Set<(life: Life) => boolean>>();
   /**
@@ -347,7 +304,8 @@ export class SessionLife {
         this.send(sessionId, { k: 'start', origin: 'retry' });
       } else this.publish(sessionId, entry);
       for (const seq of this.ports.store(sessionId).acceptedUnsettled(sessionId)) this.reconcileRead(sessionId, seq);
-      this.reconcileNativeInputs(sessionId);
+      // Those left unknown earlier are heard when the session is opened: ❌ every session's record read at every boot.
+      if (unknown.length) void this.hear(sessionId);
     }
   }
 
@@ -666,7 +624,7 @@ export class SessionLife {
   async discardRow(sessionId: string, messageId: string): Promise<void> {
     const row = this.ports.store(sessionId).unaccepted(sessionId).find(item => item.message.id === messageId);
     if (!row) throw new Error(`Session ${sessionId} holds no pending row for ${messageId}`);
-    // Settled rows are outside the reducer's queue, so the owner removes them directly (as recoverUnknownRow settles them).
+    // Settled rows are outside the reducer's queue, so the owner removes them directly (as `heard` settles them).
     if (settledByHand(row)) {
       // Deleting the row drops the source membership that kept its sources from being handed over again: settle them first.
       if (row.sources.length) await this.ports.letGo(row);
@@ -696,53 +654,56 @@ export class SessionLife {
     return true;
   }
 
-  /** A person's explicit resend preserves the original row and frozen source membership.
-   * History lookup failure leaves custody unchanged; a positive echo settles it without dispatch.
-   * A failed row never reached the provider, so it is resent without a history lookup.
+  /**
+   * A person's explicit resend preserves the original row and frozen source membership. A failed row never reached the
+   * provider and goes at once. An unknown one is looked for in the session's history first: found in the agent's own
+   * record it is settled without a dispatch; otherwise it goes only with the person's confirmation, whatever the history
+   * says, since no reading of it can prove the agent never took the message.
    */
-  async retryUnknownRow(sessionId: string, messageId: string,
-    findEcho: NativeInputLookup, options: NativeInputRetryOptions = {}): Promise<NativeInputRetryResult> {
-    return await this.recoverUnknownRow(sessionId, messageId, findEcho, true, options) ?? { kind: 'done' };
-  }
-
-  /** Opening a session reconciles durable inputs beyond the renderer's bounded history window. Never resends. */
-  async reconcileUnknownRows(sessionId: string, findEcho: NativeInputLookup): Promise<void> {
-    for (const row of this.ports.store(sessionId).unaccepted(sessionId)) {
-      if (row.state === 'unknown') await this.recoverUnknownRow(sessionId, row.message.id, findEcho, false);
-    }
-  }
-
-  private async recoverUnknownRow(sessionId: string, messageId: string,
-    findEcho: NativeInputLookup, resend: boolean, options: NativeInputRetryOptions = {}): Promise<NativeInputRetryResult | void> {
+  async retryUnknownRow(sessionId: string, messageId: string, options: NativeInputRetryOptions = {}): Promise<NativeInputRetryResult> {
     const account = this.account;
     const observed = this.entries.get(sessionId), recoveryEpoch = observed?.recoveryEpoch ?? 0;
     const scope = { account, recoveryEpoch, observed };
-    const confirmation = claimResendConfirmation(scope, messageId, resend, options);
-    if (!account || !await this.ports.ownedBy(sessionId, account) || this.account !== account) {
-      return refuseRecovery(resend, 'This account cannot resend this input');
-    }
+    const confirmation = claimResendConfirmation(scope, messageId, options);
+    if (!account || !await this.ports.ownedBy(sessionId, account) || this.account !== account) throw new Error('This account cannot resend this input');
     const entry = this.entry(sessionId);
     const allowed = () => this.recoveryEntryMatches(sessionId, entry, scope);
-    if (!allowed()) return refuseRecovery(resend, 'This session cannot resend an input now');
+    if (!allowed()) throw new Error('This session cannot resend an input now');
 
     const store = this.ports.store(sessionId);
     const row = store.unaccepted(sessionId).find(item => item.message.id === messageId);
-    if (!canRecoverRow(row, resend, confirmation)) return;
-    let observation: RecoveryObservation;
+    if (!row || !(row.state === 'unknown' || resendableFailure(row))) return { kind: 'done' };
+    if (confirmation && (confirmation.seq !== row.seq || row.state !== 'unknown')) throw new Error('The message changed after resend confirmation');
+    if (row.state === 'unknown') {
+      const unread = await this.lookFor(sessionId, account, row, allowed);
+      // Heard, or another click or a receipt consumed this exact row meanwhile.
+      if (!store.unaccepted(sessionId).some(current => current.seq === row.seq && current.state === row.state)) return { kind: 'done' };
+      if (!confirmation) {
+        if (!options.allowConfirmation) throw unread ? unread.error : new Error('Native delivery cannot be checked: native_input_absent');
+        const token = randomUUID();
+        entry.resendConfirmations.set(messageId, { token, account, recoveryEpoch, seq: row.seq });
+        return { kind: 'confirmation-required', confirmation: token, reason: unread ? 'native_lookup_failed' : 'native_input_absent',
+          ...(unread ? { detail: String(unread.error) } : {}) };
+      }
+    }
+    entry.resendConfirmations.delete(messageId);
+    this.writeReceipt(sessionId, row.seq, { state: 'queued' });
+    this.start(sessionId, 'retry');
+    this.deliver(sessionId, row.seq);
+    return { kind: 'done' };
+  }
+
+  /** Looks for one unknown row in the session's history and writes what it finds; the error when it cannot be read. */
+  private async lookFor(sessionId: string, account: string, row: PendingRow, allowed: () => boolean): Promise<{ error: unknown } | null> {
     try {
-      const evidence: NativeInputEvidence = row.state === 'unknown' ? await findEcho(row.message) : { state: 'absent', reason: 'native_input_absent' };
-      observation = { evidence, lookupFailed: false };
+      const heard = await this.ports.hear?.(sessionId, [hearInput(row)]) ?? [];
+      if (!await this.ports.ownedBy(sessionId, account) || !allowed()) throw new Error('The session changed while checking delivery');
+      this.heard(sessionId, heard);
+      return null;
     } catch (error) {
-      observation = failedRecoveryLookup(error);
+      if (!allowed()) throw error;
+      return { error };
     }
-    if (!await this.ports.ownedBy(sessionId, account) || !allowed()) {
-      return refuseRecovery(resend, 'The session changed while checking delivery');
-    }
-    // Another click or a receipt may have consumed this exact row while history was read.
-    if (!store.unaccepted(sessionId).some(current => current.seq === row.seq && current.state === row.state)) return;
-    return this.completeRecovery({ sessionId, messageId, entry, store, row }, {
-      account, recoveryEpoch, resend, options, confirmation,
-    }, findEcho, observation);
   }
 
   private recoveryEntryMatches(sessionId: string, entry: Entry, scope: RecoveryScope): boolean {
@@ -752,57 +713,67 @@ export class SessionLife {
       && !((entry.life.kind === 'dormant' || entry.life.kind === 'failed') && entry.life.hold?.reason === 'sign-out');
   }
 
-  private completeRecovery(
-    recovery: RecoveryRow, attempt: RecoveryAttempt, findEcho: NativeInputLookup, observation: RecoveryObservation,
-  ): NativeInputRetryResult | void {
-    const { sessionId, messageId, entry, store, row } = recovery;
-    const { account, recoveryEpoch, resend, options, confirmation } = attempt;
-    const { evidence, bindingChanged, lookupFailed, lookupError } = checkRecoveryBinding(row, findEcho, confirmation, observation);
-    if (evidence.state !== 'received' && (!resend || evidence.state === 'incomplete' && (!confirmation || bindingChanged))) {
-      this.recordUnresolvedInput(recovery, evidence);
-      if (resend) {
-        // Automatic reconciliation never reaches this branch or obtains a confirmation.
-        if (options.allowConfirmation && evidence.state === 'incomplete' && !bindingChanged) {
-          const token = randomUUID();
-          entry.resendConfirmations.set(messageId, { token, account, recoveryEpoch, seq: row.seq, isCurrent: findEcho.isCurrent });
-          return { kind: 'confirmation-required', confirmation: token, reason: evidence.reason, ...(evidence.detail ? { detail: evidence.detail } : {}) };
-        }
-        throw lookupFailed ? lookupError : new Error(`Native delivery cannot be checked: ${evidence.reason}`);
-      }
-      return;
-    }
-    entry.resendConfirmations.delete(messageId);
-    const receipt: Receipt = evidence.state === 'received' ? { state: 'accepted', nativeReceiptId: evidence.nativeReceiptId } : { state: 'queued' };
-    store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt, ...(receipt.state === 'queued' ? { resentAt: new Date().toISOString() } : {}) }]);
-    this.logReceipt(sessionId, row.seq, receipt);
-    this.publish(sessionId, entry);
-    if (evidence.state === 'received') { this.reconcileRead(sessionId, row.seq); return; }
-    this.start(sessionId, 'retry');
-    this.deliver(sessionId, row.seq);
+  /** A settled row's receipt changed outside the reducer's queue: written, then shown. */
+  private writeReceipt(sessionId: string, seq: Seq, receipt: Receipt): void {
+    this.ports.store(sessionId).commit(sessionId, [{ e: 'write-receipt', seq, receipt, ...(receipt.state === 'queued' ? { resentAt: new Date().toISOString() } : {}) }]);
+    this.logReceipt(sessionId, seq, receipt);
+    this.publish(sessionId, this.entry(sessionId));
   }
 
-  private recordUnresolvedInput(recovery: RecoveryRow, evidence: Exclude<NativeInputEvidence, { state: 'received' }>): void {
-    const { sessionId, entry, store, row } = recovery;
-    const cause = { name: 'NativeInputUnresolved', code: evidence.reason,
-      message: evidence.state === 'incomplete' ? evidence.detail ?? evidence.reason : evidence.reason };
-    if (row.failure?.code !== cause.code) {
-      const receipt: Receipt = { state: 'unknown', cause };
-      store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt }]);
-      this.logReceipt(sessionId, row.seq, receipt);
-      this.publish(sessionId, entry);
-    }
-  }
-
-  private reconcileNativeInputs(sessionId: string): void {
-    if (!this.ports.nativeInputs || !this.ports.store(sessionId).unaccepted(sessionId).some(row => row.state === 'unknown')) return;
-    if (this.reconciling.has(sessionId)) { this.reconcileAgain.add(sessionId); return; }
-    const operation = this.reconcileUnknownRows(sessionId, this.ports.nativeInputs(sessionId))
+  /**
+   * Looks for the rows whose outcome is not known in the session's history: when one becomes so, when the session is
+   * opened, and when its history is read anew. What is written meanwhile arrives by itself (`said`). Never resends.
+   */
+  hear(sessionId: string): Promise<void> {
+    const under = this.hearing.get(sessionId);
+    if (under) { this.hearAgain.add(sessionId); return under; }
+    const operation = this.hearRows(sessionId)
       .catch((error: unknown) => this.ports.failed(sessionId, error))
-      .finally(() => {
-        if (this.reconciling.get(sessionId) === operation) this.reconciling.delete(sessionId);
-        if (this.reconcileAgain.delete(sessionId)) this.reconcileNativeInputs(sessionId);
+      .then(() => {
+        this.hearing.delete(sessionId);
+        return this.hearAgain.delete(sessionId) ? this.hear(sessionId) : undefined;
       });
-    this.reconciling.set(sessionId, operation);
+    this.hearing.set(sessionId, operation);
+    return operation;
+  }
+
+  private async hearRows(sessionId: string): Promise<void> {
+    const { account } = this;
+    if (!this.ports.hear || account === null) return;
+    const rows = this.ports.store(sessionId).unaccepted(sessionId).filter(unheard);
+    if (!rows.length || !await this.ports.ownedBy(sessionId, account)) return;
+    this.heard(sessionId, await this.ports.hear(sessionId, rows.map(hearInput)));
+  }
+
+  /** Messages the session's history was just read to hold (`SessionTimeline.onSaid`). */
+  said(sessionId: string, said: readonly SaidInput[]): void {
+    const rows = this.ports.store(sessionId).unaccepted(sessionId).filter(row => unheard(row) || row.state === 'unknown');
+    this.heard(sessionId, rows.flatMap((row): HeardInput[] => {
+      const echoes = said.filter(echo => isInputEcho(row.message, echo));
+      const echo = echoes.find(one => one.native) ?? echoes[0];
+      return echo ? [{ id: row.message.id, turn: echo.turn, nativeReceiptId: echo.native ? echo.id : null }] : [];
+    }));
+  }
+
+  /**
+   * @@@one-echo-judgement - the answer is written here, once: the agent's own record holds an unknown input, so it was
+   * accepted; or a turn shows a row, so it is not listed beside that turn, and whether the agent has it stays unknown.
+   */
+  private heard(sessionId: string, heard: readonly HeardInput[]): void {
+    if (this.account === null || !heard.length) return;
+    const store = this.ports.store(sessionId);
+    for (const row of store.unaccepted(sessionId)) {
+      const found = heard.find(one => one.id === row.message.id);
+      if (!found) continue;
+      if (row.state === 'unknown' && found.nativeReceiptId !== null) {
+        this.entries.get(sessionId)?.resendConfirmations.delete(row.message.id);
+        this.writeReceipt(sessionId, row.seq, { state: 'accepted', nativeReceiptId: found.nativeReceiptId });
+        this.reconcileRead(sessionId, row.seq);
+      } else if (unheard(row) && found.turn !== null) {
+        store.echoed(sessionId, row.seq, found.turn);
+        this.publish(sessionId, this.entry(sessionId));
+      }
+    }
   }
 
   /** Validate before the host unarchives; publish only after its transaction commits. */
@@ -1001,7 +972,7 @@ export class SessionLife {
     }
     void current.then(() => {
       if (this.entries.get(sessionId) === entry && committed.some(effect => effect.e === 'write-receipt' && effect.receipt.state === 'unknown')) {
-        this.reconcileNativeInputs(sessionId);
+        void this.hear(sessionId);
       }
     }).catch((error: unknown) => this.ports.failed(sessionId, error));
   }
@@ -1177,7 +1148,7 @@ export class SessionLife {
     return { sessionId, version: entry.version, kind: life.kind,
       stage: stageOf(entry), resumes: entry.resumes,
       pending: { count: rows.filter(row => row.state === 'queued' || row.state === 'dispatching').length,
-        items: rows.map(row => pendingItem(row, life, held.has(row.seq), entry.insertCancellations?.get(row.message.id)?.retry === true)) },
+        items: rows.filter(row => row.echoed === null).map(row => pendingItem(row, life, held.has(row.seq), entry.insertCancellations?.get(row.message.id)?.retry === true)) },
       hold: hold?.reason ?? null,
       ...(hold?.reason === 'start-failed' && hold.awaitsPerson ? { awaitsPerson: true as const } : {}),
       failure: life.kind === 'failed' ? { at: life.hold.reason === 'start-failed' ? life.hold.stage : null,

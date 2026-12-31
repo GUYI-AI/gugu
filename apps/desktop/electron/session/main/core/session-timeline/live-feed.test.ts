@@ -13,14 +13,20 @@ const feeds = vi.hoisted(() => ({
   persisted: false,
   rows: [] as unknown[],
   reads: 0,
+  lingering: [] as unknown[],
+  insertsHeard: vi.fn(),
+  hear: vi.fn(async () => {}),
+  said: vi.fn(),
+  told: null as null | ((said: unknown[] | null) => void),
 }));
 const hold = <T>(list: T[]) => (listener: T) => { list.push(listener); return () => { list.splice(list.indexOf(listener), 1); }; };
 
 vi.mock('../sessions/session-inserts', () => ({
   onSessionInserts: hold(feeds.inserts), onTurnSettled: hold(feeds.settled), sessionInserts: () => [],
+  lingeringInserts: () => feeds.lingering, insertsHeard: feeds.insertsHeard,
 }));
 vi.mock('../sessions/host-session-feeds', () => ({ onSessionLifeView: hold(feeds.life) }));
-vi.mock('../sessions/session-life', () => ({ sessionLife: () => ({ read: () => { feeds.reads += 1; return { pending: { items: feeds.rows }, hold: null }; } }) }));
+vi.mock('../sessions/session-life', () => ({ sessionLife: () => ({ hear: feeds.hear, said: feeds.said, read: () => { feeds.reads += 1; return { pending: { items: feeds.rows }, hold: null }; } }) }));
 vi.mock('../sessions/session-pending', () => ({ isLifeSession: () => feeds.persisted }));
 vi.mock('../sessions/session-row-readers', () => ({ summaryRuntime: () => 'acp' }));
 vi.mock('./live-permissions', () => ({ watchSessionState: (_id: string, onState: (...state: unknown[]) => void) => {
@@ -39,12 +45,14 @@ const { attachInteractive } = await import('./live-feed');
 
 function entry(): TimelineEntry {
   const timeline = { syncQueuedPrompts: vi.fn(), syncInserts: vi.fn(), syncSettledTurn: vi.fn(), getSettlements: () => [],
-    syncLiveReply: vi.fn(), syncTerminals: vi.fn(), syncActiveTurn: vi.fn(), syncRuntime: vi.fn() };
+    syncLiveReply: vi.fn(), syncTerminals: vi.fn(), syncActiveTurn: vi.fn(), syncRuntime: vi.fn(),
+    hear: vi.fn(async (inputs: { id: string }[]) => inputs.map(({ id }) => ({ id, turn: 't', nativeReceiptId: null }))),
+    onSaid: (listener: typeof feeds.told) => { feeds.told = listener; return () => { feeds.told = null; }; } };
   return { conversationId: 'S', timeline, refs: 1, idleTimer: null, pendingWatch: null, runtimeRequests: [], disposed: false } as unknown as TimelineEntry;
 }
 
 describe('the host feeds of an open timeline', () => {
-  beforeEach(() => { feeds.inserts.length = 0; feeds.life.length = 0; feeds.settled.length = 0; feeds.state = null; feeds.persisted = false; feeds.rows = []; feeds.reads = 0; });
+  beforeEach(() => { feeds.inserts.length = 0; feeds.life.length = 0; feeds.settled.length = 0; feeds.state = null; feeds.persisted = false; feeds.rows = []; feeds.reads = 0; feeds.lingering = []; feeds.told = null; vi.clearAllMocks(); });
 
   it('are followed while it is open and let go of when it stops, with no event in between', () => {
     const one = entry();
@@ -70,5 +78,24 @@ describe('the host feeds of an open timeline', () => {
     feeds.state!([], [], null, [], null, null);
     expect(feeds.reads).toBe(2);
     expect(one.timeline.syncQueuedPrompts).toHaveBeenLastCalledWith([{ id: 'm', text: 'next', origin: 'manual' }]);
+  });
+
+  // @@@one-echo-judgement
+  it('asks once what the history holds when it opens and when it is read anew, and hands on what it is told', async () => {
+    feeds.persisted = true;
+    feeds.lingering = [{ id: 'taken-already', text: 'words' }];
+    const one = entry();
+    attachInteractive(one, { id: 'S', projectId: 'p', runtime: {} } as unknown as SessionRow);
+    expect(feeds.hear.mock.calls).toEqual([['S']]);
+    await vi.waitFor(() => expect(feeds.insertsHeard).toHaveBeenCalledWith('S', ['taken-already']));
+    const said = [{ id: 'taken-already', turn: 't', native: true }, { id: 'other', turn: 't', native: true }];
+    feeds.told!(said);
+    expect(feeds.said).toHaveBeenCalledWith('S', said);
+    expect(feeds.insertsHeard).toHaveBeenCalledTimes(2);
+    expect(feeds.hear).toHaveBeenCalledTimes(1);
+    feeds.told!(null);
+    expect(feeds.hear).toHaveBeenCalledTimes(2);
+    one.stopLive!();
+    expect(feeds.told).toBeNull();
   });
 });

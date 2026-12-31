@@ -2,7 +2,8 @@
  * 只给这个目录下的单测用的小件。不导出到 barrel，产品路径上没有调用者。
  */
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns';
-import { SegmentParts, type RecordEntry, type TimelineTurnStore } from './contract';
+import { TIMELINE_SEGMENT_TURNS, type RecordEntry, type StoredTurn, type TimelineSegment, type TimelineTurnStore } from './contract';
+import { turnFacts, type TurnFacts } from './turn-facts';
 import { AcpTranscriptParser } from '../acp/reducer';
 
 export type ToolItemView = TranscriptItem & { status: 'running' | 'done' | 'error' };
@@ -64,21 +65,69 @@ export function recordProjection(entries: readonly RecordEntry[]) {
   };
 }
 
-/** 内存里的 turn store：每个 segment 存它依次追加的各段，读时按追加顺序合起来（同 `SegmentParts`）。 */
-export function memoryTurnStore(): TimelineTurnStore & { segments: Map<string, string[]> } {
+/** 一次读了 turn store 的什么:读的是哪几轮(整轮读出来的),按次序。 */
+export type StoreRead = { what: 'read' | 'outline' | 'began' | 'find' | 'pictures' | 'echoes'; seqs: number[] };
+
+/** 内存里的 turn store:每个 segment 存它依次追加的各段,同一个位置后写的算数。`reads` 记下每次读了哪些轮。 */
+export function memoryTurnStore(): TimelineTurnStore & { segments: Map<string, string[]>; reads: StoreRead[] } {
   const segments = new Map<string, string[]>();
+  const reads: StoreRead[] = [];
+  const parts = (generation: string, segment: number) => (segments.get(`${generation}/${segment}`) ?? []).map((one) => JSON.parse(one) as TimelineSegment);
+  const all = (generation: string, segment: number) => {
+    const bySeq = new Map<number, StoredTurn>();
+    for (const { turns } of parts(generation, segment)) for (const one of turns) bySeq.set(one.turn.seq, one);
+    return [...bySeq.values()].sort((a, b) => a.turn.seq - b.turn.seq);
+  };
+  const within = (generation: string, from: number, to: number) => {
+    const out: StoredTurn[] = [];
+    for (let segment = Math.floor(from / TIMELINE_SEGMENT_TURNS); segment * TIMELINE_SEGMENT_TURNS < to; segment += 1) {
+      if (!segments.has(`${generation}/${segment}`)) throw Object.assign(new Error(`no segment ${generation}/${segment}`), { code: 'ENOENT' });
+      out.push(...all(generation, segment).filter(({ turn }) => turn.seq >= from && turn.seq < to));
+    }
+    return out;
+  };
+  const facts = (generation: string, to: number): { seq: number; facts: TurnFacts }[] => [...segments.keys()]
+    .flatMap((key) => key.startsWith(`${generation}/`) ? all(generation, Number(key.slice(generation.length + 1))) : [])
+    .filter(({ turn }) => turn.seq < to).map((one) => ({ seq: one.turn.seq, facts: turnFacts(one) }));
+  const note = (what: StoreRead['what'], seqs: number[]) => { reads.push({ what, seqs }); };
   return {
     segments,
+    reads,
     async append(generation, segment, data) {
       const key = `${generation}/${segment}`;
       segments.set(key, [...(segments.get(key) ?? []), JSON.stringify(data)]);
     },
-    async read(generation, segment) {
-      const data = segments.get(`${generation}/${segment}`);
-      if (data === undefined) throw new Error(`no segment ${generation}/${segment}`);
-      const parts = new SegmentParts();
-      for (const one of data) parts.add(JSON.parse(one));
-      return parts.segment;
+    async has(generation, segment) { return segments.has(`${generation}/${segment}`); },
+    async read(generation, from, to) {
+      const turns = within(generation, from, to);
+      note('read', turns.map(({ turn }) => turn.seq));
+      return turns;
+    },
+    async outline(generation, from, to) {
+      const turns = within(generation, from, to);
+      note('outline', turns.map(({ turn }) => turn.seq));
+      return turns.map((one) => turnFacts(one).outline);
+    },
+    async began(generation, segment) {
+      note('began', []);
+      return all(generation, segment).map((one) => ({ seq: one.turn.seq, from: turnFacts(one).from }));
+    },
+    async find(generation, name, below) {
+      note('find', []);
+      const seqs = facts(generation, below).filter((one) => one.facts.names.includes(name)).map(({ seq }) => seq);
+      return seqs.length ? Math.max(...seqs) : null;
+    },
+    async pictures(generation, itemId) {
+      note('pictures', []);
+      return [...segments.keys()].filter((key) => key.startsWith(`${generation}/`))
+        .flatMap((key) => parts(generation, Number(key.slice(generation.length + 1)))).flatMap(({ images }) => images)
+        .findLast(([id]) => id === itemId)?.[1];
+    },
+    async echoes(generation, input, from, to) {
+      note('echoes', []);
+      return facts(generation, to).filter(({ seq }) => seq >= from).flatMap(({ seq, facts: { id: turn, echoes } }) => echoes
+        .filter(({ ids, sources }) => ids.includes(input.id) || (input.sources.length > 0 && input.sources.every((id) => sources.includes(id))))
+        .map(({ id, native }) => ({ seq, turn, id, native })));
     },
   };
 }

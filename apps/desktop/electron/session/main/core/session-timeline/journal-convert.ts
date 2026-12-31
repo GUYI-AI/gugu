@@ -3,7 +3,7 @@ import { closeSync, fsyncSync, openSync, writeSync } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import { basename, join } from 'node:path';
-import { encodeJournalTurn, readJournalPrefix, readRecordImage, TIMELINE_SEGMENT_TURNS, turnLine, type ReadBounds, type TurnFold } from '@gugu/session-core/session-record';
+import { encodeJournalTurn, readJournalPrefix, readRecordImage, turnLine, type ReadBounds, type TurnFold } from '@gugu/session-core/session-record';
 import type { ToolImage, ToolImageRef, TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
 import { openFold, type FoldRequest, type Receipts } from './fold';
 
@@ -135,16 +135,14 @@ function folded(request: FoldRequest, conversion: Conversion, which: 'as-is' | '
   };
 }
 
-/** A fold's turns as compared (`said`), stored then its tail, one segment held at a time. */
+/** A fold's turns as compared (`said`), stored then its tail, a page held at a time. */
 async function* timelineOf(fold: TurnFold): AsyncGenerator<Said> {
-  for (let index = 0; index * TIMELINE_SEGMENT_TURNS < fold.storedCount; index += 1) {
-    const segment = await fold.segment(index);
-    const places = new Map(segment.images);
-    const picture = async (id: string, index: number) => { const place = places.get(id)?.[index]; return place ? readRecordImage(place) : null; };
-    for (const turn of segment.turns) yield await said(turn, picture);
-  }
-  const picture = async (id: string, index: number) => (await fold.readToolImage(id, index))?.data ?? null;
-  for (const turn of fold.tail()) yield await said(turn, picture);
+  const stored = fold.storedCount;
+  for await (const turns of fold.pages()) for (const turn of turns) yield await said(turn, async (id, index) => {
+    if (turn.seq >= stored) return (await fold.readToolImage(id, index))?.data ?? null;
+    const place = (await fold.storedPictures(id))?.[index];
+    return place ? readRecordImage(place) : null;
+  });
 }
 
 /** A picture kept apart from its item (`imageRefs`), read whole; null when it cannot be. */

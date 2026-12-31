@@ -214,19 +214,30 @@ it('drains as it reads: a record read cold with a store holds the same turns', a
   expect(await allPages(stored)).toEqual((await whole.getSnapshot({ limit: Number.MAX_SAFE_INTEGER })).turns);
 });
 
-it('remembers an echo in the next native segment in either read order and after a reopen', async () => {
+/** The host's side of `hear`: the inputs whose rows it still lists. */
+const unheard = async (timeline: SessionTimeline, input: { id: string; text: string; sentAt: number }) => {
+  const heard = await timeline.hear([input]);
+  timeline.syncInserts(heard.length ? [] : [{ place: null, insert: { ...input, delivery: { state: 'failed', resendable: true, failure: 'not sent' } } }]);
+  return heard;
+};
+
+// @@@one-echo-judgement: said once, by the fold, from what the store keeps beside the turns; no turn is read for it.
+it('finds a stored input wherever it was read on to, and after a reopen, without reading a turn', async () => {
   const { root } = await stage(300);
   const store = memoryStore();
   const checkpoint = await fold(root, store, null);
   const whole = await open(root, {});
   const expected = (await whole.getSnapshot({ limit: 500 })).turns;
   const echoed = expected[64]!.items.find(item => item.kind === 'message' && item.role === 'user')!;
-  const failed = [{ place: null, insert: { id: echoed.id, text: 'not the same words', sentAt: START + 63 * 60_000 + 30_000, delivery: { state: 'failed' as const, resendable: true, failure: 'not sent' } } }];
+  // Sent while the segment before the one that holds it ran.
+  const input = { id: echoed.id, text: 'not the same words', sentAt: START + 63 * 60_000 + 30_000 };
   for (const reverse of [false, true]) {
     const stored = await open(root, { store, checkpoint });
-    stored.syncInserts(failed);
+    store.reads.length = 0;
+    expect(await unheard(stored, input)).toEqual([{ id: echoed.id, turn: expected[64]!.id, nativeReceiptId: expect.any(String) }]);
+    expect(store.reads.map(read => read.what)).toEqual(['echoes']);
+    expect(await stored.hear([{ ...input, id: 'never-sent-anywhere-at-all' }])).toEqual([]);
     const read = reverse ? (tl: SessionTimeline) => scrolledBack(tl, 20) : allPages;
-    expect((await read(stored)).map(row => row.id)).toEqual(expected.map(row => row.id));
     expect((await read(stored)).map(row => row.id)).toEqual(expected.map(row => row.id));
     stored.dispose();
   }
@@ -257,32 +268,37 @@ it('a journal echo stands for a pending input it went to the store before, and a
   expect(copies(await allPages(timeline))).toEqual(['held']);
 });
 
-it('retires a visible placeholder as an older segment first supplies its message', async () => {
-  const { root } = await stage(300);
+it('tells of an input as it is read, of one asked about only once it is asked, and withdraws its placeholder when the host lets go of it', async () => {
+  const { root, file } = await stage(300);
   const store = memoryStore();
   const checkpoint = await fold(root, store, null);
-  const whole = await open(root, {});
-  const history = (await whole.getSnapshot({ limit: 500 })).turns;
+  const history = (await (await open(root, {})).getSnapshot({ limit: 500 })).turns;
   const id = history[5]!.items.find(item => item.kind === 'message' && item.role === 'user')!.id;
   const timeline = await open(root, { store, checkpoint });
-  const inputs = [{ place: null, insert: { id, text: 'delayed', sentAt: START + 291 * 60_000, delivery: { state: 'failed' as const, resendable: true, failure: 'not sent' } } }];
-  timeline.syncInserts(inputs);
+  const input = { id, text: 'delayed', sentAt: START + 5 * 60_000 };
+  timeline.syncInserts([{ place: null, insert: { ...input, sentAt: START + 291 * 60_000, delivery: { state: 'failed', resendable: true, failure: 'not sent' } } }]);
   const placeholder = 'pending:' + id + ':turn';
   const visible = async () => (await timeline.getSnapshot()).turns.some(row => row.id === placeholder);
-  expect((await visible())).toBe(true); // No cold scan at open.
+  expect(await visible()).toBe(true);
   const removed: string[] = [];
-  const stop = timeline.subscribe(timeline.getCursor(), change => {
-    if (change.ok) removed.push(...change.batch.removedTurnIds);
-  });
-  // The placeholder is already in the collected tail when the same read reaches its echo.
-  const page = await timeline.getOlder({ beforeTurnId: history[299]!.id, until: history[0]!.id });
-  expect(page.turns.map(row => row.id)).toEqual(history.slice(0, 299).map(row => row.id));
+  const stop = timeline.subscribe(timeline.getCursor(), change => { if (change.ok) removed.push(...change.batch.removedTurnIds); });
+  expect(await unheard(timeline, input)).toMatchObject([{ turn: history[5]!.id }]);
   expect(removed).toEqual([placeholder]);
-  expect((await visible())).toBe(false);
-  // Neither reading the newest turns again nor evicting an old segment withdraws its evidence.
-  await allPages(timeline);
-  expect((await visible())).toBe(false);
+  expect(await visible()).toBe(false);
   stop();
+
+  const said: string[] = [];
+  timeline.onSaid(all => { said.push(...(all ?? []).filter(one => one.native).map(one => one.turn)); });
+  await appendFile(file, turnLines(300, 302));
+  await timeline.catchUp();
+  const latest = (await timeline.getSnapshot({ limit: 2 })).turns.map(turn => turn.id);
+  expect(said).toEqual(expect.arrayContaining(latest));
+  // Told once, not with every later change.
+  said.length = 0;
+  await appendFile(file, turnLines(302, 303));
+  await timeline.catchUp();
+  expect(said).not.toEqual(expect.arrayContaining([latest[0]]));
+  expect(said).toHaveLength(1);
 });
 
 it('drops native evidence on a new branch, even if the pending id survives', async () => {
@@ -944,3 +960,28 @@ it('a journal picture is read from the journal where it is now, moved since the 
   const moved = await session.opened(movedRoot, checkpoint);
   expect(await moved.readToolImage!(session.itemId, 0)).toEqual({ mimeType: 'image/png', data: session.data });
 });
+
+// Open, a page and a new message read what they return, whatever the session's length (deliverable of @@@turn-directory).
+it('opens, pages and takes a new message with the same store reads at 200 turns as at 3,000', async () => {
+  const shapes: unknown[] = [];
+  for (const turns of [200, 3000]) {
+    const { root, file } = await stage(turns);
+    const store = memoryStore();
+    const checkpoint = await fold(root, store, null);
+    store.reads.length = 0;
+    const timeline = await open(root, { store, checkpoint });
+    const shape = () => { const out = store.reads.map(({ what, seqs }) => [what, seqs.length]); store.reads.length = 0; return out; };
+    const newest = await timeline.getSnapshot({ limit: 20 });
+    expect(newest.turns).toHaveLength(20);
+    const opened = shape();
+    const page = await timeline.getOlder({ beforeTurnId: newest.turns[0]!.id, limit: 20 });
+    expect(page.turns).toHaveLength(20);
+    const paged = shape();
+    await appendFile(file, turnLines(turns, turns + 1));
+    await timeline.catchUp();
+    expect((await timeline.getSnapshot({ limit: 1 })).turns[0]!.items.some(item => item.kind === 'message' && item.text === `question ${turns}`)).toBe(true);
+    shapes.push({ opened, paged, message: shape(), read: [...opened, ...paged].reduce((sum, [, count]) => sum + (count as number), 0) <= 64 });
+  }
+  expect(shapes[1]).toEqual(shapes[0]);
+  expect(shapes[0]).toMatchObject({ read: true });
+}, 60_000);

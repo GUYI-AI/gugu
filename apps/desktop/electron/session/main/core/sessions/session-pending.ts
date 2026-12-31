@@ -44,7 +44,7 @@ function pendingRow(row: { pending: typeof sessionPending.$inferSelect; message:
     failure: row.pending.failure ? JSON.parse(row.pending.failure) as SerializedError : null,
     message: { id: row.message.id, text,
       ...(row.pending.kind === 'session-direct' ? { kind: 'session-direct' as const } : {}),
-      ...(meta.delivery ? { delivery: delivery as NonNullable<PendingMetadata['delivery']> } : {}) }, sources: meta.sources ?? [], turn: meta.turn ?? { kind: 'prompt' } };
+      ...(meta.delivery ? { delivery: delivery as NonNullable<PendingMetadata['delivery']> } : {}) }, sources: meta.sources ?? [], turn: meta.turn ?? { kind: 'prompt' }, echoed: row.pending.echoedIn };
 }
 
 function readPending(sessionId: string, seq: Seq): PendingRow {
@@ -228,6 +228,7 @@ export const lifeStore: LifeStore = {
               : receipt.state === 'unknown' && receipt.cause ? JSON.stringify(receipt.cause)
               : receipt.state === 'queued' && receipt.channelLost ? JSON.stringify(receipt.channelLost) : null }),
             enqueuedAt: effect.resentAt,
+            echoedIn: null,
             settledAt: receipt.state === 'failed' || receipt.state === 'unknown' ? new Date().toISOString() : null,
           }).where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.seq, effect.seq))).run();
           if (changed.changes !== 1) throw new Error(`Receipt ${effect.seq} has no pending row`);
@@ -239,6 +240,9 @@ export const lifeStore: LifeStore = {
     return db.update(sessionPending).set({ state: 'unknown', attempt: null, settledAt: new Date().toISOString() })
       .where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.state, 'dispatching')))
       .returning({ seq: sessionPending.seq }).all().map(row => row.seq as Seq);
+  },
+  echoed(sessionId, seq, turnId) {
+    db.update(sessionPending).set({ echoedIn: turnId }).where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.seq, seq))).run();
   },
   acceptedUnsettled(sessionId) {
     return db.select({ seq: sessionPending.seq }).from(sessionPending)
