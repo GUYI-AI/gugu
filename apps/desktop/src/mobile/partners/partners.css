@@ -304,3 +304,9 @@
    own, so avatars start on the list's 16 px line with its groups; 12 px avatar to name and 48 px lines, as the group
    rows below them. */
 .gg-partners .gg-partners-families { --node-pad: 0px; --node-gap: 12px; --line-h: 48px; }
+
+/* 「我的分组」下的字母目录与电脑端同一套版面(contacts-letter-picker.css),这里只换手机行的尺寸:行高 48、左右不带内边距。 */
+.gg-partners .gg-partners-list [data-directory-section]:not([data-pinned]) > .gg-section-label { height: 48px; padding: 0; }
+.gg-partners [data-directory-section] + [data-directory-section]::before { inset-inline: 36px 0; }
+.gg-partners [data-directory-section] .gg-list-row::after { content: none; }
+.gg-partners .gg-directory-index { inset-block-start: var(--spacing-xs); height: auto; max-height: 70vh; }
