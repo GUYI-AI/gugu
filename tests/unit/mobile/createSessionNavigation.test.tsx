@@ -28,6 +28,10 @@ vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', ()
   useMachineLabel: () => ({ label: (device: Device) => device.label, isHome: () => false }),
 }))
 // 新建页从设备目录里挑机器(DESIGN 4a):每一格把要测的那台放进目录。
+const retiring = vi.hoisted(() => ({ on: false }))
+vi.mock('../../../apps/desktop/src/lib/devices/phoneAgentsOffered', async original => ({
+  ...await original<object>(), usePhoneAgentsCreatable: () => !retiring.on,
+}))
 const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[] }))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [] }) }))
 // Each computer has a folder available to a standalone task on it.
@@ -170,4 +174,16 @@ describe('creation keeps its navigation and draft ownership', () => {
     expect(rpc.models).toHaveBeenLastCalledWith('second-device', 'codex', null, null, false)
     expect(composer.getState().text).toBe('正在输入的草稿')
   })
+})
+
+// A phone that runs agents is listed with the machines, not apart: leaving `phones` out is not enough.
+it('offers no phone as a place for a new agent once phone agents are retiring', async () => {
+  retiring.on = true
+  const phone: Device = { ...device, device_id: 'host-phone', label: 'Pocket', platform: 'ios',
+    capabilities: { terminals: [], runtimes: ['pi'], host_kind: 'phone', host_runtime_capability: 1 } }
+  await harness.render(pageOn(phone, { onCreated: vi.fn() }))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  expect(harness.container.textContent).not.toContain('Pocket')
+  expect(harness.container.querySelector('[data-testid="phone-task-folder-missing"]')).not.toBeNull()
+  retiring.on = false
 })

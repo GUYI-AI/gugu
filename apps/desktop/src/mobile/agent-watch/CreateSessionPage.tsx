@@ -192,7 +192,9 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const { devices: hosts, phones, loading, error } = useDevicesStore()
   const { isHome, label: machineLabel } = useMachineLabel()
   const phoneAgents = usePhoneAgentsCreatable()
-  const devices = useMemo(() => [...new Map([...hosts, ...(phoneAgents ? phones ?? [] : [])].map((one) => [one.device_id, one])).values()], [hosts, phones, phoneAgents])
+  // A phone that runs agents is among `hosts` too: where none may be made, no phone is a place.
+  const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()]
+    .filter((one) => phoneAgents || !isPhoneDevice(one)), [hosts, phones, phoneAgents])
   const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
   const rows = useMemo(() => createMachines(machines), [machines])
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
