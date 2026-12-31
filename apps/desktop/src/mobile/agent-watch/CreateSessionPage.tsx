@@ -28,10 +28,11 @@ import { ComposerExtrasProvider } from '@/components/assistant-ui/composer-extra
 import { Button } from '@/components/ui/Button'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { platform } from '@/platform'
+import { openCloudComputerOnPhone, useCloudComputerEntry } from '@/components/cloudComputer/entry'
 import { agentOpensFiles, isAgentHostDevice, isPhoneDevice, opensFile } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
-import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
+import { usePhoneAgentRetirement, usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
 import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
@@ -196,7 +197,10 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const { devices: hosts, phones, loading, error } = useDevicesStore()
   const { isHome, label: machineLabel } = useMachineLabel()
   const phoneAgents = usePhoneAgentsOffered()
-  const devices = useMemo(() => [...new Map([...hosts, ...(phoneAgents ? phones ?? [] : [])].map((one) => [one.device_id, one])).values()], [hosts, phones, phoneAgents])
+  const retiring = !!usePhoneAgentRetirement()
+  // A phone that runs agents is among `hosts` too: where phone agents are retiring, no phone is a place for a new one.
+  const devices = useMemo(() => [...new Map([...hosts, ...(phoneAgents ? phones ?? [] : [])].map((one) => [one.device_id, one])).values()]
+    .filter((one) => !retiring || !isPhoneDevice(one)), [hosts, phones, phoneAgents, retiring])
   const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
   const rows = useMemo(() => createMachines(machines), [machines])
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
@@ -754,8 +758,12 @@ const CreateOnMachine = observer(function CreateOnMachine({
 function NoPlaceNotice({ group, phoneAgents }: { group: boolean; phoneAgents: boolean }) {
   const { t } = useTranslation('mobileTaskFlow')
   const onPhone = phoneAgents && platform.capabilities.phoneAgentHost
+  const cloud = useCloudComputerEntry()
   return <>
     <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{t(group ? 'noGroupComputer' : onPhone ? 'noOnlineComputer' : 'connectComputer')}</p>
+    {cloud && (
+      <Button variant="secondary" size="lg" data-testid="phone-task-cloud-computer" onClick={openCloudComputerOnPhone}>{[cloud.label, cloud.hint].filter(Boolean).join(' · ')}</Button>
+    )}
     {!group && <PhoneHostSetupEntry />}
   </>
 }

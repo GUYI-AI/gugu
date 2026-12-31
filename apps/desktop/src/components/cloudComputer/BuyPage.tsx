@@ -1,16 +1,18 @@
+import { Capacitor } from '@capacitor/core'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import type { CloudComputerOffer, MyCloudComputer } from '@/lib/billing/myCloudComputer'
+import { claimCloudComputerTrial, type CloudComputerOffer, type MyCloudComputer } from '@/lib/billing/myCloudComputer'
 import { Clock, Coins, Files, Moon, ShieldCheck, SquareTerminal } from '@/lib/icons'
 import { SearchField } from '@/components/ui/SearchField'
 import { useToast } from '@/components/toastContext'
 import { useAuth } from '@/store/auth'
-import { checkComputerOrder, submitComputerOrder, usePendingComputer } from '@/lib/billing/cloudComputerCheckout'
+import { checkComputerOrder, offersComputerPurchase, submitComputerOrder, usePendingComputer } from '@/lib/billing/cloudComputerCheckout'
 import { computerRefusal, computerTarget, prepareComputerOrder, type ComputerOrder, type ComputerRefusal } from '@/lib/billing/cloudComputerOrder'
-import { Page } from './parts'
-import { day, usePlanWords } from './words'
+import { trialOffer } from './entry'
+import { Hero, Page } from './parts'
+import { day, useAction, usePlanWords } from './words'
 
 /** 本期预计用掉的积分，含时长内不产生额外费用。 */
 function monthly(offer: CloudComputerOffer, hoursADay: number): { price: number; over: boolean } {
@@ -83,7 +85,58 @@ function Review({ order, billing, back, onPurchased }: Pick<Props, 'billing' | '
   </Page>
 }
 
-export function BuyPage({ billing, renewOwn, onBack, onPurchased }: Props) {
+/** 这里买不了(iOS、这个账号没有购买资格)而有试用可领:只给试用,价钱、购买的话、试用之外的配置一样都不出现。 */
+export function BuyPage(props: Props) {
+  const pending = usePendingComputer()
+  const ios = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios'
+  return !pending && !offersComputerPurchase(props.billing) && (trialOffer(props.billing) || ios) ? <TrialOnly {...props} /> : <Shop {...props} />
+}
+
+function TrialButton({ hours, onClaimed }: { hours: number; onClaimed: () => void }) {
+  const { t } = useTranslation('cloudComputers')
+  const { busy, run } = useAction()
+  return (
+    <Button variant="primary" size="xl" data-testid="cloud-computer-trial" disabled={busy}
+      onClick={() => run(async () => { await claimCloudComputerTrial(); onClaimed() })}>{t('buyPage.trial', { hours })}</Button>
+  )
+}
+
+const fact = (Icon: typeof Moon, text: string) => (
+  <li className="flex gap-3"><Icon className="mt-1 size-4 flex-none" aria-hidden />{text}</li>
+)
+
+const promise = (Icon: typeof Moon, title: string, hint: string) => (
+  <li className="flex gap-3">
+    <Icon className="mt-1 size-4 flex-none text-[var(--text-secondary)]" aria-hidden />
+    <span>{title}<small className="block text-[length:var(--font-caption)] text-[var(--muted-fg)]">{hint}</small></span>
+  </li>
+)
+
+function TrialOnly({ billing, onBack, onPurchased }: Props) {
+  const { t } = useTranslation('cloudComputers')
+  const words = usePlanWords()
+  const trial = trialOffer(billing)
+  const offer = billing.onSale.find((one) => one.planId === trial?.planId)
+  if (!trial || !offer) return <Page back={onBack} title={t('tryIt')}>{null}</Page>
+  return (
+    <Page back={onBack} title={t('tryIt')} foot={<TrialButton hours={trial.hours} onClaimed={onPurchased} />}>
+      <Hero title={words.name(offer.planId)} description={words.spec(offer)} />
+      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+        {promise(Clock, t('buyPage.trialTitle', { hours: trial.hours }), t('buyPage.trialHint'))}
+        {fact(SquareTerminal, t('buyPage.linux'))}
+      </ul>
+    </Page>
+  )
+}
+
+/** 没有可买的:团队还没挑成员,或者这个账号此刻为什么买不了。 */
+function NoOffer({ canChooseMember, members, memberId, refusal }: { canChooseMember: boolean; members: number; memberId: string | null; refusal: string | null }) {
+  const { t } = useTranslation('cloudComputers')
+  return canChooseMember && !memberId && members > 0 ? <p>{t('checkout.chooseFirst')}</p>
+    : <p role="status">{t(`checkout.errors.${computerRefusal(refusal) ?? 'unknown'}`)}</p>
+}
+
+function Shop({ billing, renewOwn, onBack, onPurchased }: Props) {
   const { t } = useTranslation('cloudComputers')
   const words = usePlanWords(), phone = useMobileShell(), { user } = useAuth()
   const pending = usePendingComputer()
@@ -102,27 +155,23 @@ export function BuyPage({ billing, renewOwn, onBack, onPurchased }: Props) {
   const title = t(target.machineId ? 'checkout.renew' : 'buyPage.title')
   if (!offer) return <Page back={onBack} title={title}>
     {selector}
-    {canChooseMember && !memberId && billing.members.length > 0 ? <p>{t('checkout.chooseFirst')}</p>
-      : <p role="status">{t(`checkout.errors.${computerRefusal(target.refusal) ?? 'unknown'}`)}</p>}
+    <NoOffer canChooseMember={canChooseMember} members={billing.members.length} memberId={memberId} refusal={target.refusal} />
   </Page>
 
   const rate = (one: CloudComputerOffer) => t('rate', { hours: one.includedHours, rate: one.overageCreditsPerHour })
   const price = (one: CloudComputerOffer) => <>{t('checkout.credits', { amount: one.priceCredits })}<small className="text-[length:var(--font-caption)] font-normal text-[var(--muted-fg)]">{t('perDays', { days: one.periodDays })}</small></>
-  const pay = <Button variant="primary" size="xl" disabled={!user} data-testid="cloud-computer-pay" onClick={() => {
-    if (user) setOrder(prepareComputerOrder(user.id, billing, memberId, offer.planId))
-  }}>{t('checkout.review')}</Button>
-  const fact = (Icon: typeof Moon, text: string) => (
-    <li className="flex gap-3"><Icon className="mt-1 size-4 flex-none" aria-hidden />{text}</li>
-  )
-  const promise = (Icon: typeof Moon, title: string, hint: string) => (
-    <li className="flex gap-3">
-      <Icon className="mt-1 size-4 flex-none text-[var(--text-secondary)]" aria-hidden />
-      <span>{title}<small className="block text-[length:var(--font-caption)] text-[var(--muted-fg)]">{hint}</small></span>
-    </li>
-  )
+  // 试用只送一种配置:选着别的时不给,免得以为试的是选中的那个。
+  const trial = trialOffer(billing)
+  const tried = trial?.planId === offer.planId ? trial : null
+  const actions = <>
+    {tried && <TrialButton hours={tried.hours} onClaimed={onPurchased} />}
+    <Button variant={tried ? 'secondary' : 'primary'} size="xl" disabled={!user} data-testid="cloud-computer-pay" onClick={() => {
+      if (user) setOrder(prepareComputerOrder(user.id, billing, memberId, offer.planId))
+    }}>{t('checkout.review')}</Button>
+  </>
 
   return (
-    <Page back={onBack} title={title} narrow={false} foot={phone ? pay : undefined}>
+    <Page back={onBack} title={title} narrow={false} foot={phone ? actions : undefined}>
       <div className="grid gap-8 min-[720px]:grid-cols-[minmax(0,1fr)_300px]">
         <div>
           {selector}
@@ -165,10 +214,11 @@ export function BuyPage({ billing, renewOwn, onBack, onPurchased }: Props) {
                 <small className="col-span-2 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('buyPage.assume', { days: offer.periodDays })}</small>
               </span>
             </li>
+            {tried && promise(Clock, t('buyPage.trialTitle', { hours: tried.hours }), t('buyPage.trialHint'))}
             {promise(Coins, t('buyPage.stops'), t('buyPage.stopsHint'))}
             {promise(ShieldCheck, t(target.machineId ? 'checkout.extends' : 'buyPage.starts'), t('checkout.manual'))}
           </ul>
-          {!phone && <div className="mt-6 flex flex-col">{pay}</div>}
+          {!phone && <div className="mt-6 flex flex-col gap-2">{actions}</div>}
         </aside>
       </div>
     </Page>

@@ -1159,6 +1159,12 @@ export function hostCatalog(locale: SupportedLocale): HostCatalog {
   return HOST_CATALOG[locale]
 }
 
+/** What the native iPhone host says itself, as its build writes it: sentences only, the one shape it reads. */
+export function nativePhoneTexts(locale: SupportedLocale) {
+  const { questions, taskNotice: _turns, preparationFailed: _preparing, ...texts } = hostCatalog(locale).phoneHost
+  return { ...texts, approveOnce: questions.approve, cancel: questions.cancel }
+}
+
 /** Fill `{name}` placeholders of a host catalog sentence. A placeholder without a value is a wiring error. */
 export function hostText(template: string, values: Readonly<Record<string, string>>): string {
   return template.replace(/\{(\w+)\}/g, (_match, name: string) => {

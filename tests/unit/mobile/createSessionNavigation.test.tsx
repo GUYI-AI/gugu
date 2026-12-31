@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({ owner: 'creation-navigation', composer: null a
 const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn(), machine: vi.fn() }))
 // The page reads the remembered folder from the account's own settings: none here (❌ a read to the network, refused and
 // retried, that keeps the place unread for seconds).
+// The cloud computer entry beside the folders reads billing; its own test is desktop/cloudComputerTrial.
+vi.mock('@/components/cloudComputer/entry', () => ({ useCloudComputerEntry: () => null, openCloudComputerOnPhone: vi.fn() }))
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
   ensureAgentHomeImported: async () => undefined,
@@ -28,6 +30,11 @@ vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', ()
   useMachineLabel: () => ({ label: (device: Device) => device.label, isHome: () => false }),
 }))
 // 新建页从设备目录里挑机器(DESIGN 4a):每一格把要测的那台放进目录。
+const retiring = vi.hoisted(() => ({ on: false, offered: true }))
+vi.mock('../../../apps/desktop/src/lib/devices/phoneAgentsOffered', async original => ({
+  ...await original<object>(), usePhoneAgentsOffered: () => retiring.offered,
+  usePhoneAgentRetirement: () => retiring.on ? { endsOn: null, stopped: false } : null,
+}))
 const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[] }))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [] }) }))
 // Each computer has a folder available to a standalone task on it.
@@ -170,4 +177,27 @@ describe('creation keeps its navigation and draft ownership', () => {
     expect(rpc.models).toHaveBeenLastCalledWith('second-device', 'codex', null, null, false)
     expect(composer.getState().text).toBe('正在输入的草稿')
   })
+})
+
+// A phone that runs agents is listed with the machines, not apart: leaving `phones` out is not enough.
+it('offers no phone as a place for a new agent once phone agents are retiring', async () => {
+  retiring.on = true
+  const phone: Device = { ...device, device_id: 'host-phone', label: 'Pocket', platform: 'ios',
+    capabilities: { terminals: [], runtimes: ['pi'], host_kind: 'phone', host_runtime_capability: 1 } }
+  await harness.render(pageOn(phone, { onCreated: vi.fn() }))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  expect(harness.container.textContent).not.toContain('Pocket')
+  expect(harness.container.querySelector('[data-testid="phone-task-folder-missing"]')).not.toBeNull()
+  retiring.on = false
+})
+
+// Naming no retirement changes nothing: a host phone stays where it was listed, official models or not.
+it('keeps a phone that runs agents among the places while nothing retires it', async () => {
+  retiring.offered = false
+  const phone: Device = { ...device, device_id: 'host-phone', label: 'Pocket', platform: 'ios',
+    capabilities: { terminals: [], runtimes: ['pi'], host_kind: 'phone', host_runtime_capability: 1 } }
+  await harness.render(pageOn(phone, { onCreated: vi.fn() }))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  expect(harness.container.textContent).toContain('Pocket')
+  retiring.offered = true
 })

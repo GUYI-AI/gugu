@@ -9,7 +9,7 @@ import { provisionCloudComputer } from '@/lib/billing/myCloudComputer'
 import { offersComputerPurchase } from '@/lib/billing/cloudComputerCheckout'
 import { offerOf, type CloudComputerData } from './data'
 import { CloudArt, Hero, Page } from './parts'
-import { day, useAction, usePlanWords } from './words'
+import { day, moment, useAction, usePlanWords } from './words'
 
 const STEPS = ['machine', 'install', 'sign_in', 'connect'] as const
 
@@ -57,12 +57,13 @@ function Note({ title, lines = [], children }: { title: string; lines?: string[]
 }
 
 /** 步骤下面那一段:这会儿要不要做什么、钱怎么办。 */
-function Under({ stage, endsAt, onNewAgent }: Actions & { stage: Stage; endsAt: string | null }) {
+function Under({ stage, endsAt, trial, onNewAgent }: Actions & { stage: Stage; endsAt: string | null; trial: boolean }) {
   const { t } = useTranslation('cloudComputers')
   if (stage === 'refunding') {
     return <Note title={t('delivery.moneyTitle')} lines={[t('delivery.moneyBack')]} />
   }
   // 以前交付过的(重开、换机):付过的时间还在,随时再试;头一次没交成的,半小时后自动退款。
+  if (stage === 'failed' && trial) return <Note title={t('delivery.trialTitle')} lines={[t('delivery.trialVoid')]} />
   if (stage === 'failed') {
     return endsAt
       ? <Note title={t('delivery.keptTitle')} lines={[t('delivery.keptBody', { date: day(endsAt) })]} />
@@ -109,8 +110,10 @@ export function DeliveryPage({ data, ...actions }: Actions & { data: CloudComput
   const steps = useSteps(data, stage, planId)
   const canBuy = offersComputerPurchase(billing)
   const endsAt = billing.mine?.planId === planId ? billing.mine.endsAt : null
+  const trial = !!billing.mine?.trial
   const heading = stage === 'failed' && snapshot.progress?.step === 'install' ? 'delivery.installBroke' : HEADING[stage]
-  const detail = stage === 'ready' && endsAt ? t('delivery.until', { date: day(endsAt) })
+  const detail = stage === 'ready' && endsAt ? t('delivery.until', { date: trial ? moment(endsAt) : day(endsAt) })
+    : trial ? t('delivery.trialFree')
     : stage === 'refunding' ? t('delivery.refundSub')
     : null
   // 没有按钮可给的那几种,底栏整个不画。
@@ -120,7 +123,7 @@ export function DeliveryPage({ data, ...actions }: Actions & { data: CloudComput
     <Page back={actions.onBack} title={t('delivery.heading')} foot={bare ? undefined : <Foot stage={stage} planId={planId} onSale={canBuy} {...actions} />}>
       <Hero art={<CloudArt size="hero" done={stage === 'ready'} />} title={t(heading)} description={[words.name(planId), detail].filter(Boolean).join(' · ')} />
       <StepList steps={steps} />
-      <Under stage={stage} endsAt={endsAt} {...actions} />
+      <Under stage={stage} endsAt={endsAt} trial={trial} {...actions} />
     </Page>
   )
 }

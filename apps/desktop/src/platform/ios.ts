@@ -17,6 +17,7 @@ import { iosCalendarPermissionsAvailable } from '../mobile/ios-calendar/iosCalen
 import { iosOwnerSnapshotEntry } from './mobileRuntimeRegistry'
 import { readIOSAppVersion } from './iosAppVersion'
 import { readPhoneFreeCreditsStatus } from '../mobile/phone-free-credits/phoneFreeCreditsStatus'
+import { readPhoneDeviceClaimHash } from '../mobile/phone-free-credits/phoneDeviceId'
 
 const push = registerPlugin<{
   requestAuthorization(input: { expectedBinding: IOSOwnerBinding }): Promise<{ visibleAlertsAllowed: boolean }>
@@ -76,6 +77,7 @@ export const iosPlatform: AppPlatform = {
   shareToApps,
   getAppVersion: async () => readIOSAppVersion(),
   readDeviceFreeCreditsStatus: readPhoneFreeCreditsStatus,
+  readDeviceClaimHash: readPhoneDeviceClaimHash,
   watchOpenedLinks: watchNativeOpenedLinks,
   subscribeOpenedLinks: (listener, onError) => subscribeNativeOpenedLinks('navigation', listener, onError),
   writeClipboardText: async (string) => { await Clipboard.write({ string }) },

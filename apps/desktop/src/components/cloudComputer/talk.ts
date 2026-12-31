@@ -37,6 +37,10 @@ type Words = TFunction<'cloudComputers'>
 type Ways = { wake: () => void; manage?: () => void }
 
 function goneText(t: Words, { mine }: Bought, links: boolean): string {
+  if (mine.trial) {
+    if (!mine.filesUntil) return t('talk.trialEnded')
+    return t(links ? 'talk.trialEndedKept' : 'talk.trialEndedKeptNoBuy', { date: day(mine.filesUntil) })
+  }
   if (!mine.filesUntil) return t(links ? 'talk.goneNoDate' : 'talk.goneNoDateNoBuy')
   return t(links ? 'talk.gone' : 'talk.goneNoBuy', { date: day(mine.filesUntil) })
 }

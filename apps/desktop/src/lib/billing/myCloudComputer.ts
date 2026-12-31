@@ -1,6 +1,7 @@
 // 买来的云电脑,账单那一半:卖哪几种、这个账号买了什么、用到哪天(库里 `billing.my_cloud_computer()`)。
 // 那台机器此刻醒没醒、交付到哪一步,问管家(lib/devices/cloudComputer);时长用了多少也问它(`/usage`)。
 import { billingSchema } from '@gugu/core/cloud/billingSchema'
+import { platform } from '@/platform'
 import { CloudComputerError, type CloudComputerClient, type CloudComputerDeleteTarget, type CloudComputerUsage } from '@gugu/core/cloud/cloudComputer'
 import { rendererCloudComputerClient } from '../cloudComputerClient'
 import { cloudComputer } from '../devices/cloudComputer'
@@ -12,7 +13,7 @@ import { parseMyCloudComputer, type MyCloudComputer } from './cloudComputerOrder
 export { parseMyCloudComputer } from './cloudComputerOrder'
 export type { CloudComputerOffer, CloudComputerPeriod, CloudComputerSpec, MyCloudComputer } from './cloudComputerOrder'
 
-const empty: MyCloudComputer = { ownerKind: 'personal', payerId: null, purchaseBlocked: 'cloud_only', members: [], onSale: [], mine: null }
+const empty: MyCloudComputer = { ownerKind: 'personal', payerId: null, purchaseBlocked: 'cloud_only', members: [], onSale: [], mine: null, trial: null }
 
 const AWAITING_MS = 5_000
 const SHOWN_MS = 30_000
@@ -81,6 +82,18 @@ export function useCloudComputerUsage(wanted: boolean): Reading<CloudComputerUsa
 
 async function changed(): Promise<void> {
   await Promise.all([cloudComputer.refresh(), myCloudComputer.refresh(), cloudComputerUsage.refresh()])
+}
+
+/** 领试用:记下来就算数,交付由管家去做。拒绝的原因是库里报的那个码。 */
+export async function claimCloudComputerTrial(): Promise<void> {
+  const deviceHash = await platform.readDeviceClaimHash!()
+  const { error } = await (await billingSchema(dataClient)).rpc('claim_cloud_computer_trial', { p_device_hash: deviceHash })
+  // 拒了:能不能领可能刚变过,重读一次。
+  if (error) {
+    await myCloudComputer.refresh()
+    throw new CloudComputerError(0, error.message, error.message)
+  }
+  await changed()
 }
 
 /** 交付买来的那台:没交付成的接着装,被收回的换一台,删掉而没到期的重开。 */

@@ -12,6 +12,8 @@ export type CloudComputerPeriod = CloudComputerSpec & {
   endsAt: string | null
   filesUntil: string | null
   canReopen: boolean
+  /** 这一期是试用:从交付起算,到点停机,没有可续的。 */
+  trial: boolean
 }
 export type ComputerMember = { memberId: string; name: string; mine: CloudComputerPeriod | null }
 export type MyCloudComputer = {
@@ -21,6 +23,8 @@ export type MyCloudComputer = {
   members: ComputerMember[]
   onSale: CloudComputerOffer[]
   mine: CloudComputerPeriod | null
+  /** 这个账号此刻能领的试用。 */
+  trial: { planId: string; hours: number } | null
 }
 
 function invalid(): never { throw new Error('Invalid cloud computer response') }
@@ -42,7 +46,7 @@ function period(value: unknown): CloudComputerPeriod | null {
   const row = object(value), state = STATES.find(name => name === row.state)
   if (!state || typeof row.can_reopen !== 'boolean') return invalid()
   return { ...spec(row), state, machineId: row.machine_id === null ? null : string(row.machine_id),
-    endsAt: date(row.ends_at), filesUntil: date(row.files_until), canReopen: row.can_reopen }
+    endsAt: date(row.ends_at), filesUntil: date(row.files_until), canReopen: row.can_reopen, trial: row.trial === true }
 }
 
 export function parseMyCloudComputer(value: unknown): MyCloudComputer {
@@ -62,7 +66,10 @@ export function parseMyCloudComputer(value: unknown): MyCloudComputer {
   })
   if (new Set(onSale.map(plan => plan.planId)).size !== onSale.length
     || new Set(members.map(member => member.memberId)).size !== members.length) return invalid()
+  // Absent from a server without trials.
+  const offered = row.trial ? object(row.trial) : null
   return { ownerKind: row.owner_kind, payerId, members, mine: period(row.mine), onSale,
+    trial: offered ? { planId: string(offered.plan_id), hours: number(offered.hours) } : null,
     purchaseBlocked: row.purchase_blocked === null ? null : string(row.purchase_blocked) }
 }
 

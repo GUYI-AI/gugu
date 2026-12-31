@@ -8,8 +8,9 @@ import type { CloudComputerPeriod } from '@/lib/billing/myCloudComputer'
 import { offersComputerPurchase, usePendingComputer } from '@/lib/billing/cloudComputerCheckout'
 import { computerRefusal } from '@/lib/billing/cloudComputerOrder'
 import { daysLeft, expiresSoon, hoursNearlyUsed, type CloudComputerData } from './data'
+import { trialOffer } from './entry'
 import { CloudArt, Page } from './parts'
-import { day, tenth, usePlanWords } from './words'
+import { day, moment, tenth, usePlanWords } from './words'
 
 type Tone = 'ok' | 'idle' | 'warn' | 'danger'
 
@@ -40,10 +41,14 @@ function computerStatus(
   usage: CloudComputerData['usage'],
   { trouble, power }: Extract<CloudComputerData['view'], { kind: 'computer' }>,
 ): { text: string; tone: Tone } {
+  if (trouble === 'gone' && period?.trial) {
+    return { text: period.filesUntil ? t('status.trialEndedKept', { date: day(period.filesUntil) }) : t('status.trialEnded'), tone: 'danger' }
+  }
   if (trouble === 'gone') {
     return { text: period?.filesUntil ? t('status.goneKept', { date: day(period.filesUntil) }) : t('status.gone'), tone: 'danger' }
   }
   if (trouble) return { text: t(`status.${trouble}`), tone: 'danger' }
+  if (period?.trial && period.endsAt) return { text: t('status.trial', { when: moment(period.endsAt) }), tone: 'idle' }
   if (expiresSoon(period)) return { text: t('status.expiresIn', { count: daysLeft(period) ?? 0 }), tone: 'warn' }
   if (usage && usage.overageHours > 0) return { text: t('status.overage'), tone: 'warn' }
   if (hoursNearlyUsed(usage)) return { text: t('status.hoursLeft', { hours: tenth(usage!.remainingHours) }), tone: 'warn' }
@@ -57,12 +62,15 @@ export function ListPage({ data, onBuy, onOpen }: { data: CloudComputerData; onB
   const status = useStatusLine(data)
   const pending = usePendingComputer()
   const shared = billing.ownerKind === 'shared'
-  const canBuy = pending || (offersComputerPurchase(billing) && (shared || view.kind === 'none' || view.kind === 'refunding'))
+  const trial = trialOffer(billing)
+  // 试用中、试用完了都可以买:付了就从那一刻起算。
+  const open = view.kind === 'none' || view.kind === 'refunding' || !!billing.mine?.trial
+  const canBuy = pending || (!!trial && open) || (offersComputerPurchase(billing) && (shared || open))
   const reason = computerRefusal(billing.purchaseBlocked)
   const planId = view.kind === 'none' ? null : view.planId
   const spec = billing.mine && billing.mine.planId === planId ? billing.mine : billing.onSale.find((offer) => offer.planId === planId)
   return (
-    <Page title={t('mine')} side={canBuy && <Button variant="primary" onClick={onBuy} data-testid="cloud-computer-buy">{t(pending ? 'checkout.resume' : shared ? 'checkout.sharedBuy' : 'buy')}</Button>}>
+    <Page title={t('mine')} side={canBuy && <Button variant="primary" onClick={onBuy} data-testid="cloud-computer-buy">{t(pending ? 'checkout.resume' : trial ? 'tryIt' : shared ? 'checkout.sharedBuy' : 'buy')}</Button>}>
       {reason && <p role="status" className="mb-4 text-[var(--text-secondary)]">{t(`checkout.errors.${reason}`)}</p>}
       {planId && status ? (
         <SettingsGroup>

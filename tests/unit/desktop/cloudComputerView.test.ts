@@ -6,7 +6,7 @@ import { canRemoveDevice, withoutCloudComputer } from '@/lib/cloudComputerDevice
 import { cloudComputerView, wakeTrouble } from '@/components/cloudComputer/view'
 
 const period = (state: CloudComputerPeriod['state'], extra: Partial<CloudComputerPeriod> = {}): CloudComputerPeriod => ({
-  machineId: 'fixture', planId: 'standard', cpuCores: 2, memoryGb: 4, diskGb: 12, state, endsAt: null, filesUntil: null, canReopen: false, ...extra,
+  machineId: 'fixture', planId: 'standard', cpuCores: 2, memoryGb: 4, diskGb: 12, state, endsAt: null, filesUntil: null, canReopen: false, trial: false, ...extra,
 })
 const at = (state: CloudComputerSnapshot['state'], extra: Partial<CloudComputerSnapshot> = {}): CloudComputerSnapshot =>
   ({ state, deviceId: null, error: null, since: null, ...extra })
