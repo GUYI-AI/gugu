@@ -4,6 +4,8 @@ export type FeedbackContext = {
   turn?: { id: string; startedAt?: number; endedAt?: number }
   /** One line the form shows under its title: which session, which turn, what error. */
   summary?: string
+  /** A crash report takes out keys and tokens only, in its body and its attached logs alike. */
+  keysOnly?: boolean
 }
 /** Asks the process that holds the sessions for its part of a report (`SessionFeedback`). */
 export const SESSION_FEEDBACK_CHANNEL = 'feedback:session'

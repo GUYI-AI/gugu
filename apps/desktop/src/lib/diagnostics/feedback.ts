@@ -1,6 +1,7 @@
 import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { dataClient, identityDb } from '../supabase'
 import { recentErrors } from './errorRingBuffer'
+import { within } from './within'
 import { FEEDBACK_SCREENSHOT_BUCKET } from './feedbackMedia'
 import type { FeedbackContext } from '../../../shared/feedback-attachments'
 
@@ -96,17 +97,35 @@ export async function submitFeedback(input: {
   if (error) throw new Error(error.message)
 }
 
+/** An attachment did not upload, so no report was written. */
+export class FeedbackAttachmentError extends Error {}
+
+async function uploadWithin(file: File, userId: string, ms: number): Promise<{ path: string }> {
+  const upload = uploadFeedbackScreenshot(file, userId)
+  try {
+    return await within(ms, upload)
+  } catch (error) {
+    // An upload given up on may still land: nothing will point at it.
+    void upload.then(({ path }) => cleanupFeedbackScreenshot(path), () => {})
+    throw error
+  }
+}
+
 /** Only objects from this failed submission are eligible for orphan cleanup. */
 export async function submitFeedbackWithScreenshots(input: Omit<Parameters<typeof submitFeedback>[0], 'screenshotPaths'> & {
   screenshots: File[]
+  /** Gives up on an upload that takes longer. */
+  uploadWithinMs?: number
 }): Promise<void> {
   await requireFeedback()
   // All uploads at once; the row is written after them, so it never points at a missing object.
-  const uploads = await Promise.allSettled(input.screenshots.map((file) => uploadFeedbackScreenshot(file, input.userId)))
+  const uploads = await Promise.allSettled(input.screenshots.map((file) => input.uploadWithinMs
+    ? uploadWithin(file, input.userId, input.uploadWithinMs)
+    : uploadFeedbackScreenshot(file, input.userId)))
   const paths = uploads.flatMap((upload) => (upload.status === 'fulfilled' ? [upload.value.path] : []))
   try {
     const failed = uploads.find((upload) => upload.status === 'rejected')
-    if (failed) throw failed.reason
+    if (failed) throw new FeedbackAttachmentError(failed.reason instanceof Error ? failed.reason.message : String(failed.reason))
     await submitFeedback({ ...input, screenshotPaths: paths })
   } catch (error) {
     await Promise.all(paths.map(cleanupFeedbackScreenshot))

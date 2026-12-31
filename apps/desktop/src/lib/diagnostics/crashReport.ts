@@ -1,10 +1,11 @@
 import { Capacitor } from '@capacitor/core'
 import { Device } from '@capacitor/device'
-import { redactSecrets } from '@gugu/session-shared/logger'
+import { redactReport } from '@gugu/session-shared/logger'
 import { platform } from '../../platform'
 import { appVersion } from '../appVersion'
 import { collectFeedbackDiagnostics, FEEDBACK_CONTENT_MAX } from './feedback'
 import { screenTrail } from './screenTrail'
+import { within } from './within'
 
 declare const __GUGU_TIER__: string | undefined
 declare const __GUGU_SERVER_CHANNEL__: string | undefined
@@ -17,49 +18,89 @@ export type Crash = { error: unknown; componentStack: string; time: string; boun
 const MAX_LINES = 400
 const MAX_LINE = 2000
 const MAX_CAUSES = 5
-const SECRET_FIELD = /(?:token|secret|password|passphrase|authorization|cookie|api[_-]?key|private[_-]?key)/i
-
-/** Keys and tokens are the only things removed from a report. A thrown request error also quotes them bare. */
-function redactText(text: string): string {
-  return redactSecrets(text)
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{16,}={0,2}/g, 'Bearer [REDACTED]')
-    .replace(/\b(?:AIza|sb_secret_|sbp_|hf_|github_pat_)[A-Za-z0-9_-]{10,}/g, '[REDACTED_API_KEY]')
-}
+/** A thrown value is read this deep and this many values wide. */
+const MAX_DEPTH = 6
+const MAX_VALUES = 2000
+/** A part of the report that has not answered by now is left out, with that said. */
+const READ_WITHIN_MS = 3000
+const SECRET_FIELD = /(?:token|secret|password|passwd|passphrase|authorization|cookie|credential|signature|api[_-]?key|private[_-]?key)/i
 
 function redact(value: unknown): unknown {
-  if (typeof value === 'string') return redactText(value)
+  if (typeof value === 'string') return redactReport(value)
   if (Array.isArray(value)) return value.map(redact)
   if (value === null || typeof value !== 'object') return value
   return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
     [key, typeof entry === 'string' && SECRET_FIELD.test(key) ? '[REDACTED]' : redact(entry)]))
 }
 
-function lines(text: string | null | undefined): string[] {
-  // Redacted before splitting: a private key block spans lines.
-  return redactText(text ?? '').split('\n').filter((line) => line.trim()).slice(0, MAX_LINES).map((line) => line.trimEnd().slice(0, MAX_LINE))
+const reason = (error: unknown) => error instanceof Error ? error.message : String(error)
+
+/** A property of a thrown value. A getter that throws is reported, never allowed to stop the report. */
+function property(target: unknown, key: string): unknown {
+  try {
+    return (target as Record<string, unknown>)[key]
+  } catch (error) {
+    return `[unreadable: ${reason(error)}]`
+  }
 }
 
-function ownFields(error: Error): string[] {
-  const fields = Object.entries(error).filter(([key]) => !['name', 'message', 'stack', 'cause'].includes(key))
-  if (!fields.length) return []
+/** A thrown value as plain data: cycles, throwing getters and unserializable values are all said in place. */
+function plain(value: unknown, seen = new Set<object>(), budget = { left: MAX_VALUES }): unknown {
+  if (typeof value === 'bigint' || typeof value === 'symbol' || typeof value === 'function') return String(value)
+  if (value === null || typeof value !== 'object') return value
+  if (seen.has(value)) return '[circular]'
+  if (seen.size >= MAX_DEPTH) return '[nested]'
   try {
-    return lines(JSON.stringify(redact(Object.fromEntries(fields)), null, 1))
-  } catch {
-    return [`unserializable fields: ${fields.map(([key]) => key).join(', ')}`]
+    seen.add(value)
+    const keys = Object.keys(value)
+    if (value instanceof Error) for (const key of ['name', 'message', 'stack', 'cause']) if (!keys.includes(key) && key in value) keys.push(key)
+    const entries = keys.filter(() => budget.left-- > 0).map((key) => [key, plain(property(value, key), seen, budget)] as const)
+    return Array.isArray(value) ? entries.map(([, entry]) => entry) : Object.fromEntries(entries)
+  } catch (error) {
+    return `[unreadable: ${reason(error)}]`
+  } finally {
+    seen.delete(value)
+  }
+}
+
+function lines(text: string | null | undefined): string[] {
+  // Redacted before splitting: a private key block spans lines.
+  return redactReport(text ?? '').split('\n').filter((line) => line.trim()).slice(0, MAX_LINES).map((line) => line.trimEnd().slice(0, MAX_LINE))
+}
+
+/** A value as lines of JSON, its secret-named fields removed. */
+const jsonLines = (value: unknown) => lines(JSON.stringify(redact(value), null, 1))
+
+const textLines = (value: unknown) => typeof value === 'object' && value !== null ? jsonLines(plain(value)) : lines(value === undefined ? '' : String(value))
+
+function ownFields(error: Error): string[] {
+  try {
+    const fields = Object.keys(error).filter((key) => !['name', 'message', 'stack', 'cause'].includes(key))
+    return fields.length ? jsonLines(Object.fromEntries(fields.map((key) => [key, plain(property(error, key))]))) : []
+  } catch (error) {
+    return [`unreadable fields: ${reason(error)}`]
   }
 }
 
 function describeError(thrown: unknown) {
-  if (!(thrown instanceof Error)) return { name: `thrown ${typeof thrown}`, message: lines(String(thrown)), stack: [], fields: [] }
-  return { name: thrown.name, message: lines(thrown.message), stack: lines(thrown.stack), fields: ownFields(thrown) }
+  if (!(thrown instanceof Error)) {
+    const text = typeof thrown === 'object' && thrown !== null ? jsonLines(plain(thrown)) : lines(String(thrown))
+    return { name: `thrown ${typeof thrown}`, message: text, stack: [], fields: [] }
+  }
+  return {
+    name: String(property(thrown, 'name')),
+    message: textLines(property(thrown, 'message')),
+    stack: textLines(property(thrown, 'stack')),
+    fields: ownFields(thrown),
+  }
 }
 
 function causesOf(thrown: unknown) {
   const causes: ReturnType<typeof describeError>[] = []
-  let current = thrown instanceof Error ? thrown.cause : undefined
+  let current = thrown instanceof Error ? property(thrown, 'cause') : undefined
   while (current !== undefined && current !== null && causes.length < MAX_CAUSES) {
     causes.push(describeError(current))
-    current = current instanceof Error ? current.cause : undefined
+    current = current instanceof Error ? property(current, 'cause') : undefined
   }
   return causes
 }
@@ -67,9 +108,9 @@ function causesOf(thrown: unknown) {
 /** A part the device would not give is reported as why, never left out silently and never stops the report. */
 async function reading<T>(read: () => Promise<T>): Promise<T | { unavailable: string }> {
   try {
-    return await read()
+    return await within(READ_WITHIN_MS, read())
   } catch (error) {
-    return { unavailable: error instanceof Error ? error.message : String(error) }
+    return { unavailable: reason(error) }
   }
 }
 
@@ -147,7 +188,7 @@ export async function buildCrashReport(crash: Crash) {
     `Boundary: ${crash.boundary}, time: ${crash.time}`,
   ])
   return {
-    content: redactText(content),
+    content: redactReport(content),
     appVersion: versionText,
     diagnostics: redact({ crash: report, ...snapshot }) as Record<string, unknown>,
   }

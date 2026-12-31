@@ -114,6 +114,36 @@ function applyRedactions(value: string, patterns: Array<[RegExp, RedactionReplac
   );
 }
 
+/** A name that ends in a secret word, in any casing: `sessionToken`, `sessionHostToken`, `X-Amz-Signature`. */
+const REPORT_NAMES =
+  '[a-z0-9_-]{0,64}?(?:token|secret|password|passwd|passphrase|pwd|authorization|cookie|credential|signature|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret[_-]?key|private[_-]?key|session[_-]?key)';
+
+/**
+ * For a report a person sends to be diagnosed: keys and tokens go, everything else stays as it was (addresses,
+ * paths, emails and the rest of a URL). A query value ends at the next parameter.
+ */
+const REPORT_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
+  ...TOKEN_PATTERNS,
+  [/\b(?:AIza|sb_secret_|sbp_|hf_|github_pat_)[A-Za-z0-9_-]{10,}/g, '[REDACTED_API_KEY]'],
+  // A scheme word followed by anything but an ordinary word.
+  [/\b(bearer|basic)(\s+)(?![a-z]{1,15}(?![a-z0-9._~+/=-]))[a-z0-9._~+/=-]{8,}/gi, '$1$2[REDACTED]'],
+  [/\b([a-z][a-z0-9+.-]{0,32}:\/\/[^\s:/?#@"']*):[^\s@/?#"']+@/gi, '$1:[REDACTED]@'],
+  [new RegExp(`([?&#](?:${REPORT_NAMES}|key|sig|plt)=)[^&#\\s"'\\\\]+`, 'gi'), '$1[REDACTED]'],
+  jsonPattern(REPORT_NAMES, 'gi'),
+  [
+    new RegExp(`${NAME_START}(${REPORT_NAMES})(\\s*[:=]\\s*)(\\\\*["'])${NOT_A_CLOSING_QUOTE}[^\\r\\n]*?\\4`, 'gi'),
+    '$1$2$3$4[REDACTED]$4',
+  ],
+  [
+    new RegExp(`(^|\\\\[nrt]|[^A-Za-z0-9_?&#])(${REPORT_NAMES})(\\s*[:=]\\s*)(?:(?:bearer|basic|token)\\s+)?(?!\\\\+["'])[^\\s,"'}]+`, 'gi'),
+    '$1$2$3[REDACTED]',
+  ],
+];
+
+export function redactReport(value: string): string {
+  return applyRedactions(value, REPORT_PATTERNS);
+}
+
 export function redactSecrets(value: string): string {
   return applyRedactions(value, SECRET_PATTERNS);
 }

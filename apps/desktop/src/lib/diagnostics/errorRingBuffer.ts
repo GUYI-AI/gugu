@@ -3,7 +3,7 @@
 // 快照的组成部分,不是遥测(B 档持续埋点被 owner 否掉,见 #2314)。#2382 起同一批报错另外回传到**本机**
 // 主进程日志文件(见下方 forwardToMainLog),仍然只在本机、不外传。
 
-import { redactSecrets } from '@gugu/session-shared/logger'
+import { redactReport } from '@gugu/session-shared/logger'
 import { hasRendererLogBridge, rendererLogger } from '../log'
 
 interface RecentError {
@@ -93,7 +93,7 @@ function toMessage(value: unknown): string {
 function push(kind: RecentError['kind'], value: unknown, ctx: ForwardContext = {}): void {
   const message = toMessage(value).slice(0, MAX_MESSAGE)
   const stack = ctx.stack ?? stackOf(value)
-  buf.push({ at: new Date().toISOString(), kind, message, ...(stack ? { stack: redactSecrets(stack).split('\n') } : {}) })
+  buf.push({ at: new Date().toISOString(), kind, message, ...(stack ? { stack: redactReport(stack).split('\n') } : {}) })
   if (buf.length > MAX_ENTRIES) buf.shift()
   forwardToMainLog(kind, message, { stack, source: ctx.source })
 }
@@ -127,5 +127,5 @@ export function installErrorRingBuffer(): void {
 
 /** Leaves the machine only inside feedback the person submits, with keys and tokens removed. */
 export function recentErrors(): RecentError[] {
-  return buf.map((entry) => ({ ...entry, message: redactSecrets(entry.message) }))
+  return buf.map((entry) => ({ ...entry, message: redactReport(entry.message) }))
 }
