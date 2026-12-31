@@ -153,13 +153,14 @@ it('offers Finder for a linked file only when its task runs on this computer', a
     bubble.append(anchor);
     return anchor;
   };
+  const revealOf = (menu: ReturnType<typeof contextMenu>) => menu.fileSource?.kind === 'local' ? menu.fileSource.reveal : undefined;
   machineRegistry.claimLocal(['project-here']);
   await mount(store('here'));
   const local = contextMenu(link('/Users/me/clip.mp4'));
   // A link pressed is the link: its own rows only, not the words the press selected (@@@menu-target).
   expect(local).toMatchObject({ about: 'link', linkKind: 'path' });
   expect(local.onOpenLinkSystem).toBeUndefined();
-  local.onRevealLink?.();
+  revealOf(local)?.();
   expect(revealPathWithFailureToast).toHaveBeenCalledWith('/Users/me/clip.mp4');
   local.onCopyLink?.();
   expect(platform.writeClipboardText).toHaveBeenLastCalledWith('/Users/me/clip.mp4');
@@ -169,23 +170,21 @@ it('offers Finder for a linked file only when its task runs on this computer', a
   const tilde = contextMenu(link('~/clip.mp4'));
   tilde.onCopyLink?.();
   expect(platform.writeClipboardText).toHaveBeenLastCalledWith('/Users/me/clip.mp4');
-  expect(tilde.onRevealLink).toBeTypeOf('function');
+  expect(revealOf(tilde)).toBeTypeOf('function');
   // Outside home the main process refuses both: no rows that can only fail.
   const outside = contextMenu(link('/srv/clip.mp4'));
   expect(outside).toMatchObject({ linkKind: 'path', onCopyLink: expect.any(Function) });
-  expect(outside.onRevealLink).toBeUndefined();
-  expect(outside.onOpenLinkWithApp).toBeUndefined();
+  expect(outside.fileSource).toBeUndefined();
 
   // A project nobody has claimed yet is not this computer's.
   await mount(store('unknown', 'project-unclaimed'));
-  expect(contextMenu(link('/Users/me/clip.mp4')).onRevealLink).toBeUndefined();
+  expect(contextMenu(link('/Users/me/clip.mp4')).fileSource).toBeUndefined();
 
   machineRegistry.register('device-elsewhere', ['project-elsewhere']);
   await mount(store('there', 'project-elsewhere'));
   const remote = contextMenu(link('/Users/me/clip.mp4'));
   expect(remote).toMatchObject({ about: 'link', linkKind: 'path', onCopyLink: expect.any(Function) });
-  expect(remote.onRevealLink).toBeUndefined();
-  expect(remote.onOpenLinkWithApp).toBeUndefined();
+  expect(remote.fileSource).toBeUndefined();
   machineRegistry.forgetMachine('device-elsewhere');
 });
 

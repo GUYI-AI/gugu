@@ -2,10 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { MessageFilePreview, type HostedPreviewFile } from '@/components/chat/MessageFilePreview';
 import { downloadBlob } from '@/lib/download';
 import { messageForUser } from '@/lib/userFacingError';
-import { rpc } from '@renderer/lib/ipc';
-import { replica, useReplica } from '@/lib/replica';
-import { platformModel } from '@renderer/lib/hooks/useOpenInApps';
-import { getResolvedLabel, OPEN_IN_APPS } from '@shared/openInApps';
 import { useToast } from '@renderer/lib/hooks/use-toast';
 import { downloadSessionFile } from '@renderer/features/remote-hosts/workspace/remote-file-actions';
 import { Button } from '@renderer/lib/ui/button';
@@ -19,6 +15,7 @@ import { workspaceBackend } from '../workspace-backend/workspace-backend';
 import { watchWorkspacePath } from '../workspace-backend/watch-directory';
 import { readWorkspaceFileBytes, type BegunRead } from '../workspace-backend/read-workspace-bytes';
 import { openPathWithFailureToast } from '@renderer/lib/local-file-actions';
+import { showLocalPath } from '@/lib/messages/followMessageLink';
 import { fileBaseName } from '../stores/workspace-path';
 import { getSessionView } from '../stores/session-selectors';
 import { getFileKind } from '@renderer/lib/editor/fileKind';
@@ -46,7 +43,6 @@ interface WorkspaceFileViewProps {
 export function WorkspaceFileView({ root, tabId, projectId, workspaceId, sessionId, chatId, path, absolutePath, inWorkspace, takeBegunRead, onClose }: WorkspaceFileViewProps) {
   const { translate } = useSessionMessages();
   const { toast } = useToast();
-  const openInApps = useFileOpenIn(workspaceBackend(projectId).elsewhere ? null : absolutePath);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!inWorkspace || !/[\\/]/.test(absolutePath)) return;
@@ -60,17 +56,7 @@ export function WorkspaceFileView({ root, tabId, projectId, workspaceId, session
     const workspace = inWorkspace ? { projectId, workspaceId } : undefined;
     const localOpenActions = () => ({
       openExternal: () => void openPathWithFailureToast(absolutePath, workspace),
-      ...(openInApps ? { openIn: openInApps.map(({ id, label, reveal }) => ({
-        key: id,
-        label: translate('titlebar.openIn', { app: label }),
-        open: () => void (reveal ? rpc.app.openIn({ app: 'finder', path: absolutePath }) : rpc.app.openFileWith({ path: absolutePath, handler: id })).then((result) => {
-          if (!result?.success) toast({
-            title: translate('titlebar.openInFailed', { app: label }),
-            description: messageForUser(result?.error),
-            variant: 'destructive',
-          });
-        }),
-      })) } : {}),
+      local: { kind: 'local' as const, path: absolutePath, open: true, reveal: () => showLocalPath(absolutePath) },
     });
     const folders = absolutePath.split(/[\\/]/).slice(0, -1).map((name, index, parts) => {
       const here = parts.slice(0, index + 1).join('/');
@@ -113,30 +99,6 @@ export function WorkspaceFileView({ root, tabId, projectId, workspaceId, session
         download,
       },
     };
-  }, [root, tabId, projectId, workspaceId, sessionId, chatId, path, absolutePath, inWorkspace, takeBegunRead, revision, translate, toast, openInApps]);
+  }, [root, tabId, projectId, workspaceId, sessionId, chatId, path, absolutePath, inWorkspace, takeBegunRead, revision, translate, toast]);
   return <MessageFilePreview fill tabbed readOnly={!sessionId} file={file} onClose={onClose} />;
-}
-
-/** What this computer opens the file with, as its system says for the file's type (@@@file-handlers), its default first. */
-const fileHandlersModel = replica({
-  name: 'fileOpenHandlers',
-  scope: 'device',
-  read: (_owner, path: string) => rpc.app.fileHandlers({ path }),
-  fresh: 5 * 60 * 1000,
-});
-
-/** 「用…打开」 for a file: the file manager that shows it, then the programs its type opens in. ❌ The folder's IDE list (openInApps.ts). */
-function useFileOpenIn(path: string | null): { id: string; label: string; reveal?: true }[] | null {
-  const platform = useReplica(platformModel, []);
-  const handlers = useReplica(fileHandlersModel, path ? [path] : null);
-  return useMemo(() => {
-    if (!path || platform.state !== 'value') return null;
-    const files = { id: 'finder', label: getResolvedLabel(OPEN_IN_APPS.finder, platform.value), reveal: true as const };
-    switch (handlers.state) {
-      case 'value': return [files, ...handlers.value];
-      // The file manager row is there at once; the programs join it when the system answers. A failed lookup leaves the
-      // file manager row (the failure is main's log line).
-      case 'unknown': case 'error': return [files];
-    }
-  }, [path, platform, handlers]);
 }

@@ -1,6 +1,5 @@
 import type { TFunction } from 'i18next'
-import { AppWindow, Copy, Download, ExternalLink, FolderOpen, GitFork, Image, MessageSquare, Pencil, Reply, Share, ShieldAlert, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
-import { REVEAL_LABEL_KEY } from '@renderer/lib/local-file-actions'
+import { Copy, Download, ExternalLink, FolderOpen, GitFork, Image, MessageSquare, Pencil, Reply, Share, ShieldAlert, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { confirmDanger } from '../../lib/confirmDanger'
 
@@ -11,7 +10,7 @@ import { confirmDanger } from '../../lib/confirmDanger'
 export type MessageMenuAbout = 'message' | 'selection' | 'link' | 'file' | 'image' | 'image-only'
 
 export type MessageActionTarget = {
-  fileSource?: import('@gugu/core/shared/ui/attachmentModels').AttachmentSource
+  fileSource?: import('./fileTarget').FileTarget
   about?: MessageMenuAbout
   isRetracted: boolean
   content: string | null
@@ -28,10 +27,6 @@ export type MessageActionTarget = {
   onCopyLink?: () => void
   /** A web link in the system browser. */
   onOpenLinkSystem?: () => void
-  /** A linked file of this computer in its default app. */
-  onOpenLinkWithApp?: () => void
-  /** A linked file of this computer shown in Finder / Explorer / the file manager. */
-  onRevealLink?: () => void
   onForward?: () => void
   /** A chat message a person can star: null while whether it is starred is being read. */
   starred?: boolean | null
@@ -87,11 +82,9 @@ export function messageActionItems(target: MessageActionTarget, t: TFunction<'me
   add('quoteToComposer', Reply, target.onQuoteToComposer, needsContent)
   add('comment', MessageSquare, target.onCommentSelection, needsMessage)
   add('selectText', TextCursorInput, target.onSelectText, needsContent)
-  // A link's rows are what its click cannot do (its click opens it): the system browser, the default app, Finder, copy.
+  // A link's rows are what its click cannot do (its click opens it): the system browser, copy. A file's are DesktopFileMenu's.
   const path = target.linkKind === 'path'
   add('openLinkSystem', ExternalLink, target.onOpenLinkSystem, needsMessage)
-  add('openLinkWithApp', AppWindow, target.onOpenLinkWithApp, needsMessage, translateSessionMessage('transcript.outputMenu.app'))
-  add('revealLink', FolderOpen, target.onRevealLink, needsMessage, translateSessionMessage(REVEAL_LABEL_KEY))
   add('copyLink', Copy, target.onCopyLink, needsMessage, path ? translateSessionMessage('session.copyPath') : t('message.actions.copyLink'))
   add('forward', Share, target.onForward, needsContent)
   if (target.onStar) add(target.starred ? 'unstar' : 'star', Star, () => target.onStar!(!target.starred), { disabled: target.isRetracted || target.starred == null })
@@ -121,7 +114,7 @@ const FILE_ABOUTS: ReadonlySet<MessageMenuAbout | undefined> = new Set(['file', 
 
 const ABOUT_ROWS: Record<Exclude<MessageMenuAbout, 'message'>, readonly string[]> = {
   selection: ['copy', 'quoteSelection', 'quoteToComposer', 'comment'],
-  link: ['openLinkSystem', 'openLinkWithApp', 'revealLink', 'copyLink'],
+  link: ['openLinkSystem', 'copyLink'],
   // A file's rows are the same in a chat and a task; Reply or Quote is the conversation's own way to answer it.
   file: ['showInFolder', 'reply', 'quoteToComposer', 'forward', 'download'],
   image: ['showInFolder', 'reply', 'quoteToComposer', 'forward', 'copy', 'download', 'saveSticker'],
