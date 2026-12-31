@@ -1,4 +1,5 @@
 export const UI_EVENTS = {
+  revealWorkspace: 'gugu:reveal-workspace',
   closeContextMenus: '__close_context_menus',
   updateReady: '__update_ready',
   updateStatus: '__update_status',

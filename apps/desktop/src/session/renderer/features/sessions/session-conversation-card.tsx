@@ -1,3 +1,4 @@
+import { IdentityDetailSlot } from '@/components/IdentityDetailSlot';
 import { observer } from 'mobx-react-lite';
 import { RotateCcw } from '@/lib/icons';
 import { ConversationCard } from '@/components/chat/ConversationCard';
@@ -43,7 +44,7 @@ export const SessionConversationCard = observer(function SessionConversationCard
   return <ConversationCard
     avatar={<Avatar name={name} seed={agentId || sessionId} avatarUrl={identity?.avatar} isAgent size={44} />}
     name={name}
-    subtitle={modelLabel}
+    subtitle={<><IdentityDetailSlot id={agentId} placement="card" name={name} />{modelLabel}</>}
     onRename={(next) => sessionRegistry.get(sessionId)!.renameSession(sessionId, next)}
     notify={chat ? { on: chat.summary.notificationLevel !== 'none', set: (on) => void setChatRowNotificationLevel(chat.chatId, on ? 'all' : 'none')
       .catch((error: unknown) => log.error('[conversation-card] notification level failed', { error: error instanceof Error ? error.message : String(error) })) } : null}

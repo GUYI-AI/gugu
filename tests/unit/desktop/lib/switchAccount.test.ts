@@ -262,3 +262,15 @@ it('sets nothing aside when the person stays', async () => {
   await expect(h.coordinator.setAside()).resolves.toBeNull()
   expect(h.sequence).toEqual([])
 })
+
+it('carries a reviewed interruption count only for that switch and still honours the leave gate', async () => {
+  const h = harness()
+  await h.login()
+  const leave = vi.fn(async () => false)
+  h.deps.pageSignIns!.leave = leave
+  await expect(h.coordinator.switchAccount('account-b', 2)).resolves.toBe('kept')
+  expect(leave).toHaveBeenLastCalledWith(a, b, 2)
+  await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('kept')
+  expect(leave).toHaveBeenLastCalledWith(a, b)
+  expect(h.coordinator.getSnapshot().user?.id).toBe('account-a')
+})

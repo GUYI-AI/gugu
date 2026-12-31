@@ -483,7 +483,7 @@ it.each([
     models: [{ id: 'gpt-6', name: 'GPT-6', description: 'ChatGPT Plus', subscription: true, source: 'harness' }] })
   const { host } = await mountLaneB('group', 'messages')
   const header = host.querySelector<HTMLElement>('[data-chat-area-header]')!
-  const create = page.getByRole('button', { name: '新建智能体', exact: true })
+  const create = page.getByRole('button', { name: '新建员工', exact: true })
   const createButton = create.element()
   expect(header.contains(createButton)).toBe(true)
   expect(createButton.classList.contains('gg-room-create')).toBe(true)
@@ -610,7 +610,7 @@ it('owner 12-19: a topic has a drawer head, its name over its group, with creati
     expect(key.contains(document.elementFromPoint(box.x + 22, box.y + 22))).toBe(true)
   }
   await page.elementLocator(more).click()
-  await page.getByRole('menuitem', { name: '新建智能体', exact: true }).click()
+  await page.getByRole('menuitem', { name: '新建员工', exact: true }).click()
   const sheet = page.getByTestId('phone-group-agent-sheet')
   await expect.element(sheet).toBeVisible()
   expect(f18.create).not.toHaveBeenCalled()
@@ -633,7 +633,7 @@ it('Lane B U21: does not create in a topic without an active group source', asyn
   const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, direct(), laneBViewport, '私聊话题')
   await page.elementLocator(host.querySelector('[data-phone-topic-header] .gg-icon-btn')!).click()
   await expect.element(page.getByTestId(ids.chatHeaderSearchButton)).toBeVisible()
-  expect(page.getByRole('menuitem', { name: '新建智能体', exact: true }).query()).toBeNull()
+  expect(page.getByRole('menuitem', { name: '新建员工', exact: true }).query()).toBeNull()
 })
 
 it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', async () => {

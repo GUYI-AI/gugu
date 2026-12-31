@@ -72,7 +72,7 @@ export default {
     "waitBody": "Go back and do other things. Delivery continues, and we will notify you.",
     "payAgain": "Continue to pay",
     "buyAgain": "Buy again",
-    "newAgent": "New agent",
+    "newAgent": "New employee",
     "later": "Do something else"
   },
   "talk": {

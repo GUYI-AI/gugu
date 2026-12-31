@@ -1,3 +1,5 @@
+import { edition } from '@gugu/edition/renderer'
+import { IdentityDetail } from '@/components/IdentityDetail'
 import { groupAvatarColors } from '@gugu/core/shared/ui/groupAvatar'
 import { useAvatarTheme } from '../../lib/avatarTheme'
 import { useTranslation } from 'react-i18next'
@@ -46,12 +48,22 @@ function ownerLabelOverflows(row: HTMLElement): boolean {
   return available < parseFloat(getComputedStyle(owner).fontSize) + 2 * gap
 }
 
+function useSenderProfile(phone: boolean | undefined) {
+  const managed = edition.account.useManaged()
+  return !phone || (managed && edition.shell.chrome?.senderProfile)
+}
+
+function senderDetail(id: string | null, unavailable: boolean, member: MemberProfileCardModel | null) {
+  return unavailable || member?.removedAt ? null : <IdentityDetail id={id} placement="sender" />
+}
+
 /** 群聊组首显示身份名和悬停归属；移除状态直接进名字。桌面名字同头像打开名片，手机按原路径跳转。 */
 // #4028 Removed identities must say “（已移除）” in the name. The hover label cannot carry that state on its own.
 export function BubbleSender({ chatId, member, displayName, senderId, profile, webhook, phoneChat }: { chatId: string; member: MemberProfileCardModel | null; displayName?: string; senderId: string | null; profile?: { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null; webhook?: { chatId: string; id: string } | null; phoneChat?: boolean }) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
   const target = useMessageSenderTarget()
+  const showProfile = useSenderProfile(phoneChat)
   const theme = useAvatarTheme()
   const rowRef = useRef<HTMLDivElement>(null)
   const name = shownMemberName(shownAs(displayName ?? member?.displayName ?? '', member?.alias), member?.removedAt)
@@ -76,12 +88,13 @@ export function BubbleSender({ chatId, member, displayName, senderId, profile, w
   const senderLabel = () => {
     if (webhook) return <WebhookSenderName chatId={webhook.chatId} webhookId={webhook.id} name={name} />
     const label = <span className="msg-sender-name" data-private-name={member?.alias ? '' : undefined}>{name}</span>
-    if (profile) return <Popover.Trigger handle={profile.handle} payload={profile.payload} className="msg-sender-name msg-sender-link" onClick={event => event.stopPropagation()}>{label}</Popover.Trigger>
+    if (profile && showProfile) return <Popover.Trigger handle={profile.handle} payload={profile.payload} className="msg-sender-name msg-sender-link" onClick={event => event.stopPropagation()}>{label}</Popover.Trigger>
     return target ? <Button variant="ghost" size="sm" className="msg-sender-name msg-sender-link" onClick={event => { event.stopPropagation(); openMessageSender(target) }}>{label}</Button> : label
   }
   return (
     <div ref={rowRef} data-message-who="true" data-message-sender-name="true" className="msg-sender" style={{ '--member-hue': hue, '--phone-member-ink': phoneChat && !webhook && senderId ? groupAvatarColors(senderId, theme).color : undefined } as React.CSSProperties}>
       {senderLabel()}
+      {senderDetail(senderId, Boolean(webhook || bot), member)}
       {webhook ? <Chip appearance="filled" data-message-webhook-tag="true">{t('message.webhookTag')}</Chip> : null}
       {tag && <Chip appearance="filled" data-message-agent-owner={bot ? undefined : 'true'} data-message-bot-tag={bot ? 'true' : undefined} data-private-name={!bot && member?.ownerAlias ? '' : undefined}>{tag}</Chip>}
     </div>

@@ -41,17 +41,18 @@ export function useOtherSpaces(shownId: string | null) {
 }
 
 /** A click on a space's row: it is shown, or signed in again when this device no longer can. */
-export function useSpaceSwitch(onSignInAgain: (space: Space) => void): (space: Space) => void {
+export function useSpaceSwitch(onSignInAgain: (space: Space) => void): (space: Space, reviewed?: number | null) => void {
   const { user } = useAuth()
   const { t } = useTranslation('main')
   const { toast } = useToast()
-  return space => {
+  return (space, reviewed) => {
     if (space.accountId === user?.id) return
     // One on another server is moved to first: signing in here would sign it in on this one.
     if (space.signedOut && !onAnotherServer(space)) { onSignInAgain(space); return }
     // What needs the person again is the account whose sign-in was used: for a space entered through another, that one.
     const used = () => spaces.getSnapshot().find(row => row.accountId === space.through?.accountId) ?? space
-    spaces.switchTo(space.accountId).then(result => { if (result === 'needs-sign-in') onSignInAgain(used()) }, (error: unknown) => {
+    const switching = reviewed === undefined ? spaces.switchTo(space.accountId) : spaces.switchTo(space.accountId, reviewed)
+    switching.then(result => { if (result === 'needs-sign-in') onSignInAgain(used()) }, (error: unknown) => {
       rendererLogger('actions/MeMenu').error({ error }, 'account switch failed')
       toast(t('shell.spaceSwitchFailed'), 'error', messageForUser(error))
     })
