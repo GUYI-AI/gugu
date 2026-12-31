@@ -43,6 +43,27 @@ afterEach(() => {
 })
 
 describe('resource usage', () => {
+  it('keeps the amount left visible after a warning was claimed and excludes observed limits from blocking actions', async () => {
+    rpc.mockResolvedValueOnce(answer([
+      row({ shared: true, used: 6, reserved: 2, limit: 10 }),
+      row({ shared: true, key: 'devices', used: 7, limit: 10 }),
+      row({ shared: true, key: 'download_bytes', unit: 'bytes', used: 17, limit: 10, overage: 7, observe_only: true }),
+    ]))
+    await render({ scope: 'shared', caption: 'Shared', fullAction: 'Manage' })
+    expect(text()).toContain('还剩 2。')
+    expect(text()).not.toContain('还剩 3。')
+    expect(text()).not.toContain('Manage')
+    expect(text()).not.toContain('已有的不受影响')
+  })
+
+  it('offers the supplied action only at a blocking limit', async () => {
+    rpc.mockResolvedValueOnce(answer([row({ shared: true, used: 15, message: 'Full' })]))
+    await render({ scope: 'shared', caption: 'Shared', fullAction: 'Manage' })
+    expect(text()).toContain('Manage')
+    expect(text()).toContain('已有的不受影响')
+    expect(text()).not.toContain('还剩 0')
+  })
+
   it('accepts an empty action check when pooled usage is hidden', async () => {
     rpc.mockResolvedValueOnce(answer([]))
     await render({ keys: ['agent_total'] })

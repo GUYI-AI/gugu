@@ -1182,6 +1182,8 @@ export default {
       "friendsFull": "Limit reached. Remove inactive contacts to add more.",
       "friendsOver": "{{amount}} over the limit. Existing contacts are unaffected.",
       "sharedStorageUsage": "{{used}} used, limit {{limit}}. {{action}}",
+      "remaining": "{{amount}} left.",
+      "pooledExisting": "Existing resources remain available. You can’t add more at the limit.",
       "sharedStorageHint": "Shared by the team. Multiple references to one file count once.",
       "uploadHint": "The limit applies to each upload.",
       "storageHint": "Uploads by you and your digital employees",

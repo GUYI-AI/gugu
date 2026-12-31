@@ -1,6 +1,6 @@
 import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { useContext } from 'react'
+import { useContext, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatAttachmentSize } from '@gugu/core/shared/ui/attachmentModels'
 import { formatDate, formatNumber, metadataSeparator } from '@/i18n'
@@ -19,20 +19,22 @@ type Props = {
   groupId?: string
   scope?: ResourceScope
   overview?: boolean
+  caption?: ReactNode
+  fullAction?: ReactNode
   /** Only claim warnings for the meters visible on this page. */
   keys?: readonly string[]
 }
 
 const SHARED_ORDER = ['agent_total', 'storage_bytes', 'download_bytes', 'devices', 'tunnels']
 
-export function ResourceUsage({ groupId, scope = 'all', keys, overview }: Props) {
+export function ResourceUsage({ groupId, scope = 'all', keys, overview, caption, fullAction }: Props) {
   const { t } = useTranslation('settings')
   const phone = useMobileShell()
   const shown = useContext(SurfaceShownContext)
   const reading = useReplica(resourceUsage, shown ? [groupId ?? null, groupId ? 'all' : scope, true, keys] : null)
   const title = overview ? t('usage.resources.title') : groupId ? t('usage.resources.group')
     : scope === 'shared' ? t('usage.resources.shared') : t('usage.resources.personal')
-  let body
+  let body, atCapacity = false
   if (reading.state === 'unknown') {
     body = <AwaitingNetwork><Unknown className="w-full" /></AwaitingNetwork>
   } else if (reading.state === 'error' || reading.error) {
@@ -41,6 +43,7 @@ export function ResourceUsage({ groupId, scope = 'all', keys, overview }: Props)
     if (overview) return <PersonalResources data={reading.value} />
     const rows = reading.value.items.filter((row) => !keys || keys.includes(row.key))
     if (!rows.length) return null
+    atCapacity = rows.some(row => !row.observe_only && row.limit !== null && row.used + row.reserved >= row.limit)
     if (scope === 'shared') rows.sort((a, b) => SHARED_ORDER.indexOf(a.key) - SHARED_ORDER.indexOf(b.key))
     const meters = rows.map((row) => groupId ? <GroupResourceRow key={row.key} row={row} />
       : <ResourceCell key={row.key} row={row} showShared={scope === 'all'} />)
@@ -48,7 +51,8 @@ export function ResourceUsage({ groupId, scope = 'all', keys, overview }: Props)
   }
   return (
     <section className="gg-resource-usage" aria-label={title} data-group={groupId ? '' : undefined} data-testid="resource-usage">
-      {!keys && <SectionLabel trailing={t('usage.resources.columns')}>{title}</SectionLabel>}
+      {!keys && <SectionLabel trailing={atCapacity && fullAction ? fullAction : t('usage.resources.columns')}>{title}</SectionLabel>}
+      {caption && <div className="gg-resource-note">{caption} {atCapacity && t('usage.resources.pooledExisting')}</div>}
       {body}
     </section>
   )
@@ -107,6 +111,8 @@ function ResourceCell({ row, showShared }: { row: ResourceItem; showShared: bool
   const near = row.limit !== null && row.limit > 0 && used * 5 >= row.limit * 4
   const { message, details } = useResourceNote(row, showShared, full)
   const guidance = useResourceHint(row, near)
+  const remaining = near && !full && row.limit !== null
+    ? t('usage.resources.remaining', { amount: amount(row.limit - used) }) : null
   const label = t(`usage.resources.labels.${row.key}`, { defaultValue: row.label })
   if (row.key === 'file_bytes') {
     return <div className="gg-resource-cell" data-resource={row.key}>
@@ -125,7 +131,7 @@ function ResourceCell({ row, showShared }: { row: ResourceItem; showShared: bool
     </div>
     {row.limit !== null && row.limit > 0 && <progress className="gg-resource-meter" aria-label={label} value={Math.min(used, row.limit)} max={row.limit} />}
     <div className="gg-resource-note" role={message ? 'status' : undefined}>
-      {[message || guidance, details].filter(Boolean).join(' ')}
+      {[remaining, message || guidance, details].filter(Boolean).join(' ')}
     </div>
   </div>
 }
