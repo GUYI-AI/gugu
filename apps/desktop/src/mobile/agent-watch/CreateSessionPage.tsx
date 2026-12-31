@@ -1,3 +1,4 @@
+import { useStableHandler } from '@/hooks/useStableHandler'
 import { myMounts } from '@/lib/groups/groupMounts'
 import { observer } from 'mobx-react-lite'
 import { PhoneExpertPicker } from './PhoneExpertPicker'
@@ -536,7 +537,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
     }
   }
 
-  const submitEmpty = () => submitCreation({ content: [], attachments: [] })
+  const submitEmpty = useStableHandler(() => submitCreation({ content: [], attachments: [] }))
 
   const editorApi = useRef<PromptEditorRef | null>(null)
   const openAgentSheet = useRef<((section?: 'harness' | 'permission') => void) | null>(null)
@@ -579,7 +580,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
     if (!canSubmit || creating || !consumePickedForSend() || !unchanged(asked.current, written(composer.getState(), expert?.id))) return
     if (composer.getState().isEmpty) void submitEmpty()
     else composer.send()
-  }, [canSubmit, composer, consumePickedForSend, creating, expert?.id])
+  }, [canSubmit, composer, consumePickedForSend, creating, expert?.id, submitEmpty])
   const beforeSubmit = () => {
     if (!canAskForFolder) return canSubmit
     asked.current = written(composer.getState(), expert?.id)

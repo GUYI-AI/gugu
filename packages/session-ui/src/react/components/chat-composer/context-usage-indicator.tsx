@@ -85,8 +85,7 @@ export function ContextUsageIndicator({
   const title = usage ? translate('composer.contextWindowUsed', { percent: pct }) : translate('composer.contextUsage');
   const triggerLabel = harness ? `${harness.name} · ${title}` : title;
 
-  const level = !graded ? (fraction >= 0.9 ? 'high' : 'normal')
-    : fraction > 0.9 ? 'critical' : fraction > 0.75 ? 'warning' : fraction > 0.5 ? 'info' : 'normal';
+  const level = usageLevel(graded, fraction);
   const ring = (
     <svg width={compact ? 14 : 18} height={compact ? 14 : 18} viewBox="0 0 18 18" fill="none" aria-hidden="true"
       data-level={level} className={styles.usageRing}>
@@ -152,4 +151,9 @@ export function ContextUsageIndicator({
       </Popover.Content>
     </Popover.Root>
   );
+}
+
+function usageLevel(graded: boolean | undefined, fraction: number) {
+  return !graded ? (fraction >= 0.9 ? 'high' : 'normal')
+    : fraction > 0.9 ? 'critical' : fraction > 0.75 ? 'warning' : fraction > 0.5 ? 'info' : 'normal';
 }

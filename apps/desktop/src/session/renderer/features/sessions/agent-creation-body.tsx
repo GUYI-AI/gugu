@@ -71,6 +71,14 @@ function CreationHero({ title, intro, typed, unknown, children }: {
   );
 }
 
+function creationStarters(phone: boolean, draftKey: string, prompts?: readonly string[], hasFolder?: boolean, intro?: CreationIntro) {
+  const typed = !phone && composerDrafts.get(draftKey).trim().length > 0;
+  const starters = phone ? [] : prompts ?? (hasFolder ? FOLDER_STARTERS : GENERAL_STARTERS).map((key) => t(key));
+  // Unknown yet: the starters wait for the folder, and for whether the page shows the first screen instead.
+  const unknown = intro === 'pending' || (!prompts && hasFolder === undefined);
+  return { typed, starters, unknown };
+}
+
 /** A single creation surface. The phone carries the title in its back bar; each runtime supplies its pickers and editor. */
 export const AgentCreationBody = observer(function AgentCreationBody({
   tuner, identity, title, draftKey, hasFolder, prompts, intro, notice, controls, children, testId,
@@ -94,14 +102,12 @@ export const AgentCreationBody = observer(function AgentCreationBody({
   const phone = title === undefined;
   const centered = !phone && Boolean(identity);
   const dock = useRef<HTMLDivElement>(null);
-  const typed = !phone && composerDrafts.get(draftKey).trim().length > 0;
-  const starters = phone ? [] : prompts ?? (hasFolder ? FOLDER_STARTERS : GENERAL_STARTERS).map((key) => t(key));
-  // Unknown yet: the starters wait for the folder, and for whether the page shows the first screen instead.
-  const unknown = intro === 'pending' || (!prompts && hasFolder === undefined);
+  const { typed, starters, unknown } = creationStarters(phone, draftKey, prompts, hasFolder, intro);
   function fill(prompt: string) {
     composerDrafts.set(draftKey, prompt);
     if (dock.current) focusSessionComposer(dock.current);
   }
+  const editorClass = creationEditorClass(centered, phone);
   return (
     <section data-testid={testId} className={cn('flex min-h-0 min-w-0 flex-1 flex-col', centered && 'creation-desktop justify-center gap-8 pt-2 pb-[84px]', phone && 'gg-aw-thread-host gg-aw-create-host')}>
       {phone ? (
@@ -133,10 +139,14 @@ export const AgentCreationBody = observer(function AgentCreationBody({
               {controls}
             </div>
           ) : !phone && <div className={sessionComposerChipRowClassName}>{controls}</div>}
-          {children && <div className={centered ? 'agent-creation-editor' : phone ? undefined : sessionComposerFrameLiftClassName}>{children}</div>}
+          {children && <div className={editorClass}>{children}</div>}
         </div>
       </div>
       {tuner}
     </section>
   );
 });
+
+function creationEditorClass(centered: boolean, phone: boolean) {
+  return centered ? 'agent-creation-editor' : phone ? undefined : sessionComposerFrameLiftClassName;
+}

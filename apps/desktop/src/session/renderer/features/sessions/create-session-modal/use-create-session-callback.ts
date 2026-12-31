@@ -374,7 +374,7 @@ export function useCreateSessionCallback({
       const message = (text || filesAfterCreation) && (firstTurnTransport === 'local-session' || filesAfterCreation)
         ? {
             ...destination,
-            text: filesAfterCreation ? firstWords : text,
+            text,
           }
         : null;
       const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;

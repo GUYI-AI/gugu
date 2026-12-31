@@ -128,7 +128,7 @@ function animateName(name: NonNullable<NameOrigin>, title: HTMLElement,
   moving.setAttribute('aria-hidden', 'true');
   moving.textContent = name.text;
   Object.assign(moving.style, {
-    position: 'fixed', pointerEvents: 'none', zIndex: '100', whiteSpace: 'nowrap',
+    position: 'fixed', pointerEvents: 'none', zIndex: 'var(--z-overlay-local)', whiteSpace: 'nowrap',
     overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'center',
     font: style.font, letterSpacing: style.letterSpacing, color: style.color,
     lineHeight: end.height + 'px', width: end.width + 'px', height: end.height + 'px',
@@ -161,7 +161,7 @@ function previewTitle(bar: HTMLElement, text: string) {
   label.textContent = text;
   title.append(label);
   Object.assign(title.style, {
-    position: 'fixed', pointerEvents: 'none', zIndex: '100', top: bounds.top + 11 + 'px',
+    position: 'fixed', pointerEvents: 'none', zIndex: 'var(--z-overlay-local)', top: bounds.top + 11 + 'px',
     left: bounds.left + bounds.width / 2 + 'px', translate: '-50% 0',
     maxWidth: bounds.width * 0.8 + 'px', backgroundColor: 'var(--capsule-bg)', boxShadow: 'var(--capsule-shadow)',
   });

@@ -545,6 +545,10 @@ type ComposerSubmission = {
   queue: ComposerQueueEditing;
 };
 
+function desktopVoiceActive(props: ChatComposerProps, mobile: boolean) {
+  return props.compactDesktop && !mobile && props.voice?.phase;
+}
+
 async function submitComposerText(text: string, chord: SubmitChord, props: ChatComposerProps, state: ComposerSubmission) {
   const {
     onSubmit, onSubmitWhileWorking, canSubmit: hostCanSubmit,
@@ -554,7 +558,7 @@ async function submitComposerText(text: string, chord: SubmitChord, props: ChatC
     queue,
   } = state;
   const { queueEdit, finishQueueEdit } = queue;
-  if (props.compactDesktop && !mobile && props.voice?.phase) return;
+  if (desktopVoiceActive(props, mobile)) return;
   if (queueEdit) { finishQueueEdit(text); return; }
   if (phoneActions && (phoneSubmittingRef.current || disabled || !canSubmit)) return;
   // Attachment-only sends are valid for both images and ordinary files.
@@ -869,12 +873,13 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
   const { insetRef, mobile, phoneCapsule, signedPhoneDraft, phoneEditor } = state;
   const { queueEdit, finishQueueEdit } = state.queue;
   const menus = composerMenuValues(props);
+  const phoneDraft = phoneCapsule && signedPhoneDraft || undefined;
   const renderHeader = mobile ? renderPhoneHeader : undefined;
   const modelControl = renderComposerModel(props, state, menus);
   const promptEditor = renderComposerPromptEditor(props, state, translate);
   const approval = props.takeover || renderComposerApproval(props, state);
   return (
-    <div ref={insetRef} data-inline-voice={state.compactDesktop || undefined} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneCapsule && signedPhoneDraft || undefined} data-phone-inline-tools={phoneCapsule && !!props.phoneInlineTools || undefined} data-phone-chat-draft={phoneCapsule && signedPhoneDraft || undefined} {...phoneVoiceAttributes(state.phoneVoice, state.voiceHint, !state.showPhoneAttach, phoneEditor.hasText)} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
+    <div ref={insetRef} data-inline-voice={state.compactDesktop || undefined} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneDraft} data-phone-inline-tools={phoneCapsule && !!props.phoneInlineTools || undefined} data-phone-chat-draft={phoneDraft} {...phoneVoiceAttributes(state.phoneVoice, state.voiceHint, !state.showPhoneAttach, phoneEditor.hasText)} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
       if (queueEdit && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
         event.preventDefault(); finishQueueEdit(null);
       }

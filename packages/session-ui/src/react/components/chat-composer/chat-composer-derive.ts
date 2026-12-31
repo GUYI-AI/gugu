@@ -54,8 +54,13 @@ export function composerSubmitState(input: {
   // something to send; a host that cannot queue keeps Stop for the whole run.
   const queuesWhileWorking = !!phoneActions || submitsWhileWorking;
   const showStop = isWorking && stoppable && (!queuesWhileWorking || (!hasContent && !phoneSubmitting));
-  const showPhoneAttach = !input.allowEmptySubmit && !!phoneActions && !(phoneCommittedText ?? hasText) && attachmentCount === 0 && !hasExtraContent && !phoneSubmitting && !showStop;
+  const showPhoneAttach = !!phoneActions && !showStop && !phoneSubmitting &&
+    emptyPhoneDraft(input.allowEmptySubmit, phoneCommittedText ?? hasText, attachmentCount, hasExtraContent);
   return { hasContent, canSubmit, showStop, showPhoneAttach };
+}
+
+function emptyPhoneDraft(allowEmpty: boolean | undefined, text: boolean, attachments: number, extra: boolean) {
+  return !allowEmpty && !text && attachments === 0 && !extra;
 }
 
 /** The editor's placeholder: closed session, then running agent, then the host's own text. */

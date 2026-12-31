@@ -250,6 +250,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const centeredHeader = mobile && appKind === null
   const contextUsage = usePhoneTitleUsage(device.device_id, session.projectId, session.conversationId, local,
     centeredHeader && !!detailsAgentId && answering && !phoneHost && session.runtime === 'acp', foregroundWorking)
+  const standalonePhoneAgent = mobile && !sidebar.source
+  const permissionsInWork = mobile && !!sidebar.source
   const menuDetails = mobile ? null : detailsAgentId
   const appNavigation = !phoneHost ? {
     appKind,
@@ -312,8 +314,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       <div className={appKind === PHONE_SESSION_BROWSER ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
       {(
         <SessionConversation
-          permissionsInWork={mobile && !!sidebar.source}
-          standalonePhoneAgent={mobile && !sidebar.source}
+          permissionsInWork={permissionsInWork}
+          standalonePhoneAgent={standalonePhoneAgent}
           composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || !!pendingFirstPrompt || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}

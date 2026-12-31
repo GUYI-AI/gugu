@@ -43,11 +43,11 @@
   white-space: nowrap;
   pointer-events: none;
 }
-.creation-required { color: var(--foreground-warning, #a56039); margin-inline-start: 5px; font-size: 12px; }
+.creation-required { color: var(--warn-fg); margin-inline-start: 5px; font-size: 12px; }
 .creation-field[data-required] .creation-field-label { color: var(--text-secondary); }
 .creation-field:not([data-required]) { font-size: 13px; }
 .creation-field[data-field='role'] { opacity: .5; }
-.creation-field:has(button:enabled:is(:hover,:focus-visible,[aria-expanded=true])) {
+.creation-field:has(button:enabled:is(:hover,:focus-visible:not([data-pointer-focus]),[aria-expanded=true])) {
   background: color-mix(in srgb, var(--fg) 4%, transparent);
 }
 .creation-field:has(button:enabled:active) { background: color-mix(in srgb, var(--fg) 7%, transparent); }
@@ -136,7 +136,7 @@
 }
 
 .agent-creation-editor [data-slot='composer-bar'] {
-  box-shadow: 0 6px 22px -4px rgb(0 0 0 / 5%);
+  box-shadow: 0 6px 22px -4px color-mix(in srgb, var(--fg) 5%, transparent);
 }
 
 .agent-creation-editor [data-slot='composer-bar']:not([data-drag-active]) {

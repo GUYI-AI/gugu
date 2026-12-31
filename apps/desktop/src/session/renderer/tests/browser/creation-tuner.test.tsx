@@ -33,7 +33,8 @@ it('keeps separate designs across mounts and exports only the active design', as
     adjust(680);
     click('保存到 B');
     click('重置');
-    expect(width()).toBe('610px');
+    expect(host.style.getPropertyValue('--t-width')).toBe('610px');
+    expect(width()).toBe('570px');
     root.unmount();
     root = render();
     click('A ·');

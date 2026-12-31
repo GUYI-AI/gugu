@@ -275,7 +275,7 @@
   }
   &:not([data-phone-expanded]) [data-slot='composer-bar'] {
     background: var(--bg);
-    box-shadow: inset 0 0 0 1px var(--border), 0 3px 12px rgb(0 0 0 / 5%);
+    box-shadow: inset 0 0 0 1px var(--border), 0 3px 12px color-mix(in srgb, var(--fg) 5%, transparent);
   }
   &:not([data-phone-multiline], [data-phone-expanded], [data-phone-notice]) [data-slot='composer-input'] {
     padding-inline-start: var(--gg-phone-draft-inline-start);

@@ -45,7 +45,7 @@ export function ChatHeaderMenu({
   return <DropdownMenu.Root open={open} modal={false} onOpenChange={onOpenChange}>
     <DropdownMenu.Trigger ref={buttonRef} data-testid={AUTOMATION_TEST_IDS.chatHeaderMoreButton}
       title={t('header.more')} aria-pressed={open}
-      render={<IconButton size={compactButton ? 'sm' : undefined} on={open || undefined} aria-label={t('header.more')}>{mobile ? <PhoneChatEllipsis /> : <MoreHorizontal />}</IconButton>} />
+      render={<IconButton size={compactButton ? 'sm' : undefined} on={open} aria-label={t('header.more')}>{mobile ? <PhoneChatEllipsis /> : <MoreHorizontal />}</IconButton>} />
     {open && <DropdownMenu.Content data-testid={AUTOMATION_TEST_IDS.groupHeaderMenu} className={mobile ? 'gg-room-more' : undefined}
       side="bottom" align="end" sideOffset={mobile ? 8 : 4}>
       {children}

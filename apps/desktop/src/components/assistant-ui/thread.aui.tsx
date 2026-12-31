@@ -93,6 +93,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled, onEmpty
     files: attachments.flatMap((attachment) => attachment.file ?? []), remove: (file) => {
       for (const attachment of attachments) if (attachment.file === file) void composer.attachment({ id: attachment.id }).remove();
     } });
+  const inlineCreation = mobile && !!onEmptySubmit;
   const { dataDropTypes, onDataDropped } = useSessionMentionDrop({ provider: mentionProvider, editorApiRef: editor, attachFiles: dropFiles });
   return (
     <SessionUiTheme theme={theme}>
@@ -108,8 +109,8 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled, onEmpty
             composer.send();
           }}
           onAttach={capabilities.attachments && !mobile ? () => picker.current?.click() : undefined}
-          phoneChatActions={mobile && onEmptySubmit ? () => phoneTray.controls : phoneTray.actions}
-          phoneInlineTools={mobile && !!onEmptySubmit && phoneTray.keys(capabilities.attachments)}
+          phoneChatActions={inlineCreation ? () => phoneTray.controls : phoneTray.actions}
+          phoneInlineTools={inlineCreation && phoneTray.keys(capabilities.attachments)}
           onFilesDropped={dropFiles} longPasteAsFile={longPasteAsFile} onImageFilesDropped={dropFiles}
           attachments={chips} onViewAttachment={mobile ? draftPreview.open : undefined}
           onAttachmentsChange={capabilities.attachments ? (next) => { for (const attachment of attachments) if (!next.some((chip) => chip.id === attachment.id)) void composer.attachment({ id: attachment.id }).remove(); } : undefined}
