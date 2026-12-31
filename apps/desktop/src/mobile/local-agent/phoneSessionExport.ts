@@ -29,6 +29,6 @@ export async function exportPhoneSession({ local, deviceId, sessionId, title, me
     turns = [...page.turns, ...turns]
     more = page.hasOlder
   }
-  const name = title.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim() || 'conversation'
+  const name = title.replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').trim() || 'conversation'
   await downloadBlob(new Blob([phoneSessionMarkdown(title, turns, me)], { type: 'text/markdown' }), `${name}.md`)
 }

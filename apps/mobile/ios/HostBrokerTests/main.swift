@@ -73,6 +73,16 @@ private final class HTTPFixture {
         try failure("platform_models_unavailable") { _ = try result!.get() }
         try require(http.pending.isEmpty, "Model access went out on an installation without official models")
         cases.append("model_access_waits_for_platform_models")
+        let retired = try GuguIOSCloudBroker(configuration: GuguIOSBackendConfiguration(version: 1, supabaseUrl: "https://fixture.invalid/gateway", anonKey: "public-fixture"), credentials: { _ in
+            GuguIOSOwnerCredentials(binding: original, accessToken: token, expiresAt: Date().addingTimeInterval(3600))
+        }, send: http.send)
+        result = nil
+        retired.modelAccess(binding: original, body: ["action": "issue"]) { result = $0 }
+        try http.reply(["release": "official", "capabilities": ["platform_models", "phone_agents_stopped"]])
+        try failure("phone_agents_stopped") { _ = try result!.get() }
+        try require(http.pending.isEmpty, "A retired phone agent asked for a lease")
+        retired.modelAccess(binding: original, body: ["action": "revoke", "session_id": "held"]) { result = $0 }
+        try http.reply(["ok": true]); _ = try result!.get(); cases.append("retired_phone_agent_gets_no_lease_and_still_settles")
         available = false
         broker.perform(.heartbeat(instanceId: instance), binding: original) { result = $0 }
         try failure("stale_context") { _ = try result!.get() }
