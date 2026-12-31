@@ -992,7 +992,7 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'sessionDefaults.titleInstructionsPlaceholder': '例如：使用英文；以群名开头',
   'sessionDefaults.titleInstructionsEmpty': '空',
   'sessionDefaults.autoApprove': '默认自动批准',
-  'sessionDefaults.autoApproveDescription': '新建智能体时，对支持的智能体跳过权限确认。',
+  'sessionDefaults.autoApproveDescription': '新建成员时，对支持的智能体跳过权限确认。',
   'sessionDefaults.autoTrustWorktrees': '自动信任 worktree 目录',
   'sessionDefaults.autoTrustWorktreesInfoLabel': '关于自动信任 worktree 的更多说明',
   'sessionDefaults.autoTrustWorktreesInfo':

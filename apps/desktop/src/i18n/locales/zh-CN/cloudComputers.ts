@@ -141,7 +141,7 @@ export default {
     "unknownAgents": "暂时无法确认这台机器上的智能体",
     "noAgents": "还没有",
     "next": "下次 {{when}}",
-    "noAgentsHint": "新建智能体时选「云电脑」就行",
+    "noAgentsHint": "新建成员时选「云电脑」就行",
     "machine": "这台机器"
   },
   "lost": {

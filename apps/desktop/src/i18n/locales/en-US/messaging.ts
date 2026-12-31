@@ -1061,7 +1061,7 @@ export default {
       "tooLarge": "This SVG could not be drawn: it is larger than 64 KB"
     },
     "agentCard": {
-      "title": "New agent",
+      "title": "New member",
       "schedule": "Scheduled",
       "handedTo": "Assigned to",
       "onMachine": "on {{machine}}",
@@ -1069,7 +1069,7 @@ export default {
       "awaitingApproval": "Waiting for group owner approval",
       "rejected": "The group owner did not approve it. See the agent for the result",
       "open": "Open this agent",
-      "line": "New agent: {{text}}",
+      "line": "New member: {{text}}",
       "scheduleLine": "Scheduled: {{text}}",
       "question": "Your input",
       "appInstall": "App installation request",

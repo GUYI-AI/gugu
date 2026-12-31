@@ -443,7 +443,7 @@ export default {
     },
     "phoneTask": {
       "failed": {
-        "host_outdated": "{{machine}} 上的{{brand}}版本过旧，请更新后再新建智能体。"
+        "host_outdated": "{{machine}} 上的{{brand}}版本过旧，请更新后再新建成员。"
       }
     },
     "notInGroup": "不在本群",
@@ -550,7 +550,7 @@ export default {
       "none": "未添加文件夹",
       "privateNames": "{{first}} 等 {{count}} 个",
       "empty": "还没有添加文件夹",
-      "emptyHint": "添加后，在群里新建智能体时可以选择这些文件夹。",
+      "emptyHint": "添加后，在群里新建成员时可以选择这些文件夹。",
       "readFailed": "无法读取文件夹",
       "summary": "{{devices}}，{{folders}}",
       "deviceCount_one": "{{count}} 台设备",
@@ -1058,7 +1058,7 @@ export default {
       "tooLarge": "这段 SVG 无法显示：超过 64 KB"
     },
     "agentCard": {
-      "title": "新建智能体",
+      "title": "新建成员",
       "schedule": "已安排",
       "handedTo": "交给",
       "onMachine": "在 {{machine}} 上",
@@ -1066,7 +1066,7 @@ export default {
       "awaitingApproval": "等待群主同意其入群",
       "rejected": "群主未同意其入群，结果见该智能体",
       "open": "打开这个智能体",
-      "line": "新建智能体：{{text}}",
+      "line": "新建成员：{{text}}",
       "scheduleLine": "已安排：{{text}}",
       "question": "需要你确认",
       "appInstall": "申请安装 App",

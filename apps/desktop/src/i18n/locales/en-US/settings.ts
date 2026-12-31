@@ -847,7 +847,7 @@ export default {
       },
       "doneAgain": "{{hostname}} reconnected to {{email}}.",
       "others": "Also signed in: {{names}}",
-      "newTask": "New agent on this machine",
+      "newTask": "New member on this machine",
       "back": "Change address",
       "close": "Done"
     },

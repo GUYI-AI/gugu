@@ -847,7 +847,7 @@ export default {
       },
       "doneAgain": "{{hostname}} 已重新连接 {{email}}。",
       "others": "同时登录：{{names}}",
-      "newTask": "在这台机器上新建智能体",
+      "newTask": "在这台机器上新建成员",
       "back": "改地址",
       "close": "完成"
     },

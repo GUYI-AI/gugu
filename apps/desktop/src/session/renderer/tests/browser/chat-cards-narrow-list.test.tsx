@@ -86,7 +86,7 @@ describe('cards and quotes in a narrow group message list', () => {
       await until('the status mark drawn', () => card.querySelector('[role="img"]') !== null);
       const spill = worstSpill(card);
       expect(spill.by, `spills past the card: ${spill.what}`).toBeLessThanOrEqual(0.5);
-      const title = [...card.querySelectorAll<HTMLElement>('span')].find((el) => el.textContent === 'New agent')!;
+      const title = [...card.querySelectorAll<HTMLElement>('span')].find((el) => el.textContent === 'New member')!;
       expect(title.getBoundingClientRect().height, 'the head stays one line').toBeLessThanOrEqual(24);
     });
 

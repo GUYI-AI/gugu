@@ -203,7 +203,7 @@ async function send() {
 // and model on the next, each opening its choice; no key below the input repeats them.
 it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty state and names the computer and folder', async theme => {
   const surface = await mount(theme)
-  expect(surface.querySelector('.gg-pane-title')?.textContent).toBe('新建智能体')
+  expect(surface.querySelector('.gg-pane-title')?.textContent).toBe('新建成员')
   const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
   expect(hero.querySelector('[data-illustration="new-task"]')).not.toBeNull()
   // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
@@ -649,7 +649,7 @@ it.each([false, true])('uses one title, a row each for place and model, and the 
   // In a group the page is a sheet: measure once it has slid in (mid-slide its offset is fractional).
   const sheet = surface.closest('.gg-sheet-content')
   if (sheet) await waitForEntranceSettled(sheet)
-  expect(surface.querySelector('.gg-pane-title,[role="heading"],h2')?.textContent).toBe('新建智能体')
+  expect(surface.querySelector('.gg-pane-title,[role="heading"],h2')?.textContent).toBe('新建成员')
   const place = surface.querySelector('[data-testid="phone-task-target-place"]')!.getBoundingClientRect()
   const model = surface.querySelector('[data-testid="phone-task-target-model"]')!.getBoundingClientRect()
   expect([place.height, model.height]).toEqual([44, 44])
