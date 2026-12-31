@@ -511,7 +511,7 @@ export const editorArea = style({
   selectors: {
     [`${composerRoot}:not([data-mobile]):not([data-phone-shell] *) &`]: {
       // Restore the desktop editor's previous empty height; phones keep one line.
-      minHeight: 'calc(2.875rem + var(--spacing-xl))',
+      minHeight: 'var(--desktop-editor-min-height, calc(2.875rem + var(--spacing-xl)))',
       // Twelve lines on a tall window, seven on a low one, so a long draft can be read over while it is written.
       maxHeight: 'max(200px, min(40dvh, 20rem))',
     },

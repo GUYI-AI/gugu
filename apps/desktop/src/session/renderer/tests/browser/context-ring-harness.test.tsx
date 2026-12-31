@@ -205,7 +205,7 @@ it.each([
   render(<MessageProvider locale="en-US" translate={translate}>
     <ChatComposer onSubmit={() => {}} compactDesktop
       contextUsage={{ used, size: 100, costSource: 'platform' }}
-      renderSelectors={(_agent, _model, _permission, usage, ring) => <>{usage}{ring}</>} />
+      renderSelectors={({ usage, ring }) => <>{usage}{ring}</>} />
   </MessageProvider>);
   await expect.element(page.getByTestId('context-usage-trigger')).toBeVisible();
   const rings = mount!.querySelectorAll('svg[data-level]');

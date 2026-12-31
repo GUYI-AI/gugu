@@ -57,7 +57,7 @@ export function dockCreatedComposer(sessionId: string, slot: HTMLElement) {
   pending = undefined;
   // Don't replay the entrance after a slow mount or a later visit to this tab.
   if (performance.now() - time > 900 || end.bottom <= rect.bottom + 4) return;
-  animateDock(bar, rect, end, radius, getComputedStyle(bar).borderRadius, motion ?? defaultMotion, false, name, title?.node);
+  return animateDock(bar, rect, end, radius, getComputedStyle(bar).borderRadius, motion ?? defaultMotion, false, name, title?.node);
 }
 
 // Transform the card on the compositor. Changing margins per frame would resize
@@ -103,12 +103,13 @@ function animateDock(bar: HTMLElement, from: DOMRect, to: DOMRect, startRadius: 
   const clear = () => {
     moving?.remove();
     sample?.remove();
-    card.oncancel = null;
+    card.onfinish = card.oncancel = null;
     card.cancel();
     children.forEach(child => child.cancel());
   };
   card.onfinish = clear;
   card.oncancel = clear;
+  return clear;
 }
 
 // The tab strip clips anything below its 56px header. Draw the title outside it

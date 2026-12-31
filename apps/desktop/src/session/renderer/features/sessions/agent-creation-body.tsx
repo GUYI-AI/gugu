@@ -50,37 +50,35 @@ const GENERAL_STARTERS = ['groupAgent.research', 'groupAgent.releaseNotes', 'gro
 /** `hidden`: the box holds the person's own words or files (a pressed card's words in it do not count). */
 export type CreationIntro = { title: string; body: ReactNode; hidden?: boolean } | 'pending';
 
-/** The title and what is under it: the starters, or the first screen's own cards. What is typed hides either. */
-function CreationHero({ title, intro, typed, unknown, children }: {
+/** Only the starter row follows draft edits. Identity and custom intro pages own their own visibility. */
+const CreationHero = observer(function CreationHero({ title, intro, draftKey, prompts, hasFolder, onFill }: {
   title?: string;
   intro?: CreationIntro;
-  typed: boolean;
-  unknown: boolean;
-  children: ReactNode;
+  draftKey: string;
+  prompts?: readonly string[];
+  hasFolder?: boolean;
+  onFill: (prompt: string) => void;
 }) {
   const own = typeof intro === 'object' ? intro : undefined;
-  const hidden = own ? Boolean(own.hidden) : typed || unknown;
+  const unknown = intro === 'pending' || (!prompts && hasFolder === undefined);
+  const hidden = own ? own.hidden : unknown || composerDrafts.get(draftKey).trim().length > 0;
+  const starters = own ? [] : prompts ?? (hasFolder ? FOLDER_STARTERS : GENERAL_STARTERS).map(key => t(key));
   return (
     <>
       {title && <h1 className={cn('gg-type-page-title text-balance', intro === 'pending' && 'invisible')}>{own?.title ?? title}</h1>}
       <div data-slot={own ? undefined : 'composer-empty-starters'} aria-hidden={hidden || undefined}
         className={cn('flex justify-center', own ? 'w-full' : 'mt-3 flex-wrap gap-2', hidden && 'invisible')}>
-        {own ? own.body : children}
+        {own ? own.body : starters.map(prompt => (
+          <Button key={prompt} variant="secondary" size="sm" className="rounded-[var(--radius-capsule)]"
+            onClick={() => onFill(prompt)}>{prompt}</Button>
+        ))}
       </div>
     </>
   );
-}
-
-function creationStarters(phone: boolean, draftKey: string, prompts?: readonly string[], hasFolder?: boolean, intro?: CreationIntro) {
-  const typed = !phone && composerDrafts.get(draftKey).trim().length > 0;
-  const starters = phone ? [] : prompts ?? (hasFolder ? FOLDER_STARTERS : GENERAL_STARTERS).map((key) => t(key));
-  // Unknown yet: the starters wait for the folder, and for whether the page shows the first screen instead.
-  const unknown = intro === 'pending' || (!prompts && hasFolder === undefined);
-  return { typed, starters, unknown };
-}
+});
 
 /** A single creation surface. The phone carries the title in its back bar; each runtime supplies its pickers and editor. */
-export const AgentCreationBody = observer(function AgentCreationBody({
+export function AgentCreationBody({
   tuner, identity, title, draftKey, hasFolder, prompts, intro, notice, controls, children, testId,
 }: {
   tuner?: ReactNode;
@@ -102,7 +100,6 @@ export const AgentCreationBody = observer(function AgentCreationBody({
   const phone = title === undefined;
   const centered = !phone && Boolean(identity);
   const dock = useRef<HTMLDivElement>(null);
-  const { typed, starters, unknown } = creationStarters(phone, draftKey, prompts, hasFolder, intro);
   function fill(prompt: string) {
     composerDrafts.set(draftKey, prompt);
     if (dock.current) focusSessionComposer(dock.current);
@@ -122,12 +119,8 @@ export const AgentCreationBody = observer(function AgentCreationBody({
           <div className={cn('my-auto flex max-w-full flex-col items-center gap-2 text-center', (centered || typeof intro === 'object') && 'w-full')}>
             {title && identity && !intro && <h1 className="sr-only">{title}</h1>}
             {identity ?? <Illustration name="new-task" className="mb-0.5" />}
-            {(!centered || intro) && <CreationHero title={title} intro={intro} typed={typed} unknown={unknown}>
-              {starters.map((prompt) => (
-                <Button key={prompt} variant="secondary" size="sm" className="rounded-[var(--radius-capsule)]"
-                  onClick={() => fill(prompt)}>{prompt}</Button>
-              ))}
-            </CreationHero>}
+            {(!centered || intro) && <CreationHero title={title} intro={intro} draftKey={draftKey}
+              prompts={prompts} hasFolder={hasFolder} onFill={fill} />}
           </div>
         </div>
       )}
@@ -145,7 +138,7 @@ export const AgentCreationBody = observer(function AgentCreationBody({
       {tuner}
     </section>
   );
-});
+}
 
 function creationEditorClass(centered: boolean, phone: boolean) {
   return centered ? 'agent-creation-editor' : phone ? undefined : sessionComposerFrameLiftClassName;

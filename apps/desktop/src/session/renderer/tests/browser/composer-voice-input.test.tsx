@@ -156,6 +156,19 @@ it.each(['creation', 'chat'])('stacks the %s toolbar on wrap and scrolls after s
   }
   await draft('一行')
   expect(bar.offsetHeight).toBe(48)
+  const editor = input.querySelector<HTMLElement>('[contenteditable]')!
+  const width = editor.clientWidth
+  const span = document.createRange()
+  span.selectNodeContents(editor.firstElementChild!)
+  const glyph = span.getBoundingClientRect().width / 2
+  // Fits only after the tools move down. Deleting must restore the tools even
+  // though the full-width editor stays one line tall throughout the deletion.
+  await draft('字'.repeat(Math.ceil(width / glyph) + 1))
+  expect(editor.offsetHeight).toBeLessThanOrEqual(line + 1)
+  expect(editor.clientWidth).toBeGreaterThan(width)
+  await draft('一行')
+  expect(editor.clientWidth).toBe(width)
+  expect(input.querySelector('[contenteditable]')).toBe(editor)
   await draft('换行测试'.repeat(12))
   expect(input.getBoundingClientRect().bottom).toBeLessThan(send.getBoundingClientRect().top)
   await draft(Array(7).fill('文字').join('\n'))

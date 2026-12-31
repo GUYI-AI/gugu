@@ -49,7 +49,7 @@ it('moves only the just-created composer, expanding from the creation card witho
   }
 });
 
-it('moves the name up and the editor down on the same timeline, outside a clipped header', async () => {
+it.each(['finish', 'unmount'])('clears the moving title outside the clipped header on %s', async exit => {
   const page = document.createElement('section');
   page.innerHTML = `
     <div class="agent-creation-name"><input value="暮禾" style="position:fixed;top:240px;font-size:24px"></div>
@@ -67,7 +67,7 @@ it('moves the name up and the editor down on the same timeline, outside a clippe
     expect(bindCreationTitle('other', title)).toBeUndefined();
     bindCreationTitle('fresh', title);
     bar.style.top = '520px';
-    dockCreatedComposer('fresh', page);
+    const dispose = dockCreatedComposer('fresh', page);
     const card = bar.getAnimations()[0];
     const moving = document.querySelector<HTMLElement>('[data-creation-title]')!;
     const travel = moving.getAnimations()[0];
@@ -94,10 +94,15 @@ it('moves the name up and the editor down on the same timeline, outside a clippe
     expect(last.top).toBeCloseTo(final.top, 2);
     expect(last.left).toBeCloseTo(final.left, 2);
     expect(last.width).toBeCloseTo(final.width, 2);
-    await new Promise<void>(resolve => {
-      card.addEventListener('finish', () => resolve(), { once: true });
-      card.finish();
-    });
+    if (exit === 'unmount') {
+      bar.remove();
+      dispose!();
+    } else {
+      await new Promise<void>(resolve => {
+        card.addEventListener('finish', () => resolve(), { once: true });
+        card.finish();
+      });
+    }
     expect(moving.isConnected).toBe(false);
     expect(getComputedStyle(label).opacity).toBe('1');
     expect(label.getBoundingClientRect().toJSON()).toEqual(final.toJSON());

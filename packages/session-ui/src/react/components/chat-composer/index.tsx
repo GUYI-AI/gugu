@@ -113,6 +113,7 @@ import { LoadingIndicator } from '../loading-indicator/LoadingIndicator';
 import { ComposerMicrophone, ComposerRecordingRow, type ComposerVoice } from './composer-voice';
 import { PhoneVoiceLayer, PhoneVoiceMicrophone, phoneVoiceAttributes, phoneVoiceHintKey, usePhoneVoiceHint } from './phone-voice';
 import './phone-chat-draft.css';
+import './desktop-draft.css';
 import { PhoneEditorKey } from './phone-editor-key';
 import { PhoneGlyphSwap } from './phone-glyph-swap';
 import { fitPhonePermission, PhoneDraftTools } from './phone-draft-tools';
@@ -211,7 +212,13 @@ export interface ChatComposerProps {
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
   /** Move the existing harness and model menus together, keeping one trigger per menu. */
-  renderSelectors?: (agent: React.ReactNode, model: React.ReactNode, permission: React.ReactNode, usage: React.ReactNode, ring: React.ReactNode) => React.ReactNode;
+  renderSelectors?: (controls: {
+    agent: ReactNode;
+    model: ReactNode;
+    permission: ReactNode;
+    usage: ReactNode;
+    ring: ReactNode;
+  }) => ReactNode;
   /** The host combines conversation and draft actions in a single row below the phone editor. */
   phoneChatActions?: (header: React.ReactNode) => React.ReactNode;
   /** Host-owned recipient information immediately before the send action. */
@@ -861,11 +868,9 @@ function renderComposerApproval(props: ChatComposerProps, state: ComposerInterac
 function renderUsage(props: ChatComposerProps, state: ComposerInteraction, menus: ReturnType<typeof composerMenuValues>) {
   const { contextUsage } = props;
   const { selectedAgentItem, currentContextThreshold } = menus;
-  const { disabled } = state;
-  return contextUsage !== undefined && ((contextUsage?.size ?? 0) > 0 || currentContextThreshold) && (
-          <ContextUsageIndicator graded={state.compactDesktop} usage={contextUsage} threshold={currentContextThreshold}
-            harness={selectedAgentItem ?? undefined} disabled={disabled} />
-        );
+  if (contextUsage === undefined || (!contextUsage?.size && !currentContextThreshold)) return null;
+  return <ContextUsageIndicator graded={state.compactDesktop} usage={contextUsage} threshold={currentContextThreshold}
+    harness={selectedAgentItem ?? undefined} disabled={state.disabled} />;
 }
 
 function renderComposer(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
@@ -887,8 +892,13 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
 
       {approval}
       <div data-slot="composer-inputs" style={{ display: approval ? 'none' : 'contents' }}>
-        {props.renderSelectors?.(renderComposerAgent(props, state, menus.selectedAgentItem, translate), modelControl, renderComposerPermission(props, state.disabled, translate), renderUsage(props, state, menus),
-          <ContextUsageIndicator compact usage={props.contextUsage} threshold={menus.currentContextThreshold} />)}
+        {props.renderSelectors?.({
+          agent: renderComposerAgent(props, state, menus.selectedAgentItem, translate),
+          model: modelControl,
+          permission: renderComposerPermission(props, state.disabled, translate),
+          get usage() { return renderUsage(props, state, menus); },
+          get ring() { return <ContextUsageIndicator compact usage={props.contextUsage} threshold={menus.currentContextThreshold} />; },
+        })}
         {renderComposerQueueBand(props, state)}
         {props.above}
         {renderComposerTopBand(props, state.retainedNotice)}
@@ -1262,28 +1272,43 @@ function renderComposerSendAction(state: ComposerInteraction, translate: Transla
 function useDesktopWrap(root: React.RefObject<HTMLDivElement | null>, enabled: boolean) {
   useLayoutEffect(() => {
     const node = root.current;
-    const input = node?.querySelector<HTMLElement>('[data-slot="composer-input"]');
-    if (!enabled || !node || !input) return;
+    if (!enabled || !node) return;
+    const input = node.querySelector<HTMLElement>('[data-slot="composer-input"]');
+    const editor = input?.querySelector<HTMLElement>('[contenteditable]');
+    if (!input || !editor) return;
+
+    const stacked = 'data-draft-stacked';
+    let frame = 0;
     const measure = () => {
-      const editor = input.querySelector<HTMLElement>('[contenteditable]');
-      if (!editor || !editor.clientWidth) return;
-      const line = parseFloat(getComputedStyle(editor).lineHeight);
-      if (!Number.isFinite(line)) return;
-      input.style.setProperty('--draft-line', line + 'px');
-      // A draft may fit on one line only because moving the keys freed up width.
-      // Check it at the original width before folding, in the same paint.
-      if (editor.offsetHeight <= line + 1) node.removeAttribute('data-draft-stacked');
-      node.toggleAttribute('data-draft-stacked', editor.offsetHeight > line + 1);
+      frame = 0;
+      if (!editor.clientWidth) return;
+      const line = getComputedStyle(editor).lineHeight;
+      const limit = parseFloat(line) + 1;
+      if (!Number.isFinite(limit)) return;
+      if (input.style.getPropertyValue('--draft-line') !== line) input.style.setProperty('--draft-line', line);
+      if (editor.offsetHeight > limit) {
+        node.toggleAttribute(stacked, true);
+      } else if (node.hasAttribute(stacked)) {
+        // One line at full width may still wrap beside the tools. Only this
+        // ambiguous case needs a second layout at the original inline width.
+        node.removeAttribute(stacked);
+        if (editor.offsetHeight > limit) node.setAttribute(stacked, '');
+      }
     };
-    const resize = new ResizeObserver(measure);
-    resize.observe(input);
-    const changes = new MutationObserver(measure);
-    changes.observe(input, { childList: true, subtree: true, characterData: true });
+
+    // Coalesce edits (including IME updates) before paint. Never resize the
+    // toolbar from inside a ResizeObserver delivery, which it also observes.
+    const schedule = () => { frame ||= requestAnimationFrame(measure); };
+    const resize = new ResizeObserver(schedule);
+    const edits = new MutationObserver(schedule);
+    resize.observe(editor);
+    edits.observe(editor, { childList: true, subtree: true, characterData: true });
     measure();
     return () => {
+      cancelAnimationFrame(frame);
       resize.disconnect();
-      changes.disconnect();
-      node.removeAttribute('data-draft-stacked');
+      edits.disconnect();
+      node.removeAttribute(stacked);
       input.style.removeProperty('--draft-line');
     };
   }, [enabled, root]);

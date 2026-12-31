@@ -640,7 +640,7 @@ export function InitialSessionField({
         <ChatComposer
           compactDesktop={selectorHost !== undefined}
           inlineImages={selectorHost !== undefined}
-          renderSelectors={selectorHost === undefined ? undefined : (agent, model, permission) =>
+          renderSelectors={selectorHost === undefined ? undefined : ({ agent, model, permission }) =>
             <>
               {selectorHost.primary && createPortal(<>
                 <CreationSetting field="harness">{agent}</CreationSetting>

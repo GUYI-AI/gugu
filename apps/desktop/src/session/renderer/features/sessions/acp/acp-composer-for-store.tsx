@@ -356,7 +356,7 @@ export const ComposerForStore = observer(function ComposerForStore({
 
   const composerShown = useContext(SurfaceShownContext);
   useLayoutEffect(() => {
-    if (composerShown && !store.isTransient) dockCreatedComposer(store.sessionId, composerSlot);
+    if (composerShown && !store.isTransient) return dockCreatedComposer(store.sessionId, composerSlot);
   }, [composerShown, composerSlot, store]);
   useEffect(() => keepComposerDraft(store, draftMachine, inputAccount),
     [store, draftMachine, inputAccount]);
@@ -1184,7 +1184,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         above={promptEditor.preview}
         className={[details && 'agent-chat-editor', scheduleSlotShown(schedules) && sessionComposerFrameLiftClassName].filter(Boolean).join(' ')}
         compactDesktop={!!details}
-        renderSelectors={details ? (agentControl, model, permission, context, ring) => <>
+        renderSelectors={details ? ({ agent: agentControl, model, permission, usage: context, ring }) => <>
           {usageHost && createPortal(ring, usageHost)}
           {summaryHost && createPortal(<AgentSummary projectId={store.projectId} sessionId={store.sessionId}
             harness={agentName} model={(selectedModelOption && (sessionModelOptions?.[selectedModelOption]?.name ?? merged?.[selectedModelOption]?.name))

@@ -75,6 +75,7 @@ it('draws the general starters only when there is definitely no folder', async (
 
 it('keeps creation settings visible instead of suggesting prompts on desktop', async () => {
   const key = 'creation-settings';
+  const read = vi.spyOn(composerDrafts, 'get');
   await act(async () => root.render(
     <AgentCreationBody testId="create" title="Create" identity={<span>Name</span>} draftKey={key}
       hasFolder controls={<button>Folder</button>} />
@@ -82,6 +83,8 @@ it('keeps creation settings visible instead of suggesting prompts on desktop', a
   expect(row()).toBeNull();
   const settings = host.querySelector('[data-testid="creation-settings"]');
   expect(settings?.textContent).toBe('Folder');
+  expect(read).not.toHaveBeenCalledWith(key);
+  read.mockRestore();
   act(() => { composerDrafts.set(key, 'hello'); });
   expect(settings?.isConnected).toBe(true);
   expect(row()).toBeNull();
