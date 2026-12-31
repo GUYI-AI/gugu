@@ -194,19 +194,22 @@ export function ChatListPanel({
   const freshAgents = useSidebarFreshAgents()
   const { head, tail } = useOneListEnds()
   const oneList = inSidebar && !mobile && sidebarView.oneList === true
-  const { bySession, highlight, reveal } = useRestoredAgents(oneList)
+  const { highlight, reveal } = useRestoredAgents(oneList)
   const devices = useDirectoryDevices()
   const sessions = useLiveDeviceSessions()
-  const restoredPeers = useMemo(() => {
-    const peers = new Map<string, string>()
-    if (bySession.size) {
-      for (const row of bySession.values()) if (row.agentUserId) peers.set(row.agentUserId, row.sessionId)
-      for (const { session } of directoryRows(devices, sessions)) {
-        if (session.agent && bySession.has(session.conversationId)) peers.set(session.agent.userId, session.conversationId)
-      }
+  // My agents' tasks by agent: when each was last touched, and which rows a just-restored task flashes.
+  const { taskActivity, restoredPeers } = useMemo(() => {
+    const taskActivity = new Map<string, number>()
+    const restoredPeers = new Map<string, string>()
+    for (const row of highlight?.values() ?? []) if (row.agentUserId) restoredPeers.set(row.agentUserId, row.sessionId)
+    for (const { session } of directoryRows(devices, sessions)) {
+      if (!session.agent) continue
+      const at = Date.parse(session.lastInteractedAt ?? '')
+      if (at > (taskActivity.get(session.agent.userId) ?? 0)) taskActivity.set(session.agent.userId, at)
+      if (highlight?.has(session.conversationId)) restoredPeers.set(session.agent.userId, session.conversationId)
     }
-    return peers
-  }, [bySession, devices, sessions])
+    return { taskActivity, restoredPeers }
+  }, [highlight, devices, sessions])
   const filters = useSidebarFilters()
   const grouped = useGroupAgentRows(chats, filters, oneList)
   const [runningOnly, setRunningOnly] = useState(false)
@@ -259,7 +262,8 @@ export function ChatListPanel({
   // A row's time is also that of what lives under it (its topics, my agents living in it): a message there moves the row.
   const roomAgentActivity = useSidebarRoomAgentActivity()
   const living = useMemo(() => livingActivity(chats, roomAgentActivity), [chats, roomAgentActivity])
-  const activityOf = (chat: ChatItem) => Math.max(activityAt(chat, undefined), living.get(chat.id) ?? Number.NEGATIVE_INFINITY, grouped.direct.get(chat.id)?.time ?? 0)
+  const activityOf = (chat: ChatItem) => Math.max(activityAt(chat, undefined), living.get(chat.id) ?? Number.NEGATIVE_INFINITY, grouped.direct.get(chat.id)?.time ?? 0,
+    (chat.kind === 'dm' && chat.peer_user_id ? taskActivity.get(chat.peer_user_id) : undefined) ?? 0)
   const byTime = (left: ChatItem, right: ChatItem) => activityOf(right) - activityOf(left)
   // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
   // private peers plus the filtered group agents, even outside the virtual window. Only phones count running group members.
@@ -309,21 +313,12 @@ export function ChatListPanel({
   const runningRows = (rows: ChatItem[]) => runningOnly && running ? rows.filter(row => running.rows.has(row.id)) : rows
   const pinnedRows = joinRows(runningRows(pinnedMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
   const restoredId = (chat: ChatItem) => chat.kind === 'dm' && chat.peer_user_id ? restoredPeers.get(chat.peer_user_id) : undefined
-  const restoreTime = (chat: ChatItem) => bySession.get(restoredId(chat) ?? '')?.time ?? 0
-  const restoring = bySession.size > 0 && (normalMatches.some(chat => restoreTime(chat) > activityOf(chat))
-    || freshAgents.some(agent => bySession.has(agent.sessionId)))
-  const rank = (chat: ChatItem) => {
-    if (!restoring) return activityOf(chat)
-    if (chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0)) return Number.POSITIVE_INFINITY
-    return Math.max(activityOf(chat), restoreTime(chat))
-  }
-  if (restoring) normalMatches.sort((a, b) => rank(b) - rank(a))
   const normalLines = joinRows(runningRows(normalMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
   // gugu-dev#2304 a task the task page just created, whose agent has no conversation here yet: its row is drawn among
   // these by time, where that conversation will land, so it stays put when the conversation takes its place.
   const taskRows = !oneList ? [] : grouped.sessions.size ? [...freshAgents, ...grouped.sessions.values()] : freshAgents
   const normalAndFresh: SidebarLine[] = taskRows.length > 0
-    ? sidebarFreshLines(taskRows, normalLines, ({ row }) => rank(row)).map((line) => line.fresh ? { fresh: line.fresh } : line.chat)
+    ? sidebarFreshLines(taskRows, normalLines, ({ row }) => activityOf(row)).map((line) => line.fresh ? { fresh: line.fresh } : line.chat)
     : normalLines
   // 键盘上下走的次序与画出来的一致:并过组之后的次序。
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
