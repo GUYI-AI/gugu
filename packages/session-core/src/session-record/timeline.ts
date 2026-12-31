@@ -279,8 +279,8 @@ class RecordTimeline implements SessionTimeline {
   private insertsRevision = 0;
   private insertedTurns = new WeakMap<TranscriptTurn, { revision: number; value: TranscriptTurn }>();
   private readonly echoes = new InsertEchoes();
-  /** The stored segments read for the echoes of new undelivered messages (`readEchoes`). */
-  private echoesRead: Promise<void> = Promise.resolve();
+  /** The undelivered messages whose later segments were read for an echo (`searchEchoes`), with the words searched for. */
+  private searched = new Map<string, string>();
   /** Placeholders readers were shown: they stand between turns, never in the store, so one retired is always told as removed. */
   private shownPlaceholders = new Set<string>();
   private readonly ownInsertTurns = new Map<string, { input: Placeholder; turn: TranscriptTurn }>();
@@ -432,7 +432,6 @@ class RecordTimeline implements SessionTimeline {
    */
   async getSnapshot(options?: { limit?: number }): Promise<TimelineSnapshot> {
     const limit = options?.limit ?? this.defaultLimit;
-    await this.echoesRead;
     for (;;) {
       const epoch = this.epochValue;
       const stored = this.feed.storedCount;
@@ -492,7 +491,6 @@ class RecordTimeline implements SessionTimeline {
     const { until } = input;
     // Back to a turn: as far as it lies, up to `READ_TO_TURNS`.
     const limit = until === undefined ? input.limit ?? this.defaultLimit : READ_TO_TURNS;
-    await this.echoesRead;
     const reached = (turn: TranscriptTurn) => turn.id === until || turn.items.some((item) => item.id === until || messageReferenceId(turn, item.id) === until);
     const epoch = this.epochValue;
     for (;;) {
@@ -547,7 +545,6 @@ class RecordTimeline implements SessionTimeline {
 
   /** Every turn, oldest first: the stored ones a segment at a time, then the tail as drawn now. */
   async *pages(options: { slim?: boolean } = {}): AsyncIterable<TranscriptTurn[]> {
-    await this.echoesRead;
     const epoch = this.epochValue;
     for (let segment = this.firstReadable; segment * TIMELINE_SEGMENT_TURNS < this.feed.storedCount; segment += 1) {
       const turns = await this.storedPage(segment, options.slim === true);
@@ -562,24 +559,30 @@ class RecordTimeline implements SessionTimeline {
     const turns = slim ? await this.feed.slimSegment(segment) : (await this.feed.segment(segment)).turns;
     const revision = this.echoes.revision;
     this.echoes.read(segment * TIMELINE_SEGMENT_TURNS, (segment + 1) * TIMELINE_SEGMENT_TURNS, turns, (seq) => seq);
-    // A message this segment holds retires its placeholder from the tail too: the readers following it are told.
-    if (this.echoes.revision !== revision) { this.needsPublish = true; this.publish(); }
     const ends = this.feed.segmentEnds();
-    const own = this.undelivered.filter((input) => this.placeholderSegment(input, ends) === segment && !this.echoes.has(input.id));
+    const here = this.undelivered.filter((input) => this.placeholderSegment(input, ends) === segment);
+    await this.searchEchoes(segment + 1, here.filter((input) => !this.echoes.has(input.id)));
+    // A message these turns hold retires its placeholder from the tail too: the readers following it are told.
+    if (this.echoes.revision !== revision) { this.needsPublish = true; this.publish(); }
+    const own = here.filter((input) => !this.echoes.has(input.id));
     for (const input of own) this.shownPlaceholders.add(this.ownInsertTurn(input).id);
     return placeAmong(turns, this.waiting(own), segment * TIMELINE_SEGMENT_TURNS);
   }
 
   /**
-   * A message the store already holds may be an undelivered one's echo: the segments from the oldest placeholder's on
-   * are read once, as pages are, so that none is shown beside its echo (`echoesRead`, awaited by every read).
+   * An undelivered message's echo may be in a later segment than the one it is drawn in. Those from `from` on are read
+   * for it, once, when its page is: none is shown beside its echo, and no other read waits for them.
    */
-  private async readEchoes(): Promise<void> {
-    const ends = this.feed.segmentEnds();
-    const first = Math.min(...this.undelivered.map((input) => this.placeholderSegment(input, ends) ?? Infinity));
-    try {
-      for (let segment = Math.ceil(this.feed.storedCount / TIMELINE_SEGMENT_TURNS) - 1; segment >= Math.max(first, this.firstReadable); segment -= 1) await this.storedPage(segment);
-    } catch (error) { this.deps.onError?.(error); }
+  private async searchEchoes(from: number, inputs: readonly Placeholder[]): Promise<void> {
+    const fresh = inputs.filter((input) => this.searched.get(input.id) !== input.text);
+    if (fresh.length === 0) return;
+    const epoch = this.epochValue;
+    for (let segment = Math.ceil(this.feed.storedCount / TIMELINE_SEGMENT_TURNS) - 1; segment >= Math.max(from, this.firstReadable); segment -= 1) {
+      const turns = await this.feed.slimSegment(segment);
+      if (this.epochValue !== epoch) return;
+      this.echoes.read(segment * TIMELINE_SEGMENT_TURNS, (segment + 1) * TIMELINE_SEGMENT_TURNS, turns, (seq) => seq);
+    }
+    for (const input of fresh) this.searched.set(input.id, input.text);
   }
 
   /** The stored segment an undelivered message is drawn in: the first that ran past when it was sent; none: the tail. */
@@ -747,13 +750,15 @@ class RecordTimeline implements SessionTimeline {
     for (const id of this.ownInsertTurns.keys()) if (!ids.has(id)) this.ownInsertTurns.delete(id);
     this.standalone = own.filter(input => !undelivered(input));
     const failed = own.filter(input => undelivered(input)).sort((a, b) => (a.sentAt ?? Infinity) - (b.sentAt ?? Infinity));
-    const echoed = this.echoes.sync(own);
+    this.echoes.sync(own);
+    // One no longer held, or held in other words, lost what was read for it.
+    const words = new Map(own.map((input) => [input.id, input.text]));
+    for (const [id, text] of this.searched) if (words.get(id) !== text) this.searched.delete(id);
     if (failed.length !== this.undelivered.length || failed.some((input, index) => this.undelivered[index] !== input)) {
       this.undelivered = failed;
       this.undeliveredTurns = new Map(failed.map((input) => [this.ownInsertTurn(input).id, input]));
       this.knownPlaces.clear();
     }
-    if (echoed && failed.length > 0 && this.feed.storedCount > 0) this.echoesRead = this.readEchoes();
     this.drawn = null;
     this.publish();
   }
@@ -937,6 +942,7 @@ class RecordTimeline implements SessionTimeline {
     this.lastResetReason = reason;
     this.seq = 0;
     this.echoes.reset();
+    this.searched.clear();
     this.shownPlaceholders = new Set();
     this.published = new Map();
     this.publishedSteps = new Map();

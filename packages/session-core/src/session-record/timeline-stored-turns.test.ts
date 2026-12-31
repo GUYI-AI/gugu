@@ -285,6 +285,23 @@ it('retires a visible placeholder as an older segment first supplies its message
   stop();
 });
 
+it('reads no older segment for an undelivered message until its page is read', async () => {
+  const { root } = await stage(300);
+  const store = memoryStore();
+  const checkpoint = await fold(root, store, null);
+  const read: number[] = [];
+  const counted: TimelineTurnStore = { append: (...args) => store.append(...args), read: (generation, segment) => { read.push(segment); return store.read(generation, segment); } };
+  const timeline = await open(root, { store: counted, checkpoint });
+  const failed = { place: null, insert: { id: 'never-sent', text: 'never sent', sentAt: START + 10 * 60_000 + 30_000, delivery: { state: 'unknown' as const, resendable: true, failure: null } } };
+  timeline.syncInserts([failed]);
+  await timeline.getSnapshot();
+  timeline.syncInserts([failed, { place: null, insert: { id: 'next', text: 'next', sentAt: START + 300 * 60_000, delivery: { state: 'receiving' as const } } }]);
+  await timeline.getSnapshot();
+  expect(new Set(read)).toEqual(new Set([4]));
+  const ids = (await scrolledBack(timeline, 50)).map((turn) => turn.id);
+  expect(ids.indexOf('pending:never-sent:turn')).toBe(11);
+});
+
 it('drops native evidence on a new branch, even if the pending id survives', async () => {
   let sink!: Parameters<SessionRecordSource['start']>[0];
   const timeline = await createSessionTimeline({
