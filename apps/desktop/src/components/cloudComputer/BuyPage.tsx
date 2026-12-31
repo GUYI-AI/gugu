@@ -112,6 +112,12 @@ const promise = (Icon: typeof Moon, title: string, hint: string) => (
   </li>
 )
 
+function StartsPromise({ shared, extending }: { shared: boolean; extending: boolean }) {
+  const { t } = useTranslation('cloudComputers')
+  return shared ? promise(ShieldCheck, t(extending ? 'checkout.extends' : 'buyPage.starts'), t('checkout.manual'))
+    : promise(ShieldCheck, t('buyPage.starts'), t('buyPage.startsHint'))
+}
+
 function TrialOnly({ billing, onBack, onPurchased }: Props) {
   const { t } = useTranslation('cloudComputers')
   const words = usePlanWords()
@@ -233,8 +239,7 @@ function Shop({ billing, renewOwn, onBack, onPurchased }: Props) {
             </li>
             {tried && promise(Clock, t('buyPage.trialTitle', { hours: tried.hours }), t('buyPage.trialHint'))}
             {promise(Coins, t('buyPage.stops'), t('buyPage.stopsHint'))}
-            {shared ? promise(ShieldCheck, t(target.machineId ? 'checkout.extends' : 'buyPage.starts'), t('checkout.manual'))
-              : promise(ShieldCheck, t('buyPage.starts'), t('buyPage.startsHint'))}
+            <StartsPromise shared={shared} extending={!!target.machineId} />
           </ul>
           {!phone && <div className="mt-6 flex flex-col gap-2">{actions}</div>}
         </aside>
