@@ -1,4 +1,5 @@
 import { ShelfInstalls } from './components/appSlot/ShelfInstalls'
+import { StartingApps } from './components/appSlot/StartingApps'
 import { SupportProvider } from './features/support/SupportProvider'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -233,6 +234,7 @@ function AppScreens() {
             <ViewStateGate key={user.id} account={user.id}>
               {AccountFrame ? <AccountFrame user={user} aside={platform.kind === 'electron' && <AgentInstallHost />}>
                 {edition.shell.useMarketShelf && <ShelfInstalls useShelf={edition.shell.useMarketShelf} />}
+                {edition.shell.useStartingApps && <StartingApps useApps={edition.shell.useStartingApps} />}
                 <AuthenticatedProduct user={user} />
               </AccountFrame> : <FirstRunGate user={user}>
                 <AuthenticatedProduct user={user} />

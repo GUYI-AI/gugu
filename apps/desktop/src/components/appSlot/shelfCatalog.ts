@@ -1,5 +1,5 @@
 import { declaredPermissions } from '@shared/extensions/catalog'
-import type { ExtensionManifest } from '@shared/extensions/manifest'
+import { isOwnPage, type ExtensionManifest } from '@shared/extensions/manifest'
 import { platform } from '../../platform'
 import { fetchInstalledApps, LOCAL_HOST, PHONE_HOST } from '@renderer/features/apps/installed-apps'
 import { marketShelf, marketVersionHistory } from '@renderer/features/apps/market-replicas'
@@ -12,6 +12,7 @@ export function shelfChoices(manifest: ExtensionManifest, installed: boolean) {
     version: manifest.version,
     installed,
     needs: declaredPermissions(manifest).map((p) => p.key),
+    page: (manifest.contributes?.tabs ?? []).some((tab) => isOwnPage(manifest, tab)),
   }
   const entries = [{ ...common, kind: 'app' }]
   if (manifest.contributes?.skills) entries.push({ ...common, kind: 'skill' })
@@ -33,7 +34,7 @@ export const shelfCatalog = {
     ])
     if (!published && !installed) throw Error('Could not read marketplace')
     return [
-      ...(published ?? []).flatMap((item) => shelfChoices(item.manifest, false)),
+      ...(published ?? []).flatMap((item) => shelfChoices(item.manifest, false).map((choice) => ({ ...choice, iconUrl: item.cloud?.iconUrl }))),
       ...(installed?.manifests ?? []).flatMap((m) => shelfChoices(m, true)),
     ]
   },
