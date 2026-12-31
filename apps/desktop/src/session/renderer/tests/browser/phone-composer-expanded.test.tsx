@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider } from '@/i18n'
+import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import { until, untilStable, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import '@/i18n/registerMessagingCatalog'
@@ -14,14 +15,15 @@ let root: Root | null = null
 let host: HTMLDivElement | null = null
 afterEach(() => { root?.unmount(); host?.remove(); document.documentElement.removeAttribute('data-theme'); root = null; host = null })
 
-async function mount(width = 390, isGroupChat = false) {
+async function mount(width = 390, isGroupChat = false, keyboardVisible: boolean | null = null) {
   await page.viewport(width, 844)
   host = document.body.appendChild(document.createElement('div'))
   host.setAttribute('data-phone-shell', '')
   host.style.cssText = `position:fixed;bottom:0;left:0;width:${width}px;padding:8px;box-sizing:border-box`
   const send = vi.fn(async () => {})
   root = createRoot(host)
-  root.render(<LocalizationProvider><ChatMessageComposer onSend={send} isGroupChat={isGroupChat} /></LocalizationProvider>)
+  const keyboard = { viewportHeight: null, viewportOffsetTop: 0, inputFocused: false, keyboardVisible }
+  root.render(<LocalizationProvider><PhoneViewportContext.Provider value={keyboard}><ChatMessageComposer onSend={send} isGroupChat={isGroupChat} /></PhoneViewportContext.Provider></LocalizationProvider>)
   await until('phone editor mounted', () => !!host?.querySelector('[contenteditable]'))
   return { editor: host.querySelector<HTMLElement>('[contenteditable]')!, send }
 }
@@ -147,13 +149,18 @@ it.each(['dark', 'light'] as const)('%s: expand/collapse preserves editor identi
   expect(compositionEnd).toHaveBeenCalledTimes(1)
 })
 
-it.each([false, true])('group=%s: grows and shrinks over 250 ms while the bottom keys stay put, from the first frame on', async (group) => {
-  await mount(390, group)
+// Under the card: nothing (a direct message), a room's row of controls, or the same row put away by the keyboard.
+it.each([
+  { under: 'nothing', group: false, keyboard: null }, { under: 'a row', group: true, keyboard: null }, { under: 'a hidden row', group: true, keyboard: true },
+])('$under under the card: grows and shrinks over 250 ms while the bottom keys stay put, from the first frame on', async ({ under, group, keyboard }) => {
+  await mount(390, group, keyboard)
   await page.viewport(390, 548)
   await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
   await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))
   const bar = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
   await waitForEntranceSettled(bar)
+  const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')
+  expect(row ? (row.hidden ? 'a hidden row' : 'a row') : 'nothing').toBe(under)
   const key = (name: string) => host!.querySelector(`[data-phone-${name}]`)!.getBoundingClientRect().bottom
   const compact = bar.getBoundingClientRect().height
   for (const step of ['expand', 'collapse'] as const) {
