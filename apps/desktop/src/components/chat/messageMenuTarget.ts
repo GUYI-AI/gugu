@@ -1,3 +1,4 @@
+import { currentInteractionPolicy, type InteractionPolicy, type MessageOperation } from '@/lib/interactionPolicy'
 import { isDom } from '@shared/dom-realm'
 import type { MessageMenuAbout } from './messageActionItems'
 
@@ -62,4 +63,18 @@ export function dropPressSelection(root: HTMLElement, target: MessageMenuTarget)
 export function menuAbout(target: MessageMenuTarget, fileAbout: MessageMenuAbout | undefined, copyOnly: boolean): MessageMenuAbout {
   if (target.kind === 'file') return fileAbout ?? 'message'
   return copyOnly && target.kind === 'selection' ? 'message' : target.kind
+}
+
+type MenuMessage = Parameters<InteractionPolicy['messageActions']>[0] & { is_mine?: boolean; seq: number; retracted_at?: unknown }
+
+/** Close the right click or long press menu before starting the selected action. */
+export function policyActions(message: MenuMessage, account: string | undefined, whole: boolean, close: () => void) {
+  const policy = currentInteractionPolicy()
+  if (!policy || account !== policy.accountId || !whole || !message.is_mine || message.seq <= 0 || message.retracted_at) return {}
+  const actions = policy.messageActions(message)
+  const item = (op?: MessageOperation) => op && { label: op.label, run: () => {
+    close()
+    if (policy === currentInteractionPolicy()) op.run()
+  } }
+  return { change: item(actions.change), recall: item(actions.recall) }
 }

@@ -11,7 +11,7 @@ export type OtherMachines = {
   /** The account's device rows as they are (one per build of a computer), this one marked. */
   deviceRows(): Promise<Device[]>;
   /** The owner's folders on this machine mounted on one group (identity.list_my_mounts), in the order they were made. */
-  groupFolders(chatId: string): Promise<string[]>;
+  groupFolders(chatId: string, expectedOwner?: string): Promise<string[]>;
   /** What the sandbox rule answers to a new agent in one group, asked as the agent starting it, else as the owner. */
   newAgentPolicy(chatId: string, startingAgentId: string | null): Promise<'allow' | 'confirm'>;
   appSpawn(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppSpawnAction): Promise<{ agentId: string }>;

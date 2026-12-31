@@ -987,6 +987,7 @@ export default {
       "comment": "评论",
       "quoteToComposer": "引用",
       "openFile": "打开",
+      "attribution": "代发详情",
       "editMessage": "编辑重发",
       "forkTask": "复制这个智能体",
       "select": "多选",

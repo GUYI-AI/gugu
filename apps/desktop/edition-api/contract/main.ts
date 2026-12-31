@@ -5,7 +5,9 @@ import type { CatalogTool } from '../../electron/mcp/gugu-catalog-tools'
  * What the product asks of an edition in the Electron main process. No `electron` import may be reachable from the
  * main entry: processes without a window load it. Window wiring is the `window` entry (contract/window.ts).
  */
+export type AgentPolicy = { accountId: string; sandbox: boolean; network?: 'ask'|'deny'|'allow'; commandRules?: import('../lib/commandRules').CommandRule[]; beforeCommand?: boolean; afterCommand?: boolean; deniedPrograms: string[]; deniedFolders?: string[]; writableMounts?: string[]; skillSources?: string[] | null; integrations: string[] | null }
 export interface MainEdition {
+  readonly agentPolicy?: (auth: RuntimeAuth) => Promise<AgentPolicy | undefined>
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
   readonly id: string
   readonly funding: EditionFunding

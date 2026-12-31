@@ -29,7 +29,7 @@ import { readReceiptLabel } from './chatPresentation'
 import { MessageDeliveryNotice, MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
 import { chatMenuFile, messageFileActions, useMessageFileHandlers, firstPictureCopy } from './messageFileActions'
-import { dropPressSelection, menuAbout, messageMenuTarget, pressedSelection, type MessageMenuTarget, type PressedSelection } from './messageMenuTarget'
+import { dropPressSelection, menuAbout, policyActions, messageMenuTarget, pressedSelection, type MessageMenuTarget, type PressedSelection } from './messageMenuTarget'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { messageExpression } from './messageStickerPresentation'
 import { buildBubbleStyle, messageStatusSlot, usePhoneTextBubble } from './messageBubbleStyle'
@@ -178,6 +178,7 @@ export const MessageBubble = memo(function MessageBubble({
     const about = menuAbout(target, fileAbout, compactMobile || !hasWords)
     const words = target.kind === 'selection' ? target.text : ''
     return {
+      ...policyActions(msg, user?.id, about === 'message' || (!album && target.kind === 'file'), close),
       isRetracted: !!msg.retracted_at, content: stored, hasHoverBar: !compactMobile, about, onClose: close,
       onReply: () => { onQuote(msg); close() },
       onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },

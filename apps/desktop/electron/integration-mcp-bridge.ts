@@ -1,3 +1,4 @@
+import { allowedIntegrations } from '../edition-api/lib/agentPolicy'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { integrationMcpTransport, type McpTransportKind } from '@gugu/session-plugins/integrations'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -95,13 +96,13 @@ export function createIntegrationMcpHost(persistence?: GuguMcpHostPersistence): 
       server.server.setRequestHandler(ListToolsRequestSchema, async (_request, extra) => {
         const signal = anySignal([grantSignal, extra.signal])
         return trackRequest(
-          (async () => ({ tools: await listConnectedTools(await getContext().entries(), signal, extra) }))(),
+          (async () => ({ tools: await listConnectedTools(await allowedIntegrations(await getContext().entries(), getContext().ownerUserId), signal, extra) }))(),
           'tools/list',
           extra.requestId,
         )
       })
       server.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-        const entries = await getContext().entries()
+        const entries = await allowedIntegrations(await getContext().entries(), getContext().ownerUserId)
         const entry = entries.find(({ integrationId, bare }) => bare || request.params.name.startsWith(`${integrationId}__`))
         if (!entry) throw new Error('This app is no longer connected in Gugu; reconnect it.')
         const { upstream, integrationId } = entry

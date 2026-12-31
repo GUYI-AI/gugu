@@ -228,6 +228,10 @@ export const contactsService = {
       p_join_token: token,
       p_message: message?.trim() || null,
     })
+    if (error && joinRpcMessage(error)?.includes('group_join_requires_approval')) {
+      const outcome = await this.requestGroupJoinByPublicId(id, message)
+      if (outcome.status !== 'refused') return outcome
+    }
     if (error) throw new Error(messageForUser(error), { cause: error })
     const status = data === 'joined' ? 'joined' : 'pending'
     const lookup = await this.lookupPublicGroupInvite(id)

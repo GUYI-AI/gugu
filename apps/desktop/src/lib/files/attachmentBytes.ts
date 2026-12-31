@@ -1,3 +1,4 @@
+import { currentInteractionPolicy } from '@/lib/interactionPolicy'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { sessionFileVideo } from './sessionFileVideo'
 import { videoFrame } from './video'
@@ -801,7 +802,14 @@ async function savedByMain(source: AttachmentSource, fileName: string, open?: { 
  * Save one attachment to this device, said from the tap to the end (@@@save-feedback): main does it on the desktop
  * (`nativeDownload`), the page elsewhere. A deleted entry throws.
  */
+async function maySaveAttachment(source:AttachmentSource,fileName:string) {
+  const policy = currentInteractionPolicy()
+  if (policy?.refuseDownload?.()) return false
+  return !policy?.checkDownload || (await policy.checkDownload(fileName,source.kind === 'message' ? source.messageId : null,source.kind === 'item' ? source.itemId : null) && policy === currentInteractionPolicy())
+}
+
 export async function downloadAttachment(source: AttachmentSource, fileName: string): Promise<void> {
+  if (!await maySaveAttachment(source,fileName)) return
   await saveWithFeedback(sourceKeyOf(source), fileName, async (task) => {
     if (await savedByMain(source, fileName)) return { saved: true, announced: true }
     const bytes = await attachmentBytes(source, 'full', undefined, undefined, task.progress)
@@ -816,6 +824,7 @@ export async function downloadAttachment(source: AttachmentSource, fileName: str
  */
 export async function openAttachmentInSystemApp(source: AttachmentSource, fileName: string, folder?: string | null): Promise<void> {
   if (!platform.capabilities.externalFileOpen) throw new Error('External file open is unavailable on this platform')
+  if (!await maySaveAttachment(source,fileName)) return
   if (await savedByMain(source, fileName, folder ? { folder } : {})) return
   await withHandoverNotice(i18n.t('forward.preparingOpen', { ns: 'messaging' }), async (signal, open) => {
     const file = await open((progress) => resolveAttachment(source, { progress }))
