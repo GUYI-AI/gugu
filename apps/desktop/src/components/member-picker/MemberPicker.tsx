@@ -263,6 +263,7 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
         const id = row.entry.contact.id
         return (
           <PickerOption row={row} index={index} mobile={mobile} checkAtEnd={mobile && phoneCreateGroup} active={index === activeIndex} checked={isLocked(id) || selected.includes(id)} locked={isLocked(id) || isDenied(id)}
+            unreadable={isDenied(id)}
             where={showWhere ? deviceLabelOf(id) : null} note={note?.(row.entry.contact)} tag={inOrganization.has(id) ? members.section?.title ?? null : null} bot={bots.returning.has(id) ? { origin: returningBots?.get(id) ?? null } : null} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
         )
       }}
@@ -365,7 +366,7 @@ function pickerOptionLines(mobile: boolean, bot: boolean, marks: ReactNode, fain
 }
 
 /** 一行:主文字是这个成员在群里显示的名字;Agent 后面是 harness 图标与状态点,任务(或项目)降为淡色。 */
-function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked, where, note, tag, bot, onToggle, onKeyDown }: {
+function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked, unreadable, where, note, tag, bot, onToggle, onKeyDown }: {
   row: Row
   index: number
   mobile: boolean
@@ -373,6 +374,8 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
   active: boolean
   checked: boolean
   locked: boolean
+  /** An Agent the viewer may not use: its engine and state are not theirs to read, so the row carries no mark for them. */
+  unreadable: boolean
   where: string | null
   note?: ReactNode
   /** The organization's name for its section, when they are listed in its directory. */
@@ -396,7 +399,7 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
     ?? (isAgent ? entry.session ?? entry.project : contact.gugu_number == null ? null : `${t('common.guguNumber')} ${contact.gugu_number}`)
   const faint = hint()
   const time = entry.lastAt ? formatCalendarDay(new Date(entry.lastAt).toISOString()) : ''
-  const marks = bot ? <Chip appearance="filled" className="shrink-0" data-bot-tag="">{t('message.botTag', { ns: 'messaging' })}</Chip> : isAgent ? (
+  const marks = bot ? <Chip appearance="filled" className="shrink-0" data-bot-tag="">{t('message.botTag', { ns: 'messaging' })}</Chip> : isAgent ? unreadable ? null : (
     <span className="inline-flex shrink-0 items-center gap-1" title={label} aria-label={label}>
       <AgentHarnessIcon agentId={contact.id} size={14} />
       <AgentContactStatusMark tone={tone} />

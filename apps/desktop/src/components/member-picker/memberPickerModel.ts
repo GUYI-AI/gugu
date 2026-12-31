@@ -91,8 +91,9 @@ const byRecent = (a: PickerEntry, b: PickerEntry) => compareByRecentActivity(sta
 export type PickerBots = { mine: ReadonlySet<string>; returning: ReadonlySet<string> }
 
 const NO_BOTS: PickerBots = { mine: new Set(), returning: new Set() }
+const NO_ORGANIZATION: { label: string; agents: readonly ContactUser[] } = { label: '', agents: [] }
 
-export function pickerModel({ contacts, group, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true, bots = NO_BOTS, organization }: {
+export function pickerModel({ contacts, group, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true, bots = NO_BOTS, organization = NO_ORGANIZATION }: {
   contacts: ContactUser[]
   /** Inviting into a topic: its group's members, the 「本群」 source. They are there already, so no contact or invite rule applies. */
   group?: readonly ContactUser[]
@@ -107,7 +108,7 @@ export function pickerModel({ contacts, group, currentUserId, retiredAssistantId
   withPeople?: boolean
   bots?: PickerBots
   /** The organization's Agents that could join this group: nobody's own, so none is among the contacts. */
-  organization?: { label: string; agents: readonly ContactUser[] }
+  organization?: typeof NO_ORGANIZATION
 }): PickerModel {
   const sessions = agentSessions(devices, live)
   const people: PickerEntry[] = []
@@ -129,7 +130,7 @@ export function pickerModel({ contacts, group, currentUserId, retiredAssistantId
       project: session?.project ?? folderName(contact.project_path),
     })
   }
-  const offered = (organization?.agents ?? []).map((contact): PickerEntry => ({ contact, lastAt: recentChats.get(contact.id) ?? 0, session: null, project: null }))
+  const offered = organization.agents.map((contact): PickerEntry => ({ contact, lastAt: recentChats.get(contact.id) ?? 0, session: null, project: null }))
   const offeredIds = new Set(offered.map((entry) => entry.contact.id))
   const contactEntryOf = new Map([...people, ...agents, ...offered].map((entry) => [entry.contact.id, entry]))
   const members = (group ?? []).filter((member) => member.id !== currentUserId)
@@ -146,7 +147,7 @@ export function pickerModel({ contacts, group, currentUserId, retiredAssistantId
     { key: 'recent', kind: 'recent', entries: [...people, ...agents].filter(isRecent).sort(byRecent) },
     { key: 'people', kind: 'people', entries: groupContacts(people.map((entry) => entry.contact)).flatMap((group) => group.items.map((contact) => entryOf.get(contact.id)!)) },
     ...sections.map((section): PickerSource => ({ key: section.key, kind: 'device', section, entries: section.agents.map((agent) => entryOf.get(agent.id)!).sort(byRecent) })),
-    ...(offered.length ? [{ key: 'organization', kind: 'organization', label: organization!.label, entries: offered } as const] : []),
+    ...(offered.length ? [{ key: 'organization', kind: 'organization', label: organization.label, entries: offered } as const] : []),
     ...(external.length ? [{ key: 'external', kind: 'external', entries: external.sort(byRecent) } as const] : []),
   ]
   return {
