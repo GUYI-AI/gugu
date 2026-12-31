@@ -29,10 +29,9 @@ export function readPhoneAgentRetirement(capabilities: ReadonlySet<string>): Pho
 
 export function usePhoneAgentRetirement(): PhoneAgentRetirement | null {
   const capabilities = useCapabilitySet()
-  // The names are written while apps are running: asked anew as a surface opens and as the app comes back to the front.
+  // The names are written while apps are running: asked anew each time the app comes back to the front.
   useEffect(() => {
     const ask = () => { if (document.visibilityState === 'visible') refreshCapabilities() }
-    ask()
     document.addEventListener('visibilitychange', ask)
     return () => document.removeEventListener('visibilitychange', ask)
   }, [])

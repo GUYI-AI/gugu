@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { renderHook } from '@testing-library/react'
+import { createElement } from 'react'
 import { expect, it, vi } from 'vitest'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { readPhoneAgentRetirement, usePhoneAgentRetirement } from '../../../apps/desktop/src/lib/devices/phoneAgentsOffered'
+import { createReactHarness } from '../../support/testHarness'
 import { phoneSessionMarkdown } from '../../../apps/desktop/src/mobile/local-agent/phoneSessionExport'
 
 const capabilities = vi.hoisted(() => ({ refresh: vi.fn(), named: new Set<string>() }))
@@ -43,12 +44,14 @@ it('takes what the agent sent as said, and leaves out a send that failed', () =>
     '# 小助手\n\n## 我\n\n回一下群里\n\n## 小助手\n\n群里收到。\n\n## 小助手\n\n交给你了。\n\n## 小助手\n\n见附件\n\n- 📎 报表.csv\n')
 })
 
-it('asks the installation again as a surface opens and as the app comes back to the front', () => {
-  const view = renderHook(() => usePhoneAgentRetirement())
+it('asks the installation again as the app comes back to the front', async () => {
+  const harness = createReactHarness()
+  const Surface = () => { usePhoneAgentRetirement(); return null }
+  await harness.render(createElement(Surface))
+  expect(capabilities.refresh).not.toHaveBeenCalled()
+  document.dispatchEvent(new Event('visibilitychange'))
   expect(capabilities.refresh).toHaveBeenCalledTimes(1)
+  harness.cleanup()
   document.dispatchEvent(new Event('visibilitychange'))
-  expect(capabilities.refresh).toHaveBeenCalledTimes(2)
-  view.unmount()
-  document.dispatchEvent(new Event('visibilitychange'))
-  expect(capabilities.refresh).toHaveBeenCalledTimes(2)
+  expect(capabilities.refresh).toHaveBeenCalledTimes(1)
 })
