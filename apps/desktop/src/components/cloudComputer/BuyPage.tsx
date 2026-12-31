@@ -136,6 +136,19 @@ function NoOffer({ canChooseMember, members, memberId, refusal }: { canChooseMem
     : <p role="status">{t(`checkout.errors.${computerRefusal(refusal) ?? 'unknown'}`)}</p>
 }
 
+/** 团队账号在这儿核对后扣积分;个人账号去网页扫码。 */
+function BuyActions({ shared, tried, disabled, onClaimed, onBuy }: {
+  shared: boolean; tried: ReturnType<typeof trialOffer>; disabled: boolean; onClaimed: () => void; onBuy: () => void
+}) {
+  const { t } = useTranslation('cloudComputers')
+  return <>
+    {tried && <TrialButton hours={tried.hours} onClaimed={onClaimed} />}
+    <Button variant={tried ? 'secondary' : 'primary'} size="xl" disabled={disabled} data-testid="cloud-computer-pay" onClick={onBuy}>
+      {shared ? t('checkout.review') : <>{t(tried ? 'buyPage.payInstead' : 'buyPage.pay')}<ArrowUpRight className="size-3" aria-hidden /></>}
+    </Button>
+  </>
+}
+
 function Shop({ billing, renewOwn, onBack, onPurchased }: Props) {
   const { t } = useTranslation('cloudComputers')
   const words = usePlanWords(), phone = useMobileShell(), { user } = useAuth()
@@ -167,15 +180,12 @@ function Shop({ billing, renewOwn, onBack, onPurchased }: Props) {
   // 试用只送一种配置:选着别的时不给,免得以为试的是选中的那个。
   const trial = trialOffer(billing)
   const tried = trial?.planId === offer.planId ? trial : null
-  const actions = <>
-    {tried && <TrialButton hours={tried.hours} onClaimed={onPurchased} />}
-    <Button variant={tried ? 'secondary' : 'primary'} size="xl" disabled={!user} data-testid="cloud-computer-pay" onClick={() => {
-      if (!user) return
-      if (shared) { setOrder(prepareComputerOrder(user.id, billing, memberId, offer.planId)); return }
-      payComputerOnWeb(offer.planId)
-      onPurchased()
-    }}>{shared ? t('checkout.review') : <>{t(tried ? 'buyPage.payInstead' : 'buyPage.pay')}<ArrowUpRight className="size-3" aria-hidden /></>}</Button>
-  </>
+  const actions = <BuyActions shared={shared} tried={tried} disabled={!user} onClaimed={onPurchased} onBuy={() => {
+    if (!user) return
+    if (shared) { setOrder(prepareComputerOrder(user.id, billing, memberId, offer.planId)); return }
+    payComputerOnWeb(offer.planId)
+    onPurchased()
+  }} />
 
   return (
     <Page back={onBack} title={title} narrow={false} foot={phone ? actions : undefined}>
