@@ -18,6 +18,7 @@ import { log } from '@main/lib/logger';
  * caller's; from here on every install is the same.
  */
 interface PreparedInstall {
+  beforeInstall?: () => Promise<void>;
   variant?: import('@shared/extensions/variants').AppVariant;
   dir: string;
   manifest: ExtensionManifest;
@@ -82,6 +83,7 @@ export async function installPrepared(prepared: PreparedInstall, consent: Instal
   let refreshed = true;
   const done = await agreeThenInstall(ask, asks, consent, () => (dependencies.requestInstallConsent ?? requestAppInstallConsent)({ sourceDir: prepared.dir, ...ask }), async () => {
     // A market install keeps where its code is (`marketSource`): the sheet's first line names it.
+    await prepared.beforeInstall?.();
     const installed = appsService().installFromDirectory(prepared.dir, manifestDigest, prepared.origin, prepared.publisher, prepared.variant, prepared.marketRecord ?? prepared.sheet.market?.source);
     notGivenAt = await given.recordInstallGrant(installed.manifest.id, grant);
     refreshed = (await (dependencies.afterInstall ?? applyInstalledApp)(installed)) !== false;

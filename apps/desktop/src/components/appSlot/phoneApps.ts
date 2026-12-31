@@ -613,32 +613,7 @@ async function installAttachment(args: AttachmentPackage & { unasked?: boolean; 
       return { success: true, data: { installed: false, outcome: 'held' } }
     }
     // A deadline, because the consent window only starts after this.
-    const { files, manifest, manifestDigest, sha256: digest } = await readPackage(await packageBytes(found.file))
-    const installed = installedHere(manifest.id)
-    // Asked only about what this phone can grant (`grantableBy`): the rest is not on its pages' gugu, and a sheet about it
-    // asks the person for nothing they could use here. The whole manifest is what is stored.
-    const grantable = grantableBy(manifest, PHONE_CAPABILITIES)
-    const before = installed && { ...installed, manifest: grantableBy(installed.manifest, PHONE_CAPABILITIES) }
-    const plan = attachmentInstallPlan({ candidate: grantable, publisher: publisher.id, installed: before, unasked: args.unasked === true })
-    const summary = { id: manifest.id, name: manifest.name, version: manifest.version, sha256: digest }
-    // E-05: answered, not thrown — the card or the panel that was clicked says why to the person (`refusedLine`).
-    if (plan.kind === 'refuse') {
-      return { success: true, data: { installed: false, outcome: 'refused', ...summary, reason: plan.reason, from: plan.from, installedVersion: plan.installedVersion } }
-    }
-    if (plan.kind === 'held') return { success: true, data: { installed: false, outcome: 'held', ...summary } }
-    const request: InstallConsentAsk = {
-      manifest: grantable,
-      manifestDigest,
-      // Another publisher's under the same id — or another source's — is asked in full (摩擦单 F66): the plan says it replaces nothing it knows.
-      installed: plan.kind === 'ask' ? plan.installed : before?.manifest,
-      revokedPermissions: [...(plan.kind === 'ask' ? plan.revokedPermissions : before?.revokedPermissions ?? [])],
-      attachment: attachmentSheetSource(publisher.name, plan),
-    }
-    const done = await agreeThenInstall(request, plan.kind === 'ask', args.consent ?? { kind: 'here' }, () => askHere(request, grantable), () =>
-      store(manifest, files, { publisher, sha256: digest, manifestDigest, origin: 'attachment' }))
-    if (done.outcome === 'ask') return { success: true, data: { installed: false, outcome: 'ask', ...summary, ask: request, asks: plan.kind === 'ask' } }
-    if (done.outcome !== 'confirmed') return { success: true, data: { installed: false, outcome: done.outcome, ...summary } }
-    return { success: true, data: { installed: true, outcome: 'confirmed', ...summary, ...(installed ? { updatedFrom: installed.manifest.version } : {}) } }
+    return await installCheckedPackage(await readPackage(await packageBytes(found.file)), publisher, args)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     log.warn({ package: `msg:${args.messageId}`, error: message }, 'App package from chat was not installed')
@@ -651,6 +626,66 @@ type PhoneMarketOutcome =
   | { installed: true; outcome: 'confirmed'; id: string; name: string; version: string; updatedFrom?: string }
   | { installed: false; outcome: 'ask'; id: string; name: string; version: string; ask: InstallConsentAsk; asks: boolean }
   | { installed: false; outcome: 'declined' | 'dismissed' | 'timeout'; id: string; name: string; version: string }
+
+
+async function installCheckedPackage(pkg: ReadPackage, publisher: Publisher, args: { unasked?: boolean; consent?: InstallConsent },
+  automatic = false, recheck?: () => Promise<void>): ReturnType<typeof installAttachment> {
+    const { files, manifest, manifestDigest, sha256: digest } = pkg
+    const installed = installedHere(manifest.id)
+    if (automatic && installed) return { success: true, data: { installed: false, outcome: 'held' } }
+    // Asked only about what this phone can grant (`grantableBy`): the rest is not on its pages' gugu, and a sheet about it
+    // asks the person for nothing they could use here. The whole manifest is what is stored.
+    const grantable = grantableBy(manifest, PHONE_CAPABILITIES)
+    const before = installed && { ...installed, manifest: grantableBy(installed.manifest, PHONE_CAPABILITIES) }
+    const plan = attachmentInstallPlan({ candidate: grantable, publisher: publisher.id, installed: before, unasked: args.unasked === true })
+    const summary = { id: manifest.id, name: manifest.name, version: manifest.version, sha256: digest }
+    // E-05: answered, not thrown — the card or the panel that was clicked says why to the person (`refusedLine`).
+    if (plan.kind === 'refuse') {
+      return { success: true, data: { installed: false, outcome: 'refused', ...summary, reason: plan.reason, from: plan.from, installedVersion: plan.installedVersion } }
+    }
+    if (plan.kind === 'held') return { success: true, data: { installed: false, outcome: 'held', ...summary } }
+    if (automatic && plan.kind === 'ask') return { success: true, data: { installed: false, outcome: 'declined', ...summary } }
+    const request: InstallConsentAsk = {
+      manifest: grantable,
+      manifestDigest,
+      // Another publisher's under the same id — or another source's — is asked in full (摩擦单 F66): the plan says it replaces nothing it knows.
+      installed: plan.kind === 'ask' ? plan.installed : before?.manifest,
+      revokedPermissions: [...(plan.kind === 'ask' ? plan.revokedPermissions : before?.revokedPermissions ?? [])],
+      attachment: attachmentSheetSource(publisher.name, plan),
+    }
+    const done = await agreeThenInstall(request, plan.kind === 'ask', args.consent ?? { kind: 'here' }, () => askHere(request, grantable), async () => {
+      if (recheck) await recheck()
+      return store(manifest, files, { publisher, sha256: digest, manifestDigest, origin: 'attachment' })
+    })
+    if (done.outcome === 'ask') return { success: true, data: { installed: false, outcome: 'ask', ...summary, ask: request, asks: plan.kind === 'ask' } }
+    if (done.outcome !== 'confirmed') return { success: true, data: { installed: false, outcome: done.outcome, ...summary } }
+    return { success: true, data: { installed: true, outcome: 'confirmed', ...summary, ...(installed ? { updatedFrom: installed.manifest.version } : {}) } }
+}
+
+type ShelfDownload = (listing: string) => Promise<{app:string;version:string;archive:string;digest:string;preinstall:boolean;name:string;team:string}>
+export async function installPhoneShelf(read: ShelfDownload, listing: string, automatic: boolean) {
+  await writable()
+  const item = await read(listing)
+  if (automatic && (!item.preinstall || installedHere(item.app))) return 'skipped'
+  if (item.archive.length > 22369624) throw Error('Invalid package size')
+  const pkg = await readPackage(base64ToBytes(item.archive))
+  if (pkg.sha256 !== item.digest || pkg.manifest.id !== item.app || pkg.manifest.version !== item.version) throw Error('Shelf package changed')
+  const before = installedHere(item.app)
+  const result = await installCheckedPackage(pkg, {id:'shelf-'+item.team, name:item.name}, {}, automatic, async () => {
+    const latest = await read(listing)
+    if (latest.team !== item.team || latest.digest !== item.digest || (automatic && (!latest.preinstall || installedHere(item.app))) ||
+      before?.manifest.version !== installedHere(item.app)?.manifest.version) throw Error('Shelf or installation changed')
+  })
+  if (!result.success || !result.data) throw Error('Installation failed')
+  return automatic && result.data.outcome === 'declined' ? 'permission' : result.data.outcome
+}
+
+export async function copyPhoneOffer({app,version}:{app:string;version:string}) {
+  const {bytes} = await market.fetch(app,version)
+  const {manifest} = await readPackage(bytes)
+  if (bytes.length>16*1024*1024 || manifest.id!==app || manifest.version!==version) throw Error('App version or size mismatch')
+  return bytesToBase64(bytes)
+}
 
 /** Where the index in hand is kept between runs (market-snapshot.ts): the page's own storage, as 「始终用它」 is. */
 const MARKET_INDEX_KEY = 'gugu.marketIndex'

@@ -116,6 +116,31 @@ export interface RendererEdition {
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
   readonly id: string
   shell: {
+    connectShelf?: (host:{
+      choices: () => Promise<{app:string;name:string;version:string;installed:boolean;kind:string;needs:string[]}[]>
+      capture: (source:{app:string;version:string;installed:boolean})=>Promise<string>
+      versions: (app:string)=>Promise<string[]>
+    }) => () => void
+    connectDirectory?: (host: {
+      devices: () => {id:string; name:string; online:boolean}[]
+      subscribe: (listener:()=>void) => () => void
+      pick: (id:string) => Promise<File[] | null>
+      open?: (id:string) => Promise<{ files: File[]; read: () => Promise<File[]> } | null>
+    }) => () => void
+    /** An optional additional shelf, using the same installation and consent path as the main market. */
+    useMarketShelf?: () => {
+      label: string
+      preinstall: string[]
+      onResult: (id: string, result: string) => void
+      read: (id: string) => Promise<{ team: string; name: string; app: string; version: string; archive: string; digest: string; preinstall: boolean }>
+      Page: ComponentType<{
+        query: string
+        installed?: { id: string; version: string }[]
+        choices?: { app: string; name: string; version: string; installed: boolean; kind?: string; needs?:string[] }[]
+        capture: (source: { app: string; version: string; installed: boolean }) => Promise<string>
+        install: (listing: string) => Promise<string>
+      }>
+    } | null
     /** Starts what the edition listens to for as long as the window lives; returns the stop. */
     start: () => () => void
     /** Drawn over every signed-in page. */
