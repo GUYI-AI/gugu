@@ -197,3 +197,16 @@ it('draws one phone composer in a group, a topic, a private chat and an agent se
     expect.soft(same(one), name).toEqual(same(group))
   }
 }, 240_000)
+
+it('ends the phone agent session fade at the top of the input card', async () => {
+  const root = await mount('agent')
+  const selector = '[data-phone-chat-draft] [data-slot="composer-bar"]'
+  await until('the agent input card', () => !!root.querySelector(selector))
+  const card = root.querySelector<HTMLElement>(selector)!
+  const composer = card.closest<HTMLElement>('[data-slot="composer"]')!
+  const backing = getComputedStyle(composer, '::before')
+  const fadeStart = composer.getBoundingClientRect().top + composer.clientTop + parseFloat(backing.top) + parseFloat(backing.marginTop)
+  const fadeHeight = Number(backing.backgroundImage.match(/([0-9.]+)px\)$/)?.[1])
+  expect(fadeHeight).toBeGreaterThan(0)
+  expect(Math.abs(fadeStart + fadeHeight - card.getBoundingClientRect().top)).toBeLessThanOrEqual(1)
+})
