@@ -58,7 +58,8 @@ const apply = (platform: NodeJS.Platform, locked: boolean, closeFromMenu: (windo
   applyApplicationMenu({ locked, settingsLabel: '设置…', openSettings: () => {}, closeFromMenu, keyboard })
   return setApplicationMenu.mock.lastCall![0]
 }
-const view = (menu: FakeMenu) => menu.items.find((item) => item.role === 'viewMenu')!.submenu!.items
+const bound = (menu: FakeMenu) => menu.items.find((item) => item.role === 'viewMenu')!.submenu!.items
+const view = (menu: FakeMenu) => bound(menu).filter((item) => item.visible !== false)
 const zoomItem = (menu: FakeMenu, label: string) => view(menu).find((item) => item.label === label)!
 
 describe('application menu file zoom (#1625)', () => {
@@ -78,6 +79,15 @@ describe('application menu file zoom (#1625)', () => {
     expect(view(menu).map((item) => item.label)).toEqual(view(native).map((item) => item.label))
     expect(['Actual Size', 'Zoom In', 'Zoom Out'].map((label) => zoomItem(menu, label).accelerator)).toEqual(['CmdOrCtrl+0', 'CmdOrCtrl+Plus', 'CmdOrCtrl+-'])
     expect(menu.items[0].submenu!.items.map((item) => item.label)).toContain('设置…')
+  })
+
+  it('binds the unshifted and number-pad keys beside each zoom item, running the same command', async () => {
+    const menu = apply('win32', true)
+    const hidden = bound(menu).filter((item) => item.visible === false)
+    expect(hidden.map((item) => item.accelerator)).toEqual(['CmdOrCtrl+num0', 'CmdOrCtrl+=', 'CmdOrCtrl+numadd', 'CmdOrCtrl+numsub'])
+    const window = new FakeBrowserWindow()
+    hidden.find((item) => item.accelerator === 'CmdOrCtrl+=')!.click!({}, window, {})
+    await vi.waitFor(() => expect(window.webContents.setZoomLevel).toHaveBeenCalledWith(0.5))
   })
 
   it('a zoom click asks the focused file viewer first, then falls back to window zoom', async () => {
