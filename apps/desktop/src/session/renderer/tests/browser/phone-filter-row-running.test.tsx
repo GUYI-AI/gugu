@@ -1,8 +1,9 @@
-/** @@@filter-row-running — in the compact phone inbox the running count sits in the filter row. It lines up with the filter pill, keeps the row's height, and keeps its 44 px hit area. */
+/** @@@filter-row-running — the phone inbox counts my own running agents beside the header filter, and filtering chips take their own row. */
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatListPanel } from '@/components/ChatListPanel'
+import { queryClient } from '@/lib/replica'
 import { toggleSidebarFilter } from '@/lib/sidebarChatsBridge'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { chat, displayIdentity, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
@@ -30,31 +31,39 @@ vi.mock('@/hooks/useAgentDisplayStatus', async () => ({
 let harness: ReturnType<typeof createReactHarness>
 afterEach(() => { presence.working = false; harness.cleanup(); document.documentElement.removeAttribute('data-phone-shell') })
 
-async function render(locale: 'en-US' | 'zh-CN', width: number, working: boolean) {
+async function render(locale: 'en-US' | 'zh-CN', width: number, working: boolean, mine = true) {
   await page.viewport(width, 694)
   setLocalePreference(locale)
   document.documentElement.dataset.theme = 'light'
   document.documentElement.setAttribute('data-phone-shell', '')
   presence.working = working
   harness = createReactHarness()
+  queryClient.setQueryData(['ownedAgents', 'user-1'], mine ? ['w'] : [])
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', background: 'var(--bg)' })
   const agent = chat({ id: 'dm', kind: 'dm', peer_user_id: 'w', last_message_at: '2026-06-05T00:00:00Z', marked_unread: true })
   await renderWithAppProviders(harness, <LocalizationProvider><ChatListPanel mobile onOpenSessionCreate={() => {}} /></LocalizationProvider>,
     { chat: { chats: [agent], identitiesById: { w: displayIdentity('w', { type: 'agent', display_name: 'Worker' }) } } })
   await vi.waitFor(() => expect(harness.container.querySelector('[data-chat-row="dm"]')).not.toBeNull())
+  if (working && mine) await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="phone-running-only"]')).not.toBeNull())
   const box = (selector: string) => harness.container.querySelector<HTMLElement>(selector)!.getBoundingClientRect()
   return { row: box('[data-testid="phone-inbox-filters"]'), trigger: box('[data-phone-filter-trigger]'), list: box('[data-chat-row="dm"]') }
 }
 
-it.each([['en-US', 348], ['zh-CN', 348], ['en-US', 320], ['zh-CN', 320]] as const)('%s at %i: running agents do not add a count or move the header filter', async (locale, width) => {
+it.each([['en-US', 348], ['zh-CN', 348], ['en-US', 320], ['zh-CN', 320]] as const)('%s at %i: my running agent is counted in the header without moving the list', async (locale, width) => {
   const bare = await render(locale, width, false)
   await act(async () => harness.cleanup())
   const { row, trigger, list } = await render(locale, width, true)
-  expect(harness.container.querySelector('[data-testid="phone-running-only"]')).toBeNull()
-  expect(harness.container.querySelector('.gg-pane-header [data-phone-filter-trigger]')).not.toBeNull()
+  const toggle = harness.container.querySelector<HTMLElement>('.gg-pane-header [data-testid="phone-running-only"]')!
+  expect(toggle.textContent).toBe('1')
   expect([row.height, list.top]).toEqual([bare.row.height, bare.list.top])
-  expect(trigger.bottom).toBeLessThanOrEqual(list.top)
-  expect(trigger.right).toBeLessThanOrEqual(harness.container.querySelector('.gg-pane-actions')!.getBoundingClientRect().left)
+  const button = toggle.getBoundingClientRect()
+  expect(button.left).toBeGreaterThanOrEqual(trigger.right)
+  expect(button.right).toBeLessThanOrEqual(harness.container.querySelector('.gg-pane-actions')!.getBoundingClientRect().left)
+})
+
+it("does not count an agent that belongs to someone else", async () => {
+  await render('en-US', 348, true, false)
+  expect(harness.container.querySelector('[data-testid="phone-running-only"]')).toBeNull()
 })
 
 it.each([['zh-CN', 405], ['en-US', 348], ['zh-CN', 320]] as const)('%s at %i: only active filters add a row below the header', async (locale, width) => {

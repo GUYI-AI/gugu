@@ -50,6 +50,28 @@
   height: 9.1px;
   background-color: var(--text-secondary);
 }
+[data-phone-shell] .gg-phone-running-only {
+  flex: none;
+  align-self: center;
+  background: transparent;
+  color: var(--fg);
+  min-width: var(--phone-header-hit-size);
+  height: var(--phone-header-hit-size);
+  padding: 0;
+}
+[data-phone-shell] .gg-phone-running-only > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  gap: 4px;
+  border-radius: 100px;
+  padding: 0 8px;
+  background: var(--muted);
+  font-size: var(--phone-label);
+  line-height: var(--phone-name-line);
+}
+[data-phone-shell] .gg-phone-running-only[aria-pressed='true'] > span { background: var(--fg); color: var(--bg); }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions { gap: 0; }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions .gg-icon-btn { color: var(--fg); }
 [data-phone-shell] .gg-phone-filters button::before,
