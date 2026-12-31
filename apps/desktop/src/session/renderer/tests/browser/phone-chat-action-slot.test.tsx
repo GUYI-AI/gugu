@@ -369,7 +369,7 @@ it.each([
     const icon = button.querySelector('svg')!.getBoundingClientRect()
     expect(icon.x + icon.width / 2).toBe(box.x + box.width / 2)
     expect(icon.y + icon.height / 2).toBe(box.y + box.height / 2)
-    expect(getComputedStyle(button.querySelector('svg path')!).strokeWidth).toBe(button === plus ? '1.8px' : '1.75px')
+    expect(getComputedStyle(button.querySelector('svg path')!).strokeWidth).toBe(button === plus ? '1.5px' : '1.75px')
   }
   expect(getComputedStyle(u.editor).getPropertyValue('-webkit-font-smoothing')).toBe('auto')
   expect(u.expression().querySelector('svg circle')!.getAttribute('r')).toBe('10')
