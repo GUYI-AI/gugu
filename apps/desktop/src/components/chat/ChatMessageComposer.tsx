@@ -102,7 +102,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     mentionTargets.length ? activeMentionPicks(draft.live.read(), mentionTargets, members).map(target => target.userId) : [],
   ))
   const strayImage = draft.attachments.find((item) => item.onlyTo && item.onlyTo !== privatePeer)?.onlyTo
-  const storage = useFileStorageNotice(attachments.length && !privatePeer && chatId ? chatId : undefined)
+  const storage = useFileStorageNotice(attachments.length && isGroupChat && !privatePeer && chatId ? chatId : undefined)
   const heldBack = strayImage ? t('composer.imageOnlyTo', { name: nameOf(strayImage) }) : storage?.hold
   const { sending, handleSend, planFor } = useChatMessageSend({ ...deliveryProps, disabled, disabledReason, heldBack }, draft, members, annotationDraft, inputRef, mobile)
   const canSubmit = !storage?.hold && canSubmitDraft(hasWords, attachments.length, annotationDraft?.items ?? [], !!props.onSendAttachments)
