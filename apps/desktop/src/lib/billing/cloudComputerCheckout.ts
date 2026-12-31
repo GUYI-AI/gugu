@@ -7,7 +7,6 @@ import { createSelectStore, useSelect } from '../selectStore'
 import { cloudComputer } from '../devices/cloudComputer'
 import { billingLinksAvailable } from '../session/appLinks'
 import { openDashboard } from '../session/openDashboard'
-import { refreshSpendingPower } from './useSpendingPower'
 import { cloudComputerUsage, myCloudComputer, setPayingCloudComputer } from './myCloudComputer'
 import { computerReceipt, computerRefusal, computerTarget, type ComputerOrder, type ComputerRefusal, type MyCloudComputer } from './cloudComputerOrder'
 
@@ -84,7 +83,7 @@ export async function submitComputerOrder(order: ComputerOrder): Promise<Outcome
     unresolved = false
     // A failed refresh cannot turn a confirmed charge into a second attempt.
     await Promise.allSettled([myCloudComputer.refresh(), cloudComputer.refresh(), cloudComputerUsage.refresh(),
-      order.payerId ? refreshTag('shared-billing') : refreshSpendingPower()])
+      refreshTag('shared-billing')])
     if (receipt.closed) return { ok: false, reason: 'order_closed' }
     return { ok: true, endsAt: receipt.endsAt }
   } catch {

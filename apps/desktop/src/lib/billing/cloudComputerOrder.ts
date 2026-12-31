@@ -100,7 +100,8 @@ export type ComputerOrder = {
 
 export function prepareComputerOrder(actor: string, billing: MyCloudComputer, memberId: string | null, planId: string): ComputerOrder {
   const target = computerTarget(billing, memberId), offer = target.offers.find(item => item.planId === planId)
-  if (!actor || !offer || target.refusal) throw new Error('Cannot prepare cloud computer order')
+  // Credit orders are the team account's; a personal account pays on the web.
+  if (!actor || !billing.payerId || !offer || target.refusal) throw new Error('Cannot prepare cloud computer order')
   return { actor, requestId: crypto.randomUUID(), payerId: billing.payerId, memberId, machineId: target.machineId,
     memberName: target.member?.name ?? null, offer, previousEnd: target.machineId ? target.mine?.endsAt ?? null : null }
 }
