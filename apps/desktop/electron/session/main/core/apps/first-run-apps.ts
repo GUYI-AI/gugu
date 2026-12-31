@@ -1,7 +1,10 @@
+import { lstatSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { isOfficialMarketSource } from '@shared/extensions/market';
 import { app } from 'electron';
 import { firstRunRunner, type FirstRunDeps, type FirstRunRecord } from '@shared/extensions/first-run';
 import { log } from '@main/lib/logger';
-import { appsService } from './apps-root';
+import { appDataRoot, appsService } from './apps-root';
 import { noteFirstRunProfile, readFirstRunRecord, writeFirstRunRecord } from './first-run-record';
 
 /**
@@ -10,8 +13,43 @@ import { noteFirstRunProfile, readFirstRunRecord, writeFirstRunRecord } from './
  * (以前预装时 server 包里也带着它们;server 在一个账号连上来时才为它起宿主,所以是「账号连上就装」)。
  */
 
-// Agents work web pages with `js` now; the market still marks Browser Use for older gugu.
-const RETIRED = ['browser-use'];
+// Agents work web pages with `js` now; older market snapshots can still list Browser Use for first run.
+const BROWSER_USE = 'browser-use';
+const RETIRED = [BROWSER_USE];
+
+// The old MCP made sessions/<id> even without saving anything. Uninstall removes the whole
+// data folder, so leave anything beyond those empty directories for the person to review.
+function hasBrowserOutput(root: string): boolean {
+  const stat = lstatSync(root, { throwIfNoEntry: false });
+  if (!stat) return false;
+  if (!stat.isDirectory()) return true;
+  return readdirSync(root, { withFileTypes: true }).some((entry) => {
+    if (entry.name !== 'sessions' || !entry.isDirectory()) return true;
+    const sessions = join(root, entry.name);
+    return readdirSync(sessions, { withFileTypes: true }).some((session) =>
+      !session.isDirectory() || readdirSync(join(sessions, session.name)).length > 0);
+  });
+}
+
+/** Independent of first-run completion. The installed copy itself is the retry signal. */
+export async function retireBrowserUse(): Promise<void> {
+  const id = BROWSER_USE;
+  if (!appsService().isInstalled(id)) return;
+  const { appsController } = await import('./controller');
+  // No await between checking the current copy and the controller taking it out of inventory.
+  const service = appsService();
+  if (!service.isInstalled(id) || service.origins()[id] !== 'market' || service.publishers()[id]) return;
+  const source = service.marketSource(id);
+  if (!source || !isOfficialMarketSource(source) || source.path !== 'sources/browser-use/app' || !/^[a-f0-9]{40}$/.test(source.commit)) return;
+  if (service.hasLocalVariants(id)) return;
+  if (hasBrowserOutput(appDataRoot(id))) {
+    log.info('Keeping Browser Use with saved App data');
+    return;
+  }
+  const result = await appsController.uninstall({ extensionId: id });
+  if (!result.success) throw new Error(result.error);
+  log.info('Uninstalled retired Browser Use');
+}
 
 /** A set noted before an App retired still names it; it never goes in now, so it leaves the set rather than keep it pending. */
 export function withoutRetired(record: FirstRunRecord): FirstRunRecord {
@@ -70,7 +108,10 @@ export function firstRunAtBoot(
   browserFeatures: boolean,
   steps: { note: (userData: string) => unknown; start: () => Promise<void> } = {
     note: noteFirstRunProfile,
-    start: runFirstRunApps,
+    start: () => {
+      void retireBrowserUse().catch((error: unknown) => log.warn('Could not retire Browser Use', { error: String(error) }));
+      return runFirstRunApps();
+    },
   }
 ) {
   return {

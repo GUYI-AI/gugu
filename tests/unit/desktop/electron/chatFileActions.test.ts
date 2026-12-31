@@ -141,7 +141,7 @@ it("offers a working copy's file the system's programs for it, run on its path",
 it("runs the program picked for a working copy's file, not the row beside it", async () => {
   const { setFolderFileActions, folderFileActions } = await import('../../../../apps/desktop/electron/session/main/core/apps/folder-file-actions')
   const reveal = vi.fn(async (_path: string) => {}), open = vi.fn(async (_path: string) => {})
-  setFolderFileActions(vi.fn(), async (path) => [{ label: 'Show', run: () => reveal(path) }, { label: 'Open With', choices: [{ label: 'Player', run: () => open(path) }] }])
+  setFolderFileActions(vi.fn(), async (path) => [{ label: 'Show', run: () => reveal(path) }, { label: 'Open With', choices: [{ label: 'Player', run: () => open(path) }] }], async () => {})
   const rows = await folderFileActions({ local: '/work/clip.mp4' }, 1)
   const ids = rows.flatMap(row => row.type === 'separator' ? [] : [row.id, ...(row.items ?? []).flatMap(item => item.type === 'separator' ? [] : [item.id])])
   expect(new Set(ids).size).toBe(ids.length)

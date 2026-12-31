@@ -255,18 +255,24 @@ export class BrowserPageRuntime {
     if (this.closed || this.contents.isDestroyed()) return;
     const throttled = this.active.size === 0;
     if (throttled === this.throttled) return;
-    this.contents.setBackgroundThrottling(throttled);
     this.throttled = throttled;
-    this.wake();
+    if (throttled) this.contents.setBackgroundThrottling(true);
+    else this.wake();
   }
 
   /**
-   * @@@hidden-frames - A hidden view whose page is to keep painting has to have been shown: a load gives the page new
-   * render widgets, the page's own and its frames', that never were, and they produce no frames. Shown and hidden at once,
-   * nothing is drawn on screen and the page hears of neither (measured on Electron 45).
+   * @@@hidden-frames - A load can give the page new render widgets, the page's own and its frames', that are hidden.
+   * After each one they are brought up again (measured on Electron 45):
+   * - Electron hands a new widget the unthrottled flag but does not un-hide it; only setBackgroundThrottling(false)
+   *   does, so it is called again, for a shown view too. A screencast on a hidden widget answers that it runs and sends
+   *   nothing.
+   * - A hidden view also has to have been shown, or its new widgets produce no frames. Shown and hidden at once, nothing
+   *   is drawn on screen and the page hears of neither.
    */
   private wake(): void {
-    if (!this.throttled && !this.shown && this.state === 'ready' && this.host && !this.host.isDestroyed()) this.prepareViewport();
+    if (this.closed || this.throttled) return;
+    this.contents.setBackgroundThrottling(false);
+    if (!this.shown && this.state === 'ready' && this.host && !this.host.isDestroyed()) this.prepareViewport();
   }
 
   private assertLive(): void {

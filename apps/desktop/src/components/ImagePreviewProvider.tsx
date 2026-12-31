@@ -25,6 +25,8 @@ import { quoteChatFile } from './preview/quote-preview-file'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { fetchBlob } from '../lib/download'
 import { saveWithFeedback } from '../lib/files/saveFeedback'
+import { downloadAttachment } from '../lib/files/attachmentBytes'
+import { DesktopFileMenu } from './chat/DesktopFileMenu'
 import { canWriteImageToClipboard, writeImageBlobToClipboard } from '../lib/imageClipboard'
 import { rendererLogger } from '../lib/log'
 import { holderText, unreadableHolder } from '../lib/fileHost'
@@ -503,6 +505,10 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
 
   const handleDownload = useCallback(async () => {
     try {
+      if (current.fileSource) {
+        await downloadAttachment(current.fileSource, downloadNameFor(current))
+        return
+      }
       const file = current.resource?.target
       await saveWithFeedback(file?.kind === 'file' ? `item:${file.itemId}` : current.url, current.file?.name ?? current.alt ?? '', async task => {
         const blob = await fetchBlob(current.full ? await current.full() : current.url)
@@ -599,8 +605,10 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
             <DropdownMenu.Root modal={false}>
               <DropdownMenu.Trigger render={<IconButton aria-label={t('shell.imagePreview.more')} title={t('shell.imagePreview.more')} className="gg-image-viewer__btn gg-image-viewer__more"><MoreHorizontal /></IconButton>} />
               <DropdownMenu.Content zIndex="var(--z-overlay)">
-                <MenuItem onClick={() => void handleDownload()}>{t('shell.imagePreview.download')}</MenuItem>
-                <MenuItem onClick={() => void handleCopy()}>{t('shell.imagePreview.copy')}</MenuItem>
+                <DesktopFileMenu source={current.fileSource} items={[
+                  { key: 'copy', icon: Copy, label: t('shell.imagePreview.copy'), onSelect: () => void handleCopy() },
+                  { key: 'download', icon: Download, label: t('shell.imagePreview.download'), onSelect: () => void handleDownload() },
+                ]}>{items => items.map(item => <MenuItem key={item.key} onClick={item.onSelect}>{item.label}</MenuItem>)}</DesktopFileMenu>
               </DropdownMenu.Content>
             </DropdownMenu.Root>
           </UiPortalContainerProvider>}

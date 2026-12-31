@@ -21,7 +21,7 @@ import { remoteFileStreams, type HeldFileSshLinks } from '../projectFileSsh'
 import { makeChatClient, makeIdentityClient } from '../supabase'
 import { askSaveTarget, loadFileHandlers, setFolderFileActions } from './host-api/app-host'
 import { sanitizeRemoteFileName } from '../remoteFileOpen'
-import { openedCopy, savedCopy } from '../openedFile'
+import { fileSha256, openedCopy, rememberSave, savedCopy } from '../openedFile'
 import { hostCopy } from '../host-locale-store'
 import type { MacHelperClient } from '../device-actions/native/mac-helper-client'
 import { macFileIcons } from '../device-actions/native/mac-file-icons'
@@ -122,7 +122,7 @@ export function installDesktopFileHost({
     metadata: context => desktopFiles.providers.metadata(context),
     local: async (context, sha) => {
       const home = resolveGuguHome(process.env)
-      return await savedCopy(home, context, sha) ?? openedCopy(home, downloads, sha)
+      return await savedCopy(home, context.actor.accountId, sha) ?? openedCopy(home, downloads, sha)
     },
     download: async ({ ref, actor }, name, sha, scope) => {
       const saved = await desktopFiles.download(ref, actor, async revision => {
@@ -139,7 +139,11 @@ export function installDesktopFileHost({
     copy: path => clipboard.writeText(path),
     ...system,
   })
-  setFolderFileActions(fileActions, localFileActions(system))
+  // A file written where the person said by any other door (an App page's download, bytes the window holds).
+  setFolderFileActions(fileActions, localFileActions(system), async path => {
+    const owner = (await readAuth())?.userId
+    if (owner) await rememberSave(resolveGuguHome(process.env), owner, await fileSha256(path), path)
+  })
   const nativeFiles = createNativeFileHost({ attachments: attachmentUploads, fileActions,
     owner: async () => (await readAuth())?.userId ?? null,
     alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),

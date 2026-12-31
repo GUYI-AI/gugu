@@ -33,3 +33,21 @@ it('wakes a hidden page that is to keep painting, when that begins and after eac
   expect(shown).toEqual([]);
   lease.dispose();
 });
+
+it('unthrottles again after each load while the page is to keep painting, in a shown view too', async () => {
+  const { contents, runtime } = tab();
+  const lease = acquireBrowserPage(contents as never)!;
+  await lease.ready;
+  runtime.layout({ x: 0, y: 0, width: 800, height: 600 }, true);
+  contents.emit('did-frame-navigate');
+  expect(contents.setBackgroundThrottling).not.toHaveBeenCalled();
+  lease.setActive(true);
+  contents.setBackgroundThrottling.mockClear();
+  contents.emit('did-frame-navigate');
+  expect(contents.setBackgroundThrottling.mock.calls).toEqual([[false]]);
+  lease.setActive(false);
+  contents.setBackgroundThrottling.mockClear();
+  contents.emit('did-frame-navigate');
+  expect(contents.setBackgroundThrottling).not.toHaveBeenCalled();
+  lease.dispose();
+});

@@ -1,4 +1,5 @@
 import { userIdFromSupabaseAccessToken } from '@gugu/core'
+import { coreLogger } from '@gugu/core/log'
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import type { ContentMenuEntry } from '@shared/content-context-menu'
 import type { ChatFileActions, FileChoice } from '../../../../../shared/chat-file-actions'
@@ -7,9 +8,17 @@ import { currentAccountAccessToken } from './account-token'
 
 let actions: ChatFileActions | undefined
 let localActions: ((path: string) => Promise<LocalFileOption[]>) | undefined
-export function setFolderFileActions(run: ChatFileActions, local: (path: string) => Promise<LocalFileOption[]>): void {
+let recordSave: ((path: string) => Promise<void>) | undefined
+export function setFolderFileActions(run: ChatFileActions, local: (path: string) => Promise<LocalFileOption[]>, saved: (path: string) => Promise<void>): void {
   actions = run
   localActions = local
+  recordSave = saved
+}
+
+/** A file the person just saved is on this computer: every menu's Show in Finder knows it. No file host: nothing to tell. */
+export async function rememberSavedFile(path: string): Promise<void> {
+  // The file is saved whether or not it can be recorded.
+  await recordSave?.(path).catch((error: unknown) => coreLogger('open-file').warn({ error }, 'Cannot record a saved file'))
 }
 
 /**

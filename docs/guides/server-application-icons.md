@@ -51,6 +51,9 @@ application identity and upgrade channel.
   shortcut points to the new icon. After each icon change, users may need
   to unpin the old taskbar item and pin the running app again, or pin the
   updated desktop shortcut. The application never changes the pin state.
+  A taskbar button keeps the icon its window first appeared with, so the
+  client repaints the last choice before creating a window. Check a cold
+  start as well as a switch while running.
 - On macOS, try the Dock while running, then pin the app, quit and sign in
   again. The Dock extension reads the last applied identifier and uses
   artwork from the installed bundle. Finder keeps the signed app's original

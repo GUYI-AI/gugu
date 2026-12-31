@@ -56,7 +56,8 @@ function collect(dir, found = []) {
       if (!SKIPPED_DIRECTORIES.has(entry.name)) collect(path.join(dir, entry.name), found)
     } else if (/\.(css|tsx?|mts)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
       const full = path.join(dir, entry.name)
-      if (!SKIPPED_PATH_FRAGMENTS.some((fragment) => full.includes(fragment))) found.push(full)
+      const normalized = full.split(path.sep).join('/')
+      if (!SKIPPED_PATH_FRAGMENTS.some((fragment) => normalized.includes(fragment))) found.push(full)
     }
   }
   return found
