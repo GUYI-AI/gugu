@@ -137,6 +137,10 @@ export async function forwardSurfaceNavigation(webContentsId: number, delta: -1 
 export async function forwardPageExit(webContentsId: number, command: PageExitCommand): Promise<void> {
   const binding = bindings.get(webContentsId);
   if (!binding || binding.modal || binding.widget || binding.embedderId === null) return;
+  // The page is a native view: what the window focuses in its own document gets no keys while the page holds them.
+  // A page without them (keys sent from another computer) takes nothing from this one.
+  const page = webContents.fromId(webContentsId), embedder = webContents.fromId(binding.embedderId);
+  if (page?.isFocused() && embedder && !embedder.isDestroyed()) embedder.focus();
   await deliver(binding, { kind: 'leavePage', command });
 }
 
