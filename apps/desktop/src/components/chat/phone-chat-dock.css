@@ -1,7 +1,16 @@
 /* The slot already supplies 8px below the composer; the phone wrapper supplies only the native safe area. Where the
    keyboard covers that safe area it is no longer padded (@@@phone-keyboard-inset): the WebView keeps reporting it. */
 .gg-phone-chat-dock { --phone-composer-bottom-pad: max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))); }
-/* Messages remain visible around the rounded card. The dock only reserves space at the end. */
+/* Start the opaque surface exactly where the card starts, after the slot's top padding. */
+[data-phone-chat-surface] .gg-phone-chat-dock::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 8px 0 0;
+  background: var(--bg);
+  pointer-events: none;
+}
+[data-phone-chat-surface] .gg-phone-chat-dock[data-running-status]::before { top: 0; }
 /* An empty running row collapses: the spacing is the content's margin, and :empty hides the content (no :has(): WebView < 105 drops it). */
 .gg-phone-chat-dock [data-running-bar-content]:empty { display: none; }
 /* The running strip already owns its spacing. Do not stack a desktop 42px
@@ -41,6 +50,8 @@
 /* Split the existing 12px inset around the count: this pill has no leading avatar. */
 [data-phone-chat-surface] .gg-phone-chat-dock .rtb-more .rtb-pill { padding-inline: 6px; }
 
+/* The signed draft owns its inline and stacked layout (phone-chat-draft.css). */
+[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) { background: var(--bg); }
 /* A compact agent draft with files and no Work owner keeps its standalone permission action
    on the left below the editor, beside (never underneath) the signed right-hand actions. */
 [data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded], .gg-work-permissions[data-phone-menu-row])
