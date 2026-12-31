@@ -51,7 +51,7 @@ it.each([
   { phone: false, band: false },
   { phone: false, band: true },
   { phone: true, band: false },
-])('each box at the top of the composer stack draws its own lower fade (%o)', async ({ phone, band }) => {
+])('the desktop card leaves messages visible outside it and the schedule tray keeps its own fade (%o)', async ({ phone, band }) => {
   await page.viewport(1200, 700);
   const { state, host, view } = mount('slot', true);
   if (phone) { host.dataset.phoneShell = ''; host.dataset.taScope = ''; }
@@ -90,17 +90,8 @@ it.each([
     return;
   }
   expect(getComputedStyle(layer, '::before').content).toBe('none');
-  const box = inner.getBoundingClientRect();
-  const radius = Number.parseFloat(getComputedStyle(inner).getPropertyValue('--radius-thread'));
-  // The card's fade: column-wide (the card's width), ending at the card's top corners. Without a band this is the
-  // column's top edge, as before.
-  const fade = getComputedStyle(inner, '::before');
-  const cardTop = card.getBoundingClientRect().top;
-  expect(fade.content).not.toBe('none');
-  expect(Number.parseFloat(fade.width)).toBe(box.width);
-  expect(Number.parseFloat(fade.height)).toBe(CHAT_COMPOSER_EDGE_FADE_PX + radius);
-  expect(box.top + Number.parseFloat(fade.top)).toBe(cardTop - CHAT_COMPOSER_EDGE_FADE_PX);
-  expect(box.bottom - Number.parseFloat(fade.bottom)).toBe(cardTop + radius);
+  expect(getComputedStyle(inner, '::before').content).toBe('none');
+  expect(getComputedStyle(inner, '::after').content).toBe('none');
   if (!band) return;
   // The band's own fade: right above it, never wider than the band. Nothing spans the gap beside the band.
   const trayBox = tray.getBoundingClientRect();

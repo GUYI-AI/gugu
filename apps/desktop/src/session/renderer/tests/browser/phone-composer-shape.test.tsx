@@ -136,7 +136,7 @@ it.each(['dark', 'light'] as const)('%s: the phone composer floats over messages
 })
 
 
-it.each(['dark', 'light'] as const)('%s: the shared agent composer keeps phone glass separate from the desktop fade', async (theme) => {
+it.each(['dark', 'light'] as const)('%s: the shared agent composer backs the phone input and leaves the desktop column clear', async (theme) => {
   await page.viewport(390, 844)
   if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light')
   const { createChatContext, createChatState } = await loadChatUi()
@@ -171,11 +171,8 @@ it.each(['dark', 'light'] as const)('%s: the shared agent composer keeps phone g
     expect(getComputedStyle(row, '::before').content, 'the rows above the input stay see-through').toBe('none')
     expect(row.getBoundingClientRect().height).toBeGreaterThan(0)
     host.removeAttribute('data-phone-shell')
-    const desktopFade = getComputedStyle(row, '::before')
-    expect(desktopFade.backdropFilter, 'desktop has no phone glass').toBe('none')
-    expect(alphaOf(desktopFade.backgroundColor), 'desktop has no solid full-row backing').toBe(0)
-    expect(desktopFade.backgroundImage).toContain('linear-gradient')
-    expect(Number.parseFloat(desktopFade.width)).toBe(row.getBoundingClientRect().width)
+    expect(getComputedStyle(row, '::before').content).toBe('none')
+    expect(getComputedStyle(row, '::after').content).toBe('none')
   } finally {
     root.unmount()
     root = null
