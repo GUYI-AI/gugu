@@ -10,6 +10,8 @@ vi.mock('@capacitor/core', async (original) => {
   return { ...actual, Capacitor: { ...actual.Capacitor, isNativePlatform: () => true, getPlatform: () => 'android' } }
 })
 vi.mock('../../../../apps/desktop/src/lib/appVersion', () => ({ appVersion: { fetch: async () => '9.9.9' } }))
+// The signed-in session's storage is a native plugin of its own, which nothing here reads.
+vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ dataClient: {}, identityDb: {} }))
 afterEach(() => { vi.useRealTimers(); device.getInfo.mockReset() })
 
 const build = (error: unknown) => buildCrashReport({ error, componentStack: '', time: '2026-01-01T00:00:00Z', boundary: 'app', attempt: 0 })
