@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode, type Synthet
 import { useTranslation } from 'react-i18next'
 import type { SettlementResponse } from '@gugu/session-core/session-record/contract'
 import { agentOperationNoticeKey } from '@renderer/lib/stores/use-agent-installation-statuses'
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import type { RequestAction } from '@/lib/requests/requestItems'
 import { useContactsStore } from '@/store/contactsContext'
 import { ChevronDown, ChevronRight } from '@/lib/icons'
@@ -35,7 +36,7 @@ function Cell({ one, children }: { one?: boolean; children: ReactNode }) {
 const Done = ({ children }: { children: ReactNode }) => <span data-bell-done="">{children}</span>
 
 /** A request's buttons on its line, the ones its row on 「新的请求」 has; once decided, here or anywhere, the word of it. */
-export function RequestCell({ entry }: { entry: NotificationEntry }) {
+export function RequestCell({ entry, onLimit }: { entry: NotificationEntry; onLimit: (message: string | null) => void }) {
   const { toast } = useToast()
   const item = useContactsStore().requests.find((candidate) => candidate.key === entry.key)
   const [busy, setBusy] = useState(false)
@@ -45,10 +46,13 @@ export function RequestCell({ entry }: { entry: NotificationEntry }) {
   // A friend request that makes a group does not lead there from the bell: the list stays.
   const run = (action: RequestAction) => () => {
     setBusy(true)
+    onLimit(null)
     action.run()
       .catch((cause: unknown) => {
         actionLog.error({ key: entry.key, error: String(cause) }, 'request decision from the bell failed')
-        toast(item.failure(cause), 'error')
+        const limit = resourceLimitMessage(cause)
+        if (limit) onLimit(limit)
+        else toast(item.failure(cause), 'error')
       })
       .finally(() => setBusy(false))
   }

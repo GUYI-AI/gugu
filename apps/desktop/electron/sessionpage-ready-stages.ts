@@ -358,10 +358,11 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
 
   function startSessionDatabaseReaders(emdash: EmdashBridgeModule, sessionpageIdentityHost: ReturnType<typeof installDesktopSessionIdentity>) {
     const sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
-      retryDetachedArchives: emdash.retryDetachedArchives,
+      retryDetachedArchives: emdash.retryDetachedArchives, rejectOfflineRestore: emdash.rejectOfflineRestore,
       liveState: id => emdash.emdashSessionArchivalState(id),
       inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageArchivalTrigger(listener) })
     state.sessionpageArchival = sessionpageArchival
+    sessionpageIdentityHost.restoreRetained = (next, commit) => sessionpageArchival.sync.restoreRetained(next, commit)
     const nativeInbox = startNativeInbox(emdash, sessionpageIdentityHost)
     state.notifyNativePublicationIdentityChanged = nativeInbox.identityChanged
     state.notifyNativePublicationAuthRefreshed = nativeInbox.authRefreshed

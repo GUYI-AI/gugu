@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { act, useState } from 'react'
 import { page, userEvent } from 'vitest/browser'
+import { PopoverContent, PopoverRoot, PopoverTrigger } from '@/components/ui/Popover'
 import { Sheet, PAGE_MODAL_FRAME } from '@/components/ui/Sheet'
 import { NavigationHistoryStore } from '@renderer/lib/stores/navigation-history-store'
 import { NavigationStore } from '@renderer/lib/stores/navigation-store'
@@ -102,6 +103,34 @@ it.each([false, true])('opens in front of a dialog without losing its draft (pan
     await userEvent.keyboard('{Escape}')
     await expect.element(draft).toHaveValue('in progress')
     expect(surface.querySelector('section')).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    surface.remove()
+  }
+})
+
+it('opens a clickable filter above a workspace panel in its normal slot', async () => {
+  installShellSlots()
+  const surface = document.createElement('div')
+  surface.style.cssText = 'position:fixed;inset:0'
+  const host = document.createElement('div')
+  document.body.append(surface, host)
+  readShellSlots()!.setSlot('workspace-panel', surface)
+  const root = createRoot(host)
+  const select = vi.fn()
+  try {
+    await act(async () => root.render(<WorkspacePanel title="Report" onClose={() => {}} onEscape={() => false}>
+      {() => <div style={{ width: '100%', padding: 36 }}>
+        <PopoverRoot>
+          <PopoverTrigger>Choose dates</PopoverTrigger>
+          <PopoverContent><button type="button" onClick={select}>Last week</button></PopoverContent>
+        </PopoverRoot>
+      </div>}
+    </WorkspacePanel>))
+    await userEvent.click(page.getByRole('button', { name: 'Choose dates' }))
+    await userEvent.click(page.getByRole('button', { name: 'Last week' }))
+    expect(select).toHaveBeenCalledOnce()
   } finally {
     await act(async () => root.unmount())
     host.remove()

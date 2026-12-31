@@ -2,6 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { observer } from 'mobx-react-lite';
 import { queryClient } from '@/lib/replica';
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit';
+import { useAgentLimit } from '@/lib/usage/useLimitItems';
+import { resourceUsage } from '@/lib/usage/resources';
+import { AgentCapacity } from '@/components/usage/AgentCapacity';
 import { mountFolder } from '@/lib/groups/groupMounts';
 import { useThisDeviceId } from '@/store/thisDevice';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
@@ -283,13 +287,25 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
 }) {
   const place = useAgentFolderChoice({ memoryKey, draftKey, chatId, initialDeviceId, required: Boolean(chatId), onAskFolder });
   const carried = useAgentExpert(draftKey, chatId);
+  const draft = composerDrafts.forKey(draftKey);
+  // An unanswered creation may already exist. Leave its reconciliation path available.
+  const limit = useAgentLimit(!draft.creating && !draft.unanswered.length, !chatId);
+  const failure = draft.deliveryError;
+  const refusal = failure?.kind === 'raw' ? resourceLimitMessage(failure.detail) : null;
+  useEffect(() => { if (refusal) void resourceUsage.refresh(null); }, [refusal]);
+  const shownRefusal = limit.full && refusal === limit.item?.message ? refusal : null;
   return (
     <AgentCreationBody testId={testId} title={title} draftKey={draftKey}
       hasFolder={place.hasFolder} prompts={carried.expert?.quickPrompts}
       intro={carried.expert ? undefined : intro}
      
       // On the line of the words in the box below, as the chips are (sessionComposerChipRowClassName).
-      notice={<MemoryReadFailed shown={place.readFailed} retry={place.retryReads} className="px-[23px] text-start" />}
+      notice={<>
+        <AgentCapacity limit={limit} refusal={shownRefusal} onArchived={() => {
+          if (shownRefusal && draft.deliveryError === failure) draft.setDeliveryError(null);
+        }} />
+        <MemoryReadFailed shown={place.readFailed} retry={place.retryReads} className="px-[23px] text-start" />
+      </>}
       controls={<>{place.folderPicker(lastUsedLabel)}{carried.picker}</>}>
       <LibraryHostProvider value={place.host}>
         <NewSessionComposer
@@ -299,7 +315,10 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
           draftKey={draftKey}
           {...place.composerProps}
           {...carried.composerProps}
+          blocked={place.composerProps.blocked || limit.full}
+          refusalShown={!!shownRefusal}
           onSessionCreated={(result) => {
+            void resourceUsage.refresh(null);
             place.remember();
             onCreated?.(result);
           }}

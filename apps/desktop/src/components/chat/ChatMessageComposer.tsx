@@ -225,7 +225,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
       <div {...hintEvents} title={disabledReason} data-chat-composer-host="" data-sending={sending} hidden={hidden || takenOver}>
         <input ref={fileInputRef} type="file" multiple hidden onChange={(event) => { enqueueFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
         {tray.photoInputs}
-        <ChatComposerContextBands {...deliveryProps} phone={mobile} />
+        <ChatComposerContextBands {...deliveryProps} phone={mobile} hasDraftFile={attachments.length > 0} />
         {invitation}
         <ChatComposer voiceButton={ComposerToolbarButton} key={chatId} voiceEnabled={!hidden && !takenOver} editorApiRef={editorApiRef} editorOptions={editorOptions} mobile={mobile}
           disabled={disabled} disabledPlaceholder={placeholder ?? disabledReason} canSubmit={!sending && canSubmit}

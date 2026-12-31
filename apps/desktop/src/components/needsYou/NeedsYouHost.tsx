@@ -121,6 +121,7 @@ function EntryLine({ item, hosts, passwords, mobile, open, done, onDone, onToggl
   onOpen: () => void
 }) {
   const { entry, folded, member } = item
+  const [limit, setLimit] = useState<string | null>(null)
   const { t } = useTranslation('settings')
   const row = listedSession(entry, hosts)
   const remember = useCallback((next: BellDone) => onDone(entry.key, next), [entry.key, onDone])
@@ -139,10 +140,13 @@ function EntryLine({ item, hosts, passwords, mobile, open, done, onDone, onToggl
     </Approval>
   }
   const program = programOf(entry)
-  const cell = isRequest(entry) ? <RequestCell entry={entry} />
+  const cell = isRequest(entry) ? <RequestCell entry={entry} onLimit={setLimit} />
     : program ? <UpdateCell program={program} started={done === 'updating'} onStart={() => remember('updating')} />
       : undefined
-  return <NotificationRow {...asking} trailing={cell} onOpen={onOpen} />
+  return <>
+    <NotificationRow {...asking} trailing={cell} onOpen={onOpen} />
+    {limit && !entry.outcome && <div role="alert" className="gg-bell-fold text-[length:var(--font-caption)] text-[var(--danger-fg)]" data-mobile={mobile || undefined}>{limit}</div>}
+  </>
 }
 
 /** A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own

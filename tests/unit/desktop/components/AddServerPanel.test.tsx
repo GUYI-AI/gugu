@@ -34,6 +34,7 @@ vi.mock('../../../../apps/desktop/src/lib/device-labels', async (original) => ({
 }))
 import { AddServerPanel, LANDING_SLOW_MS } from '../../../../apps/desktop/src/components/settings/AddServerPanel'
 import { DevicesSection } from '../../../../apps/desktop/src/components/settings/DevicesSection'
+import { formatRelativeTime } from '../../../../apps/desktop/src/lib/relativeTime'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { OneLineInstall } from '../../../../apps/desktop/src/components/settings/addServer/OneLineInstall'
 import {
@@ -973,6 +974,27 @@ describe('taskpageNewSessionBridge', () => {
 })
 
 describe('#6264 机器上限:平时不占界面,碰到了就地停下说清楚', () => {
+  it('shows the device list date for an occupant last seen more than a month ago', async () => {
+    installApi()
+    const lastSeen = new Date(Date.now() - 41 * 86_400_000).toISOString()
+    const machine = { machine_id: 'box', label: 'Studio', device_ids: ['endpoint'] }
+    limits.current.mockImplementation(async request => ({
+      ...request, limit: 'total', used: 1, max: 1, machines: [machine],
+    }))
+    const harness = createReactHarness()
+    try {
+      const desktop = device('endpoint', machine.label, { is_online: false, last_seen_at: lastSeen, machine_id: machine.machine_id })
+      await harness.render(withDevices([desktop])(panel({ checkCapacity: true })))
+      await act(async () => undefined)
+      const seen = document.querySelector('[data-machine-id="box"] small')?.textContent
+      expect(seen).toContain(formatRelativeTime(lastSeen, { mode: 'elapsed', dateAfterDays: 30 }))
+      expect(seen).not.toContain(formatRelativeTime(lastSeen, { mode: 'elapsed' }))
+    } finally {
+      limits.current.mockResolvedValue(null)
+      harness.cleanup()
+    }
+  })
+
   it('远程 SSH 登录那一步被上限拒:说清哪条上限、用了几台,句尾「升级会员」「移除一台机器」是句子里的强调色文字', async () => {
     const { emit } = installApi()
     const onUpgrade = vi.fn()

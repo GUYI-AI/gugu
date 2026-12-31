@@ -7,10 +7,10 @@ import { sessionEvents } from './session-events';
 import { projectManager } from '@main/core/projects/project-manager';
 import { cleanupDetachedSessions, sessionWorkspaceManager } from './session-workspace-manager';
 import { log } from '@main/lib/logger';
-import { setSessionArchival, sessionArchivalState, serializeSessionArchival } from './session-archival';
+import { restoredArchivalState, setSessionArchival, sessionArchivalState, serializeSessionArchival, writeSessionArchival } from './session-archival';
 import { clearDetachment, detachBeforeArchive, pendingArchiveSessions, pendingDetachment } from './detached-archive';
-import { sessionIdentityHost } from './session-identity-host';
-import { archiveTimestamp, type RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival';
+import { restoreRetainedSession, sessionIdentityHost } from './session-identity-host';
+import { archiveTimestamp, type RemovedSessionIdentity, type SessionArchivalState } from '@gugu/core/shared/sessionArchival';
 import { archiveOnOtherMachine, familyOf } from './session-family';
 import { mapSessionRowToSession } from './utils';
 import { publishProjectVisibility } from '../projects/operations/project-visibility';
@@ -123,8 +123,21 @@ async function prepareIdentityArchive(sessionId: string, removeSocialIdentity: b
   return { previous, removedIdentity, detached, mustRemove };
 }
 
+/** The outbox received a refusal after an offline restore. Never undo a later click on this task. */
+export function rejectOfflineRestore(attempt: SessionArchivalState, message: string): Promise<void> {
+  const { sessionId } = attempt;
+  return serializeSessionArchival(sessionId, async () => {
+    const current = sessionArchivalState(sessionId);
+    const edge = attempt.intervals.at(-1);
+    if (!current || current.archivedAt || current.revision !== attempt.revision || !edge?.restoredAt
+      || current.intervals.at(-1)?.id !== edge.id || current.intervals.at(-1)?.restoredAt !== edge.restoredAt) return;
+    const row = db.select({ projectId: sessions.projectId }).from(sessions).where(eq(sessions.id, sessionId)).get();
+    if (row) await archiveOneLocked(row.projectId, sessionId, false, false, undefined, false, message);
+  });
+}
+
 /** Caller holds serializeSessionArchival. */
-export async function archiveOneLocked(projectId: string, sessionId: string, skipTransportStop: boolean, removeSocialIdentity?: boolean, confirmedRemoval?: RemovedSessionIdentity, permanent = false): Promise<ArchivedSessionRef[]> {
+export async function archiveOneLocked(projectId: string, sessionId: string, skipTransportStop: boolean, removeSocialIdentity?: boolean, confirmedRemoval?: RemovedSessionIdentity, permanent = false, restoreRefusal?: string): Promise<ArchivedSessionRef[]> {
   const [row] = await db
     .select({ runtime: sessions.runtime, archivedAt: sessions.archivedAt })
     .from(sessions)
@@ -146,7 +159,7 @@ export async function archiveOneLocked(projectId: string, sessionId: string, ski
   events.emit(sessionChangedChannel, {
     sessionId,
     projectId,
-    changes: { archivedAt },
+    changes: { archivedAt, ...(restoreRefusal && { restoreRefusal }) },
   });
   sessionEvents._emit('session:archived', sessionId);
   await stopSessionRuntime(projectId, sessionId, row.runtime, skipTransportStop);
@@ -183,16 +196,19 @@ async function restoreSessionLocked(projectId: string, sessionId: string): Promi
     .where(and(eq(sessions.id, sessionId), eq(sessions.projectId, projectId)))
     .limit(1);
   if (!row) throw new Error(`Session not found: ${sessionId}`);
-  const removedIdentity = sessionArchivalState(sessionId)?.removedIdentity;
+  const prior = sessionArchivalState(sessionId)!;
+  const { removedIdentity } = prior;
+  const next = prior.archivedAt ? restoredArchivalState(prior) : null;
   if (removedIdentity) await sessionIdentityHost().restore({ projectId, sessionId }, removedIdentity);
   // Hydrate/validate the lifecycle while the row is still archived. Commit its
   // receipts, archival interval and project visibility together before publishing.
   const commit = (commitLife: () => void = () => {}) => db.transaction((tx) => {
-    setSessionArchival(sessionId, false);
+    if (next) writeSessionArchival(next);
     tx.update(projects).set({ archivedAt: null }).where(eq(projects.id, projectId)).run();
     commitLife();
   });
-  if (row.archivedAt) await sessionLife().restore(sessionId, commit);
+  if (next && !removedIdentity) await restoreRetainedSession(next, () => sessionLife().restore(sessionId, commit));
+  else if (next) await sessionLife().restore(sessionId, commit);
   else commit();
   const restored = db.select().from(sessions).where(eq(sessions.id, sessionId)).get()!;
 

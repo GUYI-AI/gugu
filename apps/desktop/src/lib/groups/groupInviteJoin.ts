@@ -1,3 +1,4 @@
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PublicGroupJoinResult } from '@gugu/core/shared/types/contacts'
@@ -60,6 +61,8 @@ export function useGroupInviteJoin(): GroupInviteJoinState {
       return t(unavailableErrorKeys[error.code])
     }
     // 库里认得出的拒绝(群满了……)用现成的产品文案,❌ 把数据库原文贴给人。
+    const limit = resourceLimitMessage(error)
+    if (limit) return limit
     const denial = error instanceof Error ? groupJoinDenialKey(error.message) : null
     if (denial) return t(denial, { ns: 'messaging' })
     return error instanceof Error && error.message.trim()

@@ -1,6 +1,7 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { makeObservable, observable, reaction, runInAction, toJS } from 'mobx';
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit';
 import { notify } from '@/lib/notices';
 import { match } from 'ts-pattern';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
@@ -169,6 +170,9 @@ export class ProjectSessionsStore {
       // ❌ 让它的视图自己听 —— 这里先拆掉它,它那条监听就再也轮不到(同一个事件里被退订),屏上只剩一块空白。
       onMachineEvent(machine, sessionChangedChannel, ({ sessionId, projectId: evtProjectId, changes }) => {
         if (evtProjectId !== this.projectId || !changes.archivedAt) return;
+        // An offline restore can be refused on reconnect, after its original dialog is gone.
+        const refusal = resourceLimitMessage(changes.restoreRefusal);
+        if (refusal) notify({ tier: 'error', title: refusal });
         rememberSession(sessionId, true);
         leaveSessionView(sessionId);
         this._removeSessionLocally(sessionId);

@@ -9,6 +9,7 @@ import { openLinkTarget, OpenOffline, OpenSuperseded } from '../../lib/guguLinks
 import { rendererLogger } from '../../lib/log'
 import { sentFileSource } from '../../lib/messages/sentFileSource'
 import { messageForUser } from '../../lib/userFacingError'
+import { notifyDownloadLimit } from '../../lib/files/fileLimitNotice'
 import { platform } from '../../platform'
 import { askedSince, askMessageFile, asksSoFar } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 import type { PreviewFile } from './MessageFilePreview'
@@ -54,7 +55,7 @@ export function useOpenMessageFile(chatId: string | null, toast: (message: strin
     void open().catch((error: unknown) => {
       if (error instanceof OpenSuperseded) return
       fileOpenLog.error({ error }, 'opening the message file failed')
-      toast(downloadFailed, 'error', messageForUser(error))
+      if (!notifyDownloadLimit(file.fileName, error)) toast(downloadFailed, 'error', messageForUser(error))
     })
   }, [chatId, downloadFailed, toast])
 }

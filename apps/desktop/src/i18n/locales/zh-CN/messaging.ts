@@ -1,6 +1,15 @@
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "capacity": {
+    "otherPlan": "更高版本",
+    "team": "了解{{label}}",
+    "groupOffer": "；{{label}}的群最多 {{limit}} 人，",
+    "or": "，或",
+    "end": "。",
+    "remove": "移除",
+    "addDevice": "添加一台设备"
+  },
   "save": {
     "running": "正在下载…",
     "done": "已保存",
@@ -344,6 +353,11 @@ export default {
     "selectOriginal": "选择原文件",
     "storageWarning": "群文件存储空间即将用尽（{{used}} / {{limit}}）。",
     "manageFiles": "管理文件",
+    "notSent": "「{{name}}」没有发送：{{usage}}",
+    "notDownloaded": "「{{name}}」没有下载：{{usage}}",
+    "myStorageNear": "你的文件存储快满了（{{amount}}）。",
+    "myStorageFull": "你的文件存储已满（{{amount}}），暂时传不了新文件。",
+    "myStorageOver": "你的文件存储已超出（{{amount}}），暂时传不了新文件。",
     "storageUnreadable": "读不到群文件的存储用量",
     "storageFull": "群文件存储空间已满（{{used}} / {{limit}}），暂时无法上传新文件。",
 
@@ -691,7 +705,6 @@ export default {
       "count": "{{count}} 个",
       "add": "新建",
       "ownedBy": "{{name}}的",
-      "full": "本群已有 {{count}} 个",
       "emptyTitle": "还没有机器人",
       "emptyBody": "把别处运行的智能体接进群，比如 Muse。它能被 @，用自己的名字回复。",
       "createTitle": "新建机器人",

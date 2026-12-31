@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const life = vi.hoisted(() => ({ resolve: (_: string) => {}, cancel: vi.fn(), startIfNeverHeld: vi.fn() }));
+const life = vi.hoisted(() => ({ resolve: (_: string) => {}, reject: (_: Error) => {}, cancel: vi.fn(), startIfNeverHeld: vi.fn() }));
 vi.mock('./session-life', () => ({
   sessionLife: () => ({
-    awaitStartIdentity: () => ({ outcome: new Promise((resolve) => { life.resolve = resolve; }), cancel: life.cancel }),
+    awaitStartIdentity: () => ({ outcome: new Promise((resolve, reject) => { life.resolve = resolve; life.reject = reject; }), cancel: life.cancel }),
     startIfNeverHeld: life.startIfNeverHeld,
   }),
 }));
@@ -14,6 +14,13 @@ import { bindAtCreation, startToBind } from './session-life-creation';
 
 beforeEach(() => { vi.useFakeTimers(); life.cancel.mockClear(); life.startIfNeverHeld.mockClear(); });
 afterEach(() => { vi.useRealTimers(); });
+
+it('keeps the identity refusal sentence intact for the creation result', async () => {
+  const message = '智能体已到上限（137/137）。归档不用的就能再建。';
+  const answer = bindAtCreation('s');
+  life.reject(new Error(message));
+  await expect(answer(true)).resolves.toBe(message);
+});
 
 it('counts the deadline from the answer: a start bound while the workspace was still awaited answers bound', async () => {
   const answer = bindAtCreation('s');

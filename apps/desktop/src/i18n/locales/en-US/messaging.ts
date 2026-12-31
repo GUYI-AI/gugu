@@ -1,6 +1,15 @@
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "capacity": {
+    "otherPlan": "upgraded plan",
+    "team": "Learn about the {{label}}",
+    "groupOffer": ". The {{label}} allows up to {{limit}} members per group. ",
+    "or": ", or ",
+    "end": ".",
+    "remove": "Remove",
+    "addDevice": "Add a device"
+  },
   "save": {
     "running": "Downloading…",
     "done": "Saved",
@@ -344,6 +353,11 @@ export default {
     "selectOriginal": "Choose the original file",
     "storageWarning": "Group file storage is almost full ({{used}} / {{limit}}).",
     "manageFiles": "Manage files",
+    "notSent": "“{{name}}” wasn’t sent. {{usage}}",
+    "notDownloaded": "“{{name}}” wasn’t downloaded. {{usage}}",
+    "myStorageNear": "Your file storage is almost full ({{amount}}).",
+    "myStorageFull": "Your file storage is full ({{amount}}). You can’t upload new files right now.",
+    "myStorageOver": "You’re over your file storage limit ({{amount}}). You can’t upload new files right now.",
     "storageUnreadable": "Couldn’t read group file storage usage",
     "storageFull": "Group file storage is full ({{used}} / {{limit}}). New uploads are paused.",
 
@@ -694,7 +708,6 @@ export default {
       "count": "{{count}}",
       "add": "New",
       "ownedBy": "{{name}}'s",
-      "full": "This group has {{count}}",
       "emptyTitle": "No bots yet",
       "emptyBody": "Bring an agent that runs elsewhere into the group, such as Muse. It can be @-mentioned and replies under its own name.",
       "createTitle": "New bot",

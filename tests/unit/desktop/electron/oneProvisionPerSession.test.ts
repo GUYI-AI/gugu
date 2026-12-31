@@ -3,6 +3,7 @@
 // when there is none. A start that reuses a binding (a creation in a chat bound it, or a resume) neither mints again
 // while the mint it read is in flight nor prepares a delivery owner that is already in place.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ProvisionRefusedError } from '@gugu/core/cloud/ownedAgent'
 import { createTestLocalAgent, isolatedGuguEnv } from '../../../support/deviceRuntimeHarness'
 
 const cloud = vi.hoisted(() => ({
@@ -79,6 +80,49 @@ beforeEach(() => {
 })
 
 describe('one provision per session', () => {
+  const limit = '智能体已到上限（137/137）。归档不用的就能再建。'
+
+  it.each(['acp', 'tui'] as const)('a denied new identity prevents %s startup and does not remove another agent', async surface => {
+    const env = await isolatedGuguEnv('gugu-denied-mint-')
+    await createTestLocalAgent(env, { gugu_user_id: 'existing', name: 'Other' }, {
+      cache: { emdash_session_id: 'existing-session', sessionpage_owner_user_id: OWNER },
+    })
+    const identity = host(env)
+    const pending = await identity.provisionSessionStart({ ...facts(`denied-${surface}`), surface, lifecycle: 'fresh' })
+    const start = pending!.confirmStart!()
+    const denial = expect(start).rejects.toMatchObject({ message: limit, awaitsPerson: true })
+    cloud.trips[0]!.reject(new ProvisionRefusedError(400, 'P0001', limit))
+    await denial
+    expect(cloud.trips).toHaveLength(1)
+    expect(await rowOf(env, pending!.guguAgentUserId)).toBeUndefined()
+    expect(await rowOf(env, 'existing')).toBeDefined()
+  })
+
+  it('an unrelated refusal keeps the local start policy outside a chat', async () => {
+    const env = await isolatedGuguEnv('gugu-local-mint-')
+    const pending = await host(env).provisionSessionStart({ ...facts('unrelated-refusal'), lifecycle: 'fresh' })
+    cloud.trips[0]!.reject(new ProvisionRefusedError(400, 'P0001', 'device unavailable'))
+    await expect(pending!.confirmStart!()).resolves.toBeUndefined()
+  })
+
+  it('a replacement refused while restoring fails the restore and leaves it available to retry', async () => {
+    const env = await isolatedGuguEnv('gugu-replacement-mint-')
+    const identity = host(env)
+    identity.provisionDeps.birthGroupOf = async () => ({ chatId: 'old-group', asTask: true })
+    const restore = () => identity.restore({ projectId: 'project', sessionId: 'removed' }, { userId: 'gone', removedAt: '2026-10-28T09:00:00Z' })
+    const first = expect(restore()).rejects.toThrow(limit)
+    await vi.waitFor(() => expect(cloud.trips).toHaveLength(1))
+    cloud.trips[0]!.reject(new ProvisionRefusedError(400, 'P0001', limit))
+    await first
+    expect(await listAgents(env, { includeGuests: true })).toHaveLength(0)
+    const second = restore()
+    await vi.waitFor(() => expect(cloud.trips).toHaveLength(2))
+    const [replacement] = await listAgents(env, { includeGuests: true })
+    cloud.trips[1]!.resolve({ agentId: replacement!.gugu_user_id, displayName: 'Codex 1', chatStatus: null })
+    await second
+    await vi.waitFor(async () => expect((await rowOf(env, replacement!.gugu_user_id))?.cache?.sessionpage_cloud_identity_state).toBe('ready'))
+  })
+
   it('an address asked before any start bound the session starts it and reads that start\'s binding (an import\'s first files)', async () => {
     const env = await isolatedGuguEnv('gugu-one-provision-cold-')
     const starts: string[] = []
