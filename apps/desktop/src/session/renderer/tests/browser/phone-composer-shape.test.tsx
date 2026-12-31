@@ -123,6 +123,7 @@ it.each(['dark', 'light'] as const)('%s: the phone composer floats over messages
   expect(alphaOf(band.backgroundColor), 'the input is backed').toBe(1)
   expect(bar.getBoundingClientRect().top, 'the backing starts at the input, not at the rows above it').toBe(input.getBoundingClientRect().top)
   expect(bar.getBoundingClientRect().bottom, 'the opaque backing covers the input').toBeGreaterThanOrEqual(input.getBoundingClientRect().bottom)
+  expect(getComputedStyle(dock, '::before').content).toBe('none')
   expect(alphaOf(getComputedStyle(dock.lastElementChild!, '::before').backgroundColor), 'the dock row itself is not backed').toBe(0)
   const list = host.querySelector<HTMLElement>('[data-test-messages]')!
   expect(getComputedStyle(dock).position, 'the phone dock floats like desktop').toBe('absolute')
@@ -136,7 +137,7 @@ it.each(['dark', 'light'] as const)('%s: the phone composer floats over messages
 })
 
 
-it.each(['dark', 'light'] as const)('%s: phone agent messages end at the solid input edge while desktop keeps its fade', async (theme) => {
+it.each(['dark', 'light'] as const)('%s: phone agent messages show around the rounded input while desktop keeps its fade', async (theme) => {
   await page.viewport(390, 844)
   if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light')
   const { createChatContext, createChatState } = await loadChatUi()
@@ -167,15 +168,11 @@ it.each(['dark', 'light'] as const)('%s: phone agent messages end at the solid i
     expect(backing.right).toBeGreaterThanOrEqual(input.right)
     expect(backing.top).toBeLessThanOrEqual(input.top)
     expect(backing.bottom).toBeGreaterThanOrEqual(input.bottom)
-    expect(alphaOf(getComputedStyle(row.querySelector('[data-slot="composer"]')!).backgroundColor), 'the composer is backed').toBe(1)
-    expect(getComputedStyle(row, '::before').content, 'the rows above the input stay see-through').toBe('none')
     const composer = row.querySelector('[data-slot="composer"]')!
-    const edge = getComputedStyle(composer, '::before')
-    expect(edge.backgroundImage).toBe('none')
-    expect(alphaOf(edge.backgroundColor)).toBe(1)
-    expect(edge.pointerEvents).toBe('none')
-    expect(composer.getBoundingClientRect().top + parseFloat(edge.top) + parseFloat(edge.marginTop)).toBeCloseTo(backing.top, 0)
-    expect(parseFloat(edge.width)).toBe(window.innerWidth)
+    expect(alphaOf(getComputedStyle(composer).backgroundColor)).toBe(0)
+    for (const layer of [row, composer, bar]) {
+      expect(getComputedStyle(layer, '::before').content).toBe('none')
+    }
     expect(row.getBoundingClientRect().height).toBeGreaterThan(0)
     host.removeAttribute('data-phone-shell')
     const desktopFade = getComputedStyle(row, '::before')

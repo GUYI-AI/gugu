@@ -198,15 +198,17 @@ it('draws one phone composer in a group, a topic, a private chat and an agent se
   }
 }, 240_000)
 
-it('starts the solid phone agent backing at the top of the input card', async () => {
-  const root = await mount('agent')
+it.each(['agent', 'group', 'topic', 'dm'] as const)('keeps the space around the %s input transparent', async kind => {
+  const root = await mount(kind)
   const selector = '[data-phone-chat-draft] [data-slot="composer-bar"]'
-  await until('the agent input card', () => !!root.querySelector(selector))
+  await until('the input card', () => !!root.querySelector(selector))
   const card = root.querySelector<HTMLElement>(selector)!
-  const composer = card.closest<HTMLElement>('[data-slot="composer"]')!
-  const backing = getComputedStyle(composer, '::before')
-  const backingStart = composer.getBoundingClientRect().top + composer.clientTop + parseFloat(backing.top) + parseFloat(backing.marginTop)
-  expect(backing.backgroundImage).toBe('none')
-  expect(backing.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
-  expect(Math.abs(backingStart - card.getBoundingClientRect().top)).toBeLessThanOrEqual(1)
+  const surface = card.closest('[data-chat-bottom-dock], [data-chat-composer-placement="bottom"]')
+  expect(surface).toBeTruthy()
+  expect(getComputedStyle(card).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+  for (let layer = card.parentElement; layer; layer = layer.parentElement) {
+    expect(getComputedStyle(layer).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+    expect(getComputedStyle(layer, '::before').content).toBe('none')
+    if (layer === surface) break
+  }
 })

@@ -68,7 +68,7 @@ const desktopComposerColumn = `${bottomComposer} > :last-child:not([data-phone-s
 // Every visible box at the top of the composer stack draws its own fade, at its own width: the input card's comes
 // from the column, anchored to the card's top edge and covering its top corners; a band above the card (the
 // schedule tray) draws its own. A message behind is never cut into a separate sliver: beside a narrower band it
-// runs on until the card's own fade. Without a band the card's top is the column's top. The phone uses a solid edge below.
+// runs on until the card's own fade. Without a band the card's top is the column's top. On phones only the rounded input card covers messages.
 const composerAnchor = '--gugu-session-composer';
 const composerEdgeFade = { content: '""', position: 'absolute', left: 0, right: 0, zIndex: -1, pointerEvents: 'none' } as const;
 
@@ -100,21 +100,4 @@ globalStyle(`${desktopComposerColumn} > [data-composer-band]::before`, {
   bottom: '100%',
   height: CHAT_COMPOSER_EDGE_FADE_PX,
   background: 'linear-gradient(to top, var(--chat-bg), transparent)',
-});
-
-// The phone transcript stays clear until the composer starts. Cover its rounded corners,
-// the keys and the safe area with one solid surface that follows the draft as it grows.
-const phoneComposer = `${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"]:not([data-phone-expanded])`;
-globalStyle(phoneComposer, { position: 'relative' });
-globalStyle(`${phoneComposer}::before`, {
-  content: '""',
-  position: 'absolute',
-  zIndex: -1,
-  top: 0,
-  left: '50%',
-  width: '100vw',
-  height: '100vh',
-  transform: 'translateX(-50%)',
-  background: 'var(--chat-bg)',
-  pointerEvents: 'none',
 });
