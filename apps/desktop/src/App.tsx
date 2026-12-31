@@ -166,6 +166,15 @@ function AppScreens() {
   useEffect(startAuthCallbackRouting, [])
   useEffect(() => watchReferralLinks(platform.watchOpenedLinks), [])
   useEffect(() => edition.shell.start(), [])
+  useEffect(() => {
+    const attach = edition.shell.connectDirectory
+    if (!attach) return
+    let active = true, detach: (() => void) | undefined
+    void import('./lib/files/pickedDirectory').then(({pickedDirectory}) => {
+      if (active) detach = attach(pickedDirectory)
+    })
+    return () => { active = false; detach?.() }
+  }, [])
   useEffect(() => { authCallbacks.setAuthenticated(Boolean(session.session)) }, [session.session])
   useEffect(() => { googleLogin.initialize() }, [])
 

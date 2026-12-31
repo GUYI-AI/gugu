@@ -116,6 +116,11 @@ export interface RendererEdition {
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
   readonly id: string
   shell: {
+    connectDirectory?: (host: {
+      devices: () => {id:string; name:string; online:boolean}[]
+      subscribe: (listener:()=>void) => () => void
+      pick: (id:string) => Promise<File[] | null>
+    }) => () => void
     /** An optional additional shelf, using the same installation and consent path as the main market. */
     useMarketShelf?: () => {
       label: string
