@@ -1344,7 +1344,7 @@ describe('NewSessionPage', () => {
         await act(async () => document.body.click()); await settle();
       }
       expect.soft(menu()).toBeNull();
-      expect.soft(document.activeElement).toBe(container.querySelector('textarea'));
+      expect.soft(document.activeElement).toBe(container.querySelector('textarea[aria-label="Task words"]'));
       expect.soft(composerDrafts.get(NEW_SESSION_DRAFT_KEY)).toBe('keep these words');
       expect.soft(mocks.handleCreateSession).not.toHaveBeenCalled();
       await click(trigger()); await click(folderRow()!); await settle();

@@ -384,7 +384,8 @@ describe('phone first-send host readiness', () => {
     // The model is named in words beside the place once its catalogue is read; no loading sentence above it.
     const model = () => form().querySelector<HTMLElement>('[data-testid="phone-task-target-model"]')
     await until('the model', () => !!model() && !model()!.querySelector('[data-unknown]'))
-    expect(model()!.textContent).toMatch(/^Claude Code · /)
+    expect(form().querySelector('[data-testid="phone-task-target-harness"]')?.textContent).toBe('Claude Code')
+    expect(model()!.textContent).toBe('默认')
     expect(form().textContent).not.toContain('正在读取该设备的模型列表')
   })
 

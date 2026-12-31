@@ -104,7 +104,9 @@
 [data-phone-shell] .gg-pane-header[data-mobile][data-phone-header-row="session"][data-phone-detail-header]:has(.gg-pane-heading-subtitle) {
   block-size: auto;
   padding-block: 8px;
-  & .gg-pane-heading-copy { row-gap: 4px; }
+}
+[data-phone-detail-header][data-phone-header-row="session"] .gg-pane-heading-copy {
+  row-gap: 4px;
 }
 /* Let the capsule cast its shadow. Only the name inside it should ellipsize. */
 [data-phone-detail-header] .gg-pane-heading-title:has(> .gg-aw-open-details) {

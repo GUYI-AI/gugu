@@ -437,7 +437,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       {blockHost && <ChatBlockHead key={activeChat.id} host={blockHost} chat={activeChat} name={shownActiveChatName} avatar={activeChatAvatar} isAgent={isAgentDm} />}
       {blockTabs}
       {!blockHost && <ChatPageHeader chat={activeChat} name={shownActiveChatName} avatar={activeChatAvatar} isAgent={isAgentDm}
-        source={sourceChat} sourceName={sourceName} mobile={mobile} onBack={onBack} onOpenInfo={handleOpenSettingsDrawer} actions={headerActions} />}
+        source={sourceChat} sourceName={sourceName} mobile={mobile} onBack={onBack} onOpenInfo={mobile && isRoomChatSurface ? () => openInfoTab(activeChat.id, 'main') : handleOpenSettingsDrawer} actions={headerActions} />}
 
       <div
         style={{

@@ -32,7 +32,7 @@ export function CreationSetting({ field, children }: { field: keyof typeof label
   const required = field === 'place' || field === 'harness' || field === 'model';
   const label = translate(labels[field]);
   return (
-    <div className="creation-field" data-field={field} role="group" aria-label={label}>
+    <div className="creation-field" data-field={field} data-required={required || undefined} role="group" aria-label={label}>
       <span className="creation-field-label">{label}{required && <span className="creation-required">*</span>}</span>
       {field === 'role' ? <button type="button" disabled title={translate('session.positionPending')}>
         <Buildings aria-hidden />{translate('session.positionEmpty')}

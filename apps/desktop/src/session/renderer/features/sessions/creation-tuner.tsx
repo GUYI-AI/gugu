@@ -49,6 +49,7 @@ export default function CreationTuner() {
   useLayoutEffect(() => {
     const page = root();
     if (!page) return;
+    page.dataset.creationTuner = open ? 'open' : 'closed';
     const style = page.style;
     for (const [key, value] of Object.entries(values)) {
       const unit = ['border', 'shadow', 'fill'].includes(key) ? '%' : ['weight', 'duration'].includes(key) ? '' : 'px';
@@ -57,9 +58,10 @@ export default function CreationTuner() {
     style.setProperty('--t-curve', curves[curve]);
     return () => {
       for (const key of Object.keys(values)) style.removeProperty('--t-' + key);
+      delete page.dataset.creationTuner;
       style.removeProperty('--t-curve');
     };
-  }, [values, curve]);
+  }, [values, curve, open]);
   function adjust(key: string, value: number) {
     setValues(current => {
       const next = { ...current, [key]: value };

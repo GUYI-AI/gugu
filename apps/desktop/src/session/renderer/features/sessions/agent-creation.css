@@ -24,7 +24,7 @@
   min-height: var(--t-buttonHeight, 41px);
   font-size: var(--font-body);
   border-radius: var(--t-buttonRadius, 9px);
-  transition: background-color 140ms ease;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 .creation-field[data-field='expert'] { margin-top: var(--t-buttonGap, 15px); }
 .creation-field[data-field='expert']::before {
@@ -44,8 +44,8 @@
   pointer-events: none;
 }
 .creation-required { color: var(--foreground-warning, #a56039); margin-inline-start: 5px; font-size: 12px; }
-.creation-field:has(.creation-required) .creation-field-label { color: var(--text-secondary); }
-.creation-field:not(:has(.creation-required)) { font-size: 13px; }
+.creation-field[data-required] .creation-field-label { color: var(--text-secondary); }
+.creation-field:not([data-required]) { font-size: 13px; }
 .creation-field[data-field='role'] { opacity: .5; }
 .creation-field:has(button:enabled:is(:hover,:focus-visible,[aria-expanded=true])) {
   background: color-mix(in srgb, var(--fg) 4%, transparent);
@@ -71,7 +71,7 @@
   font-size: inherit;
   font-weight: 400;
 }
-.creation-field:has(.creation-required) button { font-weight: 500; }
+.creation-field[data-required] button { font-weight: 500; }
 .creation-field button > svg:last-child:not(:first-child) { display: none; }
 .creation-field [data-slot='composer-permission-mode'] { gap: 0; margin-inline-start: auto; }
 .creation-field [data-slot="composer-permission-mode"] svg { display: block; }
@@ -141,7 +141,7 @@
 
 .agent-creation-editor [data-slot='composer-bar']:not([data-drag-active]) {
   border-color: color-mix(in srgb, var(--em-foreground) 13%, transparent);
-  transition: border-color 160ms ease;
+  transition: border-color var(--dur-fast) var(--ease);
 }
 
 .agent-creation-editor [data-slot='composer-bar']:focus-within:not([data-drag-active]) {
@@ -162,7 +162,7 @@
 }
 
 .agent-creation-name {
-  transition: border-color 160ms ease;
+  transition: border-color var(--dur-fast) var(--ease);
 }
 
 .agent-creation-name:hover {

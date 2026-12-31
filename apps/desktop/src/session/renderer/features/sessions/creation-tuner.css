@@ -1,15 +1,15 @@
-section[data-testid='new-agent-creation']:has(.creation-tuner) {
+section[data-testid='new-agent-creation'][data-creation-tuner] {
   position: relative;
   container-type: inline-size;
   gap: var(--t-gap);
   padding-top: max(8px, calc(8px + 2 * var(--t-offset)));
   padding-bottom: max(0px, calc(-2 * var(--t-offset)));
 }
-section[data-testid='new-agent-creation']:has(.creation-tuner[data-open=true]) > div {
+section[data-testid='new-agent-creation'][data-creation-tuner=open] > div {
   margin-inline-end: min(308px, 38cqw);
   width: auto;
 }
-[data-testid=new-agent-creation]:has(.creation-tuner) {
+[data-testid=new-agent-creation][data-creation-tuner] {
   & [data-testid=new-agent-creation-composer] { max-width:var(--t-width); }
   & [data-testid=creation-identity] { gap:var(--t-identityGap); }
   & [data-testid=creation-avatar] {
@@ -51,5 +51,5 @@ section[data-testid='new-agent-creation']:has(.creation-tuner[data-open=true]) >
 .creation-tuner footer button:last-child {flex:1;}
 @container (width < 710px) {
   .creation-tuner[data-open=true] {width:min(280px,95cqw);}
-  [data-testid=new-agent-creation]:has(.creation-tuner[data-open=true]) > div {margin-inline-end:0!important;}
+  [data-testid=new-agent-creation][data-creation-tuner=open] > div {margin-inline-end:0!important;}
 }
