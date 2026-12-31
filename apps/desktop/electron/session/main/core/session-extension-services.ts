@@ -12,6 +12,7 @@ export { sessionEvents } from './sessions/session-events';
 export { rememberSessionOnScreen } from './sessions/sessions-on-screen';
 export { openAppProgramAccess, revokeAppProgramAccess, withAppProgramAccess } from './sessions/app-session-calls';
 export { hostPasswordVault } from './password-vault/host-password-vault';
+export { activityCaptureAllowed } from './activity/capture';
 export { activitySignal } from './activity/signals';
 export { appServerName, readAppSkills } from './agents/app-skills';
 export { isSupportedBrowserNavigationUrl } from './browser/browser-navigation';

@@ -26,6 +26,8 @@ export interface EditionStatusLines {
   wanted(accessToken: string): boolean
   /** The event on the owner's own topic (`gugu:user:<id>:events`) that says lines are asked for. */
   readonly event: string
+  /** Re-evaluate subscriptions when a previously granted window ends. */
+  onAccessChange?(follow: () => void): void
   /** Of these Agents of this account, which all run here: those whose line is asked for. Each ask is handed out once. */
   take(input: {
     supabaseUrl: string
