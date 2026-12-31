@@ -58,7 +58,7 @@ export default {
     "inside": {
       "agent": {
         "title": "Create an agent in the group",
-        "body": "Click Create agent. It joins as a member, and anyone can @ it to give it work."
+        "body": "Click New member. It joins as a member, and anyone can @ it to give it work."
       },
       "details": {
         "title": "Click the group name for details",
