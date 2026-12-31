@@ -136,7 +136,7 @@ it.each(['dark', 'light'] as const)('%s: the phone composer floats over messages
 })
 
 
-it.each(['dark', 'light'] as const)('%s: the shared agent composer keeps phone glass separate from the desktop fade', async (theme) => {
+it.each(['dark', 'light'] as const)('%s: phone agent messages end at the solid input edge while desktop keeps its fade', async (theme) => {
   await page.viewport(390, 844)
   if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light')
   const { createChatContext, createChatState } = await loadChatUi()
@@ -169,6 +169,13 @@ it.each(['dark', 'light'] as const)('%s: the shared agent composer keeps phone g
     expect(backing.bottom).toBeGreaterThanOrEqual(input.bottom)
     expect(alphaOf(getComputedStyle(row.querySelector('[data-slot="composer"]')!).backgroundColor), 'the composer is backed').toBe(1)
     expect(getComputedStyle(row, '::before').content, 'the rows above the input stay see-through').toBe('none')
+    const composer = row.querySelector('[data-slot="composer"]')!
+    const edge = getComputedStyle(composer, '::before')
+    expect(edge.backgroundImage).toBe('none')
+    expect(alphaOf(edge.backgroundColor)).toBe(1)
+    expect(edge.pointerEvents).toBe('none')
+    expect(composer.getBoundingClientRect().top + parseFloat(edge.top) + parseFloat(edge.marginTop)).toBeCloseTo(backing.top, 0)
+    expect(parseFloat(edge.width)).toBe(window.innerWidth)
     expect(row.getBoundingClientRect().height).toBeGreaterThan(0)
     host.removeAttribute('data-phone-shell')
     const desktopFade = getComputedStyle(row, '::before')
