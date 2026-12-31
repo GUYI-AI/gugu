@@ -71,7 +71,7 @@ export function useCreationIdentity(phone = false) {
         onFile={file => setPicture({ file, url: URL.createObjectURL(file) })}>
         <img src={picture?.url ?? agentFaceChoices[face]} alt="" className="size-[84px] rounded-full object-cover" />
       </AgentAvatarPicker>
-      <div className="agent-creation-name flex min-w-0 max-w-full items-center justify-center rounded-2xl border border-transparent ps-[21px] pe-[15px] py-1.5">
+      <div className="agent-creation-name flex min-w-0 max-w-full items-center justify-center rounded-2xl border border-transparent ps-[21px] pe-[15px] py-1">
         <input aria-label={t('agentName.label', { ns: 'contacts' })} value={typed ?? suggestion} placeholder={suggestion}
           maxLength={MAX_SESSION_TITLE_LENGTH} onChange={event => setTyped(event.target.value)}
           onFocus={event => event.currentTarget.select()}

@@ -1,3 +1,4 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
@@ -46,8 +47,8 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
   </>
   return host.title ? createPortal(
     <>{room && host.title.closest('[data-chat-workspace-title]') ?
-      <button type="button" className="relative flex h-full min-w-0 cursor-pointer items-center" data-chat-block-title=""
-        data-testid="conversation-capsule" onClick={() => toggleRoomDetails(chat.id)}>{label}</button> :
+      <ButtonPrimitive type="button" className="relative flex h-full min-w-0 cursor-pointer items-center" data-chat-block-title=""
+        data-testid="conversation-capsule" onClick={() => toggleRoomDetails(chat.id)}>{label}</ButtonPrimitive> :
     <Popover.Root open={open} modal={false} onOpenChange={(next, details) => {
       // On the conversation's tab a press is the tab's (back to the conversation) and the card is its right click: one
       // gesture, one meaning (owner 12-02). ❌ the first press switching and a second opening the card.

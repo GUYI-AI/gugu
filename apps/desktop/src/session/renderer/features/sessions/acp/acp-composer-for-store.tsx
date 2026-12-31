@@ -1335,7 +1335,7 @@ const AgentSummary = observer(function AgentSummary({ projectId, sessionId, mode
   const { translate } = useSessionMessages();
   const place = useSessionIdentityPlace(projectId, sessionId);
   return (
-    <span data-slot="agent-title-summary" className="grid max-w-80 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 px-2 py-1.5 text-left font-normal">
+    <span data-slot="agent-title-summary" className="grid max-w-80 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 px-2 py-2 text-left font-normal">
       <span className="text-[var(--muted-fg)]">{translate('composer.model')}</span>
       <span className="truncate font-medium">{model || '—'}</span>
       <span className="text-[var(--muted-fg)]">{translate('session.agentEngine')}</span>

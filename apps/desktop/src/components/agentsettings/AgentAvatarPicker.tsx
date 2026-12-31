@@ -60,7 +60,7 @@ export function AgentAvatarPicker({ children, testId, className, phone, face, bu
               const index = page * pageSize + i;
               return <Button key={src} type="button" disabled={busy} aria-pressed={face === index}
                 aria-label={translate('session.faceNumber', { number: index + 1 })}
-                className="aspect-square rounded-full border-2 border-transparent p-0.5 hover:bg-row-hover aria-pressed:border-current"
+                className="aspect-square rounded-full border-2 border-transparent p-1 hover:bg-row-hover aria-pressed:border-current"
                 onClick={() => { onFace(index); setOpen(false); }}>
                 <img className="size-full rounded-full object-cover" src={src} alt="" />
               </Button>;

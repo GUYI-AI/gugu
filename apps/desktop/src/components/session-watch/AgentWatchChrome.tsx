@@ -1,3 +1,4 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { ContextUsageIndicator, MessageProvider } from '@gugu/session-ui/react/components'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import type { ReactNode, Ref } from 'react'
@@ -76,14 +77,14 @@ export function AgentWatchScreen({
         mobile
         divider={Boolean(onBack) && !phoneHeaderRow}
         title={detailsAgentId ? (
-          <button type="button" className="gg-aw-open-details window-no-drag-region"
+          <ButtonPrimitive type="button" className="gg-aw-open-details window-no-drag-region"
             data-phone-header-capsule="" aria-label={t('agentWatch.sessions.agentDetails')} data-testid="agent-watch-title-details"
             onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentDetails, { detail: { agentUserId: detailsAgentId } }))}>
             {title}
             <MessageProvider locale={i18n.language} translate={translateSessionMessage}>
               <ContextUsageIndicator compact usage={contextUsage && { ...contextUsage, costSource: 'unknown' }} />
             </MessageProvider>
-          </button>
+          </ButtonPrimitive>
         ) : title}
         subtitle={subtitle}
         data-phone-detail-header={centeredHeader && phoneHeaderRow === 'session' ? '' : undefined}

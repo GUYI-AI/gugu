@@ -27,15 +27,15 @@ section[data-testid='new-agent-creation'][data-creation-tuner=open] > div {
 .creation-tuner {
   position:absolute;inset:16px 14px 16px auto;z-index:15;display:flex;flex-direction:column;
   background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:18px;
-  width:min(284px, 36cqw);font-size:13px;text-align:left;overflow:hidden;
+  width:min(284px, 36cqw);font-size:var(--font-body);text-align:left;overflow:hidden;
   -webkit-app-region:no-drag;
 }
 .creation-tuner[data-open=false] {width:auto;bottom:auto;}
 .creation-tuner :is(header,footer,nav,.tuner-actions){display:flex;align-items:center;justify-content:space-between;gap:6px;}
-.creation-tuner header {padding:14px 14px 10px;font-size:15px;}
+.creation-tuner header {padding:14px 14px 10px;font-size:var(--font-title);}
 .creation-tuner[data-open=false] header {padding:0;}
 .creation-tuner nav {padding:0 14px;}
-.creation-tuner :is(button,select) {padding:7px 11px;background:color-mix(in srgb,var(--fg) 5%,var(--bg));border-radius:10px;cursor:pointer;font-size:13px;}
+.creation-tuner :is(button,select) {padding:7px 11px;background:color-mix(in srgb,var(--fg) 5%,var(--bg));border-radius:10px;cursor:pointer;font-size:var(--font-body);}
 .creation-tuner nav button {flex:1;white-space:nowrap;}
 .creation-tuner button:hover {background:color-mix(in srgb,var(--fg) 11%,var(--bg));}
 .creation-tuner button[aria-pressed=true],.creation-tuner footer button:last-child {color:var(--bg);background:var(--fg);}
@@ -43,7 +43,7 @@ section[data-testid='new-agent-creation'][data-creation-tuner=open] > div {
 .tuner-scroll {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 15px;}
 .creation-tuner details {border-top:1px solid var(--border);padding-bottom:5px;}
 .creation-tuner summary {cursor:pointer;font-weight:600;padding:12px 0 8px;}
-.creation-tuner label {display:grid;grid-template-columns:80px 1fr 40px;align-items:center;gap:6px;padding:7px 0;font-size:13px;}
+.creation-tuner label {display:grid;grid-template-columns:80px 1fr 40px;align-items:center;gap:6px;padding:7px 0;font-size:var(--font-body);}
 .creation-tuner input {width:100%;min-width:0;height:16px;accent-color:var(--fg);cursor:pointer;}
 .creation-tuner output {text-align:right;font-variant-numeric:tabular-nums;color:var(--muted-fg);}
 .creation-tuner details small {padding:4px 0 8px;}
