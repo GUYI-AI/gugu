@@ -254,9 +254,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const centeredHeader = mobile && appKind === null
   const contextUsage = usePhoneTitleUsage(device.device_id, session.projectId, session.conversationId, local,
     centeredHeader && !!detailsAgentId && answering && !phoneHost && session.runtime === 'acp', foregroundWorking)
-  const [openDetailsId, setOpenDetailsId] = useState<string | null>(null)
-  const [settingsHost, setSettingsHost] = useState<HTMLDivElement | null>(null)
-  const settingsId = mobile && !retiring.closedNotice ? detailsAgentId : null
+  const settings = usePhoneAgentSettings(mobile, detailsAgentId, Boolean(retiring.closedNotice))
   const menuDetails = mobile ? null : detailsAgentId
   const appNavigation = !phoneHost ? {
     appKind,
@@ -298,7 +296,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       {...sessionHeader}
       centeredHeader={centeredHeader}
       contextUsage={contextUsage}
-      onOpenDetails={settingsId ? () => setOpenDetailsId(settingsId) : undefined}
+      onOpenDetails={settings.open}
       detailsAgentId={centeredHeader ? detailsAgentId : null}
       title={<PhoneLiveWindowTitle name={shownName} />}
       subtitle={headerSubtitle}
@@ -321,9 +319,9 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       <div className={appKind === PHONE_SESSION_BROWSER ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
       {(
         <SessionConversation
-          permissionsInWork={settingsId ? 'details' : mobile}
+          permissionsInWork={settings.permissions}
           closedNotice={retiring.closedNotice}
-          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} settingsHost={settingsId ? settingsHost : undefined} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || !!pendingFirstPrompt || cancelling} /> : undefined} /> : undefined}
+          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} settingsHost={settings.host} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || !!pendingFirstPrompt || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}
           harness={session.harness}
@@ -366,8 +364,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       </div>
       </PhoneLiveWindowSurface>
       {appKind === PHONE_SESSION_BROWSER && <PhoneSessionBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
-      {settingsId && openDetailsId === settingsId && <AgentDetailsSheet agentId={settingsId} onClose={() => setOpenDetailsId(null)}
-        settings={<div ref={setSettingsHost} data-testid="agent-details-configuration" />} />}
+      {settings.sheet}
       <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} detailsAgentId={menuDetails} />
     </AgentWatchScreen>
     )}
@@ -376,6 +373,20 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 })
 // PeekSessionTimeline draws this page through the registry: importing it there would close a cycle back through SessionAppFrame.
 registerSessionTimelinePage(SessionTimelinePage)
+
+// Closed sessions have no composer to supply live settings. Keep their normal profile entry.
+function usePhoneAgentSettings(mobile: boolean, agentId: string | null, closed: boolean) {
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [host, setHost] = useState<HTMLDivElement | null>(null)
+  if (!mobile || !agentId || closed) return { permissions: mobile }
+  return {
+    permissions: 'details' as const,
+    host,
+    open: () => setOpenId(agentId),
+    sheet: openId === agentId && <AgentDetailsSheet agentId={agentId} onClose={() => setOpenId(null)}
+      settings={<div ref={setHost} data-testid="agent-details-configuration" />} />,
+  }
+}
 
 const phoneTitleUsage = replica({
   name: 'phoneTitleUsage',
