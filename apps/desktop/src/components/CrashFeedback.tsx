@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useCapability } from '@/lib/installationCapabilities'
+import { redactReport } from '@gugu/session-shared/logger'
 import { platform } from '../platform'
 import { buildCrashReport, type Crash } from '../lib/diagnostics/crashReport'
-import { FeedbackAttachmentError, submitFeedback, submitFeedbackWithScreenshots } from '../lib/diagnostics/feedback'
+import { FEEDBACK_CONTENT_MAX, FeedbackAttachmentError, submitFeedback, submitFeedbackWithScreenshots } from '../lib/diagnostics/feedback'
 import { within } from '../lib/diagnostics/within'
 import { rendererLogger } from '../lib/log'
 import { getCurrentAuthUserId } from '../lib/supabase'
@@ -17,32 +18,45 @@ const networkFailures = new Set(['Failed to fetch', 'Load failed', 'NetworkError
   'TypeError: Failed to fetch', 'TypeError: Load failed', 'TypeError: NetworkError when attempting to fetch resource.',
 ])
 
-/** The app's own log files, on a host that has them (desktop). A report goes without them rather than not at all. */
-async function appLogs(): Promise<File[]> {
-  if (!platform.collectFeedback) return []
+/** The app's own log files. No files and no failure: this host has none to attach. */
+async function appLogs(): Promise<{ files: File[]; failure?: string }> {
+  if (!platform.collectFeedback) return { files: [] }
   try {
     const { bundle } = await within(LOGS_WITHIN_MS, platform.collectFeedback({ keysOnly: true }))
-    return bundle ? [new File([bundle], 'diagnostics.json.gz', { type: 'application/gzip' })] : []
+    return { files: bundle ? [new File([bundle], 'diagnostics.json.gz', { type: 'application/gzip' })] : [] }
   } catch (error) {
-    log.warn({ error: error instanceof Error ? error.message : String(error) }, 'app logs unavailable for the error report')
-    return []
+    return { files: [], failure: `gathering failed: ${reason(error)}` }
   }
 }
 
+const reason = (error: unknown) => redactReport(error instanceof Error ? error.message : String(error)).slice(0, 300)
+
 type Report = Omit<Parameters<typeof submitFeedback>[0], 'screenshotPaths'>
 
-/** The logs ride along when they can. When they cannot be uploaded, the report is sent once without them. */
+/** A report whose logs should have come along and did not says so where the support desk reads it. */
+function withoutLogs(report: Report, failure: string): Report {
+  log.warn({ failure }, 'error report sent without its app logs')
+  const line = `\nApp logs not attached, ${failure}`
+  return {
+    ...report,
+    content: report.content.slice(0, FEEDBACK_CONTENT_MAX - line.length) + line,
+    diagnostics: { ...report.diagnostics, app_logs: `not attached, ${failure}` },
+  }
+}
+
+/** The logs ride along when they can. When they cannot, the report is sent once without them. */
 async function send(report: Report): Promise<void> {
-  const screenshots = await appLogs()
-  if (screenshots.length) {
+  const { files, failure } = await appLogs()
+  if (files.length) {
     try {
-      await submitFeedbackWithScreenshots({ ...report, screenshots, uploadWithinMs: UPLOAD_WITHIN_MS })
+      await submitFeedbackWithScreenshots({ ...report, screenshots: files, uploadWithinMs: UPLOAD_WITHIN_MS })
       return
     } catch (error) {
       if (!(error instanceof FeedbackAttachmentError)) throw error
-      log.warn({}, 'error report sent without its app logs: the upload failed')
-      report = { ...report, diagnostics: { ...report.diagnostics, app_logs: 'not attached: the upload failed' } }
+      report = withoutLogs(report, `the upload failed: ${reason(error)}`)
     }
+  } else if (failure) {
+    report = withoutLogs(report, failure)
   }
   await submitFeedback({ ...report, screenshotPaths: [] })
 }

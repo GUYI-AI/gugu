@@ -623,7 +623,7 @@ export default {
       "feedbackSending": "Sending…",
       "feedbackSent": "Sent",
       "feedbackNote": "Sends the error, stack traces, recent error logs, app version, device and current screen with your account. They can contain chat text, file paths, email or network addresses; recognised keys and tokens are removed.",
-      "feedbackLogsNote": "The desktop app also attaches its main-process and session logs from the last ten minutes, at every level.",
+      "feedbackLogsNote": "When available, the desktop app also attaches its main-process and session logs from the last ten minutes, at every level.",
       "feedbackOffline": "You're offline, so the report wasn't sent. Send it again once you're back online.",
       "feedbackFailed": "The report wasn't sent. Please send it again later.",
       "description": "The main screen failed to render. The rest of the app is still running. Try again first; if it keeps happening, reload the app.",

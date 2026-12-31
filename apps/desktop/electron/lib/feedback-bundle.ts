@@ -33,8 +33,14 @@ export async function collectFeedbackAttachments(window: WebContents, context: F
   if (!('unavailable' in session) && session.pid !== process.pid) {
     for (const [name, lines] of Object.entries(session.logs)) logs[`account-process/${name}`] = lines
   }
-  const summary = context.summary === undefined ? {} : { summary: redact(context.summary) }
-  const content = { context: { ...context, ...summary }, collectedAt: now, window: span, journal, record, logs, ...('unavailable' in session ? { sessionUnavailable: session.unavailable } : {}) }
+  // Lines are redacted where they are read; every other piece of text in the bundle is redacted here.
+  const content = {
+    context: redactStrings(context, redact), collectedAt: now, window: span,
+    journal: journal && { ...journal, turnId: redactStrings(journal.turnId, redact) },
+    record: record && { ...record, file: redact(record.file) },
+    logs,
+    ...('unavailable' in session ? { sessionUnavailable: redact(session.unavailable) } : {}),
+  }
   const hasBundle = Boolean(journal?.turns.length || record?.lines.length || Object.values(logs).some((lines) => lines.length > 0))
   // Trims the lists in place, so the sizes below are what is sent.
   const bundle = hasBundle ? await fitBundle(content, [...Object.values(logs), record?.lines ?? [], journal?.turns ?? []], BUNDLE_MAX_BYTES) : null
@@ -60,6 +66,13 @@ export async function collectSessionFeedback(context: FeedbackContext): Promise<
 }
 
 const redaction = (context: FeedbackContext) => context.keysOnly ? redactReport : redactAll
+
+function redactStrings<T>(value: T, redact: (text: string) => string): T {
+  if (typeof value === 'string') return redact(value) as T
+  if (typeof value !== 'object' || value === null) return value
+  if (Array.isArray(value)) return value.map((entry) => redactStrings(entry, redact)) as T
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, redactStrings(entry, redact)])) as T
+}
 
 /** This process's log files in the log window. */
 async function readLogs(span: FeedbackWindow, redact: (line: string) => string): Promise<Record<string, string[]>> {

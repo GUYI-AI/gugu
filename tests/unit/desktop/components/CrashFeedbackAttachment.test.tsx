@@ -34,7 +34,7 @@ async function press(wait: number) {
 const bundle = { bundle: new Uint8Array([1]) }
 const sentOnce = (row: Record<string, unknown>) => {
   expect(f.insert).toHaveBeenCalledTimes(1)
-  expect(f.insert.mock.calls[0]).toMatchObject([{ content: 'the text', ...row }])
+  expect(f.insert.mock.calls[0]).toMatchObject([row])
 }
 
 it('attaches the logs, redacted for keys only, and says so', async () => {
@@ -43,7 +43,7 @@ it('attaches the logs, redacted for keys only, and says so', async () => {
   f.upload.mockResolvedValue({ error: null })
   expect(await press(0)).toEqual({ note: 'note logs too', button: 'sent' })
   expect(f.collect).toHaveBeenCalledWith({ keysOnly: true })
-  sentOnce({ screenshot_paths: [expect.stringContaining('diagnostics.json.gz')] })
+  sentOnce({ content: 'the text', screenshot_paths: [expect.stringContaining('diagnostics.json.gz')] })
 })
 
 it.each([
@@ -54,12 +54,25 @@ it.each([
   f.collect.mockResolvedValue(bundle)
   arrange()
   expect((await press(wait)).button).toBe('sent')
-  sentOnce({ screenshot_paths: [], diagnostics: { crash: 1, app_logs: 'not attached: the upload failed' } })
+  const why = expect.stringMatching(/^not attached, the upload failed: /)
+  sentOnce({ content: expect.stringMatching(/^the text\nApp logs not attached, the upload failed: /), screenshot_paths: [], diagnostics: { crash: 1, app_logs: why } })
 })
 
-it('sends the text when gathering the logs never ends', async () => {
+it.each([
+  ['is refused', () => f.collect.mockRejectedValue(new Error('refused token=Qm4Zt9Lx2Vb7Kp3Nd8Rf')), 0, 'refused token=[REDACTED]'],
+  ['never ends', () => f.collect.mockReturnValue(new Promise(() => {})), 15_000, 'no answer within 15000 ms'],
+])('says why when gathering the logs %s', async (_name, arrange, wait, why) => {
   vi.useFakeTimers()
-  f.collect.mockReturnValue(new Promise(() => {}))
-  expect((await press(15_000)).button).toBe('sent')
-  sentOnce({ screenshot_paths: [] })
+  arrange()
+  expect((await press(wait)).button).toBe('sent')
+  const line = `not attached, gathering failed: ${why}`
+  sentOnce({ content: `the text\nApp logs ${line}`, screenshot_paths: [], diagnostics: { crash: 1, app_logs: line } })
+})
+
+it('says nothing about logs when there are none to attach', async () => {
+  vi.useFakeTimers()
+  f.collect.mockResolvedValue({ bundle: null })
+  expect((await press(0)).button).toBe('sent')
+  sentOnce({ screenshot_paths: [], diagnostics: { crash: 1 } })
+  expect(f.insert.mock.calls[0]).toEqual([expect.objectContaining({ content: 'the text', diagnostics: { crash: 1 } })])
 })

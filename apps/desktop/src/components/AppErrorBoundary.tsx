@@ -31,7 +31,7 @@ const LAST_RESORT_COPY: AppErrorBoundaryCopy = {
     sending: 'Sending…',
     sent: 'Sent',
     note: 'Sends the error, stack traces, recent error logs, app version, device and current screen with your account. They can contain chat text, file paths, email or network addresses; recognised keys and tokens are removed.',
-    logsNote: 'The desktop app also attaches its main-process and session logs from the last ten minutes, at every level.',
+    logsNote: 'When available, the desktop app also attaches its main-process and session logs from the last ten minutes, at every level.',
     offline: "You're offline, so the report wasn't sent. Send it again once you're back online.",
     failed: "The report wasn't sent. Please send it again later.",
   },
