@@ -92,6 +92,13 @@ export interface DeviceRowClient extends DeviceRegistrationClient {
   }
 }
 
+/** @@@disk-is-state: the row as written, and what every write carries beside `capabilities`. */
+function moveHostState(input: DeviceRegistrationInput) {
+  const { server_disk: disk, ...capabilities } = input.capabilities as Record<string, unknown> & { server_disk?: DeviceServerDisk }
+  const state = capabilities.host_kind === 'server' ? { server_disk: disk ?? null } : {}
+  return { row: { ...input, capabilities, ...state }, state }
+}
+
 /**
  * @@@device-row-once - the one heartbeat writer of a device row (desktop, server and both phone hosts).
  * A large body on every 30 s beat made the proxy buffer and reset register requests: the registration and
@@ -113,9 +120,7 @@ export async function publishDeviceRow(
   input: DeviceRegistrationInput,
   options: { nowIso: string; signal?: AbortSignal; expectedDeviceId?: string },
 ): Promise<void> {
-  const { server_disk: disk, ...capabilities } = input.capabilities as Record<string, unknown> & { server_disk?: DeviceServerDisk }
-  const state = capabilities.host_kind === 'server' ? { server_disk: disk ?? null } : {}
-  const row = { ...input, capabilities, ...state }
+  const { row, state } = moveHostState(input)
   const { session_digest: digest, server_disk: _state, ...registrationOnly } = registrationPayload(row)
   const registration = JSON.stringify(registrationOnly)
   const sessionDigest = digest === undefined ? undefined : JSON.stringify(digest)
@@ -142,7 +147,7 @@ export async function publishDeviceRow(
       }
       log.warn({ device: input.device_id.slice(-8) }, 'device presence update found no row with runtimes; registering in full')
     }
-    await registerGuguDevice(client, runtimesKnown ? row : { ...row, capabilities: { ...capabilities, runtimes: [] } }, options)
+    await registerGuguDevice(client, runtimesKnown ? row : { ...row, capabilities: { ...row.capabilities, runtimes: [] } }, options)
     published.set(input.device_id, { registration, sessionDigest })
   } catch (error) {
     // A token the backend refused wrote nothing: what was published still stands, and the next beat with a renewed
