@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimitives'
 import { ChevronRight } from '@/lib/icons'
-import type { CloudComputerPeriod } from '@/lib/billing/myCloudComputer'
+import type { CloudComputerPeriod, MyCloudComputer } from '@/lib/billing/myCloudComputer'
 import { offersComputerPurchase, usePendingComputer } from '@/lib/billing/cloudComputerCheckout'
 import { computerRefusal } from '@/lib/billing/cloudComputerOrder'
 import { daysLeft, expiresSoon, hoursNearlyUsed, type CloudComputerData } from './data'
@@ -56,6 +56,21 @@ function computerStatus(
   return { text: t(POWER[power].key), tone: POWER[power].tone }
 }
 
+/** 还没有:能试的个人账号,先说试完多少钱。 */
+function Empty({ billing }: { billing: MyCloudComputer }) {
+  const { t } = useTranslation('cloudComputers')
+  const trial = trialOffer(billing)
+  const offer = billing.ownerKind === 'personal' && offersComputerPurchase(billing) ? billing.onSale.find((one) => one.planId === trial?.planId) : undefined
+  return (
+    <div className="flex flex-col items-center gap-2 pt-24 text-center">
+      <CloudArt size="empty" />
+      <div className="mt-3 text-[length:var(--font-title)] font-semibold">{t('emptyTitle')}</div>
+      <div className="text-[var(--text-secondary)]">{t('emptyBody')}</div>
+      {trial && offer && <div className="text-[var(--text-secondary)]">{t('emptyBodyTrial', { hours: trial.hours, price: offer.price, days: offer.periodDays })}</div>}
+    </div>
+  )
+}
+
 export function ListPage({ data, onBuy, onOpen }: { data: CloudComputerData; onBuy: () => void; onOpen: () => void }) {
   const { t } = useTranslation('cloudComputers')
   const words = usePlanWords()
@@ -64,7 +79,6 @@ export function ListPage({ data, onBuy, onOpen }: { data: CloudComputerData; onB
   const pending = usePendingComputer()
   const shared = billing.ownerKind === 'shared'
   const trial = trialOffer(billing)
-  const tried = !shared && offersComputerPurchase(billing) ? billing.onSale.find((offer) => offer.planId === trial?.planId) : undefined
   // 试用中、试用完了都可以买:付了就从那一刻起算。
   const open = view.kind === 'none' || view.kind === 'refunding' || !!billing.mine?.trial
   const canBuy = pending || (!!trial && open) || (offersComputerPurchase(billing) && (shared || open))
@@ -93,12 +107,7 @@ export function ListPage({ data, onBuy, onOpen }: { data: CloudComputerData; onB
           />
         </SettingsGroup>
       ) : (
-        <div className="flex flex-col items-center gap-2 pt-24 text-center">
-          <CloudArt size="empty" />
-          <div className="mt-3 text-[length:var(--font-title)] font-semibold">{t('emptyTitle')}</div>
-          <div className="text-[var(--text-secondary)]">{t('emptyBody')}</div>
-          {tried && <div className="text-[var(--text-secondary)]">{t('emptyBodyTrial', { hours: trial!.hours, price: tried.price, days: tried.periodDays })}</div>}
-        </div>
+        <Empty billing={billing} />
       )}
     </Page>
   )
