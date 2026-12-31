@@ -1,9 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { clampZoom, DOCUMENT_MAX_ZOOM, DOCUMENT_MIN_ZOOM } from '@/session/shared/preview/pinch-zoom';
+import { clampZoom, DOCUMENT_MAX_ZOOM, DOCUMENT_MIN_ZOOM, ZOOM_TARGET_ATTRIBUTE, ZOOM_TARGET_EVENT, isZoomCommand, type ZoomCommand, zoomForCommand, zoomCommandForKey } from '@gugu/session-shared/zoom';
 import { platform } from '@/platform';
 import { takeLegacyLocalStorageForAccount } from '@/lib/viewStateTable';
 import { readInterface, writeInterface, writeWorkspace } from '@/lib/workspace/workspace';
-import { FILE_ZOOM_ATTRIBUTE, FILE_ZOOM_EVENT, isFileZoomCommand, type FileZoomCommand } from '@/session/shared/preview/file-zoom';
 
 /** A file type's reading zoom, or an App page's (`app:<id>`: the host zooms the App's whole page, as a browser tab). */
 export type FileZoomKind = 'markdown' | 'text-code' | 'html' | 'pdf' | 'docx' | `app:${string}`;
@@ -104,18 +103,18 @@ export function createFileZoomView(): FileZoomView {
 export const FileZoomViewContext = createContext<FileZoomView | null>(null);
 
 /** Native menus and page keys share the same viewer command, owned by actual focus. `apply` returning false leaves it to the window. */
-export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomCommand) => boolean | void): () => void {
+export function bindFileZoom(element: HTMLElement, apply: (command: ZoomCommand) => boolean | void): () => void {
   const view = element.ownerDocument.defaultView ?? window;
-  element.setAttribute(FILE_ZOOM_ATTRIBUTE, '');
+  element.setAttribute(ZOOM_TARGET_ATTRIBUTE, '');
   const command = (event: Event) => {
     const detail = (event as CustomEvent<{ command?: unknown; handled?: boolean } | null>).detail;
-    if (!isFileZoomCommand(detail?.command)) return;
+    if (!isZoomCommand(detail?.command)) return;
     detail.handled = apply(detail.command) !== false;
   };
   const key = (event: KeyboardEvent) => {
     if (!(event.target instanceof view.Node) || !element.contains(event.target) || event.defaultPrevented
       || event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey) return;
-    const command = event.key === '0' ? 'resetZoom' : event.key === '+' || event.key === '=' ? 'zoomIn' : event.key === '-' ? 'zoomOut' : null;
+    const command = zoomCommandForKey(event.key);
     if (!command || apply(command) === false) return;
     event.preventDefault();
     event.stopPropagation();
@@ -128,25 +127,21 @@ export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomComm
   };
   const oldTabIndex = element.getAttribute('tabindex');
   if (oldTabIndex === null) element.tabIndex = -1;
-  element.addEventListener(FILE_ZOOM_EVENT, command);
+  element.addEventListener(ZOOM_TARGET_EVENT, command);
   // Window capture: the focused viewer owns its zoom keys before app hotkeys, which also listen in capture (code editor bridge, captured commands).
   view.addEventListener('keydown', key, true);
   element.addEventListener('pointerdown', focus);
   return () => {
-    element.removeEventListener(FILE_ZOOM_EVENT, command);
+    element.removeEventListener(ZOOM_TARGET_EVENT, command);
     view.removeEventListener('keydown', key, true);
     element.removeEventListener('pointerdown', focus);
-    element.removeAttribute(FILE_ZOOM_ATTRIBUTE);
+    element.removeAttribute(ZOOM_TARGET_ATTRIBUTE);
     if (oldTabIndex === null) element.removeAttribute('tabindex');
   };
 }
 
-export function zoomForCommand(current: number, command: FileZoomCommand): number {
-  return command === 'resetZoom' ? 1 : current * (command === 'zoomIn' ? 1.2 : 1 / 1.2);
-}
-
 /** `view`: the zoom this view keeps; by default the enclosing `FileZoomViewContext`'s, else one of its own. */
-export function useFileZoom(kind: FileZoomKind, ref: RefObject<HTMLElement | null>, onCommand?: (command: FileZoomCommand) => boolean | void, view?: FileZoomView) {
+export function useFileZoom(kind: FileZoomKind, ref: RefObject<HTMLElement | null>, onCommand?: (command: ZoomCommand) => boolean | void, view?: FileZoomView) {
   const enclosing = useContext(FileZoomViewContext);
   const [own] = useState(createFileZoomView);
   const store = view ?? enclosing ?? own;

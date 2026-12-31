@@ -18,6 +18,16 @@ const board: PanelItem = { kind: 'kanban.board', title: 'Board' };
 const count = (id: string) => chatLayoutOf(id).groups.reduce((sum, { pane }) => sum + pane.tabOrder.length, 0);
 
 describe('chat navigation uses the same page history and real panes as tasks', () => {
+  // What a tab shows is read back to be forwarded and stored, and sent to main: a proxy of it can be neither.
+  it('keeps a tab state as the value it was given, not a proxy of it', () => {
+    const id = 'state-by-value';
+    const item = { kind: null, title: 'report.html', preview: { fileName: 'report.html', source: { kind: 'item', itemId: 'f1' } },
+      message: { id: 'm1', chat_id: id, file_metadata: { status: 'pending', sha256: null } } } as unknown as PanelItem;
+    openPanelItem(id, item);
+    const held = panelTabsOf(id)[0]!.item;
+    expect(structuredClone(held)).toEqual(item);
+    expect(held.message).toBe(item.message);
+  });
   it('recognizes only the current phone page as a navigation origin', () => {
     const id = 'phone-page-origin';
     const tab = openPanelItem(id, folderItem())!;

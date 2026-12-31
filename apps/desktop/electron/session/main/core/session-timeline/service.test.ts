@@ -168,6 +168,8 @@ vi.mock('../sessions/session-row-readers', async (importOriginal) => {
 const originalTurn = vi.hoisted(() => Symbol());
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
   busyTurn: () => originalTurn,
+  historyOpened: async () => undefined,
+  said: () => undefined,
   read: () => ({ kind: state.lifeKind, pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }),
   enqueue: state.forkEnqueue,
 }) }));
@@ -396,6 +398,9 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
       hasOlder: beforeTurnId === 'has-more',
     }),
     async *pages() { yield []; },
+    findTurn: async () => undefined,
+    hear: async () => [],
+    onSaid: () => () => {},
     subscribe: (_cursor, listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

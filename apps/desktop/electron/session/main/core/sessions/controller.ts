@@ -18,7 +18,6 @@ import { setSessionParent } from './session-family';
 import { switchSessionRuntime } from './switch-session-runtime';
 import { sendMessage } from './sendMessage';
 import { sessionLife } from './session-life';
-import { nativePendingInputLookup } from './session-pending-history';
 import { stopSessionByPerson } from './session-transport-stop';
 import { ensurePlatformSessionReady } from './platform-recovery-gate';
 import { recordLiveSessionSetting } from './record-live-session-setting';
@@ -82,12 +81,9 @@ export const sessionController = createRPCController({
   },
   // session-life: the ACP lifecycle projection (later changes arrive on sessionLifeViewChannel) and the person's
   // explicit start — the only way a page brings an ACP session up.
-  lifeView: async (sessionId: string) => {
-    await sessionLife().reconcileUnknownRows(sessionId, nativePendingInputLookup(sessionId));
-    return sessionLife().read(sessionId);
-  },
+  lifeView: async (sessionId: string) => sessionLife().read(sessionId),
   lifeStart: async (sessionId: string, origin?: 'retry') => { sessionLife().start(sessionId, origin === 'retry' ? 'retry' : 'user-open'); },
-  lifeRetryUnknown: (sessionId: string, messageId: string, options?: import('@shared/core/sessions/session-life').NativeInputRetryOptions) => sessionLife().retryUnknownRow(sessionId, messageId, nativePendingInputLookup(sessionId), options),
+  lifeRetryUnknown: (sessionId: string, messageId: string, options?: import('@shared/core/sessions/session-life').NativeInputRetryOptions) => sessionLife().retryUnknownRow(sessionId, messageId, options),
   lifeStop: (sessionId: string, confirmedVersion?: number) => stopSessionByPerson(sessionId, confirmedVersion),
   lifeDiscard: async (sessionId: string, messageId: string) => { await sessionLife().discardRow(sessionId, messageId); },
   // A side chat is a fork entry of Life: opened by its page, fed through the same custody send, ended when the

@@ -1,34 +1,52 @@
 import { readDeliveryEnvelope } from './deliveryEnvelope';
 
-/** Absence describes the checked native snapshot, never proof that its writer has finished. */
-export type NativeInputEvidence =
-  | { state: 'received'; nativeReceiptId: string }
-  | { state: 'absent'; reason: 'native_input_absent' }
-  | { state: 'incomplete'; reason: string; detail?: string };
-export type NativeInputLookup = ((input: { id: string; text: string }) => Promise<NativeInputEvidence>) & {
-  /** Recheck external session bindings synchronously after the consumer's final await, before committing evidence. */
-  isCurrent?(): boolean;
-};
-
 export function deliverySourceIds(text: string): string[] {
   return readDeliveryEnvelope(text)?.segments.flatMap(segment => segment.facts?.messageId
     ? [segment.facts.messageId.replace(/^msg:/, '')] : []) ?? [];
 }
 
-/** Stable input identities only: identical prose, a reply or a partial batch is not a receipt. */
-export function matchesDeliveryIdentity(input: { id: string; text: string },
-  message: { id: string; text: string; clientMessageId?: string | null }): boolean {
-  if (message.clientMessageId === input.id || message.id === input.id
-    || (input.id.length >= 16 && message.id.includes(input.id))) return true;
-  const ids = deliverySourceIds(input.text);
-  if (!ids.length) return false;
-  const native = new Set(deliverySourceIds(message.text));
-  return ids.every(id => native.has(id));
+/**
+ * A message a record or a journal holds, by what an input is recognised by in it: its id, the input's own id where the
+ * host wrote it on, and the source ids of its envelope. Kept instead of the message, whose words may be long.
+ */
+export type InputEcho = { id: string; clientMessageId?: string; sources?: string[] };
+
+export function inputEcho(message: { id: string; text: string; clientMessageId?: string | null }): InputEcho {
+  const sources = deliverySourceIds(message.text);
+  return { id: message.id, ...(message.clientMessageId ? { clientMessageId: message.clientMessageId } : {}), ...(sources.length ? { sources } : {}) };
+}
+
+/** Where a harness joins an input's id to others in an id of its own (`msg_gugu_<id>`, `<turn>:message:<id>`). */
+const ID_JOINT = /[:_/@~#.]/;
+
+/**
+ * @@@echo-names - every name an input may be found by in `echo`: the one rule of what an input's echo is, asked of one
+ * message or looked up in many. An input is echoed when the names hold its id (`ids`), or each of its envelope's
+ * sources (`sources`); the same words, a reply or part of a batch are no echo. An id inside a longer one is found where
+ * it is joined to the rest (`ID_JOINT`), which is every way a harness is known to write one.
+ */
+export function echoNames(echo: InputEcho): { ids: string[]; sources: string[] } {
+  const ids = new Set([echo.id]);
+  if (echo.clientMessageId) ids.add(echo.clientMessageId);
+  const joints = [-1];
+  for (let at = 0; at < echo.id.length; at += 1) if (ID_JOINT.test(echo.id[at]!)) joints.push(at);
+  joints.push(echo.id.length);
+  joints.forEach((from, index) => {
+    for (const to of joints.slice(index + 1)) if (to - from - 1 >= 16) ids.add(echo.id.slice(from + 1, to));
+  });
+  return { ids: [...ids], sources: [...new Set(echo.sources ?? [])] };
+}
+
+export function isInputEcho(input: { id: string; text: string }, echo: InputEcho): boolean {
+  const names = echoNames(echo);
+  if (names.ids.includes(input.id)) return true;
+  const sources = inputSourceIds(input);
+  return sources.length > 0 && sources.every((id) => names.sources.includes(id));
 }
 
 /** An input's source ids, read once per input (the same input is looked up in every turn's index). */
 const inputIds = new WeakMap<object, { text: string; ids: string[] }>();
-function inputSourceIds(input: { text: string }): string[] {
+export function inputSourceIds(input: { text: string }): string[] {
   const kept = inputIds.get(input);
   if (kept?.text === input.text) return kept.ids;
   const ids = deliverySourceIds(input.text);
@@ -37,93 +55,61 @@ function inputSourceIds(input: { text: string }): string[] {
 }
 
 type IdentityMessage = { id: string; text: string; clientMessageId?: string | null };
+
+export function matchesDeliveryIdentity(input: { id: string; text: string }, message: IdentityMessage): boolean {
+  return isInputEcho(input, inputEcho(message));
+}
+
 export type DeliveryIdentityIndex<M extends IdentityMessage> = { first(input: { id: string; text: string }): M | undefined };
+
+function add(map: Map<string, number[]>, key: string, index: number): void {
+  const list = map.get(key);
+  if (list) list.push(index);
+  else map.set(key, [index]);
+}
 
 /**
  * @@@identity-index - `matchesDeliveryIdentity` asked of many messages at once: the first of `messages` each input
- * matches, by the same rule. Every message's identities (its ids, the source ids of its envelope) are read once, when
- * the index is made; an input is then looked up, not compared with each message. A long-running session asks this for
- * every message it was ever sent against every message of a turn, on every update of the turn that runs.
+ * matches. Every message's names are read once, when the index is made; an input is then looked up, not compared with
+ * each message. A long-running session asks this for every message it was ever sent against every message of a turn, on
+ * every update of the turn that runs.
  */
 export function deliveryIdentityIndex<M extends IdentityMessage>(messages: readonly M[]): DeliveryIdentityIndex<M> {
   const byId = new Map<string, number>();
-  const byClient = new Map<string, number>();
   const bySource = new Map<string, number[]>();
-  const sources: Set<string>[] = [];
-  // An input id inside a message id: every stretch of the message ids as long as such an input id, made once per length.
-  const within = new Map<number, Map<string, number>>();
-  messages.forEach((message, index) => {
-    if (!byId.has(message.id)) byId.set(message.id, index);
-    if (typeof message.clientMessageId === 'string' && !byClient.has(message.clientMessageId)) byClient.set(message.clientMessageId, index);
-    const own = new Set(deliverySourceIds(message.text));
-    sources.push(own);
-    for (const id of own) {
-      const list = bySource.get(id);
-      if (list) list.push(index);
-      else bySource.set(id, [index]);
-    }
+  const names = messages.map((message) => echoNames(inputEcho(message)));
+  names.forEach(({ ids, sources }, index) => {
+    for (const id of ids) if (!byId.has(id)) byId.set(id, index);
+    for (const id of sources) add(bySource, id, index);
   });
-  const stretches = (length: number) => {
-    let kept = within.get(length);
-    if (kept) return kept;
-    within.set(length, kept = new Map());
-    messages.forEach(({ id }, index) => {
-      for (let at = 0; at + length <= id.length; at += 1) {
-        const stretch = id.slice(at, at + length);
-        if (!kept!.has(stretch)) kept!.set(stretch, index);
-      }
-    });
-    return kept;
-  };
   return {
     first(input) {
-      let found = Math.min(byClient.get(input.id) ?? Infinity, byId.get(input.id) ?? Infinity);
-      if (input.id.length >= 16) found = Math.min(found, stretches(input.id.length).get(input.id) ?? Infinity);
       const ids = inputSourceIds(input);
-      if (ids.length) {
-        const match = bySource.get(ids[0]!)?.find(index => ids.every(id => sources[index]!.has(id)));
-        if (match !== undefined) found = Math.min(found, match);
-      }
+      const whole = ids.length ? bySource.get(ids[0]!)?.find(index => ids.every(id => names[index]!.sources.includes(id))) : undefined;
+      const found = Math.min(byId.get(input.id) ?? Infinity, whole ?? Infinity);
       return found === Infinity ? undefined : messages[found];
     },
   };
 }
 
 /**
- * The other way round (@@@identity-index): where in `inputs` is each input a message matches, by
- * `matchesDeliveryIdentity`, in order. Made once for the inputs; a message then costs its own ids, however many inputs
- * there are.
+ * The other way round (@@@identity-index): where in `inputs` is each input a message matches, in order. Made once for
+ * the inputs; a message then costs its own names, however many inputs there are.
  */
 export function deliveryInputIndex(inputs: readonly { id: string; text: string }[]): { matching(message: IdentityMessage): number[] } {
   const byId = new Map<string, number[]>();
   const bySource = new Map<string, number[]>();
-  const lengths = new Set<number>();
-  const add = (map: Map<string, number[]>, key: string, index: number) => {
-    const list = map.get(key);
-    if (list) list.push(index);
-    else map.set(key, [index]);
-  };
   inputs.forEach((input, index) => {
     add(byId, input.id, index);
-    if (input.id.length >= 16) lengths.add(input.id.length);
     const ids = inputSourceIds(input);
     if (ids.length) add(bySource, ids[0]!, index);
   });
   return {
     matching(message) {
-      const found = new Set<number>();
-      const take = (list: readonly number[] | undefined) => { for (const index of list ?? []) found.add(index); };
-      if (typeof message.clientMessageId === 'string') take(byId.get(message.clientMessageId));
-      take(byId.get(message.id));
-      for (const length of lengths) {
-        for (let at = 0; at + length <= message.id.length; at += 1) {
-          take(byId.get(message.id.slice(at, at + length)));
-        }
-      }
-      const own = deliverySourceIds(message.text);
-      if (own.length) {
-        const native = new Set(own);
-        for (const id of native) take(bySource.get(id)?.filter(index => inputSourceIds(inputs[index]!).every(one => native.has(one))));
+      const { ids, sources } = echoNames(inputEcho(message));
+      const found = new Set(ids.flatMap(id => byId.get(id) ?? []));
+      for (const id of sources) for (const index of bySource.get(id) ?? []) {
+        if (inputSourceIds(inputs[index]!).every(one => sources.includes(one))) found.add(index);
       }
       return [...found].sort((a, b) => a - b);
     },

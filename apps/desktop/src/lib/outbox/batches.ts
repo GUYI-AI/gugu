@@ -11,6 +11,20 @@ export function outboxBytes(value: unknown): number {
   return encoder.encode(JSON.stringify(value)).byteLength
 }
 
+/**
+ * What a write stores: its own copy, of plain data only. A caller's proxy (observable state) reads as the object it
+ * stands for, which IndexedDB cannot do; anything that is not data is refused by the name of its field.
+ */
+export function outboxData<T>(value: T, path = 'payload'): T {
+  const tag = Object.prototype.toString.call(value).slice(8, -1)
+  if (Array.isArray(value)) return value.map((entry, index) => outboxData(entry, `${path}[${index}]`)) as T
+  if (tag === 'Object' && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as object).map(([key, entry]) => [key, outboxData(entry, `${path}.${key}`)])) as T
+  }
+  if (value === null || ['undefined', 'string', 'number', 'boolean'].includes(typeof value)) return value
+  throw new DOMException(`Outbox ${path} is not plain data (${tag})`, 'DataCloneError')
+}
+
 export type OutboxRowFailure = { id: string; name: 'DataError' | 'DataCloneError' | 'AccountMismatch' }
 
 /** The transaction committed all rows except these; never raised for a transaction that aborted. */

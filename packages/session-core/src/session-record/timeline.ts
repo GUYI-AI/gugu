@@ -13,9 +13,13 @@ import type { QueuedPrompt } from '../acp/models/prompt';
 import type { ToolImage, ToolNode } from '../acp/models/turns/tool-calls';
 import { compareTurns, type TranscriptItem, type TranscriptTurn, type TurnPlace } from '../acp/models/turns/turn';
 import { messageReferenceId } from '../acp/models/turns/message-reference';
+import { turnNames } from './turn-facts';
+import { walkTurns, type TurnView } from './turn-view';
 import { RECENT_ACTION_MAX_ENTRIES, RECENT_ACTION_WINDOW_MS } from '../acp/recent-actions';
 import { findItem, PENDING_RESOLUTION, placing, toolNameIn, TurnFold, type FoldChange, type FoldCheckpoint, type RecentAction, type TurnFoldDeps } from './turn-fold';
 import type {
+  HeardInput,
+  HearInput,
   PendingRequest,
   RecordCursor,
   RecordImageRef,
@@ -32,7 +36,6 @@ import type {
   TimelineRuntime,
   RuntimeReading,
   TimelineFailure,
-  TimelineSegment,
   TimelineTurnStore,
   TurnPatch
 } from './contract';
@@ -49,7 +52,7 @@ type PublishedSubagent = {
 const NO_STEPS: readonly ToolNode[] = [];
 
 /**
- * A session's folded turns as a timeline reads them (@@@one-fold): the turn store's segments and the tail after them,
+ * A session's folded turns as a timeline reads them (@@@one-fold): the turns in the store and the tail after them,
  * with the record's questions, actions and subagents. Folded here (`TurnFold`), or on another thread and followed.
  */
 export interface TurnFeed {
@@ -65,9 +68,16 @@ export interface TurnFeed {
   readonly lostCount: number;
   readonly agents: readonly AgentState[];
   tail(): readonly TranscriptTurn[];
-  segment(index: number): Promise<TimelineSegment>;
-  /** Stored segment `index`'s turns slimmed where they are kept (`slimTurn`): only that much crosses to the reader. */
-  slimSegment(index: number): Promise<TranscriptTurn[]>;
+  /** The stored turns at places `from`…`to` (`to` not among them), oldest first: only those are read and sent. */
+  turns(from: number, to: number): Promise<TranscriptTurn[]>;
+  /** The same turns as `outlineTurn` keeps them. */
+  outline(from: number, to: number): Promise<TranscriptTurn[]>;
+  /** The newest stored place before `below` whose turn goes by `name` (`turnNames`). */
+  place(name: string, below?: number): Promise<number | undefined>;
+  /** When the turns of stored segment `index` began, by place. */
+  began(index: number): Promise<{ seq: number; from: number | null }[]>;
+  /** Which inputs the session's history holds, both sources read to now (@@@one-echo-judgement). */
+  hear(inputs: readonly HearInput[]): Promise<HeardInput[]>;
   /** When the turns of each stored segment ended ran (the latest `ranFrom` in it; null: none has a time). */
   segmentEnds(): readonly (number | null)[];
   questions(): ReadonlyMap<string, Settlement>;
@@ -233,6 +243,8 @@ type PublishedTurn = {
 };
 type QueuedPromptText = Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'clientMessageId'>;
 type Placeholder = HeldInsert['insert'];
+/** A view as shown: with the messages waiting to be delivered, as turns, and the ends of the stored segments they stand among. */
+type ShownView = TurnView & { readonly epoch: string; readonly waiting: readonly TranscriptTurn[]; readonly ends: readonly (number | null)[] };
 
 /**
  * The timeline of one session for its readers: the folded turns (`TurnFeed`) as they are, and what only the host holds
@@ -279,8 +291,9 @@ class RecordTimeline implements SessionTimeline {
   private insertsRevision = 0;
   private insertedTurns = new WeakMap<TranscriptTurn, { revision: number; value: TranscriptTurn }>();
   private readonly echoes = new InsertEchoes();
-  /** The stored segments read for the echoes of new undelivered messages (`readEchoes`). */
-  private echoesRead: Promise<void> = Promise.resolve();
+  private readonly saidListeners = new Set<Parameters<SessionTimeline['onSaid']>[0]>();
+  /** When the turns of the segments undelivered messages stand in began (`placeholderPlace`), by segment and its end. */
+  private readonly begins = new Map<string, Promise<{ seq: number; from: number | null }[]>>();
   /** Placeholders readers were shown: they stand between turns, never in the store, so one retired is always told as removed. */
   private shownPlaceholders = new Set<string>();
   private readonly ownInsertTurns = new Map<string, { input: Placeholder; turn: TranscriptTurn }>();
@@ -378,13 +391,33 @@ class RecordTimeline implements SessionTimeline {
       const isStored = (turn: TranscriptTurn) => stored.has(turn.id) || stored.has(`${turn.id}@${turn.startedAt ?? 0}`);
       this.heldTurns = this.heldTurns.filter((held) => !isStored(held.turn));
       if (this.runtimeTurn && isStored(this.runtimeTurn)) this.storedRuntimeTurn = this.runtimeTurn.id;
-      // A turn that left is read once more as it was written: a message in it retires its placeholder, as a page read does.
-      const revision = this.echoes.revision;
+      // A turn that left is read once more as it was written: a message in it retires its placeholder.
       for (const turn of change.left) this.echoes.read(turn.seq, turn.seq + 1, [turn], (seq) => seq);
-      if (this.echoes.revision !== revision) this.needsPublish = true;
     }
     for (const id of change.questions ?? []) this.foldQuestion(id);
+    // Told before the publish: the host concludes what was said there, and one publish shows both.
+    this.tellSaid(change);
     this.publish();
+  }
+
+  private tellSaid({ reset, said = [], unsaid = [] }: FoldChange): void {
+    if (!reset && !said.length && !unsaid.length) return;
+    for (const listener of [...this.saidListeners]) listener(reset ? null : { said, unsaid });
+  }
+
+  onSaid(listener: Parameters<SessionTimeline['onSaid']>[0]): () => void {
+    this.saidListeners.add(listener);
+    return () => { this.saidListeners.delete(listener); };
+  }
+
+  hear(inputs: readonly HearInput[]): Promise<HeardInput[]> { return this.feed.hear(inputs); }
+
+  async findTurn(by: { name: string } | { seq: number }): Promise<TranscriptTurn | undefined> {
+    const current = this.currentTurns().filter((turn) => !this.undeliveredTurns.has(turn.id));
+    const here = current.findLast((turn) => 'seq' in by ? turn.seq === by.seq : turnNames(turn).includes(by.name));
+    if (here) return here;
+    const seq = 'seq' in by ? by.seq : await this.feed.place(by.name);
+    return seq === undefined ? undefined : (await this.feed.turns(seq, seq + 1))[0];
   }
 
   /**
@@ -426,37 +459,49 @@ class RecordTimeline implements SessionTimeline {
 
   getCursor(): RecordCursor { return { epoch: this.epochValue, seq: this.seq }; }
 
+  /** The turns as shown now (@@@one-view), and what places the messages that wait among the stored ones. */
+  private view(): ShownView {
+    return {
+      epoch: this.epochValue,
+      first: this.feed.lostCount,
+      stored: this.feed.storedCount,
+      tail: this.currentTurns(),
+      waiting: this.waiting(this.undelivered.filter((input) => !this.echoes.has(input.id))),
+      ends: this.feed.segmentEnds(),
+    };
+  }
+
   /**
    * The newest turns: the tail, and as many stored ones as fill `limit`, read from the store each time
-   * (@@@no-resident-turns). Turns that went to the store while they were read are read again, so none falls between.
+   * (@@@no-resident-turns). All of it is as it stood when asked, the cursor too: what changed while the stored turns
+   * were read comes after that cursor.
    */
   async getSnapshot(options?: { limit?: number }): Promise<TimelineSnapshot> {
     const limit = options?.limit ?? this.defaultLimit;
-    await this.echoesRead;
     for (;;) {
-      const epoch = this.epochValue;
-      const stored = this.feed.storedCount;
+      const view = this.view();
+      const sides = this.snapshotSides();
       let older: TranscriptTurn[] = [];
-      let segment = Math.ceil(stored / TIMELINE_SEGMENT_TURNS) - 1;
-      while (this.currentTurns().length + older.length < limit && segment >= this.firstReadable) {
-        older = [...await this.storedPage(segment), ...older];
-        segment -= 1;
+      let from = view.stored;
+      for (let need = limit - view.tail.length; need > 0 && from > view.first; need = limit - view.tail.length - older.length) {
+        const first = Math.max(view.first, from - need);
+        older = [...await this.storedPage(view, first, from), ...older];
+        from = first;
       }
-      if (this.epochValue !== epoch || this.feed.storedCount !== stored) continue;
-      return this.snapshotOf([...older, ...this.currentTurns()], limit, segment >= this.firstReadable);
+      if (this.epochValue !== view.epoch) continue;
+      // A placeholder among the stored turns whose message was heard meanwhile: no batch would take it back.
+      const all = [...older.filter((turn) => !this.hiddenInsert(turn)), ...view.tail];
+      const turns = all.slice(placeStart(all, all.length - limit));
+      const hasOlder = turns.length < all.length || from > this.feed.lostCount;
+      return { ...sides, turns, hasOlder, ...this.olderLost(hasOlder) };
     }
   }
 
-  /** A snapshot of the newest `limit` of `all`, the turns from some stored one on; `storedBefore`: stored turns precede them. */
-  private snapshotOf(all: readonly TranscriptTurn[], limit: number, storedBefore: boolean): TimelineSnapshot {
-    const turns = all.slice(placeStart(all, all.length - limit));
-    const hasOlder = turns.length < all.length || storedBefore;
+  /** What a snapshot says beside its turns. */
+  private snapshotSides(): Omit<TimelineSnapshot, 'turns' | 'hasOlder' | 'olderLost'> {
     return {
       cursor: { epoch: this.epochValue, seq: this.seq },
-      turns,
       settlements: [...this.settlements.values()],
-      hasOlder,
-      ...this.olderLost(hasOlder),
       ...this.recentActionsSnapshot(),
       queuedPrompts: [...this.queued],
       liveReply: this.liveReply,
@@ -486,58 +531,48 @@ class RecordTimeline implements SessionTimeline {
 
   /**
    * 往前翻。基准是**轮 id** 而不是下标：两次请求之间轮可能被分叉掉，下标会指到另一轮上去，
-   * 那样翻出来的是错位的一段而不是更早的一段。Turns before the tail are read from the store, a segment at a time.
+   * 那样翻出来的是错位的一段而不是更早的一段。Of the turns before the tail, those of the page are read from the store.
    */
   async getOlder(input: { beforeTurnId: string; limit?: number; until?: string }): Promise<TimelineOlderResult> {
     const { until } = input;
     // Back to a turn: as far as it lies, up to `READ_TO_TURNS`.
     const limit = until === undefined ? input.limit ?? this.defaultLimit : READ_TO_TURNS;
-    await this.echoesRead;
     const reached = (turn: TranscriptTurn) => turn.id === until || turn.items.some((item) => item.id === until || messageReferenceId(turn, item.id) === until);
     const epoch = this.epochValue;
     for (;;) {
-      const current = this.currentTurns();
-      const at = current.findIndex((turn) => turn.id === input.beforeTurnId);
-      const before = at >= 0 ? current[at]! : this.knownPlaces.get(input.beforeTurnId) ?? await this.storedPlaceOf(input.beforeTurnId);
+      const view = this.view();
+      const at = view.tail.findIndex((turn) => turn.id === input.beforeTurnId);
+      const before = at >= 0 ? view.tail[at]! : this.knownPlaces.get(input.beforeTurnId) ?? await this.storedPlaceOf(input.beforeTurnId);
       // 基准轮已经不在这份时间线里（分叉/回滚掉了）：如实说「前面没有了」，❌ 不退回去从头给一段 —— 那一段接不到手里那份上。
       if (before === undefined) return { epoch, turns: [], hasOlder: false };
       const precedes = (turn: TranscriptTurn) => compareTurns(turn, before) < 0;
-      let turns = current.filter(precedes);
-      // The next segment to read: the one `before` is in when it is stored, else the last one.
-      const stored = this.feed.storedCount;
-      let segment = Math.ceil(stored / TIMELINE_SEGMENT_TURNS) - 1;
-      if (before.seq < stored) {
-        segment = segmentOf(before.seq);
-        turns = segment >= this.firstReadable ? (await this.storedPage(segment)).filter(precedes) : [];
-        segment -= 1;
-      }
+      // A stored turn's page ends at its place: only the messages waiting right before it stand there with it.
+      let turns = before.seq < view.stored ? (await this.storedPage(view, before.seq, before.seq, true)).filter(precedes) : view.tail.filter(precedes);
+      let from = Math.min(before.seq, view.stored);
       let found = until === undefined ? -1 : turns.findLastIndex(reached);
-      while (found < 0 && turns.length < limit && segment >= this.firstReadable) {
-        const read = (await this.storedPage(segment)).filter(precedes);
+      const target = until === undefined || found >= 0 ? undefined : await this.feed.place(until, from);
+      while (found < 0 && turns.length < limit && from > view.first) {
+        const first = Math.max(view.first, from - (limit - turns.length), target ?? 0);
+        const read = await this.storedPage(view, first, from);
         if (until !== undefined) found = read.findLastIndex(reached);
         turns = [...read, ...turns];
-        segment -= 1;
+        from = first;
       }
       if (this.epochValue !== epoch) return { epoch: this.epochValue, turns: [], hasOlder: false };
-      // The live tail and the last segment meet at stored. If that boundary moved during the
-      // read, a turn from the old tail can occur twice and its successor be missing from the page.
-      if (before.seq >= stored && stored !== this.feed.storedCount) continue;
-      return this.olderPage(turns, found, limit, segment);
+      // A page has no cursor: a turn come meanwhile before a message that waits is told to a reader only here (what a
+      // batch brings from before its window it lets go), so the page is of a view that still stands.
+      if (before.seq >= view.stored && view.stored !== this.feed.storedCount) continue;
+      return this.olderPage(turns, found, limit, from);
     }
   }
 
-  private olderPage(turns: TranscriptTurn[], found: number, limit: number, segment: number): TimelineOlderResult {
-    // An earlier segment can retire a placeholder already collected further down this very page.
+  private olderPage(turns: TranscriptTurn[], found: number, limit: number, from: number): TimelineOlderResult {
+    // A placeholder already collected can have been retired while the page was read.
     const visible = turns.filter(turn => !this.hiddenInsert(turn));
     const page = visible.slice(placeStart(visible, found >= 0 ? found : visible.length - limit));
     for (const turn of page) if (turn.seq < this.feed.storedCount) this.knowPlace(turn.id, turn);
-    const hasOlder = visible.length > page.length || segment >= this.firstReadable;
+    const hasOlder = visible.length > page.length || from > this.feed.lostCount;
     return { epoch: this.epochValue, turns: page, hasOlder, ...this.olderLost(hasOlder) };
-  }
-
-  /** The first stored segment that can be read: those before it held only turns let go unwritten (`TurnFeed.lostCount`). */
-  private get firstReadable(): number {
-    return Math.ceil(this.feed.lostCount / TIMELINE_SEGMENT_TURNS);
   }
 
   /** Reaching back as far as there is, a reader is told when turns before were let go: the session did not start there. */
@@ -545,57 +580,67 @@ class RecordTimeline implements SessionTimeline {
     return !hasOlder && this.feed.lostCount > 0 ? { olderLost: true } : {};
   }
 
-  /** Every turn, oldest first: the stored ones a segment at a time, then the tail as drawn now. */
-  async *pages(options: { slim?: boolean } = {}): AsyncIterable<TranscriptTurn[]> {
-    await this.echoesRead;
-    const epoch = this.epochValue;
-    for (let segment = this.firstReadable; segment * TIMELINE_SEGMENT_TURNS < this.feed.storedCount; segment += 1) {
-      const turns = await this.storedPage(segment, options.slim === true);
-      if (this.epochValue !== epoch) throw new Error('The session record was replaced while its turns were read');
-      yield turns.filter((turn) => !this.hiddenInsert(turn));
-    }
-    yield this.currentTurns().filter((turn) => turn.seq >= this.feed.storedCount);
-  }
-
-  /** A stored segment as shown: the messages that were not delivered among its turns where they were sent. */
-  private async storedPage(segment: number, slim = false): Promise<TranscriptTurn[]> {
-    const turns = slim ? await this.feed.slimSegment(segment) : (await this.feed.segment(segment)).turns;
-    const revision = this.echoes.revision;
-    this.echoes.read(segment * TIMELINE_SEGMENT_TURNS, (segment + 1) * TIMELINE_SEGMENT_TURNS, turns, (seq) => seq);
-    // A message this segment holds retires its placeholder from the tail too: the readers following it are told.
-    if (this.echoes.revision !== revision) { this.needsPublish = true; this.publish(); }
-    const ends = this.feed.segmentEnds();
-    const own = this.undelivered.filter((input) => this.placeholderSegment(input, ends) === segment && !this.echoes.has(input.id));
-    for (const input of own) this.shownPlaceholders.add(this.ownInsertTurn(input).id);
-    return placeAmong(turns, this.waiting(own), segment * TIMELINE_SEGMENT_TURNS);
+  /** Every turn once, oldest first, as they stood when asked (@@@one-view), however far the session runs on meanwhile. */
+  pages(options: { outline?: boolean } = {}): AsyncIterable<TranscriptTurn[]> {
+    const view = this.view();
+    const outline = options.outline === true;
+    return walkTurns(view, outline ? OUTLINE_PAGE_TURNS : PAGE_TURNS, async (from, to) => {
+      const turns = await this.storedPage(view, from, to, false, outline);
+      if (this.epochValue !== view.epoch) throw new Error('The session record was replaced while its turns were read');
+      // A message gives way to the turn of this view that holds it, told late; not to a later one, which is not walked.
+      return turns.filter((turn) => {
+        const input = this.undeliveredTurns.get(turn.id);
+        return !input || !this.echoes.hasBefore(input.id, view.stored);
+      });
+    });
   }
 
   /**
-   * A message the store already holds may be an undelivered one's echo: the segments from the oldest placeholder's on
-   * are read once, as pages are, so that none is shown beside its echo (`echoesRead`, awaited by every read).
+   * The stored turns at places `from`…`to` as shown: the messages that were not delivered stand among them where they
+   * were sent. One stands before the turn whose place it has; `through`: those waiting before the turn at `to` too.
    */
-  private async readEchoes(): Promise<void> {
-    const ends = this.feed.segmentEnds();
-    const first = Math.min(...this.undelivered.map((input) => this.placeholderSegment(input, ends) ?? Infinity));
-    try {
-      for (let segment = Math.ceil(this.feed.storedCount / TIMELINE_SEGMENT_TURNS) - 1; segment >= Math.max(first, this.firstReadable); segment -= 1) await this.storedPage(segment);
-    } catch (error) { this.deps.onError?.(error); }
+  private async storedPage(view: ShownView, from: number, to: number, through = false, outline = false): Promise<TranscriptTurn[]> {
+    const [turns, places] = await Promise.all([from === to ? [] : outline ? this.feed.outline(from, to) : this.feed.turns(from, to), this.placeholderPlaces(view, from, through ? to + 1 : to)]);
+    const own = view.waiting.filter(({ id }) => {
+      const at = places.get(id);
+      return at !== undefined && at >= from && (at < to || (through && at === to));
+    });
+    for (const { id } of own) this.shownPlaceholders.add(id);
+    return placeAmong(turns, own, from);
   }
 
-  /** The stored segment an undelivered message is drawn in: the first that ran past when it was sent; none: the tail. */
-  private placeholderSegment(input: Placeholder, ends: readonly (number | null)[]): number | null {
-    const sent = input.sentAt ?? Infinity;
-    const at = ends.findIndex((end) => end !== null && end > sent);
-    return at < 0 ? null : at;
-  }
-
-  /** Where a stored turn found by id stands, the newest segment first; undefined when no turn has that id. */
-  private async storedPlaceOf(turnId: string): Promise<TurnPlace | undefined> {
-    for (let segment = Math.ceil(this.feed.storedCount / TIMELINE_SEGMENT_TURNS) - 1; segment >= this.firstReadable; segment -= 1) {
-      const turn = (await this.storedPage(segment)).find((one) => one.id === turnId);
-      if (turn) return turn;
+  /** Where the messages waiting in the segments of places `from`…`to` stand, by the id of the turn each is drawn as. */
+  private async placeholderPlaces({ waiting, ends }: ShownView, from: number, to: number): Promise<Map<string, number>> {
+    const places = new Map<string, number>();
+    for (const turn of waiting) {
+      const segment = placeholderSegment(turn.startedAt, ends);
+      if (segment === null || segment < segmentOf(from) || segment > segmentOf(to - 1)) continue;
+      places.set(turn.id, await this.placeholderPlace(turn.startedAt, segment, ends));
     }
-    return undefined;
+    return places;
+  }
+
+  /** The place a message sent at `sentAt` has among the stored turns: that of the first turn of `segment` begun after it. */
+  private async placeholderPlace(sentAt: number | undefined, segment: number, ends: readonly (number | null)[]): Promise<number> {
+    const key = `${segment}@${ends[segment]}`;
+    let begins = this.begins.get(key);
+    if (!begins) {
+      this.begins.set(key, begins = this.feed.began(segment));
+      begins.catch(() => this.begins.delete(key));
+    }
+    return (await begins).find((one) => one.from !== null && one.from > (sentAt ?? Infinity))?.seq ?? (segment + 1) * TIMELINE_SEGMENT_TURNS;
+  }
+
+  /** Where a stored turn found by id stands, or an undelivered message drawn among the stored turns. */
+  private async storedPlaceOf(turnId: string): Promise<TurnPlace | undefined> {
+    const waiting = this.undeliveredTurns.get(turnId);
+    if (waiting) {
+      const ends = this.feed.segmentEnds();
+      const segment = placeholderSegment(waiting.sentAt, ends);
+      return segment === null ? undefined : { seq: await this.placeholderPlace(waiting.sentAt, segment, ends), ahead: this.undelivered.indexOf(waiting) + 1 };
+    }
+    const seq = await this.feed.place(turnId);
+    return seq === undefined ? undefined : { seq };
   }
 
   async getAfter(cursor: RecordCursor, options: BatchOptions = {}): Promise<TimelineAfterResult> {
@@ -645,12 +690,15 @@ class RecordTimeline implements SessionTimeline {
     return null;
   }
 
-  /** The stored turns at these places, as shown (`storedPage`). */
+  /** The stored turns at these places, those next to each other read together. */
   private async storedTurns(seqs: readonly number[]): Promise<TranscriptTurn[]> {
+    const sorted = [...new Set(seqs)].sort((a, b) => a - b);
     const out: TranscriptTurn[] = [];
-    for (const segment of new Set(seqs.map(segmentOf))) {
-      const wanted = new Set(seqs.filter((seq) => segmentOf(seq) === segment));
-      out.push(...(await this.storedPage(segment)).filter((turn) => wanted.has(turn.seq)));
+    for (let at = 0; at < sorted.length;) {
+      let end = at + 1;
+      while (end < sorted.length && sorted[end] === sorted[end - 1]! + 1) end += 1;
+      out.push(...await this.feed.turns(sorted[at]!, sorted[end - 1]! + 1));
+      at = end;
     }
     return out;
   }
@@ -742,18 +790,18 @@ class RecordTimeline implements SessionTimeline {
     // One the host placed in a turn that opened over it stands on its own here until this timeline has that turn.
     const opening = inserts.filter(({ insert, place }) => place?.opening && !undelivered(insert));
     this.openedIn = new Map(opening.map(({ insert, place }) => [insert.id, place!.turn]));
-    const own = inserts.flatMap(({ insert, place }) => place && !this.openedIn.has(insert.id) ? [] : [insert]);
+    // One the history shows is drawn there, and one it has not been looked through for yet may be (`InHistory`).
+    const own = inserts.flatMap(({ insert, place }) => insert.inHistory || (place && !this.openedIn.has(insert.id)) ? [] : [insert]);
     const ids = new Set(own.map(input => input.id));
     for (const id of this.ownInsertTurns.keys()) if (!ids.has(id)) this.ownInsertTurns.delete(id);
     this.standalone = own.filter(input => !undelivered(input));
     const failed = own.filter(input => undelivered(input)).sort((a, b) => (a.sentAt ?? Infinity) - (b.sentAt ?? Infinity));
-    const echoed = this.echoes.sync(own);
+    this.echoes.sync(own);
     if (failed.length !== this.undelivered.length || failed.some((input, index) => this.undelivered[index] !== input)) {
       this.undelivered = failed;
       this.undeliveredTurns = new Map(failed.map((input) => [this.ownInsertTurn(input).id, input]));
       this.knownPlaces.clear();
     }
-    if (echoed && failed.length > 0 && this.feed.storedCount > 0) this.echoesRead = this.readEchoes();
     this.drawn = null;
     this.publish();
   }
@@ -919,6 +967,7 @@ class RecordTimeline implements SessionTimeline {
     this.liveReplyTimer = null;
     this.disposed = true;
     this.subscribers.clear();
+    this.saidListeners.clear();
     this.stopFeed();
     return this.feed.dispose();
   }
@@ -937,6 +986,7 @@ class RecordTimeline implements SessionTimeline {
     this.lastResetReason = reason;
     this.seq = 0;
     this.echoes.reset();
+    this.begins.clear();
     this.shownPlaceholders = new Set();
     this.published = new Map();
     this.publishedSteps = new Map();
@@ -1022,7 +1072,7 @@ class RecordTimeline implements SessionTimeline {
     }
     const shown = withoutRanInserts(tail, said ? said.split('\n') : []);
     this.echoes.read(this.feed.storedCount, Infinity, shown, (seq) => seq);
-    const own = this.undelivered.filter((input) => this.placeholderSegment(input, this.feed.segmentEnds()) === null);
+    const own = this.undelivered.filter((input) => placeholderSegment(input.sentAt, this.feed.segmentEnds()) === null);
     const value = placeAmong(shown, this.waiting(own), this.feed.storedCount);
     this.drawn = { tail, live: said, inserts: this.insertsRevision, value };
     return value.filter((turn) => !this.hiddenInsert(turn));
@@ -1380,6 +1430,12 @@ function placeAmong(turns: readonly TranscriptTurn[], own: readonly TranscriptTu
   return out;
 }
 
+/** The stored segment a message sent at `sentAt` is drawn in: the first that ran past it; null: the tail. */
+function placeholderSegment(sentAt: number | undefined, ends: readonly (number | null)[]): number | null {
+  const at = ends.findIndex((end) => end !== null && end > (sentAt ?? Infinity));
+  return at < 0 ? null : at;
+}
+
 /** The seq the turn after `last` takes (`from` when there is none): a message waiting there has that turn's already. */
 function nextSeqAfter(last: TurnPlace | undefined, from: number): number {
   return last ? last.seq + (last.ahead ? 0 : 1) : from;
@@ -1486,6 +1542,9 @@ function sameOrder(a: readonly TranscriptItem[], b: readonly TranscriptItem[]): 
 
 /** How many turns one read back to a turn gathers before it answers with what it has (`getOlder`'s `until`). */
 const READ_TO_TURNS = 1024;
+/** Stored turns read at a time by a walk of every turn (`pages`), whole and as an outline. */
+const PAGE_TURNS = 16;
+const OUTLINE_PAGE_TURNS = 256;
 
 /** A runtime failure as the timeline carries it (`TimelineFailure`): a start failure's cause without its stack or data. */
 function timelineFailure(failure: SessionFailure): TimelineFailure {

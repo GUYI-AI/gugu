@@ -204,6 +204,8 @@ async function restoreSessionLocked(projectId: string, sessionId: string): Promi
   // receipts, archival interval and project visibility together before publishing.
   const commit = (commitLife: () => void = () => {}) => db.transaction((tx) => {
     if (next) writeSessionArchival(next);
+    // Bringing a task back is the person touching it; every list orders by when that last happened.
+    if (row.archivedAt) tx.update(sessions).set({ lastInteractedAt: new Date().toISOString() }).where(eq(sessions.id, sessionId)).run();
     tx.update(projects).set({ archivedAt: null }).where(eq(projects.id, projectId)).run();
     commitLife();
   });

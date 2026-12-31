@@ -1,6 +1,6 @@
 import type { AgentState } from '@gugu/session-core/acp';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import type { FoldChange, JournalMissing, Settlement } from '@gugu/session-core/session-record';
+import type { FoldChange, HearInput, JournalMissing, Settlement } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import type { FoldRequest } from './fold';
 import type { Conversion } from './journal-convert';
@@ -29,9 +29,16 @@ export type FoldMessage =
   | { id: number; feed: number; call: FeedCall };
 
 export type FeedCall =
-  | { segment: number }
-  /** The segment slimmed here (`slimTurn`): a reader walking every turn is sent messages and ids only. */
-  | { slimSegment: number }
+  /** The stored turns at places `from`…`to` (`to` not among them): a page is sent as long as it is, whatever is stored. */
+  | { turns: { from: number; to: number } }
+  /** The same turns as `outlineTurn` keeps them: a reader walking every turn is sent what was said only. */
+  | { outline: { from: number; to: number } }
+  /** Where a stored turn is that goes by `name`, before `below` (`TurnFold.place`). */
+  | { place: { name: string; below?: number } }
+  /** When the turns of a stored segment began. */
+  | { began: number }
+  /** Which inputs the session's history holds, read to now (`TurnFold.hear`). */
+  | { hear: readonly HearInput[] }
   | { toolImage: { itemId: string; index: number } }
   /** A runtime turn's call's picture, from the record's copy of that call (`TurnFold.recordedCall`). */
   | { recordedPicture: { toolCallId: string; index: number } }

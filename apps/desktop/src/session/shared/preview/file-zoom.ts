@@ -1,18 +1,12 @@
-import type { WindowMenuCommand } from '../../../../shared/window-menu-commands';
-
-export type FileZoomCommand = Extract<WindowMenuCommand, 'zoomIn' | 'zoomOut' | 'resetZoom'>;
-export const FILE_ZOOM_ATTRIBUTE = 'data-file-content-zoom';
-export const FILE_ZOOM_EVENT = 'gugu:file-content-zoom';
-export const isFileZoomCommand = (command: unknown): command is FileZoomCommand =>
-  command === 'zoomIn' || command === 'zoomOut' || command === 'resetZoom';
+import { ZOOM_TARGET_ATTRIBUTE, ZOOM_TARGET_EVENT, type ZoomCommand } from '@gugu/session-shared/zoom';
 
 /** Main uses only the focused viewer in its own window; no App or hidden page is addressed. */
-export function fileZoomScript(command: FileZoomCommand): string {
+export function fileZoomScript(command: ZoomCommand): string {
   return `(() => {
-    const target = document.activeElement?.closest('[${FILE_ZOOM_ATTRIBUTE}]');
+    const target = document.activeElement?.closest('[${ZOOM_TARGET_ATTRIBUTE}]');
     if (!target || !target.checkVisibility()) return false;
     const detail = { command: ${JSON.stringify(command)}, handled: false };
-    target.dispatchEvent(new CustomEvent('${FILE_ZOOM_EVENT}', { detail }));
+    target.dispatchEvent(new CustomEvent('${ZOOM_TARGET_EVENT}', { detail }));
     return detail.handled;
   })()`;
 }

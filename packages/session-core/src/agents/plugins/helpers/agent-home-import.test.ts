@@ -593,6 +593,20 @@ it('decides each carried session on its primary file: add, extend an earlier cop
   expect(await readFile(join(home.userConfigRoot, 'sessions/forked.jsonl'), 'utf8')).toBe('person line\n');
 });
 
+it('asks right before replacing a transcript, so an engine that opened it meanwhile keeps its copy', async () => {
+  const { home } = await fixture();
+  const own = { ...home, historySession: () => ({ id: 'grown', primary: true, appendOnly: true as const }) };
+  await mkdir(join(home.userConfigRoot, 'sessions'), { recursive: true });
+  await mkdir(join(home.configRoot, 'sessions'), { recursive: true });
+  await writeFile(join(home.userConfigRoot, 'sessions/grown.jsonl'), 'line1\nline2\n');
+  await writeFile(join(home.configRoot, 'sessions/grown.jsonl'), 'line1\n');
+  let open = false;
+  const append = () => appendAgentHomeHistory(own, ['sessions/grown.jsonl'], { signal: new AbortController().signal,
+    extend: true, mayExtend: async () => !open, validate: async () => { open = true; } });
+  expect((await append()).preserved).toEqual(['sessions/grown.jsonl']);
+  expect(await readFile(join(home.configRoot, 'sessions/grown.jsonl'), 'utf8')).toBe('line1\n');
+});
+
 it('references the declared sign-in, copies only declared keys, and never writes the person\'s root', async () => {
   const { home, source } = await fixture([], '.test', { signIn: {
     link: ['credentials/', 'oauth/'], keys: [{ path: '.env', keys: ['*_KEY'] }, { path: 'settings.json', keys: ['security'] }],

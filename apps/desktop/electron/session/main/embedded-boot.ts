@@ -304,7 +304,6 @@ import '@main/core/sessions/session-life-creation' // load order only: used by .
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./agent-session-start
 import '@main/core/sessions/session-pending' // load order only: used by ./core/sessions/host-session-feeds
 import '@main/core/sessions/session-life-host' // load order only: used by ./boot-lifecycle
-import '@main/core/sessions/session-pending-history' // load order only: used by ./boot-lifecycle
 import '@main/core/acp/session-life-acp' // load order only: used by ./boot-lifecycle
 import '@main/core/sessions/session-life-forks' // load order only: used by ./boot-lifecycle
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./boot-lifecycle

@@ -55,7 +55,7 @@ export const OneListSessionRow = observer(function OneListSessionRow({ projectId
   );
 });
 
-/** The session menu of a row that no agent conversation stands for: this one, and a just-created agent's in the chat list (SidebarFreshAgent). */
+/** The session menu of a row that no agent conversation stands for: this one, and a just-created agent's in the chat list (SidebarTask). */
 export const OneListSessionMenu = observer(function OneListSessionMenu({ projectId, sessionId, agentId, at, onClose }: {
   projectId: string; sessionId: string; agentId?: string; at: { x: number; y: number }; onClose: () => void;
 }) {

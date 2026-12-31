@@ -153,7 +153,7 @@ describe('the fold process', () => {
     const changes: unknown[] = [];
     next.subscribe((change) => changes.push(change));
 
-    const read = expect(old.segment(0)).rejects.toBeInstanceOf(FoldProcessError);
+    const read = expect(old.turns(0, 1)).rejects.toBeInstanceOf(FoldProcessError);
     const closed = old.dispose();
     await settle();
     expect(started[1]!.sent).toHaveLength(1);
