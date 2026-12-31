@@ -5,7 +5,7 @@ import { ct } from './contactsPanelStyles'
 import { ContactsGrid } from './ContactsGrid'
 import { SectionLabel } from '../ui/SectionLabel'
 
-/** The two phone lists have separate indexes. A letter always belongs to the list beside it. */
+/** One layout on desktop and phone. A letter and its index always belong to the list beside them. */
 export function DirectoryLetters<T>({ items, name, render, pinned, mobile = false }: {
   items: readonly T[]
   name: (item: T) => string
@@ -22,28 +22,24 @@ export function DirectoryLetters<T>({ items, name, render, pinned, mobile = fals
       {sections.map(({ letter, items: rows }) => (
         <div key={letter} data-directory-section={letter} data-pinned={letter === PINNED_CONTACTS_SECTION || undefined}
           ref={node => { if (node) targets.current.set(letter, node); else targets.current.delete(letter) }}>
-          <SectionLabel className={mobile ? '!mt-3 border-b border-[var(--border)] !text-[var(--live-fg)]' : undefined}>
+          <SectionLabel>
             {letter === PINNED_CONTACTS_SECTION ? ct('categories.pinned') : letter}
           </SectionLabel>
-          {mobile ? rows.map(render) : <ContactsGrid single>{rows.map(render)}</ContactsGrid>}
+          <ContactsGrid single>{rows.map(render)}</ContactsGrid>
         </div>
       ))}
     </div>
-    {letters.length > 0 && (mobile
-      ? <div className="sticky top-2 flex max-h-[70vh] flex-col self-start overflow-y-auto" role="group" aria-label={ct('panel.jumpToLetter')}>
-          <ContactsAzIndex inline mobile present={new Set(letters)} onPick={letter => targets.current.get(letter)?.scrollIntoView({ block: 'start' })} />
-        </div>
-      : <DesktopIndex alphabet={letters.join('')} targets={targets} />)}
+    {letters.length > 0 && <DirectoryIndex alphabet={letters.join('')} targets={targets} />}
   </div>
 }
 
 /** Keep scroll updates inside the index. Long directories can have hundreds of contact rows. */
-function DesktopIndex({ alphabet, targets }: { alphabet: string; targets: RefObject<Map<string, HTMLDivElement>> }) {
+function DirectoryIndex({ alphabet, targets }: { alphabet: string; targets: RefObject<Map<string, HTMLDivElement>> }) {
   const letters = useMemo(() => alphabet.split(''), [alphabet])
   const index = useRef<HTMLDivElement>(null)
   const [current, setCurrent] = useState<string>()
   const pickedAt = useRef<number | null>(null)
-  const body = () => index.current?.closest<HTMLElement>('[data-contacts-body]')
+  const body = () => index.current?.closest<HTMLElement>('[data-directory-scroll]')
   const pick = (letter: string) => {
     const pane = body()
     const target = targets.current.get(letter)
