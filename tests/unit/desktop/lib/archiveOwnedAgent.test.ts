@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   archiveRetainingIdentity: vi.fn(),
   confirmArchive: vi.fn(),
   listDevices: vi.fn(),
+  readCloudSnapshotNow: vi.fn(),
+  wakeAndWaitOnline: vi.fn(),
   platform: { kind: 'electron' },
 }))
 
@@ -40,6 +42,12 @@ vi.mock('@/lib/supabase', () => ({
   },
 }))
 vi.mock('@/lib/chat', () => ({ chatService: { listDevices: mocks.listDevices } }))
+// The manager's answer and the wake are stood in for; how a snapshot reads onto a device row is the real rule.
+vi.mock('@/lib/cloudComputer', async () => ({
+  withCloudComputerPresence: (await vi.importActual<typeof import('@/lib/devices/cloudComputer')>('@/lib/devices/cloudComputer')).withCloudComputerPresence,
+  readCloudSnapshotNow: mocks.readCloudSnapshotNow,
+  wakeAndWaitOnline: mocks.wakeAndWaitOnline,
+}))
 vi.mock('@renderer/lib/ipc', () => ({ rpcOn: mocks.rpcOn }))
 // A phone's host is reached through the real line (only its transport is stood in for); a computer's is the stand-in.
 vi.mock('@/components/session-watch/sessionpage-rpc', async () => {
@@ -82,6 +90,31 @@ function retire(agentId = 'assistant') {
 
 
 describe('owned agent cloud removal', () => {
+  it('offers no removal while the cloud computer reports an error', async () => {
+    mocks.readCloudSnapshotNow.mockResolvedValue({ deviceId: 'retired-host', state: 'error', error: 'wake_incomplete' })
+    mocks.confirmArchive.mockImplementation(({ onCancel }) => onCancel())
+    await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).rejects.toThrow('toast.archiveAgentUnconfirmed')
+    await expect(archiveOwnedAgent('ordinary')).rejects.toThrow('toast.archiveAgentUnconfirmed')
+    expect(mocks.confirmArchive).not.toHaveBeenCalled()
+    expect(mocks.rpc).not.toHaveBeenCalledWith('archive_user', expect.anything())
+  })
+
+  it('wakes a sleeping cloud computer and archives on it instead of offering only removal', async () => {
+    mocks.readCloudSnapshotNow.mockResolvedValue({ deviceId: 'retired-host', state: 'asleep' })
+    mocks.sessionOfAgent.mockResolvedValue({ projectId: 'project', sessionId: 'session' })
+    mocks.archiveRetainingIdentity.mockResolvedValue({ archived: [], unreached: [] })
+    mocks.confirmArchive.mockImplementation(({ identity, irreversible, proceed }) => {
+      expect({ identity, irreversible }).toEqual({ identity: 'choice', irreversible: false })
+      expect(mocks.wakeAndWaitOnline).not.toHaveBeenCalled()
+      proceed(false, true)
+    })
+    await confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)
+    expect(mocks.wakeAndWaitOnline).toHaveBeenCalledWith('retired-host', expect.anything())
+    expect(mocks.wakeAndWaitOnline.mock.invocationCallOrder[0]).toBeLessThan(mocks.sessionOfAgent.mock.invocationCallOrder[0]!)
+    expect(mocks.archiveRetainingIdentity).toHaveBeenCalledWith('project', 'session', { withChildren: false })
+    expect(mocks.rpc).not.toHaveBeenCalledWith('archive_user', expect.anything())
+  })
+
   it('never removes an unreachable phone identity as a fallback', async () => {
     mocks.device.capabilities.host_kind = 'phone'
     mocks.phone.mockRejectedValue(new DeviceRpcTimeoutError('offline'))
