@@ -131,8 +131,12 @@
 /* Fullscreen editing fills the App's visual viewport, never the native status/keyboard area.
    An open keyboard covers the bottom safe area, so the part it covers is no longer padded (@@@phone-keyboard-inset). */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] {
-  --gg-phone-editor-under: calc(var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + 32px);
+  --gg-phone-editor-under: calc(var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + var(--gg-phone-row-below));
 }
+/* The full editor's keys stop where the card's keys were: above the row of controls under the card, where there is one.
+   Direct messages and sessions without a Work row have nothing there. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-row-below: 0px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:has([data-slot='composer-bar'] + *) { --gg-phone-row-below: 32px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-bar'] {
   top: calc(var(--phone-editor-viewport-top) + env(safe-area-inset-top));
   height: calc(var(--phone-editor-viewport-height) - env(safe-area-inset-top));

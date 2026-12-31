@@ -39,22 +39,24 @@ async function clearComposer(editor: HTMLElement) {
     await until('empty editor transaction committed', () => committed && engine.isEmpty && !editor.textContent?.trim())
   } finally { engine.off('update', updated) }
 }
-it('keeps the plus below the draft when Send appears without moving or remounting the editor', async () => {
+it('keeps the plus in the card\'s key row when Send turns on without moving or remounting the editor', async () => {
   const { editor, composer, attach, blur } = await mount()
-  const send = () => composer.querySelector<HTMLElement>('[data-phone-send]')
+  const send = () => composer.querySelector<HTMLButtonElement>('[data-phone-send]')
   expect(attach()).not.toBeNull()
-  expect(send()).toBeNull()
+  expect(send()!.disabled).toBe(true)
   await page.getByTestId('chat-composer').fill('一行文字')
-  await until('one-line draft committed', () => !!send())
+  await until('one-line draft committed', () => !send()!.disabled)
   expect(attach()).not.toBeNull()
-  expect(attach()!.getBoundingClientRect().top).toBeGreaterThanOrEqual(send()!.getBoundingClientRect().bottom)
+  await until('Send has slid into its place', () => send()!.getAnimations().length === 0)
+  expect(attach()!.getBoundingClientRect().bottom).toBe(send()!.getBoundingClientRect().bottom)
+  expect(attach()!.getBoundingClientRect().right).toBeLessThanOrEqual(editor.getBoundingClientRect().left)
   const engine = (editor as HTMLElement & { editor: ComposerEngine }).editor
   engine.commands.setContent('<p>第一行</p><p>第二行</p><p>第三行</p>')
   await until('three lines laid out', () => composer.hasAttribute('data-phone-multiline'))
   expect(attach()).not.toBeNull()
   expect(host!.querySelector('[contenteditable]')).toBe(editor)
   await clearComposer(editor)
-  await until('empty draft drops Send', () => !composer.hasAttribute('data-phone-has-text') && !send())
+  await until('empty draft turns Send off', () => !composer.hasAttribute('data-phone-has-text') && send()!.disabled)
   expect(attach()).not.toBeNull()
   expect(host!.querySelector('[contenteditable]')).toBe(editor); expect(document.activeElement).toBe(editor); expect(blur).not.toHaveBeenCalled()
 })

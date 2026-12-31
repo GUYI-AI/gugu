@@ -653,9 +653,10 @@ it.each((['im', 'agent'] as const).flatMap(surface => ['首页这版按你说的
   const bar = u.get('[data-slot="composer-bar"]')
   await waitForEntranceSettled(bar, { subtree: true })
   const bottom = bar.getBoundingClientRect().bottom
-  for (const key of [u.expression(), u.attach()]) expect(key.getBoundingClientRect().top).toBe(bottom)
+  // A chat's expression and attach keys sit in the row under the card; an agent session keeps them in the card.
+  if (surface === 'im') for (const key of [u.expression(), u.attach()]) expect(key.getBoundingClientRect().top).toBe(bottom)
   // In the middle of the one-line 48px capsule, or 4px off the card's bottom edge under more lines.
-  for (const key of [u.mic, u.send()!]) expect(bottom - key.getBoundingClientRect().bottom).toBe(draft.includes('<br>') ? 4 : 8)
+  for (const key of [u.mic, u.send()!, ...(surface === 'agent' ? [u.expression(), u.attach()] : [])]) expect(bottom - key.getBoundingClientRect().bottom).toBe(draft.includes('<br>') ? 4 : 8)
 })
 
 it.each(['im', 'agent'] as const)('%s: ends the one-line field where its keys begin', async surface => {
@@ -665,7 +666,7 @@ it.each(['im', 'agent'] as const)('%s: ends the one-line field where its keys be
   await setText(u.editor, '好的')
   await until('the draft has its keys', () => !!u.send())
   await waitForEntranceSettled(u.get('[data-slot="composer-bar"]'), { subtree: true })
-  expect(u.input.getBoundingClientRect().right).toBe(u.mic.getBoundingClientRect().left)
+  expect(u.input.getBoundingClientRect().right).toBe((surface === 'agent' ? u.expression() : u.mic).getBoundingClientRect().left)
   await setText(u.editor, '第一行<br>第二行')
   expect(u.input.getBoundingClientRect().right).toBe(u.get('[data-slot="composer-bar"]').getBoundingClientRect().right)
 })
@@ -1329,7 +1330,7 @@ it.each(phones)('$surface: keeps session controls below a full-width card, a cha
         expect(row.top).toBe(bar.bottom)
         expect(row.bottom).toBe(height - 8)
       }
-      expect(u.editor.getBoundingClientRect().left).toBe(bar.left + 16)
+      expect(u.editor.getBoundingClientRect().left).toBe(bar.left + (surface === 'agent' ? 44 : 16))
       const keys = [u.mic, ...(raised ? [u.send()] : [])]
       expect([...u.get('[data-slot="composer-phone-chat-tools"]').querySelectorAll(':scope > button')]).toEqual(keys)
       let edge = bar.left
@@ -1342,7 +1343,7 @@ it.each(phones)('$surface: keeps session controls below a full-width card, a cha
         edge = box.right
       }
       expect(edge).toBe(bar.right - 4)
-      const actions = away ? [] : [...(surface === 'im' ? [topics, agents] : [work()]), u.expression(), u.attach()]
+      const actions = away ? [] : surface === 'im' ? [topics, agents, u.expression(), u.attach()] : [work()]
       const gap = (row.width - 44 * actions.length) / (actions.length + 1)
       for (const [index, button] of actions.entries()) {
         const box = button.getBoundingClientRect()
