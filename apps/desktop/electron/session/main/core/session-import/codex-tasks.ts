@@ -10,8 +10,10 @@ import { prepareManagedCodexHistory } from '@main/core/agents/managed-codex-hist
 import { log } from '@main/lib/logger';
 import { importError, importErrorMessage, parseImportError } from '@shared/core/session-import/import-error-code';
 import type { CodexTaskScan, CodexTaskImportResult, CodexTaskSourceRow, ImportCodexTaskParams } from '@shared/core/session-import/codex-tasks';
-import { homeForTasks, codexImportIdentities } from './codex-import-identity';
+import { homeForTasks, codexImportIdentities, codexThreadHolders } from './codex-import-identity';
 import { bindLocalSession } from './bind-local-session';
+import { sessionLife } from '@main/core/sessions/session-life';
+import { sessionEngine } from '@main/core/sessions/session-process';
 import type { ImportLocalSessionParams, LocalSessionPreview } from '@shared/core/session-import/session-import';
 import type { CodexTaskSelection, HistorySelection, SelectedRollout } from './codex-task-source';
 import type { BirthGroup } from '@shared/core/sessions/create-session';
@@ -61,6 +63,16 @@ async function prepareHistory(
   return verified.selected;
 }
 
+/** Gugu's copy of a thread may be replaced only while no engine has it open and its session has not moved on from it. */
+async function mayExtend(threadId: string) {
+  const { on, moved } = await codexThreadHolders(threadId);
+  if (moved) return false;
+  for (const sessionId of on) {
+    if (sessionLife().running().some(run => run.sessionId === sessionId) || await sessionEngine(sessionId) !== 'gone') return false;
+  }
+  return true;
+}
+
 async function copyHistory(
   home: ReturnType<typeof homeForTasks>, selected: CodexTaskSourceRow[], signal: AbortSignal,
   single?: CodexTaskSelection,
@@ -70,14 +82,17 @@ async function copyHistory(
     if (!ownership.has(relativePath)) ownership.set(relativePath, { id: row.id, primary: false });
   }));
   // Use the same planner with the source-validated complete lineage as each session's bundle.
-  const selectedHome = { ...home, upgradeHistory: [...ownership.keys()], historySession: (path: string) => ownership.get(path) ?? null };
+  const selectedHome = { ...home, upgradeHistory: [...ownership.keys()], historySession: (path: string) => {
+    const owner = ownership.get(path);
+    return owner ? { ...owner, ...(path.endsWith('.jsonl') && { appendOnly: true as const }) } : null;
+  } };
   const sessionIds = new Set(selected.map(row => row.id));
   const plan = await planAgentHomeHistory(selectedHome, Number.MAX_SAFE_INTEGER, { sessionIds, includeShared: false });
   if (plan.issues.length || [...ownership.keys()].some(path => !plan.paths.includes(path))) throw importError('codex-import-source-changed');
   if (!single) preparation = { phase: 'copying', startedAt: Date.now() };
   const destinations: HistorySelection = {};
   await appendAgentHomeHistory(selectedHome, plan.paths, {
-    signal, validate: async root => {
+    signal, extend: true, validate: async root => {
       await verifyCodexTaskFiles(root, selected, signal);
       const latest = await readCodexTasks(home.userConfigRoot, signal, single);
       const revisions = new Map(latest.rows.map(row => [row.id, row.revision]));
@@ -86,7 +101,11 @@ async function copyHistory(
       // Preserve a selected file even if its physical location differs from the external one.
       const checked = await verifyCodexTaskFiles(home.configRoot, selected, signal, { originalRoot: home.userConfigRoot, scope: 'plan' });
       Object.assign(destinations, checked.selected);
-      return new Set(Object.values(destinations).flat().filter(file => !file.stamp).map(file => file.relativePath));
+      const held = new Set<string>();
+      for (const [id, [primary]] of Object.entries(checked.selected)) {
+        if (primary.extends && !await mayExtend(id)) held.add(primary.relativePath);
+      }
+      return new Set(Object.values(destinations).flat().filter(file => !file.stamp && !held.has(file.relativePath)).map(file => file.relativePath));
     },
   });
   return destinations;
@@ -172,7 +191,7 @@ export async function importCodexTasks(params: readonly ImportCodexTaskParams[],
       if (row.revision !== request.revision) { result.items.push({ id: request.id, status: 'changed' }); continue; }
       const existing = identities.get(row);
       if (existing?.verification === 'verified') result.items.push({ id: row.id, status: 'existing', sessionId: existing.sessionId, projectId: existing.projectId });
-      else if (existing?.blocked || existing?.verification === 'conflict') result.items.push(historyConflict(row));
+      else if (existing?.blocked) result.items.push(historyConflict(row));
       else if (request.automatic && existing?.manualOnly) {
         result.items.push({ id: row.id, status: 'missing' });
       } else selected.push(row);

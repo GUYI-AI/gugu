@@ -12,7 +12,8 @@ import { sameRolloutSegment, type CodexTaskHistoryFile, type CodexTaskScan, type
 export type CodexFileSelection = { id: string; filePath: string; cwd: string; title: string };
 export type CodexTaskSelection = { ids: string[] } | CodexFileSelection | { files: CodexFileSelection[] };
 
-export type SelectedRollout = { relativePath: string; stamp?: string; source?: string };
+/** `extends`: the plan found an earlier part of the original here, to be replaced by the whole of it. */
+export type SelectedRollout = { relativePath: string; stamp?: string; source?: string; extends?: true };
 export type HistorySelection = Record<string, SelectedRollout[]>;
 export type ManagedHistoryCheck = { originalRoot: string } & (
   | { scope: 'plan' }
@@ -281,7 +282,9 @@ async function planRollouts(root: string, rows: CodexTaskSourceRow[]) {
   };
 }
 
-async function verifyHistoryFile(file: Rollout, expected: CodexTaskHistoryFile, original: string | undefined, prior: SelectedRollout | undefined, signal?: AbortSignal) {
+/** `ancestor`: history the task is built on. Its copy must hold the original, or the two would be spliced. The task's own
+ *  file may differ: Gugu then keeps what it has. */
+async function verifyHistoryFile(file: Rollout, expected: CodexTaskHistoryFile, original: string | undefined, prior: SelectedRollout | undefined, ancestor: boolean, signal?: AbortSignal) {
   const identity = stamp(file.before);
   const result = { relativePath: file.relativePath, stamp: identity, source: expected.stamp };
   if (prior?.stamp === identity && prior.source === expected.stamp) return result;
@@ -291,10 +294,18 @@ async function verifyHistoryFile(file: Rollout, expected: CodexTaskHistoryFile, 
   if (original) {
     const source = await transcript(original, expected.relativePath, true);
     if (stamp(source.before) !== expected.stamp) throw new Error('Original changed');
-    await verifyNativeHistoryPrefix(source.path, file.path, signal);
+    if (ancestor) await verifyNativeHistoryPrefix(source.path, file.path, signal);
     if (stamp(await lstat(file.path)) !== identity) throw new Error('Managed history changed');
   }
   return result;
+}
+
+/** Codex only appends to a plain rollout, so a shorter copy that starts the original can be brought up to it. */
+async function isEarlierCopy(copy: Rollout, expected: CodexTaskHistoryFile, original: string, signal?: AbortSignal) {
+  if (!copy.relativePath.endsWith('.jsonl')) return false;
+  const source = await transcript(original, expected.relativePath, true);
+  return copy.before.size < source.before.size
+    && verifyNativeHistoryPrefix(copy.path, source.path, signal).then(() => true, () => false);
 }
 
 /** Stage checks exact staged files. The plan selects destinations once. All later checks consume those destinations. */
@@ -316,11 +327,13 @@ export async function verifyCodexTaskFiles(root: string, rows: CodexTaskSourceRo
         const prior = check?.scope === 'complete' ? check.selected[row.id][i] : undefined;
         if (plan) {
           const { relativePath, current } = await plan(row, i);
-          files.push(current ? await verifyHistoryFile(current, expected, original, undefined, signal) : { relativePath });
+          if (!current) files.push({ relativePath });
+          else if (!i && await isEarlierCopy(current, expected, original!, signal)) files.push({ relativePath, extends: true });
+          else files.push(await verifyHistoryFile(current, expected, original, undefined, i > 0, signal));
         } else {
           if (check && !prior) throw new Error('No selected managed file');
           const file = await transcript(canonical, prior ? prior.relativePath : expected.relativePath, true);
-          files.push(await verifyHistoryFile(file, expected, original, prior, signal));
+          files.push(await verifyHistoryFile(file, expected, original, prior, i > 0, signal));
         }
       }
       selected[row.id] = files;
