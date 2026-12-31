@@ -47,9 +47,9 @@ export function canSubmitDraft(hasWords: boolean, files: number, annotations: re
 
 /**
  * One draft plan drives Send, dispatch and preview. A message names only whom its words name (an @, a whisper, an opening
- * call). When it names no one, the server picks the default: a reply's inherited recipients, or, for comments on chat
- * folder files, each file's last agent editor together with the active agents (it reads which file each comment is on).
- * A cited link or a comment on someone's words adds no one.
+ * call). When it names no one, the server picks the default: a reply's inherited recipients, or, for comments, the
+ * author of each commented message and the last agent editor of each commented chat folder file, together with the
+ * active agents (it reads what each comment is on). A cited link adds no one.
  */
 export function composeDraftDelivery(input: DeliveryInput) {
   const typed = input.text.trim()
