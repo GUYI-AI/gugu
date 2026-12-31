@@ -216,7 +216,7 @@
     },
     {
       "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.echoes",
-      "why": "InsertEchoes tracking which own inserts already appear in turns: fed by storedPage (segments, also read by readEchoes when new undelivered inserts arrive), drawnTail (tail) and onFold (turns as they leave for the store) via echoes.read, used by hiddenInsert/currentTurns; it reads store pages lazily, never resident turns."
+      "why": "InsertEchoes tracking which own inserts already appear in turns: fed by drawnTail (tail) and onFold (turns as they leave for the store) via echoes.read, used by hiddenInsert/currentTurns; no stored turn is read for it (the host writes down what the history holds)."
     },
     {
       "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.liveReply",

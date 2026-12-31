@@ -28,6 +28,15 @@ it.each([false, true])('unknown recovery only sends on an explicit click (Chines
   expect(resend).toHaveBeenCalledExactlyOnceWith('input-one');
 });
 
+it('asks for the input itself where the history shows it under an id of its own', async () => {
+  const resend = vi.fn(), canDiscard = vi.fn(() => false);
+  status('unknown', true, { onRetrySend: resend, canDiscardSend: canDiscard, onInputSendFailureMount: vi.fn() }, false, false, false,
+    { id: 'copy-in-the-history', sendStatus: { state: 'unknown', retryable: true, input: 'input-one' } });
+  await page.getByRole('button', { name: 'Resend', exact: true }).click();
+  expect(resend).toHaveBeenCalledExactlyOnceWith('input-one');
+  expect(canDiscard).toHaveBeenCalledWith('input-one');
+});
+
 it('preserves the failed-message row geometry and button style', () => {
   const unknown = status('unknown', true, { onRetrySend: vi.fn() });
   const failed = status('failed', true, { onRetrySend: vi.fn() });

@@ -1,3 +1,4 @@
+import { inputEcho, type InputEcho } from '@gugu/core/local/agent/deliveryIdentity';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -92,6 +93,20 @@ class OpencodeSqliteSource extends SqlitePollSource<SessionRecordLocator> {
       throw new Error(`opencode 2.x tables carry no agent_id; cannot read only agent ${this.locator.agentId}`);
     }
     return opened;
+  }
+
+  /**
+   * What OpenCode 2.x has taken and not yet put among the session's messages (`session_inbox`), by the id it was
+   * submitted under (`msg_gugu_<id>` for what the terminal's plugin submitted). 1.x keeps no such list.
+   */
+  waitingInputs(): InputEcho[] {
+    if (!this.db || this.generation !== 'v2') return [];
+    const rows = this.db.prepare("select id, payload from session_inbox where session_id = ? and type = 'user'")
+      .all(this.locator.providerSessionId) as { id: string; payload: string }[];
+    return rows.map(({ id, payload }) => {
+      const text = parseJson(payload)?.text;
+      return inputEcho({ id, text: typeof text === 'string' ? text : '' });
+    });
   }
 
   /**
@@ -421,37 +436,6 @@ function withBoundaries(
   }
   for (const item of atEnd) out.push(boundaryOf(item));
   return out;
-}
-
-/**
- * The user inputs OpenCode holds for this 2.x session: delivered ones (`session_message`) and ones still waiting in its
- * inbox (`session_inbox`), with the ids they were submitted under (`msg_gugu_<id>` for what the terminal's plugin
- * submitted). One read.
- */
-export function readOpenCodeUserInputs(locator: SessionRecordLocator): { id: string; text: string }[] {
-  const { db, table } = openSessionDb({
-    name: 'opencode',
-    dbPaths: [...locator.roots, ...channelDbPaths(locator.channelDbs)],
-    tables: ['session_v2', 'session'],
-    sessionId: locator.providerSessionId,
-  });
-  try {
-    // A 1.x session's inputs are not read here: saying nothing is there would be a claim this read cannot make.
-    if (table !== 'session_v2') throw new Error('an OpenCode 1.x session is not read for native inputs');
-    const id = locator.providerSessionId;
-    // One statement, so one snapshot: OpenCode moves an input from its inbox to its messages in one transaction, and two
-    // reads could see it in neither (gone from the inbox by the second read, not yet in the messages at the first).
-    const rows = db.prepare(
-      "select id, data as body from session_message where session_id = ? and type = 'user' "
-        + "union all select id, payload as body from session_inbox where session_id = ? and type = 'user'"
-    ).all(id, id) as { id: string; body: string }[];
-    return rows.map((row) => {
-      const body = parseJson(row.body);
-      return { id: row.id, text: body && typeof body.text === 'string' ? body.text : '' };
-    });
-  } finally {
-    db.close();
-  }
 }
 
 /** 目录里按通道分的库 `<app>-<通道>.db`(不含 `-wal` / `-shm`)。目录不在就是没有。 */
