@@ -1,4 +1,5 @@
 import { withAbortSignal, type AbortablePromiseLike } from './boundedOperation'
+import type { DeviceServerDisk } from '../shared/types/deviceHost'
 import { coreLogger } from '../log'
 
 const log = coreLogger('device-registration')
@@ -13,6 +14,8 @@ export interface DeviceRegistrationInput {
   capabilities: Record<string, unknown>
   session_digest?: unknown[]
   reserve_only?: boolean
+  /** The row's own column; null: a server that cannot read its disk. `publishDeviceRow` fills it. */
+  server_disk?: DeviceServerDisk | null
 }
 
 type RegistrationResponse = {
@@ -45,6 +48,7 @@ function registrationPayload(input: DeviceRegistrationInput): DeviceRegistration
     capabilities: input.capabilities,
     ...(input.session_digest !== undefined ? { session_digest: input.session_digest } : {}),
     ...(input.reserve_only !== undefined ? { reserve_only: input.reserve_only } : {}),
+    ...(input.server_disk !== undefined ? { server_disk: input.server_disk } : {}),
   }
 }
 
@@ -80,7 +84,7 @@ type DevicePresenceResult = {
 
 export interface DeviceRowClient extends DeviceRegistrationClient {
   from(table: 'gugu_devices'): {
-    update(value: { status: 'online'; last_seen_at: string; updated_at: string; session_digest?: unknown[] }, options: { count: 'exact' }): {
+    update(value: { status: 'online'; last_seen_at: string; updated_at: string; session_digest?: unknown[]; server_disk?: DeviceServerDisk | null }, options: { count: 'exact' }): {
       eq(column: 'device_id', value: string): {
         not(column: 'capabilities->>runtimes', operator: 'is', value: null): AbortablePromiseLike<DevicePresenceResult>
       }
@@ -95,6 +99,10 @@ export interface DeviceRowClient extends DeviceRegistrationClient {
  * an unchanged beat renews presence alone. A presence update that finds no row, or a row whose
  * capabilities were cleared, registers in full.
  *
+ * @@@disk-is-state - a server's free disk bytes differ on almost every beat, so they are not part of the registration:
+ * the callers put them in `capabilities`, and every write here moves them to the row's `server_disk` column (gugu-dev#2840).
+ * ❌ Not `tunnel_active_at`: the cloud-computer controller still reads it from `capabilities`.
+ *
  * @@@runtimes-unknown-keeps-the-row - registering writes `capabilities` whole. A desktop that has not yet found its agents
  * (no `runtimes`) only renews presence, so the row keeps the agents it lists; it registers, with none, only when there is no
  * row listing any. The first beat after they are found registers in full (gugu-dev#2902).
@@ -105,7 +113,10 @@ export async function publishDeviceRow(
   input: DeviceRegistrationInput,
   options: { nowIso: string; signal?: AbortSignal; expectedDeviceId?: string },
 ): Promise<void> {
-  const { session_digest: digest, ...registrationOnly } = registrationPayload(input)
+  const { server_disk: disk, ...capabilities } = input.capabilities as Record<string, unknown> & { server_disk?: DeviceServerDisk }
+  const state = capabilities.host_kind === 'server' ? { server_disk: disk ?? null } : {}
+  const row = { ...input, capabilities, ...state }
+  const { session_digest: digest, server_disk: _state, ...registrationOnly } = registrationPayload(row)
   const registration = JSON.stringify(registrationOnly)
   const sessionDigest = digest === undefined ? undefined : JSON.stringify(digest)
   const last = published.get(input.device_id)
@@ -116,6 +127,7 @@ export async function publishDeviceRow(
         status: 'online' as const,
         last_seen_at: options.nowIso,
         updated_at: options.nowIso,
+        ...state,
         ...(digest !== undefined && sessionDigest !== last?.sessionDigest ? { session_digest: digest } : {}),
       }
       // The row counts only while its capabilities still list runtimes; the count comes back without reading the row.
@@ -130,7 +142,7 @@ export async function publishDeviceRow(
       }
       log.warn({ device: input.device_id.slice(-8) }, 'device presence update found no row with runtimes; registering in full')
     }
-    await registerGuguDevice(client, runtimesKnown ? input : { ...input, capabilities: { ...input.capabilities, runtimes: [] } }, options)
+    await registerGuguDevice(client, runtimesKnown ? row : { ...row, capabilities: { ...capabilities, runtimes: [] } }, options)
     published.set(input.device_id, { registration, sessionDigest })
   } catch (error) {
     // A token the backend refused wrote nothing: what was published still stands, and the next beat with a renewed
