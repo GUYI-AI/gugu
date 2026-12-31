@@ -27,13 +27,18 @@ type Props = {
 
 const SHARED_ORDER = ['agent_total', 'storage_bytes', 'download_bytes', 'devices', 'tunnels']
 
+function useUsageTitle(overview: boolean | undefined, groupId: string | undefined, scope: ResourceScope) {
+  const { t } = useTranslation('settings')
+  return overview ? t('usage.resources.title') : groupId ? t('usage.resources.group')
+    : scope === 'shared' ? t('usage.resources.shared') : t('usage.resources.personal')
+}
+
 export function ResourceUsage({ groupId, scope = 'all', keys, overview, caption, fullAction }: Props) {
   const { t } = useTranslation('settings')
   const phone = useMobileShell()
   const shown = useContext(SurfaceShownContext)
   const reading = useReplica(resourceUsage, shown ? [groupId ?? null, groupId ? 'all' : scope, true, keys] : null)
-  const title = overview ? t('usage.resources.title') : groupId ? t('usage.resources.group')
-    : scope === 'shared' ? t('usage.resources.shared') : t('usage.resources.personal')
+  const title = useUsageTitle(overview, groupId, scope)
   let body, atCapacity = false
   if (reading.state === 'unknown') {
     body = <AwaitingNetwork><Unknown className="w-full" /></AwaitingNetwork>
