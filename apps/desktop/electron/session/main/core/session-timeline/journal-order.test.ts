@@ -72,8 +72,7 @@ it('a turn whose journal line comes after a turn that ran inside it (an owner no
     await appendFile(rollout, lines(3));
     await commit(turn(3));
     await opened.fold.catchUp();
-    const stored = [];
-    for (let index = 0; index * 50 < opened.fold.storedCount; index += 1) stored.push(...(await opened.fold.segment(index)).turns);
+    const stored = await opened.fold.turns(0, opened.fold.storedCount);
     const turns = [...stored, ...opened.fold.tail()];
     const said = turns.map((one) => one.items.map((item) => item.kind === 'message' ? item.text : `${item.kind}:${(item as { detail?: string }).detail ?? ''}`));
     expect(said).toEqual([['q1', 'a1'], ['q2', 'a2'], ['red.png'], ['q3', 'a3']]);

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const mocks = vi.hoisted(() => ({ report: vi.fn(), noSessions: true as boolean | null, open: vi.fn(async () => true), projects: [] as unknown[] }));
+const mocks = vi.hoisted(() => ({ report: vi.fn(), noSessions: true as boolean | null, open: vi.fn(async () => true), projects: [] as unknown[], toast: vi.fn() }));
 vi.mock('@/lib/diagnostics/productEvents', () => ({ reportProductEvent: mocks.report }));
 vi.mock('@/platform', () => ({ platform: { kind: 'electron' } }));
 vi.mock('@/lib/replica', () => ({ useReplica: () => ({ state: 'value', value: { projects: mocks.projects, pending: 0 } }), valueOf: (reading: { value: unknown }) => reading.value }));
@@ -19,7 +19,7 @@ vi.mock('@/store/thisDevice', () => ({ useThisDeviceId: () => 'this-computer' })
 vi.mock('@renderer/features/sidebar/sidebar-one-list-empty-rule', () => ({ listHasNoSessions: () => mocks.noSessions }));
 vi.mock('@renderer/lib/remote-sessions/session-directory', () => ({ useDirectoryDevices: () => [], useLiveDeviceSessions: () => ({}) }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ locale: 'en-US', translate: (key: string) => key }) }));
-vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn() }));
+vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: mocks.toast }));
 vi.mock('./open-first-screen-card', () => ({ openFirstScreenCard: mocks.open }));
 vi.mock('./resume-projects-replica', () => ({ resumeProjectsOfThisComputer: {} }));
 
@@ -73,4 +73,12 @@ it.each([null, false])('tells nothing where the cards are not drawn (no agent ye
   await open();
   await type('words');
   expect(steps()).toEqual([]);
+});
+
+it('says why a project did not open in words, not in the import code', async () => {
+  mocks.open.mockRejectedValueOnce(new Error("Error invoking remote method 'sessionImport.importLocalSession': Error: codex-import-history-conflict:rollout-1.jsonl"));
+  await open();
+  const cards = first as Exclude<typeof first, null | 'pending'>;
+  await act(async () => cards.pick(cards.cards[0]!));
+  expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ description: 'sessionImport.error.codexHistoryConflict' }));
 });

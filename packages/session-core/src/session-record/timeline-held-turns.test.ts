@@ -359,11 +359,11 @@ it('reads the page at one store boundary when a live turn moves into the segment
   const first = await timeline.getSnapshot({ limit: 1 });
   const reading = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
-  const segment = feed.segment.bind(feed);
-  feed.segment = async index => {
+  const turns = feed.turns.bind(feed);
+  feed.turns = async (from, to) => {
     reading.resolve();
     await resume.promise;
-    return segment(index);
+    return turns(from, to);
   };
   const page = timeline.getOlder({ beforeTurnId: first.turns[0]!.id, limit: 4 });
   await reading.promise;

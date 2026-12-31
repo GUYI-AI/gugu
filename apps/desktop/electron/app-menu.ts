@@ -2,7 +2,7 @@ import { BrowserWindow, Menu, webContents, type BaseWindow, type MenuItem, type 
 import type { AppSettings } from '../src/session/shared/core/app-settings'
 import { getEffectiveHotkey, sameShortcut } from '../src/session/shared/effective-hotkey'
 import { lockedMenuTemplate } from './devtools-lock'
-import type { FileZoomCommand } from '../src/session/shared/preview/file-zoom'
+import { ZOOM_ACCELERATORS, type ZoomCommand } from '@gugu/session-shared/zoom'
 import { runWindowMenuCommand } from './window-menu-commands'
 import { createLogger } from './lib/logger'
 
@@ -62,9 +62,10 @@ function applicationMenuTemplate(
 }
 
 type MenuTemplate = Array<MenuItemConstructorOptions | MenuItem>
-type RoutedMenuCommand = FileZoomCommand | 'selectAll'
+type RoutedMenuCommand = ZoomCommand | 'selectAll'
 type MenuCommandClick = (command: RoutedMenuCommand | 'close', window: BaseWindow | undefined, byAccelerator?: boolean) => void
-const COMMAND_ACCELERATORS: Record<RoutedMenuCommand, string> = { zoomIn: 'CmdOrCtrl+Plus', zoomOut: 'CmdOrCtrl+-', resetZoom: 'CmdOrCtrl+0', selectAll: 'CmdOrCtrl+A' }
+/** The first is the one the item shows; each other is bound by a hidden item beside it (a menu item takes one). */
+const COMMAND_ACCELERATORS: Record<RoutedMenuCommand, readonly [string, ...string[]]> = { ...ZOOM_ACCELERATORS, selectAll: ['CmdOrCtrl+A'] }
 const routedRoleOf = (role: string | undefined): RoutedMenuCommand | 'close' | null =>
   role?.toLowerCase() === 'selectall' ? 'selectAll' : role?.toLowerCase() === 'zoomin' ? 'zoomIn' : role?.toLowerCase() === 'zoomout' ? 'zoomOut' : role?.toLowerCase() === 'resetzoom' ? 'resetZoom' : role?.toLowerCase() === 'close' ? 'close' : null
 const hasRoutedRole = (menu: Menu): boolean => menu.items.some(item => routedRoleOf(item.role) !== null || (item.submenu ? hasRoutedRole(item.submenu) : false))
@@ -75,9 +76,13 @@ const hasRoutedRole = (menu: Menu): boolean => menu.items.some(item => routedRol
  * 「关闭」(⌘W)不再直接关窗:mac 上菜单先于页面拿到 ⌘W,所以由它交给主窗的快捷键登记,有页签先关页签。
  */
 function routeWindowCommandsTemplate(menu: Menu, onCommand: MenuCommandClick, keyboard?: MenuKeyboard): MenuTemplate {
-  return menu.items.map((item): MenuItemConstructorOptions | MenuItem => {
+  return menu.items.flatMap((item): MenuTemplate | MenuItemConstructorOptions | MenuItem => {
     const command = routedRoleOf(item.role)
-    if (command) return { label: item.label, accelerator: command === 'close' ? acceleratorFor('app.closeWindow', keyboard) : COMMAND_ACCELERATORS[command], click: (_item, window, event) => onCommand(command, window, event?.triggeredByAccelerator) }
+    if (command) {
+      const [shown, ...also] = command === 'close' ? [acceleratorFor('app.closeWindow', keyboard)] : COMMAND_ACCELERATORS[command]
+      const routed: MenuItemConstructorOptions = { label: item.label, accelerator: shown, click: (_item, window, event) => onCommand(command, window, event?.triggeredByAccelerator) }
+      return [routed, ...also.map((accelerator): MenuItemConstructorOptions => ({ ...routed, accelerator, visible: false }))]
+    }
     if (!item.submenu || !hasRoutedRole(item.submenu)) return item
     return { ...(item.role ? { role: item.role } : {}), label: item.label, submenu: Menu.buildFromTemplate(routeWindowCommandsTemplate(item.submenu, onCommand, keyboard)) }
   })

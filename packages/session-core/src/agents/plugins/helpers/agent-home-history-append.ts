@@ -68,11 +68,11 @@ async function stageUnchanged(home: ResolvedAgentHome, stagingHome: ResolvedAgen
 }
 
 /** Publishes one staged file: a no-replace link, or (extend) a rename over Gugu's earlier copy. */
-async function publish(source: string, target: string, extend: boolean, primary: boolean): Promise<'preserved' | 'extended' | { ino: number; dev: number }> {
+async function publish(source: string, target: string, extend: boolean, primary: boolean, mayExtend: () => Promise<boolean>): Promise<'preserved' | 'extended' | { ino: number; dev: number }> {
   if (extend) {
     // Checked again just before the rename: a harness that wrote to Gugu's copy meanwhile keeps its writes. The
     // session's other files are the same earlier state in Gugu's root, so they follow the primary.
-    if (primary && !(await startsWith(source, target))) return 'preserved';
+    if (primary && !(await startsWith(source, target) && await mayExtend())) return 'preserved';
     await disk.rename(source, target);
     return 'extended';
   }
@@ -96,6 +96,8 @@ export async function appendAgentHomeHistory(
     /** A batch validator can restrict publication to the files of accepted sessions. */
     validate: (root: string) => Promise<void | ReadonlySet<string>>;
     extend?: boolean;
+    /** Asked immediately before a session's transcript is replaced: false keeps Gugu's copy. */
+    mayExtend?: (sessionId: string) => Promise<boolean>;
   },
 ): Promise<{ added: string[]; preserved: string[]; extended: string[] }> {
   options.signal.throwIfAborted();
@@ -126,7 +128,8 @@ export async function appendAgentHomeHistory(
       const action = decision.get(session.id) ?? 'add';
       if (action === 'keep') { preserved.push(path); continue; }
       await directory(home.shadowHome, dirname(target));
-      const published = await publish(source, target, action === 'extend', session.primary);
+      const published = await publish(source, target, action === 'extend', session.primary,
+        async () => await options.mayExtend?.(session.id) ?? true);
       if (published === 'preserved') preserved.push(path);
       else if (published === 'extended') extended.push(path);
       else added.push({ path, ...published });

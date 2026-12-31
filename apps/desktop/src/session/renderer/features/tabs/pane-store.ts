@@ -20,7 +20,7 @@ import type { TabHost } from './core/tab-host';
 import { tabFullscreen } from './tab-fullscreen';
 import type {
   TabCloseRequest,
-  TabEntry,
+  TabEntry, TabState,
   TabHandle,
   TabResource,
   TabViewContext,
@@ -62,8 +62,8 @@ class TabEntryImpl<S = unknown> implements TabEntry<S> {
   history?: TabHistorySnapshot;
   openerTabId?: string;
   navigationRequest = 0;
-  constructor(readonly kind: string, readonly tabId: string, public state: S) {
-    makeObservable(this, { state: observable, history: observable.ref, openerTabId: observable });
+  constructor(readonly kind: string, readonly tabId: string, public state: TabState<S>) {
+    makeObservable(this, { state: observable.ref, history: observable.ref, openerTabId: observable });
   }
 }
 

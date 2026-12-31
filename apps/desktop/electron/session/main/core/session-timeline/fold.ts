@@ -54,6 +54,8 @@ export type OpenedFold = {
    * now (`TurnFold.checkpoint`), or null.
    */
   write(): Promise<string | null>;
+  /** The turns the checkpoint on disk names are all in their generation's directory: the index reads them by it. */
+  cover(): Promise<void>;
 };
 
 /** A session's two sources, opened anew each time the fold reads them from the start. */
@@ -144,6 +146,7 @@ export async function openFold(request: FoldRequest, options: {
       + ` record file ${String(await fileBytes())} bytes`);
   }
   let written = checkpoint && fold.generation === checkpoint.stored.generation ? said(checkpoint) : null;
+  let saved = reading.stored;
   let writing: Promise<string | null> = Promise.resolve(null);
   const write = () => writing = writing.then(() => withCheckpointWrite(request.checkpoint, async () => {
     const next = await fold.checkpointOrWithheld();
@@ -152,9 +155,10 @@ export async function openFold(request: FoldRequest, options: {
     await publishCheckpoint(request.checkpoint, next);
     await keepTurnGeneration(request.turns, next.stored.generation);
     written = said(next);
+    saved = next.stored;
     return null;
   }));
-  return { fold, write };
+  return { fold, write, cover: async () => { if (saved && saved.count > 0) await reading.store.cover(saved.generation, saved.count); } };
 }
 
 /**
@@ -197,7 +201,7 @@ async function recordSegments(request: FoldRequest, checkpoint: FoldCheckpoint |
     ...(segment ? { segment } : {}),
     ...(request.place ? { onNextRecord, onRecordNamed: (record: JournalRecord) => { named.set(record.seq, record); }, records } : {}),
   };
-  return { request: reading, store, deps, sources: () => sources(), reads: (one: TurnFold) => { fold = one; } };
+  return { request: reading, store, stored: checkpoint?.stored ?? null, deps, sources: () => sources(), reads: (one: TurnFold) => { fold = one; } };
 }
 
 /** With no checkpoint: every record before the journal's last folded whole into `store`, in order; the last one, to read. */

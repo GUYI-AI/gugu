@@ -335,7 +335,7 @@
 /* One live frame; only its unchanged parent enters the browser's top layer. */
 .gg-md-page-dialog:popover-open {
   position: fixed; inset: var(--window-titlebar-height, 0px) 0 0; margin: auto; padding: 0; box-sizing: border-box;
-  width: min(92vw, 1100px); height: fit-content; max-width: none; max-height: min(90vh, 100vh - var(--window-titlebar-height, 0px)); overflow-y: auto;
+  width: min(92vw, 1100px); height: fit-content; max-width: none; max-height: min(90vh, 100vh - var(--window-titlebar-height, 0px)); overflow: auto;
   overscroll-behavior: contain; color: inherit; visibility: visible;
   /* Over the page's colour: a bubble may set a see-through --muted. */
   background: linear-gradient(var(--muted, transparent) 0 0) var(--bg, Canvas); border: 1px solid color-mix(in oklab, currentColor 16%, transparent); border-radius: 12px;
@@ -344,7 +344,7 @@
 .gg-md-page-dialog:popover-open + .gg-md-html-render__expand,
 .gg-md-page-close { display: none; }
 .gg-md-page-dialog:popover-open > .gg-md-page-close {
-  position: absolute; top: 6px; right: 6px; z-index: 1;
+  position: sticky; top: 6px; left: calc(100% - 26px); z-index: 1; margin: 6px 0 -26px calc(100% - 26px);
   display: flex; padding: 2px; border: 0; border-radius: 4px; background: none; cursor: pointer;
   color: inherit; opacity: 0.6;
 }
@@ -357,7 +357,7 @@
   .gg-md .gg-md-html-render__expand::after { content: ''; position: absolute; inset: -12px 0 -10px -22px; }
   .gg-md-page-dialog:not([popover]) { min-height: inherit; }
   .gg-md-page-dialog:popover-open > .gg-md-page-close {
-    position: static; width: 44px; height: 44px; margin-inline-start: auto;
+    top: 0; left: calc(100% - 44px); width: 44px; height: 44px; margin: 0 0 0 calc(100% - 44px);
     align-items: center; justify-content: center; opacity: 1;
   }
   .gg-md-page-close > svg { width: 20px; height: 20px; }

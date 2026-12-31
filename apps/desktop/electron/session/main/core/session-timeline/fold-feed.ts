@@ -2,8 +2,9 @@ import type { AgentState, TranscriptItem, TranscriptTurn } from '@gugu/session-c
 import {
   learnable,
   type FoldChange,
+  type HeardInput,
+  type HearInput,
   type Settlement,
-  type TimelineSegment,
   type TurnFeed,
 } from '@gugu/session-core/session-record';
 import type { HostTurnEnds } from '@gugu/session-core/session-record/host-turn-end';
@@ -24,7 +25,7 @@ export class FoldFeed implements TurnFeed {
   lostCount = 0;
   agents: readonly AgentState[] = [];
   private ends: readonly (number | null)[] = [];
-  private turns = new Map<string, TranscriptTurn>();
+  private held = new Map<string, TranscriptTurn>();
   private tailValue: readonly TranscriptTurn[] = [];
   private questionMap = new Map<string, Settlement>();
   private recent: readonly { id: string; name: string; at: number }[] = [];
@@ -55,11 +56,11 @@ export class FoldFeed implements TurnFeed {
     const next = new Map<string, TranscriptTurn>();
     for (const turn of push.turns) next.set(turn.id, turn);
     for (const id of push.order) if (!next.has(id)) {
-      const kept = this.turns.get(id);
+      const kept = this.held.get(id);
       if (!kept) throw new Error(`fold feed ${this.id}: turn ${id} was never sent`);
       next.set(id, kept);
     }
-    this.turns = next;
+    this.held = next;
     this.tailValue = push.order.map((id) => next.get(id)!);
     if (whole) this.questionMap = new Map();
     for (const question of push.questions) this.questionMap.set(question.itemId, question);
@@ -73,12 +74,24 @@ export class FoldFeed implements TurnFeed {
 
   tail(): readonly TranscriptTurn[] { return this.tailValue; }
 
-  segment(index: number): Promise<TimelineSegment> {
-    return this.ask({ segment: index }) as Promise<TimelineSegment>;
+  turns(from: number, to: number): Promise<TranscriptTurn[]> {
+    return this.ask({ turns: { from, to } }) as Promise<TranscriptTurn[]>;
   }
 
-  slimSegment(index: number): Promise<TranscriptTurn[]> {
-    return this.ask({ slimSegment: index }) as Promise<TranscriptTurn[]>;
+  outline(from: number, to: number): Promise<TranscriptTurn[]> {
+    return this.ask({ outline: { from, to } }) as Promise<TranscriptTurn[]>;
+  }
+
+  async place(name: string, below?: number): Promise<number | undefined> {
+    return await this.ask({ place: { name, ...(below === undefined ? {} : { below }) } }) as number | null ?? undefined;
+  }
+
+  began(index: number): Promise<{ seq: number; from: number | null }[]> {
+    return this.ask({ began: index }) as Promise<{ seq: number; from: number | null }[]>;
+  }
+
+  hear(inputs: readonly HearInput[]): Promise<HeardInput[]> {
+    return this.ask({ hear: inputs }) as Promise<HeardInput[]>;
   }
 
   segmentEnds(): readonly (number | null)[] { return this.ends; }
@@ -121,7 +134,6 @@ export class FoldFeed implements TurnFeed {
   async catchUp(): Promise<void> { await this.ask({ catchUp: true }); }
 
   awaiting(): boolean { return this.waiting; }
-
 
   hostEndsChanged(): void {
     if (this.hostEnds && !this.disposed) this.link.post({ feed: this.id, hostEnds: this.hostEnds.read() });

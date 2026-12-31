@@ -7,7 +7,6 @@ vi.mock('./core/agents/agent-homes', () => ({ initializeAgentHomeUpgrade: vi.fn(
 vi.mock('@main/core/sessions/session-life', () => ({ installSessionLife: vi.fn() }))
 vi.mock('@main/core/sessions/session-pending', () => ({ lifeSessions: {}, lifeStore: {} }))
 vi.mock('@main/core/sessions/session-life-host', () => ({ sessionLifeSources: {} }))
-vi.mock('@main/core/sessions/session-pending-history', () => ({ nativePendingInputLookup: vi.fn() }))
 vi.mock('@main/core/acp/session-life-acp', () => ({ createAcpLegAdapter: vi.fn() }))
 vi.mock('@main/core/sessions/session-life-pty', () => ({ createPtyLegAdapter: vi.fn() }))
 vi.mock('@main/core/sessions/session-life-forks', () => ({ forkStore: {}, runtimeFork: vi.fn(), runtimeForksOf: vi.fn(), sessionLeg: vi.fn() }))

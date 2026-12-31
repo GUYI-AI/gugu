@@ -20,7 +20,7 @@ import { isServerRefusal } from '@gugu/core/shared/serverRefusal'
 import { createClock } from '../connection/clock'
 import { link } from '../connection/link'
 import { rendererLogger } from '../log'
-import { createOutboxWriter, fitsOutboxBatch, outboxPages } from './batches'
+import { createOutboxWriter, fitsOutboxBatch, outboxData, outboxPages } from './batches'
 
 export type OutboxState = 'queued' | 'sending' | 'waiting' | 'failed'
 /**
@@ -519,12 +519,13 @@ export function createOutbox(deps: {
     return { owner, gen }
   }
 
-  async function enqueueInTurn(name: string, payload: unknown, id: string, options: OutboxEnqueueOptions, discardedDependency = false): Promise<OutboxItem<never>> {
+  async function enqueueInTurn(name: string, given: unknown, id: string, options: OutboxEnqueueOptions, discardedDependency = false): Promise<OutboxItem<never>> {
     const kind = kinds.get(name)
     if (!kind) throw new Error(`Outbox kind ${name} is not registered`)
     const { owner, gen } = await requireLoaded()
     const previous = items.get(id)
     if (discardFences.has(id)) throw new Error('The previous discard is still being saved')
+    const payload = outboxData(given)
     let item: OutboxItem
     if (previous) {
       if (previous.kind !== name) throw new Error(`Outbox id ${id} belongs to ${previous.kind}`)
@@ -596,9 +597,10 @@ export function createOutbox(deps: {
       void turn.catch(() => undefined).then(() => { if (enqueuing.get(id) === turn) enqueuing.delete(id) })
       return turn
     },
-    async edit(id, payload) {
+    async edit(id, given) {
       const item = items.get(id)
       if (!item || item.state === 'sending' || inflight.has(id) || discarding.has(id)) return null
+      const payload = outboxData(given)
       const edited: OutboxItem = { ...item, payload, lane: kindOf(item)?.lane(payload) ?? item.lane, rev: item.rev + 1 }
       await put(edited)
       pump()

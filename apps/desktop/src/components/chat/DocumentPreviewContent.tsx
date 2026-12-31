@@ -9,7 +9,7 @@ import {
   DOCUMENT_MAX_ZOOM,
   DOCUMENT_MIN_ZOOM,
   pinchZoom
-} from '@/session/shared/preview/pinch-zoom'
+} from '@gugu/session-shared/zoom'
 import { toExternalUrl } from '@/session/shared/preview/preview-link-script'
 import { HtmlPreviewFrame } from '../preview/HtmlPreviewFrame'
 import { PreviewNotice } from '../preview/PreviewNotice'

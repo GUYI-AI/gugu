@@ -53,6 +53,17 @@ export async function boundCodexOriginals(owners: ReadonlySet<string>) {
   });
 }
 
+/** The sessions on a native thread now, and whether the one that claimed it has moved on to another (a route fork). */
+export async function codexThreadHolders(id: string) {
+  const bindings = await db.select({ id: sessions.providerSessionId, sessionId: sessions.id })
+    .from(sessions).where(eq(sessions.provider, 'codex'));
+  const claim = await ledger.get(id);
+  return {
+    on: bindings.filter(row => row.id === id).map(row => row.sessionId),
+    moved: claim?.state === 'bound' && bindings.some(row => row.sessionId === claim.sessionId && row.id !== id),
+  };
+}
+
 type Source = CodexTaskSourceRow | CodexTaskScan['blocked'][number] | LocalSessionRow;
 type Identity = {
   sessionId: string;
@@ -211,7 +222,7 @@ async function refreshClaims(root: string, groups: Map<string, ClaimCheck[]>, si
 }
 
 /** A binding survives a missing file. Only a matching source segment and a readable current thread hide the original. */
-export async function codexImportIdentities<T extends Source>(sources: T[], signal: AbortSignal, options: { prepared?: SelectedRollout[]; verifyNow?: true } = {}) {
+export async function codexImportIdentities<T extends Source>(sources: T[], signal: AbortSignal, options: { verify?: false; verifyNow?: true } = {}) {
   const result = new Map<T, Identity>();
   if (!sources.length) return result;
   const bindings = await db.select({ id: sessions.providerSessionId, sessionId: sessions.id, projectId: sessions.projectId })
@@ -252,11 +263,7 @@ export async function codexImportIdentities<T extends Source>(sources: T[], sign
     result.set(source, identity);
     if (!original || !state.sourcePresent) continue;
     const files = original.files.map((file, i) => ({ relativePath: file.relativePath, stamp: file.stamp, source: row?.files[i]?.stamp }));
-    if (options.prepared) {
-      if (!sameFiles(files, options.prepared)) identity.verification = 'conflict';
-      continue;
-    }
-    if (!claim || state.currentState !== 'present') continue;
+    if (options.verify === false || !claim || state.currentState !== 'present') continue;
     if (!row) {
       // A missing source has no segment to offer. Keep an already bound task out of the blocked list.
       identity.boundMissingSource = 'reason' in source && source.reason === 'missing-original';

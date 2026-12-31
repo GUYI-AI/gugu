@@ -27,7 +27,7 @@ import type { TranscriptionOutput } from '@session-chat/state/transcription-outp
  * a person sees four looks (`InputSendStatus`): on its way (a ring), the host has it and the agent has not taken it in
  * (`receiving`, three dots), delivered (nothing), failed (a line with its resend).
  */
-export type InputSendStatus = { state: 'sending' | 'receiving' | 'waiting' | 'awaiting-choice' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean; retrying?: boolean; returnable?: boolean };
+export type InputSendStatus = { state: 'sending' | 'receiving' | 'waiting' | 'awaiting-choice' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean; retrying?: boolean; returnable?: boolean; /** The input it is said of, where the message that shows it has another id: resending or discarding is asked by it. */ input?: string };
 
 export type {
   AcpPermissionRequest,
