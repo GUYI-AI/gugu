@@ -4,6 +4,7 @@ import { menuShowsSearch } from '@gugu/session-ui/react/primitives'
 import { openCloudComputerOnPhone, useCloudComputerEntry } from '@/components/cloudComputer/entry'
 import { RemoteFolderPicker } from '@/components/RemoteFolderPicker'
 import { Button } from '@/components/ui/Button'
+import { Chip } from '@/components/ui/Chip'
 import { messageForUser } from '@/lib/userFacingError'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { Check, ChevronRight, Cloud, Folder, Monitor, Search, Smartphone } from '@/lib/icons'
@@ -57,7 +58,8 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     const key = placeKey(place)
     const selected = !!chosen && placeKey(chosen) === key
     const props = { id: key, selected, off: !usable(place), onClick: () => onPick(key) }
-    if (isPhone(place)) return <PlaceRow key={key} {...props} testId="phone-task-folder-phone" icon={<Smartphone />} name={place.phone.name} why={why(place.phone.machine?.device)} />
+    if (isPhone(place)) return <PlaceRow key={key} {...props} testId="phone-task-folder-phone" icon={<Smartphone />} name={place.phone.name} why={why(place.phone.machine?.device)}
+      tag={place.phone.mine ? t('retiringSoon') : undefined} />
     const { deviceId, path } = place.folder
     const row = <PlaceRow key={key} {...props} testId="phone-task-folder" icon={<Folder />} name={folderName(path)}
       detail={deviceName(deviceId)} where={folderCollisionParent(place.folder, offered)} why={why(rowOf(deviceId)?.device)} />
@@ -130,9 +132,9 @@ function searchedList({ title, hint, none, rows, more, search, setSearch }: {
   }
 }
 
-function PlaceRow({ id, testId, icon, name, detail, where, selected, off, why, drill, dim, onClick }: {
+function PlaceRow({ id, testId, icon, name, detail, where, selected, off, why, drill, dim, tag, onClick }: {
   id: string; testId: string; icon: ReactNode; name: string; detail?: string; where?: string
-  selected?: boolean; off: boolean; why?: string; drill?: boolean; dim?: boolean; onClick: () => void
+  selected?: boolean; off: boolean; why?: string; drill?: boolean; dim?: boolean; tag?: string; onClick: () => void
 }) {
   return <Button variant="ghost" className="gg-phone-composer-choice" data-testid={testId} data-option-id={id}
     {...(drill ? {} : { role: 'radio', 'aria-checked': !!selected })} data-selected={selected || undefined} disabled={off} onClick={onClick}>
@@ -145,6 +147,7 @@ function PlaceRow({ id, testId, icon, name, detail, where, selected, off, why, d
         {off && <span className="gg-phone-place-status">{detail && ' · '}{why}</span>}
       </span>}
     </span>
+    {tag && <Chip appearance="filled">{tag}</Chip>}
     {drill ? <ChevronRight /> : !off && selected && <Check />}
   </Button>
 }

@@ -3,8 +3,8 @@ import { basenameFromAnyPath, shortHome } from '@shared/path-name'
 import type { CreateMachine } from '../../components/session-watch/create-target'
 
 export type FolderPlace = { deviceId: string; path: string }
-/** A phone by the name it is shown by; without `machine` it is this phone, and what runs agents on it is not on yet. */
-export type PhonePlace = { deviceId: string; name: string; machine?: CreateMachine }
+/** A phone by the name it is shown by; `mine`: this phone. Without `machine` it is this phone, and what runs agents on it is not on yet. */
+export type PhonePlace = { deviceId: string; name: string; mine: boolean; machine?: CreateMachine }
 /** What a new task starts in: a folder on one of my computers, or (outside a group) a phone, which has no folder. */
 export type Place = { folder: FolderPlace } | { phone: PhonePlace }
 
