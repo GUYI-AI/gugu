@@ -1,7 +1,9 @@
 import { useRef, useState, type ComponentProps } from 'react';
 import { menuShowsSearch } from '@gugu/session-ui/react/primitives';
 import { observer } from 'mobx-react-lite';
-import { Folder, Monitor, Plus } from '@/lib/icons';
+import { Cloud, Folder, Monitor, Plus } from '@/lib/icons';
+import { useCloudComputerEntry } from '@/components/cloudComputer/entry';
+import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { cn } from '@/lib/cn';
 import { DropdownMenu, MenuItem, MenuRowName, MenuSearch, MenuSeparator, MenuSubmenu, menuRowStateClassName, pinnedMenuFooterClassName, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { rpc } from '@renderer/lib/ipc';
@@ -92,6 +94,20 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, unavail
     </>
   );
 });
+
+/** 通到市场里的「云电脑」;不该给时什么都不画。 */
+function CloudComputerMenuItem() {
+  const cloud = useCloudComputerEntry();
+  if (!cloud) return null;
+  return (
+    <MenuItem icon={<Cloud size={14} />} data-testid="folder-menu-cloud-computer" onClick={() => openAppsLocation({ tab: 'computer' })}>
+      <span className="flex items-baseline justify-between gap-3">
+        <span>{cloud.label}</span>
+        <span className="text-[length:var(--font-caption)] text-(--em-foreground-muted)">{cloud.hint}</span>
+      </span>
+    </MenuItem>
+  );
+}
 
 export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastUsedLabel, available, onPick, onRemove, onBrowse, onAddMachine, canBrowse, disabled, open, onOpenChange, needsFolder, unread, finalFocus }: {
   /** The folders offered, on any of my computers. */
@@ -203,6 +219,7 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
           <MenuSubmenu icon={folders.length ? <span aria-hidden /> : undefined} label={translate(folders.length ? 'groupAgent.otherFolder' : 'groupAgent.chooseFolderMenu')} data-testid="group-agent-other-folder" fitRows>
             <ComposerMachineRows ids={composerDeviceIds(localDeviceId, locale)} unavailable={(id) => !canBrowse(machineOf(id))} onPick={(id) => onBrowse(machineOf(id))} onAdd={onAddMachine} />
           </MenuSubmenu>
+          <CloudComputerMenuItem />
         </div>
       </DropdownMenu.Content>
     </DropdownMenu.Root>

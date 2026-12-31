@@ -37,11 +37,15 @@ type Words = TFunction<'cloudComputers'>
 type Ways = { wake: () => void; manage?: () => void }
 
 function renewal(t: Words, { mine }: Bought): CloudComputerTalk['action'] {
-  return billingLinksAvailable() ? { label: t('manage.renew'), run: () => openDashboard({ computer: mine.planId }) } : undefined
+  return billingLinksAvailable() ? { label: t(mine.trial ? 'buy' : 'manage.renew'), run: () => openDashboard({ computer: mine.planId }) } : undefined
 }
 
 function goneText(t: Words, { mine }: Bought): string {
   const links = billingLinksAvailable()
+  if (mine.trial) {
+    if (!mine.filesUntil) return t('talk.trialEnded')
+    return t(links ? 'talk.trialEndedKept' : 'talk.trialEndedKeptNoBuy', { date: day(mine.filesUntil) })
+  }
   if (!mine.filesUntil) return t(links ? 'talk.goneNoDate' : 'talk.goneNoDateNoBuy')
   return t(links ? 'talk.gone' : 'talk.goneNoBuy', { date: day(mine.filesUntil) })
 }

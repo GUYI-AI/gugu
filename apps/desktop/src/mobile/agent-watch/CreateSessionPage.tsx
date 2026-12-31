@@ -28,6 +28,7 @@ import { ComposerExtrasProvider } from '@/components/assistant-ui/composer-extra
 import { Button } from '@/components/ui/Button'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { platform } from '@/platform'
+import { openCloudComputerOnPhone, useCloudComputerEntry } from '@/components/cloudComputer/entry'
 import { agentOpensFiles, isAgentHostDevice, isPhoneDevice, opensFile } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
@@ -739,8 +740,12 @@ const CreateOnMachine = observer(function CreateOnMachine({
 function NoPlaceNotice({ group, phoneAgents }: { group: boolean; phoneAgents: boolean }) {
   const { t } = useTranslation('mobileTaskFlow')
   const onPhone = phoneAgents && platform.capabilities.phoneAgentHost
+  const cloud = useCloudComputerEntry()
   return <>
     <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{t(group ? 'noGroupComputer' : onPhone ? 'noOnlineComputer' : 'connectComputer')}</p>
+    {cloud && (
+      <Button variant="secondary" size="lg" data-testid="phone-task-cloud-computer" onClick={openCloudComputerOnPhone}>{cloud.label} · {cloud.hint}</Button>
+    )}
     {!group && <PhoneHostSetupEntry />}
   </>
 }

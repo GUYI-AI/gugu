@@ -1,4 +1,11 @@
 export default {
+  "tryIt": "免费试用",
+  "entry": {
+    "trial": "免费用 {{hours}} 小时",
+    "from": "¥{{price}} 起",
+    "delivering": "正在开通",
+    "expired": "已到期"
+  },
   "title": "云电脑",
   "mine": "我的云电脑",
   "buy": "购买",
@@ -8,6 +15,12 @@ export default {
   "loadFailed": "读不到云电脑的信息。",
   "actionFailed": "没办成",
   "errors": {
+    "trial_off": "现在没有开放试用",
+    "trial_used": "这个账号已经试用过，或已经有过云电脑",
+    "trial_device_used": "这台设备已经领过试用",
+    "trial_full_today": "今天的试用名额领完了，明天再来",
+    "not_confirmed": "先验证邮箱或手机号，再领试用",
+    "not_on_sale": "暂时没有开卖",
     "busy": "云电脑正忙，稍后再试",
     "unavailable": "暂时连不上云电脑，请稍后再试",
     "not_open": "这里还没有开放云电脑",
@@ -45,6 +58,9 @@ export default {
   "perDays": " / {{days}} 天",
   "rate": "含 {{hours}} 小时，超出约 {{rate}} 积分/小时",
   "status": {
+    "trial": "试用中，{{when}} 到时",
+    "trialEnded": "试用已结束",
+    "trialEndedKept": "试用已结束，文件留到 {{date}}",
     "paying": "等付款到账",
     "delivering": "正在交付：{{step}}",
     "failed": "没交成，可以重试",
@@ -74,6 +90,9 @@ export default {
     "stopped": "这一步断了"
   },
   "delivery": {
+    "trialFree": "免费试用",
+    "trialTitle": "试用名额",
+    "trialVoid": "30 分钟内没开成的话，这次不算，可以重新领。",
     "heading": "交付",
     "waiting": "等付款到账",
     "refunding": "没有交付成",
@@ -104,6 +123,9 @@ export default {
     "later": "先去忙别的"
   },
   "talk": {
+    "trialEnded": "云电脑试用已结束。消息留着。",
+    "trialEndedKept": "云电脑试用已结束。消息留着，文件留到 {{date}}，购买后接着做。",
+    "trialEndedKeptNoBuy": "云电脑试用已结束。消息留着，文件留到 {{date}}。",
     "gone": "云电脑已到期。消息留着，文件留到 {{date}}，续费后接着做。",
     "goneNoDate": "云电脑已到期。消息留着，续费后接着做。",
     "goneNoBuy": "云电脑已到期。消息留着，文件留到 {{date}}。",
@@ -115,6 +137,9 @@ export default {
     "wakefail": "无法唤醒云电脑。消息留着，唤醒后接着做。"
   },
   "manage": {
+    "trialStops": "到点停机，购买后接着用",
+    "trialStopsNoBuy": "到点停机",
+    "trialFiles": "购买就接着用。过了 {{date}} 会删除文件，删除后不保证能找回",
     "lostTitle": "这台云电脑用不了了",
     "lostDesc": "云服务商收回了机器，不是你的问题。下面选一种办法。",
     "goneDesc": "已停机，文件留到 {{date}}",
@@ -154,6 +179,7 @@ export default {
     "machine": "这台机器"
   },
   "lost": {
+    "swapTrial": "免费，试用时间不变",
     "youCan": "你可以",
     "swapKept": "换一台，恢复 {{date}} 存下的文件",
     "swapEmpty": "换一台空的",
@@ -188,6 +214,10 @@ export default {
     "reopen": "免费重开"
   },
   "buyPage": {
+    "trial": "免费试用 {{hours}} 小时",
+    "payInstead": "购买（打开网页）",
+    "trialTitle": "试用开通起 {{hours}} 小时到点停机",
+    "trialHint": "睡着也算时间，每个账号和每台设备只能领一次",
     "title": "购买云电脑",
     "choose": "选一种配置",
     "sleeps": "没活时自己休眠，来活了自己醒。休眠不用时长。",

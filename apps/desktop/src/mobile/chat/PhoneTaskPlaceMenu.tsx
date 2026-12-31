@@ -1,11 +1,12 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { menuShowsSearch } from '@gugu/session-ui/react/primitives'
+import { openCloudComputerOnPhone, useCloudComputerEntry } from '@/components/cloudComputer/entry'
 import { RemoteFolderPicker } from '@/components/RemoteFolderPicker'
 import { Button } from '@/components/ui/Button'
 import { messageForUser } from '@/lib/userFacingError'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
-import { Check, ChevronRight, Folder, Monitor, Search, Smartphone } from '@/lib/icons'
+import { Check, ChevronRight, Cloud, Folder, Monitor, Search, Smartphone } from '@/lib/icons'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { CreateMachine } from '../../components/session-watch/create-target'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
@@ -70,6 +71,8 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     </div>
   }
 
+  const more = useRowsUnderTheFolders(!!first, () => go('browse'), close)
+
   const sheet = { open: true, taskPicker: true, testId: 'phone-task-folder-card', onClose: close } as const
   if (step === 'browse' && computer) {
     const deviceId = computer.device.device_id
@@ -86,13 +89,25 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
   }
   if (step === 'folders') return <PhoneComposerSheet {...sheet} {...searchedList({ title: translateSessionMessage('groupAgent.chooseFolder'), hint: t('searchFolders'), none: translateSessionMessage('groupAgent.noFoldersMatch'), search, setSearch,
     rows: offered.map(place => ({ words: isPhone(place) ? place.phone.name : `${place.folder.path} ${deviceName(place.folder.deviceId)}`, row: folderRow(place) })),
-    more: first && <Button variant="ghost" className="gg-phone-composer-choice" data-testid="phone-task-other-folder" onClick={() => go('browse')}>
-      <Folder aria-hidden="true" /><span className="min-w-0 flex-1 text-[var(--fg)]">{translateSessionMessage('groupAgent.otherFolder')}</span><ChevronRight />
-    </Button> })} />
+    more })} />
   return <PhoneComposerSheet {...sheet} onBack={() => go('browse')} {...searchedList({ title: t('chooseComputer'), hint: t('searchComputers'), none: t('noComputersMatch'), search, setSearch,
     rows: [...computers].sort((a, b) => Number(canBrowse(b)) - Number(canBrowse(a))).map(row => ({ words: machineLabel(row.device), row: <PlaceRow key={row.device.device_id} id={row.device.device_id}
       testId="phone-task-browse-folder" icon={<Monitor />} name={machineLabel(row.device)} off={!canBrowse(row)} why={why(row.device)} selected={row === computer}
       onClick={() => { setComputerId(row.device.device_id); go('browse') }} /> })) })} />
+}
+
+/** The fixed rows under the folders: a folder not listed (when some computer can list them), and the cloud computer. */
+function useRowsUnderTheFolders(listable: boolean, browse: () => void, close: () => void): ReactNode {
+  const cloud = useCloudComputerEntry()
+  if (!listable && !cloud) return undefined
+  return <>
+    {listable && <Button variant="ghost" className="gg-phone-composer-choice" data-testid="phone-task-other-folder" onClick={browse}>
+      <Folder aria-hidden="true" /><span className="min-w-0 flex-1 text-[var(--fg)]">{translateSessionMessage('groupAgent.otherFolder')}</span><ChevronRight />
+    </Button>}
+    {cloud && <Button variant="ghost" className="gg-phone-composer-choice" data-testid="phone-task-cloud-computer" onClick={() => { close(); openCloudComputerOnPhone() }}>
+      <Cloud aria-hidden="true" /><span className="min-w-0 flex-1 text-[var(--fg)]">{cloud.label}</span><span className="text-[var(--muted-fg)]">{cloud.hint}</span><ChevronRight />
+    </Button>}
+  </>
 }
 
 /** What the sheet shows for a list of places: its rows, and under them the search a long list gets and one more row. */
