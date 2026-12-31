@@ -176,7 +176,7 @@
 [data-phone-chat-surface]:not([data-phone-topic]) [data-phone-chat-list] > [data-message-list-flow] { margin-block-start: auto; }
 /* Keep the existing 44px profile target; only its 32px portrait sits on the signed bubble baseline.
  * The sticky track still stops at its group and the actual message viewport, above the input dock. */
-[data-phone-chat-list] [data-avatar-track] > [data-chat-dock-reads] { bottom: calc(var(--chat-dock-avatar-h, 0px) - 10px); }
+[data-phone-chat-list] [data-avatar-track] > [data-chat-dock-reads] { bottom: calc(var(--chat-dock-avatar-h, 0px) - 18px); }
 [data-phone-chat-list] [data-avatar-track] [data-profile-member-id] > div {
   translate: 0 calc((var(--msg-avatar-gutter-touch) - var(--msg-avatar-gutter)) / 2);
 }

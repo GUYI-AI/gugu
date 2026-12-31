@@ -8,9 +8,15 @@
   z-index: -1;
   inset: 8px 0 0;
   background: var(--bg);
-  pointer-events: none;
+  pointer-events: auto;
 }
 [data-phone-chat-surface] .gg-phone-chat-dock[data-running-status]::before { top: 0; }
+/* The slot's top padding is see-through and a pinned group avatar reaches into it: presses there go to the transcript.
+   The opaque surface below takes its own presses, so nothing covered can be tapped. */
+[data-phone-chat-surface] .gg-phone-chat-dock > :last-child,
+[data-phone-chat-surface] .gg-phone-chat-dock > :last-child > [data-chat-composer] { pointer-events: none; }
+[data-phone-chat-surface] .gg-phone-chat-dock > :last-child > :not([data-chat-composer]),
+[data-phone-chat-surface] .gg-phone-chat-dock > :last-child > [data-chat-composer] > * { pointer-events: auto; }
 /* An empty running row collapses: the spacing is the content's margin, and :empty hides the content (no :has(): WebView < 105 drops it). */
 .gg-phone-chat-dock [data-running-bar-content]:empty { display: none; }
 /* The running strip already owns its spacing. Do not stack a desktop 42px
