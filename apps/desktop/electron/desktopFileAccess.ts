@@ -21,6 +21,7 @@ import { PROJECT_FILE_READ, createProjectFileReader, createProjectFileStreamer, 
 import { ownSshFileProvider, type HeldFileSshLinks } from './projectFileSsh'
 import { findProjectFileByName, heldRevisionBySha, type ProjectFileLookup } from './heldFileRecords'
 import { createProjectFilePublisher } from './projectFilePublication'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { copySnapshot } from '@gugu/core/local/files/fileSnapshots'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
 import { attachmentDownloadName, nameRoom } from '@gugu/core/shared/attachmentDownloadName.mjs'
@@ -239,6 +240,7 @@ function createCachedSshFileReader(
  * which file, its bytes, and where this device keeps it (its project's root, or the device store).
  */
 type HeldFileUploadRequest = { item_id: string; chat_id: string; sha256: string; size_bytes: number; host_project_id: string; host_root: string | null; relative_path: string }
+export type ConfirmedUpload = { accountId: string; deviceId: string; endpoint: AttachmentsEndpoint }
 
 function heldFileUploadRequest(value: unknown): HeldFileUploadRequest {
   const request = (value ?? {}) as Partial<HeldFileUploadRequest>
@@ -260,8 +262,9 @@ function createHeldFileUploader(deps: {
   identity(): Promise<{ accountId: string; deviceId: string }>; store(accountId: string): Promise<string>; endpoint(): Promise<AttachmentsEndpoint>
 }) {
   const running = new Map<string, Promise<void>>()
-  const upload = async (request: HeldFileUploadRequest) => {
+  const upload = async (request: HeldFileUploadRequest, confirmed?: ConfirmedUpload) => {
     const { accountId, deviceId } = await deps.identity()
+    if (confirmed && (accountId !== confirmed.accountId || deviceId !== confirmed.deviceId)) throw new Error('Account changed')
     const name = request.relative_path.split('/').at(-1)!
     // The bytes go up typed by their name, as every upload is (`@@@upload-type`): the server keeps that type as the
     // stored blob's, and a reader streams a video only from a video/* blob. The revision only reads them here.
@@ -270,17 +273,17 @@ function createHeldFileUploader(deps: {
       host_project_id: request.host_project_id, host_root: request.host_root, relative_path: request.relative_path }
     requireFileRevision(revision)
     const { blob: bytes } = await heldFileBytes(revision, await heldFileRoot(revision, deps.store))
-    const endpoint = await deps.endpoint()
+    const endpoint = confirmed?.endpoint ?? await deps.endpoint()
     await withUploadedAttachment(endpoint, { bytes, name, contentType: '', sha256: request.sha256 },
       { chat_id: request.chat_id, as: accountId },
       staging_key => settleDeviceUpload(endpoint, { item_id: request.item_id, staging_key }))
   }
-  return async (value: unknown): Promise<void> => {
+  return async (value: unknown, confirmed?: ConfirmedUpload): Promise<void> => {
     const request = heldFileUploadRequest(value)
-    const key = `${request.item_id}:${request.sha256}`
+    const key = `${confirmed?.accountId ?? ''}:${request.item_id}:${request.sha256}`
     let run = running.get(key)
     if (!run) {
-      run = upload(request).finally(() => running.delete(key))
+      run = upload(request, confirmed).finally(() => running.delete(key))
       running.set(key, run)
     }
     return run
@@ -384,10 +387,14 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
     },
     // Read at each send, never cached: a change in Settings applies to the next file. A server knows how it is reached
     // (connect-via.json in its account directory); a desktop has none and uploads by default.
-    async uploads() {
+    async uploads(chatId, actor) {
       const auth = await deps.auth(); if (!auth) throw new Error('File publisher is not signed in')
       const [config, deviceId] = await Promise.all([readUserSettingsConfig(deps.settings(auth.accessToken), auth.userId, 'user'), deviceFor(auth.userId)])
-      return deviceUploads(config, deviceId, readServerConnectVia((deps.env ?? process.env).GUGU_TASK_HOST_USER_DATA)?.via)
+      if (deviceUploads(config, deviceId, readServerConnectVia((deps.env ?? process.env).GUGU_TASK_HOST_USER_DATA)?.via)) return true
+      if (!chatId || !await capabilityOffered('managed_host')) return false
+      const required = await deps.rpc('file_storage_required', { p_chat: chatId, p_as: actor ?? auth.userId })
+      if (typeof required !== 'boolean' || (await deps.auth())?.userId !== auth.userId) throw new Error('File storage policy unavailable')
+      return required
     },
   })
   return { providers, resolve, resolveAccount, uploadKept, knownFile, recordSent, forgetFile, forgetAccount, read, stream, uploadHeld, publish, held, here, cloud: windowReads, download, openWith,

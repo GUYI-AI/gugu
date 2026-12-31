@@ -295,6 +295,7 @@ import { acquireDesktopInstance } from './desktop-startup-maintenance'
 import './working-directory' // load order only: used by ./desktop-startup-environment
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
 import { installDesktopFileHost } from './sessionpage/desktop-file-host'
+import { registerAssetHandoff } from './asset-handoff/ipc'
 import { createPrimaryDeviceRpcHost } from './sessionpage/primary-device-rpc-host'
 import { createRecordingStreamHandlers } from './recording-stream'
 import { createShellChannelRegistry, registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
@@ -491,6 +492,7 @@ if (SERVER_MODE) {
     // The shim's powerMonitor never fires on its own: whatever listens to it here hears the window's.
     hostResumed: () => { powerMonitor.emit('resume') },
     busySessions: () => sessionBridge().sessionsLeavingInterrupts(),
+    handoff: async request => (await import('./asset-handoff/contribute')).contribute(request, readAuth),
     stopTerminals: () => sessionBridge().stopTerminalsBeforeLeaving(),
   })
 }
@@ -790,6 +792,10 @@ const {
   readOwnSessionExecution: sessionId => state.emdashBridge?.readOwnSessionExecution?.(sessionId),
   appActionsFor,
 })
+
+if (!SERVER_MODE && accountProcessHost) {
+  registerAssetHandoff(ipcMain, () => state.mainWindow, readAuth, accountProcessHost, desktopFiles.uploadHeld)
+}
 
 // The window's calls and the ones phones make through this computer are all announced here, so here a new one replaces the last.
 const voiceCalls = oneVoiceCall()

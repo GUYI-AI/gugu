@@ -14,6 +14,7 @@ import { ifPresent, removeStoredFile, signOutRecordBeside } from '../server/stor
 import { sessionDataDirFor } from '../../shared/session-layout'
 import type { WindowAppearance } from '../foundation/window-appearance'
 import type { VoiceCallAnnouncement } from '../account-ready'
+import type { Contribution, ContributionResult } from '../../shared/asset-handoff'
 import type { ConfirmedSleep } from '../session/main/core/activity/confirmed-sleep'
 import { dataPath } from '@gugu/core/local/state/localData'
 
@@ -96,9 +97,9 @@ type Proc = {
 }
 
 /** What the window asks of a serving process, and what it answers: the report of the same event and id. */
-const QUESTIONS = ['voice-call', 'device-slept', 'host-resumed', 'busy-sessions', 'stop-terminals'] as const
+const QUESTIONS = ['voice-call', 'device-slept', 'host-resumed', 'busy-sessions', 'stop-terminals', 'asset-handoff'] as const
 type Question = (typeof QUESTIONS)[number]
-type Answer = { delivered?: unknown; sessions?: unknown; running?: unknown; error?: unknown }
+type Answer = { delivered?: unknown; sessions?: unknown; running?: unknown; error?: unknown; handoff?: unknown }
 /**
  * A started account process. `device`: its device row once it reported it (design §12: the row's only writer), null
  * until then. Stopping, no grant goes to it, and its start no longer comes up.
@@ -495,6 +496,17 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       const { delivered, error } = await ask(await serving(accountId), 'voice-call', VOICE_CALL_ANSWER_MS, call)
       if (typeof delivered !== 'boolean' && delivered !== 'replaced') throw new Error(`The account process did not take the voice call: ${String(error)}`)
       return delivered
+    },
+
+    /** The account process reads and sends its own records. Only a status may cross the control pipe. */
+    async handoff(request: Contribution): Promise<ContributionResult> {
+      const entry = await serving(request.accountId)
+      if (entry.device !== request.deviceId) return 'stale'
+      const { handoff } = await ask(entry, 'asset-handoff', 60_000, { request })
+      switch (handoff) {
+        case 'done': case 'empty': case 'sensitive': case 'too_large': case 'stale': return handoff
+        default: return 'failed'
+      }
     },
 
     /** The account's working sessions, which its process's end would interrupt. One that does not serve runs none. */

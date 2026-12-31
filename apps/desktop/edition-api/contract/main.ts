@@ -16,6 +16,8 @@ export interface MainEdition {
   readonly readShelfPackage?: (token: string, listing: string) => Promise<{
     team: string; name: string; app: string; version: string; archive: string; digest: string; preinstall: boolean
   }>
+  /** Optional restricted host protocol. Its installation must separately advertise managed_host. */
+  readonly managedHost?: { readonly schema: string; readonly memberCapability: string }
   /** Absent: this edition's Agents say nothing about what they are busy with. */
   readonly statusLines?: EditionStatusLines
 }
