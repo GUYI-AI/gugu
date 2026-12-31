@@ -5,7 +5,7 @@ import { CHAT_COMPOSER_EDGE_FADE_PX } from '@gugu/session-chat-ui/layout-geometr
  * 会话页通用对话的外观(用户 2026-10-17 的原生聊天参考,Refs #7324;#7333 起消费全局 token)。
  * 字体(系统栈)与圆角(composer / 用户气泡 24,会话页 index.css 的 --chat-radius-thread)已经是全局取值,这里不再就地覆盖;
  * 主输入框只留轻边框(--border / --border-strong),不加外投影(用户 2026-10-19,Refs #7528)。
- * 对话专属绘制还包括用户气泡/停止钮反色、过程分隔线、日期居中和输入框上沿渐隐;几何与动作沿用宿主契约。
+ * 对话专属绘制还包括用户气泡/停止钮反色、过程分隔线、日期居中和桌面输入框上沿渐隐;几何与动作沿用宿主契约。
  */
 
 /** Creation and in-session composers share the same appearance contract. */
@@ -58,7 +58,7 @@ globalStyle(`${nativeChatAppearance} [data-slot="day-separator-rule"]`, { displa
 // phone's (the phone page is its own gradient, not the session palette's --bg).
 globalStyle(`${nativeChatAppearance}:is([data-phone-shell] *)`, { vars: { '--chat-bg': 'var(--ta-panel-bg)' } });
 
-// The composer's fades soften the messages scrolling behind it. They do not intercept input or change measured row
+// The desktop composer's fades soften the messages scrolling behind it. They do not intercept input or change measured row
 // heights, and follow the actual composer layer as drafts and attachments change its height. The top edge fades by
 // mask on the scroller itself (tokens.css .gg-scroll-top-fade, set by ChatTranscript).
 
@@ -68,8 +68,7 @@ const desktopComposerColumn = `${bottomComposer} > :last-child:not([data-phone-s
 // Every visible box at the top of the composer stack draws its own fade, at its own width: the input card's comes
 // from the column, anchored to the card's top edge and covering its top corners; a band above the card (the
 // schedule tray) draws its own. A message behind is never cut into a separate sliver: beside a narrower band it
-// runs on until the card's own fade. Without a band the card's top is the column's top. The phone's composer
-// spans the screen, and so does its fade (below).
+// runs on until the card's own fade. Without a band the card's top is the column's top. On phones only the rounded input card covers messages.
 const composerAnchor = '--gugu-session-composer';
 const composerEdgeFade = { content: '""', position: 'absolute', left: 0, right: 0, zIndex: -1, pointerEvents: 'none' } as const;
 
@@ -101,35 +100,4 @@ globalStyle(`${desktopComposerColumn} > [data-composer-band]::before`, {
   bottom: '100%',
   height: CHAT_COMPOSER_EDGE_FADE_PX,
   background: 'linear-gradient(to top, var(--chat-bg), transparent)',
-});
-
-// The phone's composer and everything below it is backed, with the fade over its top edge; the cards above it stay
-// see-through. Drawn from the composer, not from the input card inside it: that card clips what is drawn outside it, so
-// the messages showed under the key row and ended on a hard edge. No `top`: it starts where the composer does.
-globalStyle(`${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"]:not([data-phone-expanded])::before`, {
-  content: '""',
-  position: 'absolute',
-  zIndex: -1,
-  left: '50%',
-  width: '100vw',
-  height: '100vh',
-  marginTop: -CHAT_COMPOSER_EDGE_FADE_PX,
-  transform: 'translateX(-50%)',
-  background: `linear-gradient(to bottom, transparent, var(--chat-bg) ${CHAT_COMPOSER_EDGE_FADE_PX}px)`,
-  pointerEvents: 'none',
-});
-
-// The composer with its keys in a row under the input: the input bar clips what is drawn outside it, so the whole composer
-// carries the fade above and the solid page color behind it, down past the keys, the slot's bottom gap and the safe area.
-const phoneDraft = `${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"][data-phone-chat-draft]:not([data-phone-expanded])`;
-globalStyle(phoneDraft, { position: 'relative' });
-globalStyle(`${phoneDraft}::before`, {
-  ...composerEdgeFade,
-  left: '50%',
-  right: 'auto',
-  width: '100vw',
-  transform: 'translateX(-50%)',
-  top: -CHAT_COMPOSER_EDGE_FADE_PX,
-  height: '100vh',
-  background: `linear-gradient(to bottom, transparent, var(--chat-bg) ${CHAT_COMPOSER_EDGE_FADE_PX}px)`,
 });

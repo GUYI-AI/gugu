@@ -197,3 +197,18 @@ it('draws one phone composer in a group, a topic, a private chat and an agent se
     expect.soft(same(one), name).toEqual(same(group))
   }
 }, 240_000)
+
+it.each(['agent', 'group', 'topic', 'dm'] as const)('keeps the space around the %s input transparent', async kind => {
+  const root = await mount(kind)
+  const selector = '[data-phone-chat-draft] [data-slot="composer-bar"]'
+  await until('the input card', () => !!root.querySelector(selector))
+  const card = root.querySelector<HTMLElement>(selector)!
+  const surface = card.closest('[data-chat-bottom-dock], [data-chat-composer-placement="bottom"]')
+  expect(surface).toBeTruthy()
+  expect(getComputedStyle(card).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+  for (let layer = card.parentElement; layer; layer = layer.parentElement) {
+    expect(getComputedStyle(layer).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+    expect(getComputedStyle(layer, '::before').content).toBe('none')
+    if (layer === surface) break
+  }
+})
