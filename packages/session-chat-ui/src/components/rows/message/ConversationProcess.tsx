@@ -9,7 +9,7 @@ import { runningText } from '@session-chat/styles/effects.css';
 import type { MeasureCtx } from '@session-chat/core/define';
 import { processButtonLayout, processSummary } from './process-row-layout';
 import { Lightbulb } from '../conversation-process/ProcessIcon';
-import { conversationProcessButton, conversationProcessIcon } from './conversation-message.css';
+import { conversationProcessButton } from './conversation-message.css';
 
 /** Completed thinking and execution, using the existing ChatRoot disclosure delegation. */
 export function ConversationProcess(props: {
@@ -42,7 +42,7 @@ export function ConversationProcess(props: {
     data-folded-read-ids={!props.expanded && props.process.foldedMessageIds ? JSON.stringify(props.process.foldedMessageIds) : undefined}
     disabled={!collapsible()} data-collapse-id={collapsible() ? props.process.toggleId ?? props.process.id : undefined} data-collapse-anchor={props.anchorId}
     aria-expanded={collapsible() ? props.expanded : undefined} aria-label={label()} title={props.process.sending ? undefined : label()}>
-    <span aria-hidden="true" class={conversationProcessIcon}><Lightbulb /></span>
+    <Lightbulb />
     <span class={props.process.live ? runningText : undefined}
       style={{ 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere', 'min-width': 0, 'line-height': '22px' }}>{summary()}</span>
     <Show when={notice()}>{value => <span data-agent-conversation-message={value().id}>{value().text}</span>}</Show>
