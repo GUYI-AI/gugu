@@ -21,9 +21,19 @@ export default {
     "refund_due": "The cloud computer was not delivered. Your money has been refunded or is being refunded.",
     "refund_pending": "This period is being refunded, so it cannot be reopened.",
     "membership_expired": "Your membership no longer includes running in the cloud. Renew, or move back to your own computer.",
+    "target_changed": "The cloud computer has changed. Check it, then try again.",
+    "delete_unconfirmed": "It is not clear yet whether it was deleted. Refresh to check.",
     "unauthorized": "You have been signed out. Sign in again, then retry.",
     "network": "Could not reach the Gugu service. Check your network and try again.",
     "other": "Something went wrong. Try again later."
+  },
+  "delete": {
+    "title": "Delete cloud computer",
+    "hint": "Its files and agents are deleted with it",
+    "action": "Delete",
+    "ask": "Delete this cloud computer?",
+    "body": "Its files, its agents and the device are deleted. This cannot be undone.",
+    "paid": "Deleting does not refund you. Until {{date}} you can open a new, empty one for free."
   },
   "emptyTitle": "No cloud computer yet",
   "emptyBody": "It keeps working for you while your own computer is off.",

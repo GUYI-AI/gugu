@@ -21,9 +21,19 @@ export default {
     "refund_due": "云电脑没有开成，钱已退或正在退给你",
     "refund_pending": "这一期正在退款，不能再开",
     "membership_expired": "当前会员权益不含云端运行，可续费或搬回自己的电脑",
+    "target_changed": "云电脑已经变了，看一下再试",
+    "delete_unconfirmed": "还不确定删掉没有，请刷新确认",
     "unauthorized": "登录已失效，重新登录后再试",
     "network": "连不上咕咕服务，检查网络后再试",
     "other": "出了点问题，请稍后再试"
+  },
+  "delete": {
+    "title": "删除云电脑",
+    "hint": "文件和上面的智能体一起删掉",
+    "action": "删除",
+    "ask": "删除这台云电脑？",
+    "body": "文件、上面的智能体和这台设备会一起删掉，删了找不回来。",
+    "paid": "删除不退款。{{date}} 之前可以免费重开一台空的。"
   },
   "emptyTitle": "还没有云电脑",
   "emptyBody": "你的电脑关着，它也接着替你干活。",
