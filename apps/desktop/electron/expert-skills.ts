@@ -8,8 +8,6 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path'
 import { resolveGuguHome } from '@gugu/core'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
-import { unpackBundle } from '@main/core/apps/market-catalog'
-import { MAX_SKILL_BUNDLE_ENTRIES } from '../src/session/shared/extensions/market'
 import type { SkillBundle } from '../src/session/shared/extensions/market-experts'
 import { createLogger } from './lib/logger'
 import { homePath } from '@gugu/core/local/state/localData'
@@ -41,14 +39,14 @@ function markOf(dir: string): string {
 }
 
 /** The folder as its archive holds it, swapped in whole: a session reading it never sees half of one. */
-async function unpackSkill(dir: string, bytes: Uint8Array, sha256: string): Promise<void> {
+async function unpackSkill(dir: string, bundle: SkillBundle, unpack: UnpackSkill): Promise<void> {
   const next = `${dir}.${randomUUID()}.tmp`
   try {
     mkdirSync(next, { recursive: true })
-    await unpackBundle(bytes, next, MAX_SKILL_BUNDLE_ENTRIES)
-    writeFileSync(join(next, BUNDLE_MARK), sha256)
+    await unpack(bundle, next)
+    writeFileSync(join(next, BUNDLE_MARK), bundle.sha256)
     // Another session starting now may have put the same one there first.
-    if (markOf(dir) === sha256) return
+    if (markOf(dir) === bundle.sha256) return
     rmSync(dir, { recursive: true, force: true })
     renameSync(next, dir)
   } finally {
@@ -56,10 +54,13 @@ async function unpackSkill(dir: string, bytes: Uint8Array, sha256: string): Prom
   }
 }
 
+/** Writes the archive's files into `dir`, from the market and checked against the row's fingerprint. */
+export type UnpackSkill = (bundle: SkillBundle, dir: string) => Promise<void>
+
 export async function writeExpertSkills(
   rows: readonly ExpertSkillRow[],
   root: string,
-  download?: (bundle: SkillBundle) => Promise<Uint8Array>,
+  unpack?: UnpackSkill,
 ): Promise<ExtensionSkill[]> {
   const skills: ExtensionSkill[] = []
   for (const row of rows) {
@@ -72,8 +73,8 @@ export async function writeExpertSkills(
       if (!row.bundle) rmSync(dir, { recursive: true, force: true })
       else {
         try {
-          if (!download) throw new Error('this computer does not read the expert market')
-          await unpackSkill(dir, await download(row.bundle), wanted)
+          if (!unpack) throw new Error('this computer does not read the expert market')
+          await unpackSkill(dir, row.bundle, unpack)
         } catch (error) {
           createLogger('expert-skills').warn({ skill: row.name, error: (error as Error).message }, 'skill files left out of the session')
           // Files of another version of the skill would be run with this version's instructions.
@@ -94,9 +95,9 @@ export async function writeExpertSkills(
 export async function expertSkillsForAgent(input: {
   agentUserId: string
   rows: (agentUserId: string) => Promise<ExpertSkillRow[]>
-  download?: (bundle: SkillBundle) => Promise<Uint8Array>
+  unpack?: UnpackSkill
   root?: string
 }): Promise<ExtensionSkill[]> {
   const rows = await input.rows(input.agentUserId)
-  return rows.length ? writeExpertSkills(rows, input.root ?? expertSkillsRoot(), input.download) : []
+  return rows.length ? writeExpertSkills(rows, input.root ?? expertSkillsRoot(), input.unpack) : []
 }

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import JSZip from 'jszip'
+import { unpackBundle } from '../../../../apps/desktop/electron/session/main/core/apps/market-catalog'
 import { afterEach, describe, expect, it } from 'vitest'
 import { EXPERT_SKILL_APP_ID, expertSkillsForAgent, skillDocument, writeExpertSkills } from '../../../../apps/desktop/electron/expert-skills'
 import { sessionExpertSkills, setSessionExpertSkillBridge } from '../../../../apps/desktop/electron/capability-bundle'
@@ -47,7 +48,7 @@ describe('expert skills', () => {
     const bundle = { path: 'p', sha256: 'a'.repeat(64), bytes: bytes.byteLength }
     const row = { expert_id: 'e1', name: 'deck-make', description: 'd', body: 'the row text' }
     let downloads = 0
-    const download = async () => { downloads += 1; return bytes }
+    const download = async (_bundle: unknown, into: string) => { downloads += 1; await unpackBundle(bytes, into) }
     const folder = join(dir, 'e1', 'deck-make')
     await writeExpertSkills([{ ...row, bundle }], dir, download)
     await writeExpertSkills([{ ...row, bundle }], dir, download)

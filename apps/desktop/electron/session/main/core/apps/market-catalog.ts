@@ -22,7 +22,7 @@ import { queryScore, queryWords } from '@shared/extensions/query-score';
 import { archiveRefusal, unpackedTooMuch } from '@shared/extensions/bundle-checks';
 import { marketEntriesFrom, marketHistoryFrom, marketListingFrom, marketMetaPath, marketUpdatesFrom, type InvalidMarketRow, type MarketListing } from '@shared/extensions/market-entries';
 import { marketExpertsFrom, readMarketExpert, SKILL_BUNDLE_PATH, type MarketExpert, type MarketExpertDocument, type SkillBundle } from '@shared/extensions/market-experts';
-import { MAX_SKILL_BUNDLE_BYTES } from '@shared/extensions/market';
+import { MAX_SKILL_BUNDLE_BYTES, MAX_SKILL_BUNDLE_ENTRIES } from '@shared/extensions/market';
 import {
   marketSnapshotSource,
   type MarketIndexRead,
@@ -323,14 +323,14 @@ export class CloudAppMarket {
 
   // ── Experts ────────────────────────────────────────────────────────────
 
-  /** The archive of one expert skill's folder, checked against the fingerprint the account's skill row keeps. */
-  async skillBundle({ path, sha256, bytes }: SkillBundle): Promise<Uint8Array> {
+  /** Unpacks one expert skill's folder into `dir`, checked against the fingerprint the account's skill row keeps. */
+  async unpackSkill({ path, sha256, bytes }: SkillBundle, dir: string): Promise<void> {
     if (!SKILL_BUNDLE_PATH.test(path) || bytes > MAX_SKILL_BUNDLE_BYTES) throw new Error(`Not a skill archive of the market: ${path}`);
     const content = await this.backend.download(path, { expectedBytes: bytes });
     if (content.byteLength !== bytes || createHash('sha256').update(content).digest('hex') !== sha256) {
       throw new Error(`The skill archive ${path} is not the file that was published`);
     }
-    return content;
+    await unpackBundle(content, dir, MAX_SKILL_BUNDLE_ENTRIES);
   }
 
   async experts(): Promise<{ experts: MarketExpert[]; invalid: string[] }> {
