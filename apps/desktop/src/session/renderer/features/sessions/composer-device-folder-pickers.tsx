@@ -46,8 +46,8 @@ function useComposerDeviceLabel() {
 
 /**
  * My computers as menu rows, this one first: every device on the account is listed, and one that is not online right now
- * reads dimmed and says so. Then 「添加新设备…」 (Settings → Devices, straight to the add step), hidden where this build
- * cannot add one.
+ * reads dimmed and says so. The cloud computer there is not yet one of them closes the list. Then 「添加新设备…」 (Settings →
+ * Devices, straight to the add step), hidden where this build cannot add one.
  */
 const ComposerMachineRows = observer(function ComposerMachineRows({ ids, unavailable, onPick, onAdd }: {
   ids: readonly (string | null)[];
@@ -85,6 +85,7 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, unavail
         </MenuItem>
         );
       })}
+      <CloudComputerMenuItem />
       {remoteHostsStore.canAddMachine ? (
         <>
           <MenuSeparator />
@@ -219,7 +220,6 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
           <MenuSubmenu icon={folders.length ? <span aria-hidden /> : undefined} label={translate(folders.length ? 'groupAgent.otherFolder' : 'groupAgent.chooseFolderMenu')} data-testid="group-agent-other-folder" fitRows>
             <ComposerMachineRows ids={composerDeviceIds(localDeviceId, locale)} unavailable={(id) => !canBrowse(machineOf(id))} onPick={(id) => onBrowse(machineOf(id))} onAdd={onAddMachine} />
           </MenuSubmenu>
-          <CloudComputerMenuItem />
         </div>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
