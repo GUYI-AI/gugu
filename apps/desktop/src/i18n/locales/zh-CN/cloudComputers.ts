@@ -15,6 +15,8 @@ export default {
   "loadFailed": "读不到云电脑的信息。",
   "actionFailed": "没办成",
   "errors": {
+    "being_delivered": "你有一台付过款的云电脑正在开通",
+    "has_other": "这个账号已经有另一台云电脑",
     "trial_off": "现在没有开放试用",
     "trial_used": "这个账号已经试用过，或已经有过云电脑",
     "trial_device_used": "这台设备已经领过试用",

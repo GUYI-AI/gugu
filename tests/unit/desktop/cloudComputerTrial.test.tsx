@@ -38,9 +38,9 @@ beforeEach(() => {
 })
 
 describe('buying page with a trial to claim', () => {
-  async function page(onPaying = vi.fn()) {
+  async function page(onPaying = vi.fn(), answer: unknown = offered) {
     const harness = createReactHarness()
-    await harness.render(createElement(BuyPage, { billing: parseMyCloudComputer(offered), onBack: () => {}, onPaying }))
+    await harness.render(createElement(BuyPage, { billing: parseMyCloudComputer(answer), onBack: () => {}, onPaying }))
     return { harness, onPaying }
   }
 
@@ -69,9 +69,12 @@ describe('buying page with a trial to claim', () => {
 
   it('offers no purchase where this build cannot sell, and no trial without a device hash', async () => {
     links.available = false
-    let shown = await page()
+    let shown = await page(vi.fn(), { ...offered, on_sale: [offer, { ...offer, plan_id: 'power', price_cny: 199 }] })
     expect(find('cloud-computer-trial')).not.toBeNull()
     expect(find('cloud-computer-pay')).toBeNull()
+    // No price, no words about buying, and no other configuration to switch to.
+    expect(document.body.textContent).not.toMatch(/¥|购买|续费|充值|退款|积分|加强|Buy|Renew|Top up|Refund|credits|Power/)
+    expect(document.querySelector('[role="radio"]')).toBeNull()
     shown.harness.cleanup()
     links.available = true
     host.readDeviceClaimHash = undefined

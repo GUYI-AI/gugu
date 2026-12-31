@@ -15,6 +15,8 @@ export default {
   "loadFailed": "Could not read your cloud computer.",
   "actionFailed": "That did not work",
   "errors": {
+    "being_delivered": "A cloud computer you paid for is still being set up",
+    "has_other": "This account already has another cloud computer",
     "trial_off": "The free trial is not open right now",
     "trial_used": "This account has already had a trial or a cloud computer",
     "trial_device_used": "A trial was already claimed on this device",

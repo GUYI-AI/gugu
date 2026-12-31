@@ -8,7 +8,7 @@ import { ArrowUpRight, Clock, Coins, Files, Moon, ShieldCheck, SquareTerminal } 
 import { billingLinksAvailable } from '@/lib/session/appLinks'
 import { openDashboard } from '@/lib/session/openDashboard'
 import { trialOffer } from './entry'
-import { Page } from './parts'
+import { Hero, Page } from './parts'
 import { useAction, usePlanWords } from './words'
 
 /** 一个月每天醒这么多小时要多少钱:1 元买 1 积分,超出含的时长才扣。 */
@@ -17,12 +17,55 @@ function monthly(offer: CloudComputerOffer, hoursADay: number): { price: number;
   return { price: Math.round(offer.priceCny + extra * offer.overageCreditsPerHour), over: extra > 0 }
 }
 
-export function BuyPage({ billing, onBack, onPaying }: { billing: MyCloudComputer; onBack: () => void; onPaying: () => void }) {
+type Props = { billing: MyCloudComputer; onBack: () => void; onPaying: () => void }
+
+/** 不能在这儿购买的构建(iOS)只有试用:价钱、购买的话、试用之外的配置一样都不出现。 */
+export function BuyPage(props: Props) {
+  return billingLinksAvailable() ? <Shop {...props} /> : <TrialOnly {...props} />
+}
+
+function TrialButton({ hours, onClaimed }: { hours: number; onClaimed: () => void }) {
+  const { t } = useTranslation('cloudComputers')
+  const { busy, run } = useAction()
+  return (
+    <Button variant="primary" size="xl" data-testid="cloud-computer-trial" disabled={busy}
+      onClick={() => run(async () => { await claimCloudComputerTrial(); onClaimed() })}>{t('buyPage.trial', { hours })}</Button>
+  )
+}
+
+const fact = (Icon: typeof Moon, text: string) => (
+  <li className="flex gap-3"><Icon className="mt-1 size-4 flex-none" aria-hidden />{text}</li>
+)
+
+const promise = (Icon: typeof Moon, title: string, hint: string) => (
+  <li className="flex gap-3">
+    <Icon className="mt-1 size-4 flex-none text-[var(--text-secondary)]" aria-hidden />
+    <span>{title}<small className="block text-[length:var(--font-caption)] text-[var(--muted-fg)]">{hint}</small></span>
+  </li>
+)
+
+function TrialOnly({ billing, onBack, onPaying }: Props) {
+  const { t } = useTranslation('cloudComputers')
+  const words = usePlanWords()
+  const trial = trialOffer(billing)
+  const offer = billing.onSale.find((one) => one.planId === trial?.planId)
+  if (!trial || !offer) return <Page back={onBack} title={t('tryIt')}>{null}</Page>
+  return (
+    <Page back={onBack} title={t('tryIt')} foot={<TrialButton hours={trial.hours} onClaimed={onPaying} />}>
+      <Hero title={words.name(offer.planId)} description={words.spec(offer)} />
+      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+        {promise(Clock, t('buyPage.trialTitle', { hours: trial.hours }), t('buyPage.trialHint'))}
+        {fact(SquareTerminal, t('buyPage.linux'))}
+      </ul>
+    </Page>
+  )
+}
+
+function Shop({ billing, onBack, onPaying }: Props) {
   const { t } = useTranslation('cloudComputers')
   const words = usePlanWords()
   const phone = useMobileShell()
   const [chosen, setChosen] = useState<string | null>(null)
-  const { busy, run } = useAction()
   const offer = billing.onSale.find((one) => one.planId === chosen) ?? billing.onSale[0]
   if (!offer) return <Page back={onBack} title={t('buyPage.title')}>{null}</Page>
 
@@ -31,29 +74,14 @@ export function BuyPage({ billing, onBack, onPaying }: { billing: MyCloudCompute
   // 试用只送一种配置:选着别的时不给,免得以为试的是选中的那个。
   const trial = trialOffer(billing)
   const tried = trial?.planId === offer.planId ? trial : null
-  const links = billingLinksAvailable()
   const actions = <>
-    {tried && (
-      <Button variant="primary" size="xl" data-testid="cloud-computer-trial" disabled={busy}
-        onClick={() => run(async () => { await claimCloudComputerTrial(); onPaying() })}>{t('buyPage.trial', { hours: tried.hours })}</Button>
-    )}
-    {links && (
-      <Button variant={tried ? 'secondary' : 'primary'} size="xl" data-testid="cloud-computer-pay" onClick={() => {
-        setPayingCloudComputer(offer.planId)
-        openDashboard({ computer: offer.planId })
-        onPaying()
-      }}>{t(tried ? 'buyPage.payInstead' : 'buyPage.pay')}<ArrowUpRight className="size-3" aria-hidden /></Button>
-    )}
+    {tried && <TrialButton hours={tried.hours} onClaimed={onPaying} />}
+    <Button variant={tried ? 'secondary' : 'primary'} size="xl" data-testid="cloud-computer-pay" onClick={() => {
+      setPayingCloudComputer(offer.planId)
+      openDashboard({ computer: offer.planId })
+      onPaying()
+    }}>{t(tried ? 'buyPage.payInstead' : 'buyPage.pay')}<ArrowUpRight className="size-3" aria-hidden /></Button>
   </>
-  const fact = (Icon: typeof Moon, text: string) => (
-    <li className="flex gap-3"><Icon className="mt-1 size-4 flex-none" aria-hidden />{text}</li>
-  )
-  const promise = (Icon: typeof Moon, title: string, hint: string) => (
-    <li className="flex gap-3">
-      <Icon className="mt-1 size-4 flex-none text-[var(--text-secondary)]" aria-hidden />
-      <span>{title}<small className="block text-[length:var(--font-caption)] text-[var(--muted-fg)]">{hint}</small></span>
-    </li>
-  )
 
   return (
     <Page back={onBack} title={t('buyPage.title')} narrow={false} foot={phone ? actions : undefined}>
