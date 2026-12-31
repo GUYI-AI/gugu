@@ -17,7 +17,7 @@ export function processSummary(process: Process, translate: ReturnType<typeof ro
 export function processButtonLayout(process: Process, ctx: MeasureCtx) {
   // Reserve a stable live width. Ticks change only the text, never the row geometry.
   const sample = (process.startedAt ?? 0) + (process.idleMs ?? 0) + 999 * 3600000 + 59 * 60000;
-  const chrome = 22; // 17px brain and 5px gap
+  const chrome = 22; // 17px bulb and 5px gap
   const summary = processSummary(process, rowTranslator(ctx), sample, ctx.commands?.conversationAgentName?.());
   const label = readableLabel(summary, ctx, ctx.width - chrome, 12, 22, 400, true);
   return { width: Math.min(ctx.width, label.width + chrome), height: Math.max(22, label.height) };

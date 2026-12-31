@@ -50,7 +50,8 @@ globalStyle(`${conversationRoot}[data-side="left"] [data-user-card]`, { backgrou
 
 
 export const conversationProcessButton = style({ maxWidth: '100%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5, height: 22, padding: 0, border: 0, background: 'transparent', color: vars.fgMuted, font: 'inherit', fontVariantNumeric: 'tabular-nums', cursor: 'pointer', whiteSpace: 'nowrap', selectors: { '&:hover:not(:disabled)': { color: vars.fg }, '&:disabled': { cursor: 'default' }, '&:focus-visible:not([data-pointer-focus])': { outline: `1px solid ${vars.fgMuted}`, outlineOffset: 2, borderRadius: 3 } } });
-globalStyle(`${conversationProcessButton} svg`, { flexShrink: 0 });
+export const conversationProcessIcon = style({ display: 'inline-flex', flexShrink: 0 });
+globalStyle(`${conversationProcessButton} svg`, { flexShrink: 0, width: 17, height: 17 });
 /** 过程行里「执行中」与「后台 · …」之间那道细竖线。 */
 export const conversationTimeSeparator = style({ width: 1, height: 10, background: vars.border, flexShrink: 0 });
 
