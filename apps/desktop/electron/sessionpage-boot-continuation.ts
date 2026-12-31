@@ -30,6 +30,7 @@ import {
   setSessionContextThresholdReader,
 } from './capability-bundle'
 import { cloudAppMarket, toolsRuntimePath } from './sessionpage/host-api/app-market'
+import { fetchPinnedFolder } from './sessionpage/host-api/skill-folders'
 import { buildAppGateway, createAppCatalog, setSessionAppScope, type AppGatewayHost } from './app-gateway'
 import { appScopeOf, inAppScope } from './app-scope'
 import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
@@ -229,7 +230,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       const { accessToken } = await requireRuntimeAuth(provider, 'expert skills')
       return expertSkillsForAgent({
         agentUserId,
-        unpack: (bundle, dir) => cloudAppMarket().unpackSkill(bundle, dir),
+        fetchFiles: (source, dir) => fetchPinnedFolder(source, dir),
         rows: async (asUser) => {
           const { data, error } = await makeIdentityClient(accessToken).rpc('agent_expert_skills_as', { p_as_user_id: asUser })
           if (error) throw new Error(`agent_expert_skills_as: ${error.message}`)

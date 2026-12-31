@@ -43,8 +43,8 @@ to 256×256 px. Without one, the expert keeps a drawn default.
 Give an expert a skill only for know-how it needs now and then, not every turn (a checklist, a format spec, a long
 procedure); what it always needs belongs in the body. Each skill is a kebab-case name, a one-line description of when
 to use it, and its SKILL.md text. They reach an agent wearing the expert at the start of its sessions. expert_save
-without skills keeps them; skills: [] removes them. A market skill may also have a bundle (its scripts and reference
-files): pass it on as expert_get gave it when you copy that skill into a new expert.
+without skills keeps them; skills: [] removes them. A market skill may also have a source (where its scripts and
+reference files are): pass it on as expert_get gave it when you copy that skill into a new expert.
 
 ## Saving and using
 - expert_save, then show your owner the result (name, profession, the three quick prompts, the body) and change it
@@ -61,8 +61,8 @@ install it, and a published version stays readable.
 2. Clean what becomes public: no names of people, customers, companies or internal systems, no addresses, keys, file
    paths or links that need a sign-in. Text or pictures taken from someone else need a license that allows it.
 3. Write the folder as "Submit an expert" in the repository's README says: expert.json, EXPERT.md (the body), one
-   picture named avatar (avatar.webp, .png or .jpg), skills/<name>/ (SKILL.md, plus any scripts/, references/ or
-   assets/ it uses). The market asks for a summary too: one or
+   picture named avatar (avatar.webp, .png or .jpg), skills/<name>/SKILL.md (scripts and reference files stay in your
+   public repository: skills/<name>/source.json pins them). The market asks for a summary too: one or
    two sentences on what a person gets from it.
 4. Show your owner every file and the picture, and say it will be public. Go on only after they agree.
 5. With gh signed in to your owner's GitHub account: fork the repository, commit the folder on a new branch, run npm ci

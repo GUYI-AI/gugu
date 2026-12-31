@@ -7,8 +7,6 @@ export const desktopWorkers = {
   // Starts one program, for `run-program.ts`.
   'run-program': { entry: '../foundation/run-program-worker.ts', file: 'run-program.js', heapMb: 64 },
   'database-maintenance': { entry: 'main/db/maintenance-worker.ts', file: 'database-maintenance.js', heapMb: 64 },
-  // A market skill's folder written from its archive (`unpack-worker-client.ts`).
-  'unpack-bundle': { entry: 'main/core/apps/unpack-worker.ts', file: 'unpack-bundle.js', heapMb: 256 },
   'codex-task-scan': { entry: 'main/core/session-import/codex-task-worker.ts', file: 'codex-task-scan.js' },
   // Claude Code's managed model policy, read once per app run (#4019): the Agent SDK it loads is too big to keep in the app.
   'claude-managed-settings': { entry: 'main/core/agents/claude-managed-settings-worker.ts', file: 'claude-managed-settings.js' },

@@ -413,9 +413,6 @@ export function bundleEntryRejection(entryName: string): string | null {
 /** 解包的上限。包是几百 KB 的 HTML/JS;这两个数只是不让一个畸形的包把磁盘吃光。 */
 export const MAX_BUNDLE_ENTRIES = 2000;
 export const MAX_BUNDLE_UNPACKED_BYTES = 64 * 1024 * 1024;
-/** An expert skill's archive holds reference libraries (thousands of small templates and icons), not an App's build. */
-export const MAX_SKILL_BUNDLE_ENTRIES = 20_000;
-export const MAX_SKILL_BUNDLE_BYTES = 25 * 1024 * 1024;
 // 打包时跳过的东西:它们不是扩展的一部分,而且会让同一份源码打出不同的字节。
 export const BUNDLE_SKIP_NAMES: ReadonlySet<string> = new Set(['.DS_Store', '.git', 'node_modules', '.gugu-market.json']);
 
