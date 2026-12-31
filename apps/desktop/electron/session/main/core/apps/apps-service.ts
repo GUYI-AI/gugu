@@ -669,6 +669,12 @@ export class AppsService {
     return permissions ? { ...manifest, permissions: { ...permissions, ...(bindings ? { bindings } : {}) } } : manifest;
   }
 
+  /** Uninstall removes even inactive forks. Read their record without requiring a still-supported manifest. */
+  hasLocalVariants(id: string): boolean {
+    const state = this.variantsFile.read()[id];
+    return !!state && (state.active !== 'upstream' || state.variants.some(({ name }) => name !== 'upstream'));
+  }
+
   variants(id: string): AppVariants {
     this.get(id);
     return this.variantsFile.read()[id] ?? { active: 'upstream', variants: [] };
@@ -1048,18 +1054,17 @@ export class AppsService {
     delete variants[appId];
     this.variantsFile.write(variants);
     removeTreeSync(path.dirname(this.variantDirectory(appId, 'upstream')));
-    const { [appId]: origin, ...origins } = this.origins();
-    if (origin) this.originsFile.write(origins);
+    const previousOrigins = this.origins();
+    const { [appId]: origin, ...origins } = previousOrigins;
     const { [appId]: publisher, ...publishers } = this.publishers();
     if (publisher) this.publishersFile.write(publishers);
-    const { [appId]: marketSource, ...marketSources } = this.marketSourcesFile.read();
-    if (marketSource) this.marketSourcesFile.write(marketSources);
+    const previousSources = this.marketSourcesFile.read();
+    const { [appId]: marketSource, ...marketSources } = previousSources;
     // Same reason: "off" was a decision about something that no longer exists,
     // and a reinstall must not arrive switched off.
     // #6984 Pruned here, not through setEnabled / setDisclosure: those read the manifest first, and an App
     // whose manifest no longer reads (an older apiVersion) is exactly the one the person is trying to remove.
     const disabled = this.disabledFile.read();
-    if (disabled.includes(appId)) this.disabledFile.write(disabled.filter((id) => id !== appId));
     const full = this.fullDisclosureFile.read();
     if (full.includes(appId)) this.fullDisclosureFile.write(full.filter((id) => id !== appId));
     const dock = this.dock();
@@ -1070,7 +1075,27 @@ export class AppsService {
     if (autoUpdateOff.includes(appId)) this.autoUpdateOffFile.write(autoUpdateOff.filter((id) => id !== appId));
 
     const trash = path.join(this.rootDir, `${TRASH_PREFIX}${appId}-${randomHex()}`);
-    fs.renameSync(target, trash);
+    // An App left in place by a failed rename must stay off if it was off, and keep its
+    // provenance so the next start can still tell a retired market copy from a local package.
+    const restore: (() => void)[] = [];
+    try {
+      if (origin) {
+        this.originsFile.write(origins);
+        restore.push(() => this.originsFile.write(previousOrigins));
+      }
+      if (marketSource) {
+        this.marketSourcesFile.write(marketSources);
+        restore.push(() => this.marketSourcesFile.write(previousSources));
+      }
+      if (disabled.includes(appId)) {
+        this.disabledFile.write(disabled.filter((id) => id !== appId));
+        restore.push(() => this.disabledFile.write(disabled));
+      }
+      fs.renameSync(target, trash);
+    } catch (error) {
+      for (const undo of restore) undo();
+      throw error;
+    }
     removeTreeSync(trash);
   }
 
