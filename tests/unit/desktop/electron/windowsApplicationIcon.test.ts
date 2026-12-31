@@ -11,6 +11,7 @@ vi.mock('electron', () => ({
   app: {
     isPackaged: true, getAppPath: () => 'C:\\Apps\\Example\\resources\\app', getPath: () => 'C:\\Users\\a',
     setAppUserModelId: host.setAppUserModelId, on: vi.fn(),
+    getFileIcon: async () => ({ isEmpty: () => false }),
   },
   BrowserWindow: { getAllWindows: () => host.windows },
   ipcMain: { handle: vi.fn() },
