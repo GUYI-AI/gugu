@@ -125,6 +125,7 @@ export interface RendererEdition {
       devices: () => {id:string; name:string; online:boolean}[]
       subscribe: (listener:()=>void) => () => void
       pick: (id:string) => Promise<File[] | null>
+      open?: (id:string) => Promise<{ files: File[]; read: () => Promise<File[]> } | null>
     }) => () => void
     /** An optional additional shelf, using the same installation and consent path as the main market. */
     useMarketShelf?: () => {
