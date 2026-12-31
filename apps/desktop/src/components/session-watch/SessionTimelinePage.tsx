@@ -1,3 +1,5 @@
+import { recordedContextUsage } from '@renderer/features/sessions/acp/recorded-context-usage'
+import { machineRpc } from './sessionpage-rpc'
 import { wakeCreditPrompt } from '@/lib/billing/creditExhaustion'
 import { PhoneSessionSidebarControls } from '../../mobile/chat/PhoneSessionSidebarControls'
 import { usePhoneSessionSidebar } from '../../mobile/chat/usePhoneSessionSidebar'
@@ -98,7 +100,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const { t: tc } = useTranslation('common')
   const chatSummaries = useChatSummaries()
   const mobile = useMobileShell()
-  const sidebar = usePhoneSessionSidebar({ sessionId: session.conversationId, directChatId: mobile ? session.chatId : null, entry: innerSidebarEntry ?? null })
+  const sidebar = usePhoneSessionSidebar({ sessionId: session.conversationId, entry: innerSidebarEntry ?? null })
   const { label: machineLabel } = useMachineLabel()
   const phoneHost = isPhoneDevice(device)
   const networkOnline = useNetworkOnline()
@@ -182,7 +184,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const shownStatus = useShownAgentStatus()
   const agentUserId = session.agent?.userId
   useOwnedAgentEntries()
-  // 「详情」 in ⋯: desktop details' rule (isOwnedAgentPeer), so someone else's agent and the retired assistant have none.
+  // The title opens the same owned-agent details as the desktop.
   const detailsAgentId = agentUserId && isOwnedAgentPeer(agentUserId) ? agentUserId : null
   const identity = useAvatarIdentity(agentUserId ?? '')
   const shownName = useShownAgentName({ name: session.title, createdAt: identity?.created_at ?? undefined })
@@ -246,6 +248,9 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   ) : null
 
   const centeredHeader = mobile && appKind === null
+  const contextUsage = usePhoneTitleUsage(device.device_id, session.projectId, session.conversationId, local,
+    centeredHeader && !!detailsAgentId && answering && !phoneHost && session.runtime === 'acp', foregroundWorking)
+  const menuDetails = mobile ? null : detailsAgentId
   const appNavigation = !phoneHost ? {
     appKind,
     onConversation: () => setAppKind(null),
@@ -263,7 +268,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       <VoiceCallSlot sessionId={session.conversationId} />
       <CloudWakeAction credit={wakeCredit} final={!!wakeIssue && !cloudComputerRetryHelps(wakeIssue.kind)} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
       {appNavigation && !centeredHeader ? <SessionAppMenu {...appNavigation} /> : null}
-      {canManage || appItems || detailsAgentId ? (
+      {canManage || appItems || menuDetails ? (
         <SessionMenuButton menu={sessionMenu} target={{ deviceId: device.device_id, session, phoneHost }} size="md" testId="agent-watch-session-page-menu" />
       ) : null}
     </>
@@ -285,7 +290,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     <AgentWatchScreen
       {...sessionHeader}
       centeredHeader={centeredHeader}
-      titleLeading={centeredHeader ? undefined : sessionHeader.titleLeading}
+      contextUsage={contextUsage}
+      detailsAgentId={centeredHeader ? detailsAgentId : null}
       title={<PhoneLiveWindowTitle name={shownName} />}
       subtitle={headerSubtitle}
       onBack={appKind === PHONE_SESSION_BROWSER ? () => setAppKind(null) : onBack}
@@ -306,7 +312,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       <div className={appKind === PHONE_SESSION_BROWSER ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
       {(
         <SessionConversation
-          permissionsInWork={mobile}
+          permissionsInWork={mobile && !!sidebar.source}
+          standalonePhoneAgent={mobile && !sidebar.source}
           composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || !!pendingFirstPrompt || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}
@@ -350,7 +357,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       </div>
       </PhoneLiveWindowSurface>
       {appKind === PHONE_SESSION_BROWSER && <PhoneSessionBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
-      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} detailsAgentId={detailsAgentId} />
+      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} detailsAgentId={menuDetails} />
     </AgentWatchScreen>
     )}
     </PhoneLiveWindowConversation>
@@ -358,3 +365,20 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 })
 // PeekSessionTimeline draws this page through the registry: importing it there would close a cycle back through SessionAppFrame.
 registerSessionTimelinePage(SessionTimelinePage)
+
+// Read the host's saved usage on entry and after each turn, never on streaming deltas.
+function usePhoneTitleUsage(deviceId: string, projectId: string, sessionId: string, local: boolean, enabled: boolean, working: boolean) {
+  const [reading, setReading] = useState<{ key: string; used: number; size: number } | null>(null)
+  const key = JSON.stringify([deviceId, projectId, sessionId])
+  useEffect(() => {
+    if (!enabled || working) return
+    let active = true
+    void machineRpc(deviceId, local).sessions.getUnarchivedSession(projectId, sessionId).then(([record]) => {
+      if (!active) return
+      const usage = recordedContextUsage(record, null)
+      setReading(usage ? { key, used: usage.contextUsed, size: usage.contextSize } : null)
+    }, () => { if (active) setReading(null) })
+    return () => { active = false }
+  }, [deviceId, projectId, sessionId, local, enabled, working, key])
+  return enabled && reading?.key === key ? reading : null
+}

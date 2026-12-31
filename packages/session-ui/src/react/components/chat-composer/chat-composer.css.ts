@@ -778,7 +778,10 @@ export const stopIcon = style({
 export const usageRing = style({ color: vars.foregroundMuted });
 // The track is a gauge's, not a hairline: too faint, the filled part alone reads as a spinner.
 export const usageRingTrack = style({ stroke: 'currentColor', opacity: 0.28 });
-export const usageRingWarn = style({ color: vars.surfaceWarningForeground });
+globalStyle(`${usageRing}[data-level="info"]`, { color: vars.foregroundInfo });
+globalStyle(`${usageRing}[data-level="high"]`, { color: vars.surfaceWarningForeground });
+globalStyle(`${usageRing}[data-level="warning"]`, { color: vars.foregroundConflict });
+globalStyle(`${usageRing}[data-level="critical"]`, { color: vars.foregroundError });
 export const usageHeader = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', paddingInline: 12 });
 export const usageTitle = style({ color: vars.foregroundMuted, fontSize: tokenVars.textTiny });
 export const usageHeaderActions = style({ display: 'flex', alignItems: 'center', gap: '0.25rem', minWidth: 0 });

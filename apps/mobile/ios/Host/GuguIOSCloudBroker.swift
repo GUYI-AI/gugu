@@ -29,7 +29,7 @@ enum GuguIOSCloudOperation {
     /// A failed turn's notice (`deliveryDisclosureMessage`'s row): a system row under a stable id; a second post is a no-op.
     case postNotice([String: Any])
     case birthGroup(String)
-    case joinBirthGroup(chatId: String, agentId: String)
+    case joinBirthGroup(chatId: String, agentId: String, asTask: Bool)
     case resolveChat(String)
     case resolveUser(String)
     case chatFacts(chatId: String, agentId: String)
@@ -278,7 +278,7 @@ final class GuguIOSCloudBroker {
             let numeric = !target.isEmpty && target.allSatisfy { $0.isASCII && $0.isNumber }
             return Spec(path: "rest/v1/chats", method: "GET", schema: "chat", query: [.init(name: "select", value: "id,kind,status"), .init(name: numeric ? "public_id" : "id", value: "eq.\(numeric ? target : try id(target))")])
         // The person creating here was asked about the sandbox rule in the app.
-        case .joinBirthGroup(let chat, let agent): return rpc("add_group_agent_v2", ["p_chat_id": try id(chat), "p_agent_user_id": try id(agent), "p_message": NSNull(), "p_as_user_id": b.ownerId, "p_as_task": true, "p_confirmed": true], schema: "chat")
+        case .joinBirthGroup(let chat, let agent, let asTask): return rpc("add_group_agent_v2", ["p_chat_id": try id(chat), "p_agent_user_id": try id(agent), "p_message": NSNull(), "p_as_user_id": b.ownerId, "p_as_task": asTask, "p_confirmed": true], schema: "chat")
         case .resolveChat(let address):
             guard !address.isEmpty, address.allSatisfy({ $0.isASCII && $0.isNumber }), Int64(address) != nil else { throw Self.failure("invalid_args", "Chat public ID must be numeric") }
             return Spec(path: "rest/v1/chats", method: "GET", schema: "chat", query: [.init(name: "select", value: "id"), .init(name: "public_id", value: "eq.\(address)")])

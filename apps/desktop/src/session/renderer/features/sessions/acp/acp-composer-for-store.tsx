@@ -1,3 +1,6 @@
+import { SessionExpressionButton } from '@/components/chat/SessionExpressionPicker';
+import { useSessionIdentityPlace } from '../../sidebar/sidebar-identity-card';
+import { TailValue } from '../../sidebar/sidebar-identity-tail';
 import { useThisDeviceId } from '@/store/thisDevice';
 import { showModal } from '@renderer/lib/modal/modal-provider';
 import { VoiceCallControl } from '../voice-call/voice-call-control';
@@ -34,7 +37,8 @@ import type {
   PromptEditorRef,
 } from '@gugu/session-ui/react/components';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { dockCreatedComposer } from '../creation-composer-motion';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { createPortal } from 'react-dom';
 import { CodexPreparationStatus } from './codex-preparation-status';
@@ -116,7 +120,11 @@ import {
   type McpSessionPanelAdapterSkill,
 } from '@renderer/features/mcp/components/mcp-session-panel-adapter';
 import { CONTEXT_COMMAND, invokesCommand, clientSlashCommand } from '@gugu/session-core/acp/commands';
-import { X } from '@/lib/icons';
+import { Shield, Sparkles, Terminal, X } from '@/lib/icons';
+import { DetailsRow } from '@/components/details/DetailsParts';
+import { SessionViewContext } from '../session-view-context';
+import { openSessionDetails } from '../open-session-details';
+import '../agent-creation.css';
 import { Button } from '@renderer/lib/ui/button';
 import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -281,6 +289,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   // the settlements this page's feed already holds.
   const hostSession = sessionRegistry.get(store.sessionId)?.sessions.get(store.sessionId);
   const sessionRecord = hostSession?.data;
+
   const runningCustomModel = sessionRecord?.customModel;
   const customReading = useReplica(customModels, [machineRegistry.machineOf(store.projectId) ?? null]);
   const customRecords = customReading.state === 'value' ? customReading.value : undefined;
@@ -346,6 +355,9 @@ export const ComposerForStore = observer(function ComposerForStore({
   });
 
   const composerShown = useContext(SurfaceShownContext);
+  useLayoutEffect(() => {
+    if (composerShown && !store.isTransient) dockCreatedComposer(store.sessionId, composerSlot);
+  }, [composerShown, composerSlot, store]);
   useEffect(() => keepComposerDraft(store, draftMachine, inputAccount),
     [store, draftMachine, inputAccount]);
   useEffect(() => {
@@ -410,6 +422,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     noticeKey: providerCapabilities?.acp.startup?.noticeKey,
   });
   const startupPlaceholderKeyValue = declaredMessageKey(startupPlaceholder, 'ACP startup notice');
+  const firstMessageHint = store.awaitingFirstMessage ? translate('composer.messagePlaceholder') : undefined;
   // 会话内的「咕咕提供的模型」目录 —— 与新建任务那侧同一个 hook、同一份真值。
   // 档位下拉与「当前选中哪一行」必须读同一张表 —— 两处各查一次,改一处漏一处就会
   // 出现「摆着三档,却哪一档都没选中」。
@@ -938,6 +951,27 @@ export const ComposerForStore = observer(function ComposerForStore({
   }, [pendingReload, applyReload]);
 
   const [effortMenuRequest, setEffortMenuRequest] = useState(0);
+  const page = useContext(SessionViewContext);
+  const details = !store.isTransient && page ? page : null;
+  const summaryHost = details?.summaryHosts?.get(store.sessionId);
+  const usageHost = details?.usageHosts?.get(store.sessionId);
+  const host = details?.settingsHosts.get(store.sessionId);
+  // Open the details pane for slash commands and recovery actions as well as the shortcut.
+  const handled = useRef({ model: 0, permission: 0, effort: 0 });
+  const modelRequest = modelMenuRequest !== handled.current.model ? modelMenuRequest : 0;
+  const accessMenuRequest = permissionMenuRequest !== handled.current.permission ? permissionMenuRequest : 0;
+  const effortRequest = effortMenuRequest !== handled.current.effort ? effortMenuRequest : 0;
+  useEffect(() => {
+    if (!details || !(modelRequest || accessMenuRequest || effortRequest)) return;
+    if (!host) {
+      openSessionDetails(details, store.sessionId);
+      return;
+    }
+    handled.current = { model: modelMenuRequest, permission: permissionMenuRequest, effort: effortMenuRequest };
+  }, [details, host, store.sessionId, modelRequest, accessMenuRequest, effortRequest, modelMenuRequest, permissionMenuRequest, effortMenuRequest]);
+  useEffect(() => {
+    if (details && !host) return registerComposerModelCommand(composerSlot, onModelMenuRequest);
+  }, [details, host, composerSlot, onModelMenuRequest]);
 
   /**
    * `/mcp` —— **咕咕自己的**命令:拦下来开面板,**一个字都不发给 agent**。
@@ -1148,8 +1182,21 @@ export const ComposerForStore = observer(function ComposerForStore({
       ) : null}
       <ChatComposer
         above={promptEditor.preview}
-        className={scheduleSlotShown(schedules) ? sessionComposerFrameLiftClassName : undefined}
-        hideLockedAgent
+        className={[details && 'agent-chat-editor', scheduleSlotShown(schedules) && sessionComposerFrameLiftClassName].filter(Boolean).join(' ')}
+        compactDesktop={!!details}
+        renderSelectors={details ? (agentControl, model, permission, context, ring) => <>
+          {usageHost && createPortal(ring, usageHost)}
+          {summaryHost && createPortal(<AgentSummary projectId={store.projectId} sessionId={store.sessionId}
+            harness={agentName} model={(selectedModelOption && (sessionModelOptions?.[selectedModelOption]?.name ?? merged?.[selectedModelOption]?.name))
+              || runningCustomModel?.modelId || runningPlatformModel || store.model} />, summaryHost)}
+          {host && createPortal(
+            <>
+              {permission && <DetailsRow icon={<Shield />} label={translate('composer.access')} end={permission} />}
+              <DetailsRow icon={<Terminal />} label={translate('session.agentEngine')} end={<>{agentControl}{agentName}</>} />
+              {model && <DetailsRow icon={<Sparkles />} label={translate('composer.model')} end={<>{context}{model}</>} />}
+            </>, host)}
+        </> : undefined}
+        hideLockedAgent={store.isTransient}
         isWorking={a.isWorking}
         // Store owns both live sending and pre-session queue admission.
         // 正在用的咕咕模型要会员了(#7056):下一轮之前停下,原因与去路在面板那一行。
@@ -1157,12 +1204,13 @@ export const ComposerForStore = observer(function ComposerForStore({
         canSubmit={!attachmentFailed && composerCanSubmit({ promptReady: a.canSubmit, isWorking: a.isWorking, reverting: store.reverting, editingMessage: !!store.messageEdit,
           queuesOffline: canQueueNativeInput(store), hasDraft: store.draftText.trim().length > 0 || attachments.length > 0 || annotationDraft.items.length > 0,
           membershipLocked: membershipLockedModel !== null })}
-        placeholder={startupPlaceholderKeyValue ? translate(startupPlaceholderKeyValue) : undefined}
+        placeholder={firstMessageHint ?? (startupPlaceholderKeyValue ? translate(startupPlaceholderKeyValue) : undefined)}
+        workingPlaceholder={firstMessageHint}
         onSubmit={(value, source) => submitCommandOrPrompt(value, false, source === 'client-command-menu')}
         editorOptions={{ clearOnSubmit: false }}
         onInputChange={(text) => store.setDraftText(text)}
         onSubmitWhileWorking={(value, chord) => submitCommandOrPrompt(value, chord === 'enter')}
-        onStop={a.canCancel ? handleStop : undefined}
+        onStop={store.canStopFromComposer ? handleStop : undefined}
         permissionRequest={permissionRequest}
         takeover={heldRun ? <PasswordRequestDock key={heldRun.requestId} request={heldRun} /> : undefined}
         permissionQueueCount={store.permissionQueue.length}
@@ -1190,8 +1238,8 @@ export const ComposerForStore = observer(function ComposerForStore({
         onModelChange={handleModelChange}
         effortOptionsForModel={effortOptionsForModel}
         registerModelMenuCommand={registerComposerModelCommand}
-        modelMenuOpenRequest={modelMenuRequest} effortMenuOpenRequest={effortMenuRequest}
-        permissionMenuOpenRequest={permissionMenuRequest}
+        modelMenuOpenRequest={details ? modelRequest : modelMenuRequest} effortMenuOpenRequest={details ? effortRequest : effortMenuRequest}
+        permissionMenuOpenRequest={details ? accessMenuRequest : permissionMenuRequest}
         modelSettingNotice={modelSettingNotice}
         modelMenuNotice={modelPreparationNotice}
         onModelMenuOpen={onModelMenuOpen}
@@ -1231,6 +1279,8 @@ export const ComposerForStore = observer(function ComposerForStore({
         onPermissionModeChange={handleModeChange}
         permissionMenuFooter={providerCapabilities?.sandbox || sessionRecord?.sandbox
           ? <IsolatedRunRow on={!!sessionRecord?.sandbox} /> : undefined}
+        beforeSubmit={details && <SessionExpressionButton key={store.sessionId} editor={editorApiRef} addFiles={attachFiles}
+            attachable={acceptsImages && !promptEditor.queuedPromptEdit && !store.messageEdit} />}
         toolbarExtra={planning ? (
           // Orca's plan chip, beside the tier: its × leaves plan for the tier the session keeps.
           <Button data-slot="plan-mode-chip" variant="secondary" size="xs" disabled={!tierModeId} title={translate('composer.exitPlanMode')}
@@ -1276,5 +1326,24 @@ export const ComposerForStore = observer(function ComposerForStore({
       />
     </>,
     composerSlot
+  );
+});
+
+const AgentSummary = observer(function AgentSummary({ projectId, sessionId, model, harness }: {
+  projectId: string; sessionId: string; model?: string | null; harness: string;
+}) {
+  const { translate } = useSessionMessages();
+  const place = useSessionIdentityPlace(projectId, sessionId);
+  return (
+    <span data-slot="agent-title-summary" className="grid max-w-80 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 px-2 py-1.5 text-left font-normal">
+      <span className="text-[var(--muted-fg)]">{translate('composer.model')}</span>
+      <span className="truncate font-medium">{model || '—'}</span>
+      <span className="text-[var(--muted-fg)]">{translate('session.agentEngine')}</span>
+      <span className="truncate">{harness || '—'}</span>
+      <span className="text-[var(--muted-fg)]">{translate('identityCard.folder')}</span>
+      <TailValue text={place.folderDisplay ?? translate('identityCard.folderUnknown')} className="text-[length:var(--font-caption)]" />
+      <span className="text-[var(--muted-fg)]">{translate('identityCard.device')}</span>
+      <span className="truncate">{place.device}</span>
+    </span>
   );
 });

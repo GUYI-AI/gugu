@@ -460,6 +460,15 @@ describe('createTask', () => {
       }
     });
 
+    it('先建智能体、稍后再发消息时保留名字并从空闲开始', async () => {
+      for (const type of ['pty', 'acp'] as const) {
+        const row = await createWithInitialSession({ type, origin: { kind: 'resident' }, title: '小序' });
+        expect(row.agentStatus).toBe('idle');
+        expect(row.config).toMatchObject({ agentDisplayName: '小序' });
+        expect(row.config).not.toHaveProperty('firstUtterance');
+      }
+    });
+
     it('导入的会话出生即 idle —— 历史在引擎侧,没人在等它回答', async () => {
       const convInsert = await createWithInitialSession({
         type: 'pty',

@@ -122,9 +122,9 @@ it('a group-entered task lists the same resident sessions and preserves the grou
  const opened: unknown[]=[];const capture=(event:Event)=>opened.push((event as CustomEvent).detail);window.addEventListener(APP_SHOW_SESSION_EVENT,capture)
  try { await page.getByTestId('phone-sidebar-agent').click();expect(opened).toEqual([expect.objectContaining({innerSidebarEntry:'chat:room',session:expect.objectContaining({conversationId:'room-task'})})]) } finally {window.removeEventListener(APP_SHOW_SESSION_EVENT,capture)}
 })
-it('a standalone Agent has a Topics entry and lists only its children',async()=>{
+it('a standalone Agent omits Topics and lists only its children',async()=>{
  await mount('solo',null);await until('standalone anchor',()=>!!document.querySelector('[data-anchor-kind="agent"]'))
- expect(document.querySelector('[data-testid="phone-room-topics"]')).not.toBeNull();await page.getByTestId('phone-room-agents').click()
+ expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull();await page.getByTestId('phone-room-agents').click()
  await expect.element(page.getByTestId('phone-sidebar-agent')).toHaveTextContent('排版子智能体');expect(document.querySelectorAll('[data-testid="phone-sidebar-agent"]')).toHaveLength(1)
 })
 it('an existing room task opens the Topics drawer and dispatches the actual topic id',async()=>{
@@ -222,11 +222,11 @@ it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,
  expect(buttons[1]!.getAttribute('aria-expanded')).toBe('true')
 })
 it('an unrelated task does not inherit room navigation',async()=>{
- await mount('other','chat:room');expect(document.querySelector('[data-testid="phone-room-topics"]')).not.toBeNull();expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()
+ await mount('other','chat:room');expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull();expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()
 })
 
 
-it.each(['room-task', 'solo'])('%s: Work fixes the device and Agent while model selection uses the existing action', async sessionId => {
+it.each(['room-task'])('%s: Work fixes the device and Agent while model selection uses the existing action', async sessionId => {
  await mount(sessionId,sessionId === 'room-task' ? 'chat:room' : null,true)
  await page.getByTestId('agent-watch-create-model-device').click()
  const panel = document.querySelector('[data-testid="agent-watch-create-controls-sheet"]')!
@@ -243,7 +243,7 @@ it.each([
  { frame: 'F51', offline: true }, { frame: 'F53', offline: false },
 ])('C $frame: production components in the measured phone viewport', async ({ frame, offline }) => {
  actions.offline = offline
- await mount('solo', null, true, 348, 'light', [], false, 694)
+ await mount('room-task', 'chat:room', true, 348, 'light', [], false, 694)
  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
  await expect.element(page.getByTestId('phone-session-sidebar-controls')).toBeVisible()
  const capture = import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE
@@ -394,10 +394,12 @@ it.each([null, '话题读取失败'])('an unread topic list stays explicit and r
  if(error){await page.getByRole('button',{name:'重试',exact:true}).click();expect(actions.reloadTopics).toHaveBeenCalledOnce()}
 })
 
-it('a childless Agent keeps Work and Topics without separate Skills or Agents', async()=>{
+it('a childless Agent uses only the inline draft', async()=>{
  await mount('other',null,true)
- await expect.element(page.getByTestId('agent-watch-create-model-device')).toBeVisible()
+ expect(document.querySelector('[data-session-work]')).toBeNull()
+ expect(document.querySelector('[data-phone-inline-tools]')).not.toBeNull()
+ expect(document.querySelector('[data-phone-composer-controls]')?.hasAttribute('hidden')).toBe(true)
  expect(document.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
- expect(document.querySelector('[data-testid="phone-room-topics"]')).not.toBeNull()
+ expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull()
  expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()
 })

@@ -1,3 +1,5 @@
+import type { CreationHosts } from './agent-creation-body';
+import { rememberCreationComposer } from './creation-composer-motion';
 import { deepActiveElement } from '@renderer/features/sidebar/session-navigation-focus';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
 import { getRegisteredSessionData } from './stores/session-selectors';
@@ -70,6 +72,7 @@ type NewSessionComposerProps = Parameters<typeof NewSessionComposerReady>[0];
 
 const NewSessionComposerReady = observer(function NewSessionComposerReady({
   sessionSettings,
+  agentName, savePicture, selectorHost,
   projectId,
   blockReason,
   blocked = false,
@@ -90,6 +93,9 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   askFolder,
   composerRef,
 }: {
+  agentName?: string;
+  selectorHost?: CreationHosts;
+  savePicture?: (result: CreatedSession) => Promise<void>;
   /** The folder menu returns focus to this composer, not another box on the same page. */
   composerRef?: RefObject<HTMLDivElement | null>;
   projectId: string | undefined;
@@ -144,6 +150,10 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
 }) {
   const { translate } = useSessionMessages();
   const { navigate } = useNavigate();
+  const openSession = useCallback((view: 'session', destination: CreatedSession) => {
+    if (agentName && !agentCardChatId) rememberCreationComposer(destination.sessionId, composerRef?.current ?? null);
+    navigate(view, destination);
+  }, [agentName, agentCardChatId, composerRef, navigate]);
   const repositoryWorkspaceId = (projectId ? asMounted(getProjectStore(projectId)) : undefined)?.data.repositoryWorkspaceId ?? null;
   // Repository store warms lazily; touching it keeps parity with the group page / modal.
   if (projectId) void getGitRepositoryStore(projectId);
@@ -202,9 +212,10 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   }, [tourTask]);
   const { handleCreateSession, canCreate, deliveryError } = useCreateSessionCallback({
     selectedProjectId: projectId,
+    agentName, savePicture,
     state,
     initialSession,
-    navigate,
+    navigate: openSession,
     onClose: () => {},
     onCreated: (result) => {
       onSessionCreated?.(result);
@@ -237,7 +248,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     initialSession.modelKnown &&
     !initialSession.providerError &&
     !initialSession.engineOutdated &&
-    hasTurnContent;
+    (hasTurnContent || Boolean(agentName));
   const canSend = canCreate && unblocked && !askFolder;
   // With no folder there is no project to create in yet (canCreate needs one): words and an agent are enough to ask.
   const canAsk = Boolean(askFolder) && Boolean(initialSession.provider) && unblocked;
@@ -272,8 +283,9 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   return (
     <div ref={composerRef} className={sessionComposerFrameClassName}>
       <InitialSessionField
+        selectorHost={selectorHost}
         state={initialSession}
-        placeholder={placeholder ?? translate('composer.messagePlaceholder')}
+        placeholder={placeholder ?? translate(agentName ? 'composer.creationPlaceholder' : 'composer.messagePlaceholder')}
         verb={verb}
         // Permission profiles are capability-backed and apply to both task and message-page
         // creation. The surface only changes where the created session lands; it must not

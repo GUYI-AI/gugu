@@ -1,6 +1,7 @@
 import { createRef, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { closeInfoTab, infoTabOf } from '@renderer/features/chats/chat-tabs/chat-layouts'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { ChatSettingsPanel } from '@/components/chat/ChatSettingsPanel'
 import { ChatHeaderActions } from '@/components/chat/ChatHeaderActions'
@@ -291,17 +292,19 @@ it.each(['light', 'dark'] as const)('keeps the phone conversation identity and a
     expect([face.top, face.right, face.bottom, face.left]).toEqual(["4px", "4px", "4px", "4px"])
     expect(hit.right <= bounds.left || hit.left >= bounds.right).toBe(true)
   }
+  expect(getComputedStyle(header).borderBottomWidth).toBe('0px')
+  expect(getComputedStyle(header, '::after').backdropFilter).toContain('blur')
   await userEvent.click(chip)
-  expect(document.querySelector('[data-testid="phone-conversation-details"]')).toBeTruthy()
-  await userEvent.keyboard('{Escape}')
-  await until('quick settings closed', () => !document.querySelector('[data-testid="phone-conversation-details"]'))
+  expect(document.querySelector('.gg-room-card')).toBeNull()
+  expect(infoTabOf('group')?.shown).toBe(true)
+  closeInfoTab('group')
 })
 
 const waiting = (id: string, calls: number, extra?: Partial<Row>) => chat({ id, kind: 'dm', name: id, calls, ...extra })
 
 const backArrow = (back: Element) => back.querySelector('svg')!.getBoundingClientRect().x
 
-it.each(['group', 'dm'] as const)('grows the %s back button around what waits in the other conversations', async kind => {
+it.each(['group', 'dm'] as const)('keeps the %s back arrow fixed with unread elsewhere', async kind => {
   const others = [
     waiting('other', 3),
     waiting('other-topic', 4, { kind: 'topic', source_chat_id: 'other' }),
@@ -314,13 +317,7 @@ it.each(['group', 'dm'] as const)('grows the %s back button around what waits in
   await mount(kind, 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, others)
   const back = page.getByRole('button', { name: 'Back to chats, 7 unread elsewhere' })
   await expect.element(back).toBeVisible()
-  const count = back.element().querySelector<HTMLElement>('.gg-phone-back-count')!
-  expect(count.textContent).toBe('7')
-  // One capsule: the button keeps its height and the arrow its place, and a single digit is a circle inside the glass.
-  const box = back.element().getBoundingClientRect()
-  const mark = count.getBoundingClientRect()
-  expect([box.height, mark.width, mark.height]).toEqual([44, 24, 24])
-  expect([mark.top - box.top, box.bottom - mark.bottom, box.right - mark.right]).toEqual([10, 10, 10])
+  expect(back.element().querySelector('.gg-phone-back-count')).toBeNull()
   expect(backArrow(back.element())).toBe(arrowAlone)
 })
 
@@ -332,14 +329,11 @@ it('shows the arrow alone when nothing waits elsewhere', async () => {
   expect(host.querySelector('.gg-phone-back-count')).toBeNull()
 })
 
-it('keeps a long title clear of 99+ in the back button at 347px', async () => {
+it('keeps a long title clear of the back button with 99+ unread at 347px', async () => {
   f18.title = 'A group whose name is far too long for the head of a narrow phone'
   const { host } = await mount('group', 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, [waiting('other', 120)])
   await page.viewport(347, 754)
-  const count = host.querySelector<HTMLElement>('.gg-phone-back-count')!
-  expect(count.textContent).toBe('99+')
-  const back = count.closest('button')!.getBoundingClientRect()
-  expect(count.getBoundingClientRect().right).toBeLessThan(back.right)
+  const back = host.querySelector<HTMLElement>('[data-phone-header-round]')!.getBoundingClientRect()
   expect(back.right).toBeLessThanOrEqual(host.querySelector('.gg-phone-conversation-heading')!.getBoundingClientRect().left)
 })
 
@@ -406,7 +400,7 @@ it.each([
   ['zh-CN', direct('missing'), '', '', '回到私聊'],
 ] as const)('names the source on desktop and phone in %s: %s', async (locale, source, name, subtitle, back) => {
   const desktop = await mount('topic', 'details', false, locale, 'light', false, source)
-  expect(desktop.host.querySelector('[data-testid="chat-details-back-to-group"]')?.textContent).toBe(back)
+  expect(desktop.host.querySelector('[data-testid="chat-details-back-to-group"]')).toBeNull()
   if (subtitle) expect(desktop.host.textContent).toContain(subtitle)
   else expect(desktop.host.textContent).not.toMatch(/来自|From |Not the peer name/)
   harness.cleanup()
@@ -414,10 +408,9 @@ it.each([
   const heading = phone.host.querySelector<HTMLElement>('[data-phone-topic-title]')!
   expect(heading.querySelector('[data-phone-header-source]')?.textContent ?? '').toBe(name)
   await userEvent.click(heading)
-  const card = document.querySelector('.gg-room-card')!
-  if (name) expect(card.textContent).toContain(name)
-  else expect(card.textContent).not.toContain('Not the peer name')
-  await userEvent.keyboard('{Escape}')
+  expect(document.querySelector('.gg-room-card')).toBeNull()
+  expect(infoTabOf('topic')?.shown).toBe(true)
+  closeInfoTab('topic')
   await page.getByTestId('phone-room-topics').click()
   await page.getByRole('menuitem', { name: back, exact: true }).click()
 })
@@ -609,7 +602,10 @@ it('owner 12-19: a topic has a drawer head, its name over its group, with creati
     expect([drawn.width, drawn.height, drawn.top, drawn.left]).toEqual(['30px', '30px', '9px', faceLeft])
     expect(key.contains(document.elementFromPoint(box.x + 22, box.y + 22))).toBe(true)
   }
+  expect(getComputedStyle(header).borderBottomWidth).toBe('0px')
+  expect(getComputedStyle(header, '::after').backdropFilter).toContain('blur')
   await page.elementLocator(more).click()
+  await expect.element(page.getByTestId(ids.groupMenuSettings)).not.toBeInTheDocument()
   await page.getByRole('menuitem', { name: '新建智能体', exact: true }).click()
   const sheet = page.getByTestId('phone-group-agent-sheet')
   await expect.element(sheet).toBeVisible()
@@ -1008,6 +1004,7 @@ it('Lane B F36: shows the all-read count without an unread section', async () =>
 it('Lane B F37: opens the existing scoped conversation search', async () => {
   await mountLaneB('group', 'search')
   await page.getByTestId(ids.chatHeaderMoreButton).click()
+  await expect.element(page.getByTestId(ids.groupMenuSettings)).not.toBeInTheDocument()
   await page.getByTestId(ids.chatHeaderSearchButton).click()
   await expect.element(page.getByTestId('global-search-input')).toBeVisible()
   const panel = '[data-phone-message-search] [data-testid="global-search"]'

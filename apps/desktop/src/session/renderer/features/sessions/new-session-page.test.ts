@@ -45,6 +45,7 @@ const mocks = vi.hoisted(() => ({
   createSessionStateOptions: undefined as
     | { requireGeneratedName?: boolean; runInProjectDir?: boolean }
     | undefined,
+  hasPictureUpload: false,
   createSessionCallbackProjectId: undefined as string | undefined,
   createSessionStateWorkspaceId: undefined as string | null | undefined,
   projectType: 'local' as 'local' | 'ssh',
@@ -103,11 +104,13 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
 vi.mock('@/lib/notices', () => ({ notify: mocks.notify, dismissNotice: mocks.dismissNotice }));
 
 vi.mock('@renderer/features/sessions/create-session-modal/use-create-session-callback', () => ({
-  useCreateSessionCallback: ({ selectedProjectId, onCreated, initialSession }: {
+  useCreateSessionCallback: ({ selectedProjectId, onCreated, initialSession, savePicture }: {
+    savePicture?: unknown;
     selectedProjectId?: string;
     initialSession?: { provider: string | null };
     onCreated?: typeof mocks.onCreated;
   }) => {
+    mocks.hasPictureUpload = !!savePicture;
     mocks.createSessionCallbackProjectId = selectedProjectId;
     mocks.onCreated = onCreated;
     // As the real hook: no project (no folder chosen yet) means nothing to create in.
@@ -799,7 +802,16 @@ describe('NewSessionPage', () => {
     expect(container.textContent).not.toContain('还没有文件夹');
     expect(container.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
     expect(mocks.createSessionStateProjectId).toBeUndefined();
-    expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+    expect(container.querySelector('[data-testid="creation-identity"] input[type="file"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="creation-identity"] input:not([type="file"])')).not.toBeNull();
+    expect(mocks.hasPictureUpload).toBe(true);
+    expect(container.querySelector('[data-testid="creation-avatar"] img')?.getAttribute('src')).toMatch(/faces\/agent\/\d{3}\.webp$/);
+    const creation = container.querySelector('[data-testid="creation-identity"]')!.closest('section')!;
+    expect(creation.classList.contains('justify-center')).toBe(true);
+    expect(creation.firstElementChild?.classList.contains('flex-1')).toBe(false);
+    expect(creation.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
+    // A click can now ask for a folder even without a message.
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     expect(container.querySelector('[data-testid="group-agent-other-folder"]')?.getAttribute('aria-label')).toBe('选择文件夹…');
     // The older project picker is gone from this page (11-30 design).
     expect(container.textContent).not.toContain('未选择项目');

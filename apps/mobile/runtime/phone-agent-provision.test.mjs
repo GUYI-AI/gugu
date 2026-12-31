@@ -42,7 +42,7 @@ function fixture(status, answer = 'allow') {
   }
   const provision = createPhoneProvisioner({ ownerId, cloud, store, deviceId: 'phone-device',
     projectId: 'phone-project', root: '/phone-private', models: { resolve: async () => 'free' },
-    tick: async () => {}, admit: async () => {}, publish: () => {},
+    tick: async () => {}, admit: async () => { calls.push(["admit"]) }, publish: () => {},
     snapshot: (entry) => ({ agent_user_id: entry.agentUserId, birth_group: entry.birthGroup }),
   })
   return { provision, calls, agent, store }
@@ -115,3 +115,12 @@ for (const answer of ['confirm', 'refuse']) {
     assert.deepEqual(fx.store.state.requests, {})
   })
 }
+
+test('a named resident joins as a member without an initial message', async () => {
+  const fx = fixture('joined')
+  const action = { harness: 'pi', resident: true, title: '小河', prompt: '', chatId: groupId }
+  await fx.provision('resident', action, null)
+  assert.equal(fx.calls.find(([, name]) => name === 'add_group_agent_v2')[2].p_as_task, false)
+  assert.equal(fx.calls.some(([kind]) => kind === 'admit'), false)
+  await assert.rejects(fx.provision('empty', { ...action, resident: false }, null))
+})

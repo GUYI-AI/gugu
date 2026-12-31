@@ -9,6 +9,14 @@ import * as styles from './combobox.css';
 import * as menu from '@session-ui/styles/recipes/menu.css';
 import { OpenLayer } from '@session-ui/react/primitives/open-layer';
 
+/** A form can align its pickers even when their triggers are portaled from another control. */
+const Layout = React.createContext<{
+  side: 'top' | 'bottom';
+  align: 'start' | 'end';
+  sideOffset: number;
+  className: string;
+} | null>(null);
+
 const ComboboxRoot = ComboboxPrimitive.Root;
 
 function ComboboxTrigger({
@@ -55,14 +63,15 @@ function ComboboxContent({
   > & {
     positionerStyle?: React.CSSProperties;
   }) {
+  const layout = React.useContext(Layout);
   const portalContainer = useUiPortalContainer();
   const zIndex = useUiPopupZIndex();
   return (
     <ComboboxPrimitive.Portal container={portalContainer}>
       <ComboboxPrimitive.Positioner
-        side={side}
-        sideOffset={sideOffset}
-        align={align}
+        side={layout?.side ?? side}
+        sideOffset={layout?.sideOffset ?? sideOffset}
+        align={layout?.align ?? align}
         alignOffset={alignOffset}
         anchor={anchor}
         collisionAvoidance={collisionAvoidance}
@@ -74,7 +83,7 @@ function ComboboxContent({
           data-slot="combobox-content"
           data-chips={!!anchor}
           finalFocus={finalFocus}
-          className={cx('surface-elevated', menu.menuSurface, menu.menuLongList, styles.comboboxContent, className)}
+          className={cx('surface-elevated', menu.menuSurface, menu.menuLongList, styles.comboboxContent, className, layout?.className)}
           {...props}
         />
       </ComboboxPrimitive.Positioner>
@@ -176,6 +185,7 @@ function ComboboxEmpty({ className, ...props }: FixedDataSlotProps<ComboboxPrimi
 }
 
 export const Combobox = {
+  Layout,
   Root: ComboboxRoot,
   Trigger: ComboboxTrigger,
   Input: ComboboxInput,

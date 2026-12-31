@@ -24,7 +24,8 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
       const fileNames = action.fileNames
       if (fileNames !== undefined && (!Array.isArray(fileNames) || !fileNames.length || fileNames.some((name) => typeof name !== 'string' || !name.trim()))) throw new Error('fileNames must name the first turn\'s files')
       const later = fileNames !== undefined
-      const prompt = later && typeof action.prompt === 'string' ? action.prompt.trim() : required(action.prompt, 'prompt')
+      const resident = !caller && action.resident === true && action.prompt === '' && !!action.title?.trim() && !later
+      const prompt = (resident || later) && typeof action.prompt === 'string' ? action.prompt.trim() : required(action.prompt, 'prompt')
       const requestedGroup = action.chat_id ?? action.chatId ?? null
       const inputFingerprint = stableId('phone-provision-intent', { prompt, title: action.title ?? action.displayName ?? null, harness, model: action.model ?? caller?.platformModel ?? null, chat: requestedGroup, projectId: action.projectId ?? null, projectPath: action.projectPath ?? null, callerSession: caller?.sessionId ?? null, callerDevice: caller?.deviceId ?? null, ...(later ? { fileNames } : {}) })
       if (request?.inputFingerprint && request.inputFingerprint !== inputFingerprint) throw new Error('One create request cannot change its task, name, group or model; start a new create request')
@@ -44,7 +45,7 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
           }
         }
         const modelId = await models.resolve(action.model ?? caller?.platformModel)
-        request = { kind: 'spawn', inputFingerprint, birthGroupChatId, operationId: randomUUID(), provisionId: randomUUID(), displayName: action.title?.trim() || action.displayName?.trim() || phoneText().newAgentName, modelId, prompt, caller, locale: phoneLocale(), ...(later ? { firstTurnLater: true } : {}), ...(inputDataProof ? { inputDataProof: structuredClone(inputDataProof) } : {}), createdAt: new Date().toISOString() }
+        request = { kind: 'spawn', inputFingerprint, birthGroupChatId, operationId: randomUUID(), provisionId: randomUUID(), displayName: action.title?.trim() || action.displayName?.trim() || phoneText().newAgentName, modelId, prompt, caller, locale: phoneLocale(), ...(later ? { firstTurnLater: true } : resident ? { resident: true } : {}), ...(inputDataProof ? { inputDataProof: structuredClone(inputDataProof) } : {}), createdAt: new Date().toISOString() }
       }
     } catch (cause) {
       // Only validation before durable admission is safe to edit. A recorded intent, a failed
@@ -96,13 +97,13 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
       try {
         // The UI acts as the owner; an Agent caller must retain its own group authority. A person creating here was asked
         // about the sandbox rule in the app; a caller Agent cannot confirm, and the database ignores it if it says so.
-        const joined = await cloud.rpc('chat', 'add_group_agent_v2', { p_chat_id: request.birthGroupChatId, p_agent_user_id: agent.agentUserId, p_message: null, p_as_user_id: caller?.agentUserId ?? ownerId, p_as_task: true, p_confirmed: !caller })
+        const joined = await cloud.rpc('chat', 'add_group_agent_v2', { p_chat_id: request.birthGroupChatId, p_agent_user_id: agent.agentUserId, p_message: null, p_as_user_id: caller?.agentUserId ?? ownerId, p_as_task: !request.resident, p_confirmed: !caller })
         if (!joined || !['joined', 'pending_approval'].includes(joined.status)) throw new Error('The group chat did not confirm the agent as joined or pending approval')
         agent.birthGroup = { chatId: request.birthGroupChatId, status: joined.status }
       } catch (error) { agent.birthGroup = { chatId: request.birthGroupChatId, status: 'failed', error: error.message } }
     }
     await store.save()
-    if (request.firstTurnLater) {
+    if (request.firstTurnLater || request.resident) {
       request.result = snapshot(agent)
       await store.save(); publish()
       return request.result

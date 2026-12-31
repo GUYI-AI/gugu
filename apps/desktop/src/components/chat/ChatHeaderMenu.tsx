@@ -55,7 +55,7 @@ export function ChatHeaderMenu({
       </MenuItem>
       <MenuItem data-pane-opener="" onClick={onOpenFolder} icon={<Folder size={16} />}>{folderName}</MenuItem>
       {onCreateAgent && <MenuItem onClick={onCreateAgent} icon={<SquarePen size={16} />}>{t('chatList.createAgent')}</MenuItem>}
-      <ChatDetailsMenuItems isGroupChat={isGroupChat} onOpenInfo={onOpenInfo} />
+      {(!mobile || !isRoomChat) && <ChatDetailsMenuItems isGroupChat={isGroupChat} onOpenInfo={onOpenInfo} />}
       {canAddMembers && <MenuItem icon={<UserPlus size={16} />} data-testid="group-add-members" onClick={() => openGroupMemberPicker(chatId)}>
         {t('group.memberList.addMembers')}
       </MenuItem>}

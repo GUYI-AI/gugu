@@ -178,7 +178,7 @@ export default {
       "pauseHint": "When paused, only responds to your direct messages.",
       "pauseFailed": "Could not change this Agent's paused state. Try again.",
       "bio": "Bio",
-      "bioPlaceholder": "What this agent can do",
+      "bioPlaceholder": "What should teammates and agents come to me for?",
       "deleteAgent": "Archive agent",
       "deleteFailed": "Could not archive this agent. Try again.",
       "emptyFile": "Avatar files cannot be empty",

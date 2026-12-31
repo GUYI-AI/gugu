@@ -109,6 +109,10 @@ export function configureDesktopRuntimeEnvironment(
   // rollout tracking (#966). Override stale parent values; other account hosts inherit these variables.
   env.GUGU_APP_VERSION = app.getVersion()
   env.GUGU_BUILD_DISTRIBUTION = distribution
+  // Use the resolved window profile, including --user-data-dir. Account processes inherit it.
+  if (window && distribution === 'local' && env.GUGU_TIER === 'beta' && env.GUGU_DB_TARGET === 'shared-test') {
+    env.GUGU_USER_DATA_DIR = app.getPath('userData')
+  }
 }
 
 export function configureDesktopLaunchSwitches(devtoolsLockLogger: Pick<ReturnType<typeof createLogger>, 'warn'>): void {

@@ -42,39 +42,22 @@ async function render(locale: 'en-US' | 'zh-CN', width: number, working: boolean
   await renderWithAppProviders(harness, <LocalizationProvider><ChatListPanel mobile onOpenSessionCreate={() => {}} /></LocalizationProvider>,
     { chat: { chats: [agent], identitiesById: { w: displayIdentity('w', { type: 'agent', display_name: 'Worker' }) } } })
   await vi.waitFor(() => expect(harness.container.querySelector('[data-chat-row="dm"]')).not.toBeNull())
-  if (working) await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="phone-running-only"]')).not.toBeNull())
   const box = (selector: string) => harness.container.querySelector<HTMLElement>(selector)!.getBoundingClientRect()
   return { row: box('[data-testid="phone-inbox-filters"]'), trigger: box('[data-phone-filter-trigger]'), list: box('[data-chat-row="dm"]') }
 }
 
-it.each([['en-US', 348], ['zh-CN', 348], ['en-US', 320], ['zh-CN', 320]] as const)('%s at %i: the count lines up with the filter pill and keeps the row', async (locale, width) => {
+it.each([['en-US', 348], ['zh-CN', 348], ['en-US', 320], ['zh-CN', 320]] as const)('%s at %i: running agents do not add a count or move the header filter', async (locale, width) => {
   const bare = await render(locale, width, false)
   await act(async () => harness.cleanup())
   const { row, trigger, list } = await render(locale, width, true)
-  const toggle = harness.container.querySelector<HTMLElement>('[data-testid="phone-running-only"]')!
-  const pill = toggle.querySelector('span')!.getBoundingClientRect()
-  const face = getComputedStyle(harness.container.querySelector('[data-phone-filter-trigger]')!, '::before')
-  const faceTop = trigger.top + parseFloat(face.top), faceBottom = trigger.bottom - parseFloat(face.bottom)
-
+  expect(harness.container.querySelector('[data-testid="phone-running-only"]')).toBeNull()
+  expect(harness.container.querySelector('.gg-pane-header [data-phone-filter-trigger]')).not.toBeNull()
   expect([row.height, list.top]).toEqual([bare.row.height, bare.list.top])
-  expect(pill.top + pill.height / 2).toBeCloseTo((faceTop + faceBottom) / 2, 1)
-  expect(pill.height).toBeCloseTo(faceBottom - faceTop, 1)
-  expect(pill.left - trigger.right).toBeCloseTo(8, 0)
-  // The hit area stays 44 × 44: from the trigger's edge across the pill, and from the button's bottom 44 px up
-  // into the empty title space. It covers neither the trigger nor the first conversation row.
-  const y = pill.top + pill.height / 2, button = toggle.getBoundingClientRect()
-  for (const [x, at] of [[trigger.right + 1.5, y], [trigger.right + 43.5, y], [pill.left + 1, pill.top - 10], [pill.left + 1, button.bottom - 43.5]]) expect(toggle.contains(document.elementFromPoint(x, at))).toBe(true)
-  expect(document.elementFromPoint(trigger.right - 1.5, y)?.closest('[data-phone-filter-trigger]')).not.toBeNull()
-  expect(document.elementFromPoint(pill.left + pill.width / 2, list.top + 0.5)?.closest('[data-chat-row="dm"]')).not.toBeNull()
+  expect(trigger.bottom).toBeLessThanOrEqual(list.top)
+  expect(trigger.right).toBeLessThanOrEqual(harness.container.querySelector('.gg-pane-actions')!.getBoundingClientRect().left)
 })
 
-/** The painted pill of a row control: its box minus the insets of the `::before` that draws it. */
-function faceOf(control: HTMLElement) {
-  const box = control.getBoundingClientRect(), face = getComputedStyle(control, '::before')
-  return { top: box.top + parseFloat(face.top), bottom: box.bottom - parseFloat(face.bottom) }
-}
-
-it.each([['zh-CN', 405], ['en-US', 348], ['zh-CN', 320]] as const)('%s at %i: an active filter chip is painted level with the filter trigger and keeps the row', async (locale, width) => {
+it.each([['zh-CN', 405], ['en-US', 348], ['zh-CN', 320]] as const)('%s at %i: only active filters add a row below the header', async (locale, width) => {
   const bare = await render(locale, width, true)
   await act(async () => harness.cleanup())
   await act(async () => toggleSidebarFilter('unread'))
@@ -82,7 +65,8 @@ it.each([['zh-CN', 405], ['en-US', 348], ['zh-CN', 320]] as const)('%s at %i: an
     const { row, list } = await render(locale, width, true)
     const chip = harness.container.querySelector<HTMLElement>('[data-filter="unread"]')!
     const trigger = harness.container.querySelector<HTMLElement>('[data-phone-filter-trigger]')!
-    expect(faceOf(chip)).toEqual(faceOf(trigger))
-    expect([row.height, list.top]).toEqual([bare.row.height, bare.list.top])
+    expect(chip.getBoundingClientRect().top).toBeGreaterThanOrEqual(trigger.getBoundingClientRect().bottom)
+    expect(row.height).toBe(bare.row.height)
+    expect(list.top).toBeGreaterThan(bare.list.top)
   } finally { await act(async () => toggleSidebarFilter('unread')) }
 })

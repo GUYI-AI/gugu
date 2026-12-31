@@ -1,6 +1,7 @@
 import { useContext, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import { X } from '@/lib/icons'
 import { PhoneConversationHeading } from '@/mobile/chat/PhoneConversationHeading'
 import { PhoneTopicHeadDragContext } from '@/mobile/chat/phoneTopicHeadDrag'
@@ -42,7 +43,8 @@ export function ChatPageHeader({ chat, name, avatar, isAgent, source, sourceName
     label={t('chatArea.conversationProfile')}
     onOpen={onOpenInfo}
   />
-  const marks = { 'data-chat-area-header': '', 'data-chat-context-id': chat.id }
+  const roomHeader = mobile && isRoomChat(chat.kind)
+  const marks = { 'data-phone-detail-header': roomHeader ? '' : undefined, 'data-chat-area-header': '', 'data-chat-context-id': chat.id }
   if (mobile && chat.kind === 'topic') return <header {...marks} {...drag} data-phone-topic-header="" className="gg-phone-topic-head">
     {heading}
     <div className="gg-phone-topic-actions">
@@ -51,11 +53,11 @@ export function ChatPageHeader({ chat, name, avatar, isAgent, source, sourceName
     </div>
   </header>
   return <PaneHeader
-    {...marks} divider data-phone-header-row={mobile ? '' : undefined} mobile={mobile} centered={mobile}
+    {...marks} divider={!roomHeader} data-phone-header-row={mobile ? '' : undefined} mobile={mobile} centered={mobile}
     style={{
       background: mobile ? 'transparent' : 'var(--bg)',
       // agent 单聊:小鸟比头栏高几像素,允许它探出头栏(见 tokens.css .gg-agent-header)。
-      overflow: 'hidden',
+      overflow: roomHeader ? 'visible' : 'hidden',
     }}
     leading={mobile && onBack ? <PhoneBackButton conversationId={(chat.kind === 'topic' ? chat.source_chat_id : chat.id) ?? null} label={t('chatArea.backToList')} onBack={onBack} /> : null}
     title={heading}

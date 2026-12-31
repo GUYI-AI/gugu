@@ -1,3 +1,4 @@
+import { SessionExpressionButton } from '@/components/chat/SessionExpressionPicker'
 import { VoiceCallEntry } from '@renderer/features/sessions/voice-call/voice-call-control'
 import { useObserver } from 'mobx-react-lite'
 import { hostNow } from '@/lib/devices/hostClocks'
@@ -113,6 +114,7 @@ type SessionConversationProps = {
   timelineUnavailable?: boolean
   onStop: () => void; stopping: boolean; footerNotice?: ReactNode; composerControls?: (modelControl: ReactNode, model: ExistingSessionModel) => ReactNode; onLoadOlder: (until?: string) => Promise<void>; onHeldShown?: (itemId: string) => void
   /** The phone's Work controls hold the permissions while their row shows; the key below the draft takes over while it is folded (phone-chat-dock.css). */
+  standalonePhoneAgent?: boolean
   permissionsInWork?: boolean
   onAtBottom?: () => void; emptyNote?: ReactNode
 }
@@ -144,7 +146,7 @@ function mobileCallState(timeline: AgentWatchTimeline, agentWorking: boolean) {
 /** The phone supplies session data and RPC actions to the same project conversation UI. */
 export function SessionConversation({ timeline, deviceId, sessionId, projectId, agentName, agentUserId, harness, draft, onDraftApplied, startupPrompt, phoneHost = false, local = false, nativeRecord = false, hostReachable = true,
   machineLabel, sessionRuntime, respondingItemId, onRespond, onSend, onVoiceSend, pendingFirstPrompt = null, agentWorking, opensFiles = 'all',
-  onStop, stopping, footerNotice, composerControls, permissionsInWork = false, onLoadOlder, onHeldShown, onAtBottom, emptyNote, onBeforeSend,
+  onStop, stopping, footerNotice, composerControls, standalonePhoneAgent, permissionsInWork = false, onLoadOlder, onHeldShown, onAtBottom, emptyNote, onBeforeSend,
   unseen = false, timelineUnavailable = false,
 }: SessionConversationProps) {
   const { resolvedLocale } = useLocale()
@@ -224,7 +226,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   )
   const approval = useSettlementApproval({ sessionId, settlements: timeline.settlements, runtime: sessionRuntime, mobile: true, harness, respond: onRespond, restoreNote: composerDraft.restoreNote })
   const composer = renderSessionComposer(
-    { sessionId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
+    { sessionId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, standalonePhoneAgent, footerNotice,
       stopping, harness, composerControls, agentWorking, onStop, agentName, opensFiles },
     { approval, mobile, life, backgroundError, queue, input, addFiles, quotes, options,
       workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
@@ -692,9 +694,9 @@ function sessionComposerAnnotationTray(sessionId: string, count: number,
 }
 
 function renderSessionComposer(
-  { sessionId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
+  { sessionId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, standalonePhoneAgent, footerNotice,
     stopping, harness, composerControls, agentWorking, onStop, agentName, opensFiles }: Pick<SessionConversationProps,
-    'sessionId' | 'timeline' | 'sessionRuntime' | 'machineLabel' | 'respondingItemId' | 'onRespond' | 'footerNotice'
+    'sessionId' | 'timeline' | 'sessionRuntime' | 'machineLabel' | 'respondingItemId' | 'onRespond' | 'standalonePhoneAgent' | 'footerNotice'
     | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop' | 'agentName'> & { opensFiles: OpenedFiles },
   { approval, mobile, life, backgroundError, queue, input, addFiles, quotes, options,
     workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
@@ -734,7 +736,7 @@ function renderSessionComposer(
     <input ref={input} type="file" hidden multiple onChange={event => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
     {phoneTray.photoInputs}
     {quotes.composer.preview}
-    <AgentConversationComposer {...options.props} {...queue.props} {...(composerControls ? {} : lockedHarness(harness))}
+    <AgentConversationComposer {...options.props} {...queue.props} {...(standalonePhoneAgent ? { permissionModeOptions: undefined } : {})} {...(composerControls ? {} : lockedHarness(harness))}
       // Work holds the permissions only when it can change them; then the key below the draft gives way to it (phone-chat-dock.css).
       className={workOwnsPermissions ? 'gg-work-permissions' : undefined}
       renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions, workView) : undefined}
@@ -749,9 +751,10 @@ function renderSessionComposer(
         { submit, editor, composerDraft, stopping, quotes, inFlight, uploads, setAttachments })}
       attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')} onAttachmentsChange={changeAttachments} onViewAttachment={draftPreview.open}
       onRetryAttachment={uploads.retry} onFilesDropped={addFiles} longPasteAsFile={opensFiles !== 'none'} onImageFilesDropped={addFiles}
-      phoneChatActions={mobile ? header => phoneTray.actions(header) : undefined}
+      phoneInlineTools={mobile && phoneTray.keys()}
       voiceButton={mobile ? undefined : ComposerToolbarButton}
-      toolbarExtra={mobile ? undefined : <ComposerAttachButton onPickFile={() => input.current?.click()} />} />
+      toolbarExtra={mobile ? undefined : <ComposerAttachButton onPickFile={() => input.current?.click()} />}
+      beforeSubmit={!mobile && <SessionExpressionButton key={sessionId} editor={editor} addFiles={addFiles} attachable={!quotes.composer.queuedPromptEdit} />} />
     {phoneTray.panel}
   </>
 }

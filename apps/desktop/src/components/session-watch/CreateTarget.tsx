@@ -33,7 +33,7 @@ export type CreationConfiguration = {
   models: SessionpageSessionCreateModels | null; modelsState: 'idle' | 'loading' | 'ready' | 'failed'
   onOpenModels?: () => void
   /** Opens the same sheet as the Agent key, for the words that name the agent and model beside the place. */
-  openSheet?: RefObject<(() => void) | null>
+  openSheet?: RefObject<((section?: 'harness' | 'permission') => void) | null>
 }
 
 /**
@@ -69,7 +69,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   const activeModel = existingModel?.options?.[activeModelId ?? '']
   const modelLabel = existingSession ? activeModel?.name : modelName
   const phone = !!machine && isPhoneDevice(machine.device)
-  const menu = existingSession ? phoneMenuBar('agent', { work: !!machine || !!existingModel?.options || existingPermissions.length > 0 }) : []
+  const menu = existingSession ? phoneMenuBar('roomAgent', { work: !!machine || !!existingModel?.options || existingPermissions.length > 0 }) : []
   const thinking = existingModel ?? (configuration ? creationThinking(configuration.models, configuration.selection) : null)
   const autoReview = configuration?.models?.autoReview
   const openModels = () => {
@@ -77,7 +77,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
     if (existingSession) existingModel?.onOpen?.()
     else configuration?.onOpenModels?.()
   }
-  useImperativeHandle(configuration?.openSheet, () => () => setView('device'))
+  useImperativeHandle(configuration?.openSheet, () => (section?: 'harness' | 'permission') => setView(section ?? 'device'))
   useImperativeHandle(existingModel?.workView, () => view => {
     if (!Object.keys((view === 'model' ? existingModel?.options : existingModel?.effortOptions) ?? {}).length) setView('device')
     else if (view === 'model') openModels()

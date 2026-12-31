@@ -5,7 +5,7 @@ import { isImeComposing } from '@/lib/ime'
 import { useNativeAgentChats } from '@/hooks/useNativeAgentChats'
 import { createChatMembershipProjection } from '@/lib/chatRowDerivations'
 import { memoizeByReference } from '@/lib/memoizeByReference'
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, type KeyboardEventHandler, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useTranslation } from 'react-i18next'
@@ -31,9 +31,8 @@ import { useNewAccount } from '../lib/ownedAgents'
 import { openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
 import { livingActivity, matchesSidebarFilters, oneListShows, sidebarPinnedRows, sidebarTaskLines, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
-import { PhoneInboxTitle, PhoneRunningFilter } from '@/mobile/PhoneInboxControls'
+import { PhoneInboxTitle } from '@/mobile/PhoneInboxControls'
 import { FilterControls } from '@renderer/features/sidebar/sidebar-conversation-filters'
-import { phoneRunningRows, useGroupAgentSeats } from '@/mobile/phoneRunningRows'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
 import { PhoneFirstScreen } from '@/mobile/chat/PhoneFirstScreen'
 import { installOneListNeighbour, useOneListHead, type OneListHeadRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, setSidebarNotificationsOpen, useSidebarTasks, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarTask, type ShellChatDialog } from '../lib/sidebarChatsBridge'
@@ -141,20 +140,6 @@ const LOADING_STATE_STYLE: React.CSSProperties = { padding: '24px', textAlign: '
 const EMPTY_STATE_WRAP_STYLE: React.CSSProperties = { padding: '40px 16px', display: 'flex', justifyContent: 'center' }
 const NO_RESULTS_STYLE: React.CSSProperties = { padding: '40px 16px', textAlign: 'center', color: 'var(--muted-fg)', fontSize: 'var(--font-body)' }
 
-function subscribePhoneInboxWidth(notify: () => void) {
-  window.addEventListener('resize', notify)
-  return () => window.removeEventListener('resize', notify)
-}
-
-function useCompactPhoneInbox(mobile: boolean) {
-  // Below this width the four header actions and a scaled title need a separate filter row.
-  return useSyncExternalStore(
-    subscribePhoneInboxWidth,
-    () => mobile && window.innerWidth <= 350,
-    () => false,
-  )
-}
-
 // ── Panel ──────────────────────────────────────────────────────────────────────
 
 export function ChatListPanel({
@@ -212,8 +197,6 @@ export function ChatListPanel({
   }, [highlight, devices, sessions])
   const filters = useSidebarFilters()
   const grouped = useGroupAgentRows(chats, filters, oneList)
-  const [runningOnly, setRunningOnly] = useState(false)
-  const compactInbox = useCompactPhoneInbox(mobile)
   const filtering = (oneList || mobile) && filters.length > 0
   const explicitCalls = useMemo(() => chatLinesWithExplicitCalls(chats), [chats])
   const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
@@ -266,10 +249,9 @@ export function ChatListPanel({
     (chat.kind === 'dm' && chat.peer_user_id ? taskActivity.get(chat.peer_user_id) : undefined) ?? 0)
   const byTime = (left: ChatItem, right: ChatItem) => activityOf(right) - activityOf(left)
   // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
-  // private peers plus the filtered group agents, even outside the virtual window. Only phones count running group members.
-  const groupSeats = useGroupAgentSeats(mobile ? chats : [], activityOf)
-  const followed = useMemo(() => membership.agentIds.concat(Object.values(groupSeats).flat(),
-    Array.from(grouped.sessions.values(), agent => agent.agentId)), [groupSeats, membership.agentIds, grouped.sessions])
+  // private peers plus the filtered group agents, even outside the virtual window.
+  const followed = useMemo(() => membership.agentIds.concat(
+    Array.from(grouped.sessions.values(), agent => agent.agentId)), [membership.agentIds, grouped.sessions])
   const agentStatuses = useAgentDisplayStatuses(followed)
   const shownAgent = useShownAgentStatus() // #7199 宿主闲时收回着的自己的 agent:不画睡团 / 「不在线」
   // 侧栏那一份不搜:搜索是 ⌘K 那一个面板(gugu-dev#181 ⑯);这里只有对话页自己那个搜索框。
@@ -318,11 +300,9 @@ export function ChatListPanel({
   const joinedGroups = inSidebar ? sidebarView.groups : NO_JOINED_GROUPS
   const pinnedMatches = pinnedChats.filter(matchesFilters)
   const normalMatches = normalChats.filter(matchesFilters)
-  const running = mobile ? phoneRunningRows(pinnedMatches.concat(normalMatches), agentStatuses, groupSeats) : null
-  const runningRows = (rows: ChatItem[]) => runningOnly && running ? rows.filter(row => running.rows.has(row.id)) : rows
-  const pinnedRows = joinRows(runningRows(pinnedMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
+  const pinnedRows = joinRows(pinnedMatches, (chat) => blockKey.chat(chat.id), joinedGroups)
   const restoredId = (chat: ChatItem) => chat.kind === 'dm' && chat.peer_user_id ? restoredPeers.get(chat.peer_user_id) : undefined
-  const shownRows = new Set(runningRows(normalMatches))
+  const shownRows = new Set(normalMatches)
   const normalAndTasks: SidebarLine[] = joinRows<SidebarLine>(normalHeld.filter((line) => !line.row || shownRows.has(line.row)),
     (line) => line.row ? blockKey.chat(line.row.id) : sidebarLineKey(line), joinedGroups)
     .map(({ row: line, join }) => line.row ? { row: line.row, join } : line)
@@ -673,10 +653,10 @@ export function ChatListPanel({
         <ContactsSectionState status="error" isEmpty align="center" failed={t('panel.chatsUnread', { ns: 'contacts' })} onRetry={() => refreshChats()} />
       )}
 
-      {!inSidebar && !lead && !filtering && !runningOnly && !reading && !listReadFailed && !hasSearchQuery && pinnedChats.length === 0 && normalChats.length === 0 && (
+      {!inSidebar && !lead && !filtering && !reading && !listReadFailed && !hasSearchQuery && pinnedChats.length === 0 && normalChats.length === 0 && (
         newAccount && onOpenSessionCreate ? <PhoneFirstScreen onOpen={onOpenSessionCreate} usual={empty} /> : empty
       )}
-      {!loadingChats && !listReadFailed && ((hasSearchQuery && pinnedChats.length === 0 && normalRows.length === 0) || (oneList && filtering && !hasSidebarLines && head.length === 0) || (mobile && (filtering || runningOnly) && !visibleChats.length)) && (
+      {!loadingChats && !listReadFailed && ((hasSearchQuery && pinnedChats.length === 0 && normalRows.length === 0) || (oneList && filtering && !hasSidebarLines && head.length === 0) || (mobile && filtering && !visibleChats.length)) && (
         <div style={NO_RESULTS_STYLE}>
           {t('chatList.noResults')}
         </div>
@@ -737,11 +717,10 @@ export function ChatListPanel({
   )
   if (inSidebar) return <>{selectionHead ? createPortal(selectionTitle, selectionHead) : selectionTitle}{list}{dialogs}</>
 
-  const runningFilter = mobile ? <PhoneRunningFilter count={running?.count ?? 0} pressed={runningOnly} onToggle={() => setRunningOnly(value => !value)} /> : null
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
       {selectionTitle ?? <PaneHeader
-        title={mobile ? <PhoneInboxTitle runningFilter={compactInbox ? null : runningFilter} /> : tMain('shell.chats')}
+        title={mobile ? <PhoneInboxTitle /> : tMain('shell.chats')}
         mobile={mobile}
         titleLevel={mobile ? 'page' : undefined}
         style={mobile ? undefined : NAV_HEADER_STYLE}
@@ -801,7 +780,7 @@ export function ChatListPanel({
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         <NotificationListSwap active={chatsShown && !hidden}>
-          {mobile && !selection.active && <FilterControls phone extra={compactInbox ? runningFilter : null} />}
+          {mobile && filtering && !selection.active && <FilterControls phone chipsOnly />}
           {!mobile && (
             <SearchField
               ref={searchInputRef}

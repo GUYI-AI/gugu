@@ -534,7 +534,11 @@ function requestedFirstTurn(request: SessionpageSessionCreateRequest): CreateSes
     || request.fileNames.some(name => typeof name !== 'string' || !name.trim()))) return fail('invalid_request', 'Invalid first-turn file names');
   const linked = readFileLinkLines(prompt);
   const fileNames = request.fileNames ?? linked.files.map(file => file.name);
-  if (!prompt && !fileNames.length) return fail('prompt_empty', '要开一条会话,总得先有一句话');
+  if (request.resident === true) {
+    if (prompt || fileNames.length || request.initialMessageId || request.taskChatId || typeof request.title !== 'string' || !request.title.trim()) {
+      return fail('invalid_request', 'A resident requires a name and no first turn');
+    }
+  } else if (!prompt && !fileNames.length) return fail('prompt_empty', '要开一条会话,总得先有一句话');
   return { ok: true, value: { prompt, words: linked.text, fileNames, titleSource: linked.text || fileNames.join(' ') } };
 }
 
@@ -649,7 +653,8 @@ async function createSessionSteps(
           ...(platformModel !== undefined ? { platformModel } : {}),
           startupOrigin: 'session-page',
         }),
-        ...(!firstTurnLater ? (runtime === 'acp' ? { initialQueue: [{ text: prompt, origin: 'manual' as const }] } : { initialPrompt: prompt }) : {}),
+        ...(request.title?.trim() ? { title: request.title.trim() } : {}),
+        ...(request.resident === true ? { origin: { kind: 'resident' as const } } : !firstTurnLater ? (runtime === 'acp' ? { initialQueue: [{ text: prompt, origin: 'manual' as const }] } : { initialPrompt: prompt }) : {}),
         ...(agentCardChatId ? { taskChatId: agentCardChatId, ...(agentCardMessageId ? { initialMessageId: agentCardMessageId } : {}) } : request.initialMessageId ? { initialMessageId: request.initialMessageId } : {}),
       };
       const params: CreateSessionParams = {

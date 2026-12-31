@@ -47,15 +47,19 @@ export function identityFace({ id: rawId, avatar: raw, type }: FaceIdentity): Fa
 // files: changing it or the hash would reassign existing accounts on every device.
 const ORIGINAL_FACE_COUNT = 224
 
+function bundledFace(kind: 'agent' | 'human', index: number) {
+  return publicAssetPath(`/assets/faces/${kind}/${String(index + 1).padStart(3, '0')}.webp`)
+}
+
+/** The creation picker uses the same artwork without inventing an account ID. */
+export const agentFaceChoices = Array.from({ length: ORIGINAL_FACE_COUNT }, (_, index) => bundledFace('agent', index))
+
 /** Groups draw their own themed SVG. Other defaults depend only on the stable account id. */
 export function faceImageUrl(face: Face, surface: string): string | null {
   switch (face.kind) {
     case 'picture': return face.url
     case 'human':
-    case 'agent': {
-      const slot = String(hash32(face.id) % ORIGINAL_FACE_COUNT + 1).padStart(3, '0')
-      return publicAssetPath(`/assets/faces/${face.kind}/${slot}.webp`)
-    }
+    case 'agent': return bundledFace(face.kind, hash32(face.id) % ORIGINAL_FACE_COUNT)
     case 'group': throw new Error(`[Avatar] a default group face is drawn with the page's theme colours, not as an image (${surface})`)
     case 'unavailable':
       if (face.reason === 'invalid') reportInvalidAvatarUrl(face.avatar, surface)
