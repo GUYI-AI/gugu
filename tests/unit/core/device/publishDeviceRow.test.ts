@@ -68,6 +68,27 @@ describe('publishDeviceRow', () => {
     expect(updates.map((update) => update.session_digest)).toEqual([next, undefined])
   })
 
+  test('a server writes its disk to the column with every beat, and new free bytes do not register again', async () => {
+    const { client, registrations, updates } = fakeClient()
+    const published: PublishedDeviceRows = new Map()
+    const now = { nowIso: '2026-01-01T00:00:00.000Z' }
+    const server = (free?: number): DeviceRegistrationInput => ({
+      ...row(ACTIONS),
+      capabilities: {
+        host_kind: 'server', runtimes: ['codex'], tunnel_active_at: '2026-01-01T00:00:00.000Z',
+        ...(free === undefined ? {} : { server_disk: { free_bytes: free, total_bytes: 100 } }),
+      },
+    })
+    await publishDeviceRow(client, published, server(50), now)
+    await publishDeviceRow(client, published, server(49), now)
+    await publishDeviceRow(client, published, server(), now)
+    expect(registrations).toHaveLength(1)
+    expect(registrations[0]?.server_disk).toEqual({ free_bytes: 50, total_bytes: 100 })
+    // The controller reads tunnel_active_at from capabilities: it stays there.
+    expect(registrations[0]?.capabilities).toEqual({ host_kind: 'server', runtimes: ['codex'], tunnel_active_at: '2026-01-01T00:00:00.000Z' })
+    expect(updates.map((update) => update.server_disk)).toEqual([{ free_bytes: 49, total_bytes: 100 }, null])
+  })
+
   test('registers again when actions change', async () => {
     const { client, registrations, updates } = fakeClient()
     const published: PublishedDeviceRows = new Map()
