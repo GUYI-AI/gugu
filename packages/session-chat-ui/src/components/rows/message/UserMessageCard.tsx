@@ -103,7 +103,7 @@ function useUserMessageTurn(props: UserMessageCardProps, commands: ReturnType<ty
   const turn = useTurnState();
   const isCurrent = () => turn.currentMessageId() === props.data.id;
   /** 这一条就是正在跑的那一轮 —— 卡片高亮用它，与宿主接没接停止回调无关。 */
-  const isGenerating = () => !commands().canDiscardSend?.(props.data.id) && isCurrent() && turn.turnStatus() === 'generating';
+  const isGenerating = () => !commands().canDiscardSend?.(props.data.sendStatus?.input ?? props.data.id) && isCurrent() && turn.turnStatus() === 'generating';
   /**
    * 停止按钮多一道门：宿主必须真的注入了 `onStop`。
    *

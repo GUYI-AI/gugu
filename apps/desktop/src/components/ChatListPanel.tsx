@@ -31,13 +31,13 @@ import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
 import { useNewAccount } from '../lib/ownedAgents'
 import { openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
-import { livingActivity, matchesSidebarFilters, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
+import { livingActivity, matchesSidebarFilters, oneListShows, sidebarPinnedRows, sidebarTaskLines, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
 import { PhoneInboxTitle, PhoneRunningFilter } from '@/mobile/PhoneInboxControls'
 import { FilterControls } from '@renderer/features/sidebar/sidebar-conversation-filters'
 import { phoneRunningRows, useGroupAgentSeats } from '@/mobile/phoneRunningRows'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
 import { PhoneFirstScreen } from '@/mobile/chat/PhoneFirstScreen'
-import { installOneListNeighbour, useOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, setSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
+import { installOneListNeighbour, useOneListHead, type OneListHeadRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, setSidebarNotificationsOpen, useSidebarTasks, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarTask, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
 import { blockKey, joinRows, type JoinedGroup, type SidebarJoin } from '../lib/sidebarJoinedGroups'
@@ -60,7 +60,7 @@ import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
 import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
 import { GroupSessionRow } from './chat/chatList/GroupAgentRow'
 import { groupAgentKey, useGroupAgentRows, type GroupAgentRow } from './chat/chatList/groupAgentRows'
-import { FreshAgentRow } from './chat/chatList/FreshAgentRow'
+import { TaskAgentRow } from './chat/chatList/TaskAgentRow'
 import { chatIsAgent } from './chat/chatList/chatListRowModel'
 import { supportNoticeTitle, useSupport } from '@/features/support/supportContext'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
@@ -132,11 +132,11 @@ const NO_JOINED_GROUPS: readonly JoinedGroup[] = []
 
 /** A line of the desktop sidebar's list: a conversation, or a task just created whose conversation is not here yet (#2304). */
 type SidebarLine =
-  | { readonly row: ChatItem; readonly join?: SidebarJoin; readonly fresh?: undefined }
-  | { readonly fresh: SidebarFreshAgent | GroupAgentRow; readonly row?: undefined; readonly join?: undefined }
+  | { readonly row: ChatItem; readonly join?: SidebarJoin; readonly task?: undefined }
+  | { readonly task: SidebarTask | GroupAgentRow; readonly row?: undefined; readonly join?: undefined }
 
-const sidebarLineKey = (line: SidebarLine) => !line.fresh ? line.row.id
-  : 'agentId' in line.fresh ? groupAgentKey(line.fresh) : `task:${line.fresh.sessionId}`
+const sidebarLineKey = (line: SidebarLine) => !line.task ? line.row.id
+  : 'agentId' in line.task ? groupAgentKey(line.task) : `task:${line.task.sessionId}`
 
 const LOADING_STATE_STYLE: React.CSSProperties = { padding: '24px', textAlign: 'center', color: COLOR_PLACEHOLDER, fontSize: 'var(--font-body)' }
 const EMPTY_STATE_WRAP_STYLE: React.CSSProperties = { padding: '40px 16px', display: 'flex', justifyContent: 'center' }
@@ -192,22 +192,25 @@ export function ChatListPanel({
   // #2548 the desktop sidebar is one list: the task page's left sidebar publishes that it is mounted (never on the phone).
   // Agents pinned to it (固定到左侧栏) are published by the task page, which knows the sessions and where they live.
   const sidebarPins = useSidebarPinnedAgents()
-  const freshAgents = useSidebarFreshAgents()
-  const { head, tail } = useOneListEnds()
+  const tasks = useSidebarTasks()
+  const head = useOneListHead()
   const oneList = inSidebar && !mobile && sidebarView.oneList === true
-  const { bySession, highlight, reveal } = useRestoredAgents(oneList)
+  const { highlight, reveal } = useRestoredAgents(oneList)
   const devices = useDirectoryDevices()
   const sessions = useLiveDeviceSessions()
-  const restoredPeers = useMemo(() => {
-    const peers = new Map<string, string>()
-    if (bySession.size) {
-      for (const row of bySession.values()) if (row.agentUserId) peers.set(row.agentUserId, row.sessionId)
-      for (const { session } of directoryRows(devices, sessions)) {
-        if (session.agent && bySession.has(session.conversationId)) peers.set(session.agent.userId, session.conversationId)
-      }
+  // My agents' tasks by agent: when each was last touched, and which rows a just-restored task flashes.
+  const { taskActivity, restoredPeers } = useMemo(() => {
+    const taskActivity = new Map<string, number>()
+    const restoredPeers = new Map<string, string>()
+    for (const row of highlight?.values() ?? []) if (row.agentUserId) restoredPeers.set(row.agentUserId, row.sessionId)
+    for (const { session } of directoryRows(devices, sessions)) {
+      if (!session.agent) continue
+      const at = Date.parse(session.lastInteractedAt ?? '')
+      if (at > (taskActivity.get(session.agent.userId) ?? 0)) taskActivity.set(session.agent.userId, at)
+      if (highlight?.has(session.conversationId)) restoredPeers.set(session.agent.userId, session.conversationId)
     }
-    return peers
-  }, [bySession, devices, sessions])
+    return { taskActivity, restoredPeers }
+  }, [highlight, devices, sessions])
   const filters = useSidebarFilters()
   const grouped = useGroupAgentRows(chats, filters, oneList)
   const [runningOnly, setRunningOnly] = useState(false)
@@ -260,7 +263,8 @@ export function ChatListPanel({
   // A row's time is also that of what lives under it (its topics, my agents living in it): a message there moves the row.
   const roomAgentActivity = useSidebarRoomAgentActivity()
   const living = useMemo(() => livingActivity(chats, roomAgentActivity), [chats, roomAgentActivity])
-  const activityOf = (chat: ChatItem) => Math.max(activityAt(chat, undefined), living.get(chat.id) ?? Number.NEGATIVE_INFINITY, grouped.direct.get(chat.id)?.time ?? 0)
+  const activityOf = (chat: ChatItem) => Math.max(activityAt(chat, undefined), living.get(chat.id) ?? Number.NEGATIVE_INFINITY, grouped.direct.get(chat.id)?.time ?? 0,
+    (chat.kind === 'dm' && chat.peer_user_id ? taskActivity.get(chat.peer_user_id) : undefined) ?? 0)
   const byTime = (left: ChatItem, right: ChatItem) => activityOf(right) - activityOf(left)
   // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
   // private peers plus the filtered group agents, even outside the virtual window. Only phones count running group members.
@@ -302,7 +306,16 @@ export function ChatListPanel({
     return found ? rows : rows.sort(byTime)
   }
   const pinnedChats = useHeldOrder(sidebarPinned.map(({ chat }) => chat).concat(section(true)), chatIdOf, pointer.held)
-  const normalChats = useHeldOrder(section(false), chatIdOf, pointer.held)
+  // My tasks without a conversation here (just created, or without an identity) are drawn among the conversations by
+  // time, where a conversation of theirs would be, so a row stays put when one takes its place (gugu-dev#2304).
+  const taskRows = !oneList ? [] : grouped.sessions.size ? [...tasks, ...grouped.sessions.values()] : tasks
+  // One held order for conversations and tasks, so neither moves under the pointer. Rows are joined into boxes after it:
+  // a box is made of the groups as they are now, so it is whole whatever order is held.
+  const normalHeld = useHeldOrder<SidebarLine>(
+    sidebarTaskLines(taskRows, section(false).map((row) => ({ row })), ({ row }) => activityOf(row))
+      .map((line) => line.task ? { task: line.task } : line.chat),
+    sidebarLineKey, pointer.held)
+  const normalChats = normalHeld.flatMap((line) => line.row ? [line.row] : [])
   const joinedGroups = inSidebar ? sidebarView.groups : NO_JOINED_GROUPS
   const pinnedMatches = pinnedChats.filter(matchesFilters)
   const normalMatches = normalChats.filter(matchesFilters)
@@ -310,27 +323,16 @@ export function ChatListPanel({
   const runningRows = (rows: ChatItem[]) => runningOnly && running ? rows.filter(row => running.rows.has(row.id)) : rows
   const pinnedRows = joinRows(runningRows(pinnedMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
   const restoredId = (chat: ChatItem) => chat.kind === 'dm' && chat.peer_user_id ? restoredPeers.get(chat.peer_user_id) : undefined
-  const restoreTime = (chat: ChatItem) => bySession.get(restoredId(chat) ?? '')?.time ?? 0
-  const restoring = bySession.size > 0 && (normalMatches.some(chat => restoreTime(chat) > activityOf(chat))
-    || freshAgents.some(agent => bySession.has(agent.sessionId)))
-  const rank = (chat: ChatItem) => {
-    if (!restoring) return activityOf(chat)
-    if (chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0)) return Number.POSITIVE_INFINITY
-    return Math.max(activityOf(chat), restoreTime(chat))
-  }
-  if (restoring) normalMatches.sort((a, b) => rank(b) - rank(a))
-  const normalLines = joinRows(runningRows(normalMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
-  // gugu-dev#2304 a task the task page just created, whose agent has no conversation here yet: its row is drawn among
-  // these by time, where that conversation will land, so it stays put when the conversation takes its place.
-  const taskRows = !oneList ? [] : grouped.sessions.size ? [...freshAgents, ...grouped.sessions.values()] : freshAgents
-  const normalAndFresh: SidebarLine[] = taskRows.length > 0
-    ? sidebarFreshLines(taskRows, normalLines, ({ row }) => rank(row)).map((line) => line.fresh ? { fresh: line.fresh } : line.chat)
-    : normalLines
+  const shownRows = new Set(runningRows(normalMatches))
+  const normalAndTasks: SidebarLine[] = joinRows<SidebarLine>(normalHeld.filter((line) => !line.row || shownRows.has(line.row)),
+    (line) => line.row ? blockKey.chat(line.row.id) : sidebarLineKey(line), joinedGroups)
+    .map(({ row: line, join }) => line.row ? { row: line.row, join } : line)
+  const normalLines = normalAndTasks.flatMap((line) => line.row ? [{ row: line.row, join: line.join }] : [])
   // 键盘上下走的次序与画出来的一致:并过组之后的次序。
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
   const visibleChats = shownChats
-  const visibleChatIds = [...pinnedRows, ...normalAndFresh].flatMap((line): string[] =>
-    line.row ? [line.row.id] : 'agentId' in line.fresh ? [groupAgentKey(line.fresh)] : [])
+  const visibleChatIds = [...pinnedRows, ...normalAndTasks].flatMap((line): string[] =>
+    line.row ? [line.row.id] : 'agentId' in line.task ? [groupAgentKey(line.task)] : [])
   const selection = useConversationSelection(visibleChatIds)
   const exitSelection = selection.exit
   // A conversation or another tab brought over the phone's list (a notification) ends the selection: its grid ❌ stays over it.
@@ -400,9 +402,11 @@ export function ChatListPanel({
   // its line to the top; with every line mounted React re-inserted every line above it, so a message to the k-th
   // conversation restyled k whole lines. Now only the mounted window can move. The phone and the conversation page keep
   // their full lists.
-  const sidebarLines: SidebarLine[] = inSidebar && !loadingChats ? [...pinnedRows, ...normalAndFresh] : []
+  // The conversations wait for the chat list to load; my tasks are this computer's own and do not.
+  const sidebarLines: SidebarLine[] = !inSidebar ? [] : !loadingChats ? [...pinnedRows, ...normalAndTasks]
+    : oneList ? tasks.map((task) => ({ task })) : []
   const hasSidebarLines = sidebarLines.length > 0
-  const sessionOf = (line: SidebarLine) => line.fresh ? line.fresh.sessionId : restoredId(line.row)
+  const sessionOf = (line: SidebarLine) => line.task ? line.task.sessionId : restoredId(line.row)
   const restoredIndex = reveal ? sidebarLines.findIndex(line => sessionOf(line) === reveal.sessionId) : -1
   const showWindow = hasSidebarLines || (inSidebar && head.length > 0)
   const [sidebarScroller, setSidebarScroller] = useState<HTMLElement | null>(null)
@@ -500,8 +504,8 @@ export function ChatListPanel({
   const walksListKeys = inSidebar ? oneList && tasksShown : chatsShown
   // The keys are commands (session.next/previous, chat.select1–9) answered by the one dispatcher; this list is their
   // handler while it is on screen and the focused control permits list navigation.
-  // #2548 the one list's order: its pinned agents, these rows, then its tasks without an agent and the sample (the task page
-  // publishes those ends, sidebarChatsBridge). Each row opens and lights itself as its click does; ❌ a chats-only order that
+  // #2548 the one list's order: its pinned agents (the task page publishes them,
+  // sidebarChatsBridge), then these rows. Each row opens and lights itself as its click does; ❌ a chats-only order that
   // skips the rest and, with one of them open, starts over from an end.
   type WalkRow = { id: string; chat?: ChatItem; lit: () => boolean; open: () => void }
   const walkRows = (): WalkRow[] => {
@@ -511,16 +515,15 @@ export function ChatListPanel({
       showChatRow(chat.id)
     } })
     if (!oneList) return visibleChats.map(chatRow)
-    const end = (row: OneListEndRow): WalkRow => ({ id: row.id, lit: row.lit, open: () => row.open() })
-    // #2304 a just-created agent's row is walked where it is drawn, among the conversations — ❌ at an end, which is
-    // neither where the eye finds it nor where its conversation will be.
-    const body: WalkRow[] = sidebarLines.map((line) => line.fresh
-      ? { id: sidebarLineKey(line), lit: () => Boolean(line.fresh?.lit), open: () => {
-        line.fresh?.open()
+    const end = (row: OneListHeadRow): WalkRow => ({ id: row.id, lit: row.lit, open: () => row.open() })
+    // A task's row is walked where it is drawn, among the conversations.
+    const body: WalkRow[] = sidebarLines.map((line) => line.task
+      ? { id: sidebarLineKey(line), lit: () => Boolean(line.task?.lit), open: () => {
+        line.task?.open()
         showChatRow(sidebarLineKey(line))
       } }
       : chatRow(line.row))
-    return [...head.map(end), ...body, ...tail.map(end)]
+    return [...head.map(end), ...body]
   }
   /** The lit row: a pinned agent / task / sample row lit by its open page first (the chat list may still hold a chat lit). */
   const litAt = (rows: readonly WalkRow[]) => {
@@ -674,7 +677,7 @@ export function ChatListPanel({
       {!inSidebar && !lead && !filtering && !runningOnly && !reading && !listReadFailed && !hasSearchQuery && pinnedChats.length === 0 && normalChats.length === 0 && (
         newAccount && onOpenSessionCreate ? <PhoneFirstScreen onOpen={onOpenSessionCreate} usual={empty} /> : empty
       )}
-      {!loadingChats && !listReadFailed && ((hasSearchQuery && pinnedChats.length === 0 && normalRows.length === 0) || (oneList && filtering && !hasSidebarLines && head.length === 0 && tail.length === 0) || (mobile && (filtering || runningOnly) && !visibleChats.length)) && (
+      {!loadingChats && !listReadFailed && ((hasSearchQuery && pinnedChats.length === 0 && normalRows.length === 0) || (oneList && filtering && !hasSidebarLines && head.length === 0) || (mobile && (filtering || runningOnly) && !visibleChats.length)) && (
         <div style={NO_RESULTS_STYLE}>
           {t('chatList.noResults')}
         </div>
@@ -691,11 +694,11 @@ export function ChatListPanel({
             return (
               <div key={item.key} data-index={item.index} data-restored-agent={flash || undefined} className={flash ? 'msg-src-flash' : undefined}
                 data-tray-line={item.index === lastPin ? 'last' : undefined} ref={lineWindow.measureElement} style={style}>
-                {line.row ? renderChatRow(line.row, line.join) : 'agentId' in line.fresh
-                  ? <GroupSessionRow agent={line.fresh} selection={selection}
-                    status={shownAgent.status(line.fresh.agentId, agentStatuses[line.fresh.agentId] ?? 'pending')}
+                {line.row ? renderChatRow(line.row, line.join) : 'agentId' in line.task
+                  ? <GroupSessionRow agent={line.task} selection={selection}
+                    status={shownAgent.status(line.task.agentId, agentStatuses[line.task.agentId] ?? 'pending')}
                     focused={focusedChatId === item.key} focus={setFocusedChatId} navigate={navigateRow} />
-                  : <FreshAgentRow agent={line.fresh} />}
+                  : line.task.draw ? line.task.draw() : <TaskAgentRow agent={line.task} />}
               </div>
             )
           })}

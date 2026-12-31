@@ -11,6 +11,9 @@ import { indexFoldedRecord } from '../session-index/session-index';
 import { and, eq, isNull, notInArray } from 'drizzle-orm';
 import type { OpenedOutput, TranscriptTurn } from '@gugu/session-core/acp/client';
 import {
+  anchorName,
+  type HeardInput,
+  type HearInput,
   type RecordCursor,
   type SessionTimeline,
   type Settlement,
@@ -340,7 +343,7 @@ export async function recordHistoryPage(input: {
     const timeline = acquired.value.timeline;
     // Read the moment a turn ended (radar's 「做完了」): the record as written by now, not as far as the tail got.
     await timeline.catchUp();
-    const before = input.beforeSeq === undefined ? undefined : await findTurn(timeline, (turn) => turn.seq === input.beforeSeq);
+    const before = input.beforeSeq === undefined ? undefined : await timeline.findTurn({ seq: input.beforeSeq });
     if (input.beforeSeq !== undefined && !before) return { ok: true, value: 'no-such-turn' };
     const { turns, hasOlder } = before
       ? await timeline.getOlder({ beforeTurnId: before.id, limit: input.limit })
@@ -363,7 +366,7 @@ export async function revertPointStartedAt(conversationId: string, anchor: strin
   try {
     const timeline = acquired.value.timeline;
     await timeline.catchUp();
-    const turn = await findTurn(timeline, (one) => one.items.some((item) => item.kind === 'message' && item.role === 'user' && item.revertAnchor === anchor));
+    const turn = await timeline.findTurn({ name: anchorName(anchor) });
     return turn?.startedAt ?? null;
   } finally {
     release(acquired.value);
@@ -373,34 +376,47 @@ export async function revertPointStartedAt(conversationId: string, anchor: strin
 /**
  * Every turn of the session's timeline as written by now, oldest first, a page at a time (@@@no-resident-turns): only the
  * page being read is held. `visit` returns false to stop. With `record`: 'no-record' when there is no record to read
- * (a stand-in, a harness without a reader); without it a stand-in's turns are read too. With `slim`: the stored turns
- * as `slimTurn` leaves them (messages whole, other items by their ids), slimmed in the fold process.
+ * (a stand-in, a harness without a reader); without it a stand-in's turns are read too. With `outline`: the stored
+ * turns as their directory has them (`outlineTurn`: what was said, a long reply's beginning), none of them read.
  */
 export async function readTurnPages(conversationId: string, visit: (turns: readonly TranscriptTurn[]) => boolean | void,
-  options: { record?: boolean; slim?: boolean } = {}): Promise<'no-record' | undefined> {
+  options: { record?: boolean; outline?: boolean } = {}): Promise<'no-record' | undefined> {
   const acquired = await acquire(conversationId);
   if (!acquired.ok) throw new Error(acquired.error.message);
   try {
     if (options.record && acquired.value.standIn) return 'no-record';
     const timeline = acquired.value.timeline;
     await timeline.catchUp();
-    for await (const turns of timeline.pages({ slim: options.slim === true })) if (visit(turns) === false) break;
+    for await (const turns of timeline.pages({ outline: options.outline === true })) if (visit(turns) === false) break;
     return undefined;
   } finally {
     release(acquired.value);
   }
 }
 
-/** The first turn of the session's timeline that `test` picks, the newest ones (a snapshot's) read first. */
-async function findTurn(timeline: SessionTimeline, test: (turn: TranscriptTurn) => boolean): Promise<TranscriptTurn | undefined> {
-  const newest = (await timeline.getSnapshot()).turns.find(test);
-  if (newest) return newest;
-  // Its person's message is what is looked for: the slim turns have it whole.
-  for await (const turns of timeline.pages({ slim: true })) {
-    const found = turns.find(test);
-    if (found) return found;
+/**
+ * The turn that has `name` (`turnNames`: what the agent numbered in it), and whether any stands before it. 'no-record':
+ * the session has no record of its own to look in; undefined: no turn has that name now.
+ */
+export async function findRecordedTurn(conversationId: string, name: string): Promise<{ turn: TranscriptTurn; hasOlder: boolean } | 'no-record' | undefined> {
+  const acquired = await acquire(conversationId);
+  if (!acquired.ok || acquired.value.standIn) { if (acquired.ok) release(acquired.value); return 'no-record'; }
+  try {
+    const timeline = acquired.value.timeline;
+    await timeline.catchUp();
+    const turn = await timeline.findTurn({ name });
+    return turn && { turn, hasOlder: (await timeline.getOlder({ beforeTurnId: turn.id, limit: 1 })).turns.length > 0 };
+  } finally {
+    release(acquired.value);
   }
-  return undefined;
+}
+
+/** Which of these inputs the session's history holds (@@@one-echo-judgement). A side chat has none here: it keeps no record. */
+export async function hearInputs(conversationId: string, inputs: readonly HearInput[]): Promise<readonly HeardInput[]> {
+  if (!readSessionRow(conversationId)) return [];
+  const heard = await withTimeline(conversationId, (timeline) => timeline.hear(inputs), { once: true });
+  if (!heard.ok) throw new Error(heard.error.message);
+  return heard.value;
 }
 
 /** `refold`: fold it even when the index is current (its checkpoint is outdated: `checkpointOutdated`). */

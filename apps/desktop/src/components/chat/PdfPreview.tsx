@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { usePinchZoom } from '../../hooks/usePinchZoom'
 import { Button } from '../ui/Button'
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink'
-import { DOCUMENT_MAX_ZOOM, DOCUMENT_MIN_ZOOM, pinchZoom } from '@/session/shared/preview/pinch-zoom'
+import { DOCUMENT_MAX_ZOOM, DOCUMENT_MIN_ZOOM, pinchZoom } from '@gugu/session-shared/zoom'
 import { useFileZoom } from '../preview/file-content-zoom'
 import { isImeComposing } from '@/lib/ime'
 

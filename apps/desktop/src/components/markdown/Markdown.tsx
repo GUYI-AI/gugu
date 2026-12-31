@@ -13,6 +13,7 @@ import './markdownPicture.css'
 import { type MarkdownTrust, hookLinkIconFallback, rehypeLinkIcons } from '@gugu/session-shared/markdown/dialect'
 import { documentToHtml } from '@gugu/session-chat-ui/markdown-html'
 import { highlightCodeBlocks } from '@gugu/session-chat-ui/highlight'
+import { showZoomRatio } from '@/components/preview/file-content-zoom'
 import { drawFigures, layFigures, type FigureHost } from '@gugu/session-chat-ui/markdown-figures'
 import { copyCodeOnClick } from '@gugu/session-chat-ui/markdown-code-copy'
 import { openDiagramViewer } from '@/lib/imageViewer'
@@ -166,6 +167,7 @@ function finish(root: HTMLElement, labels: FigureHost['labels']): () => void {
       openLink: (url) => void (followMessageLink(url) || window.open(url, '_blank', 'noopener,noreferrer')),
       viewMermaid: (chart, drawn) => { const svg = shared.peekMermaid(chart); if (svg) openDiagramViewer(svg, drawn) },
       viewSvg: openDiagramViewer,
+      showZoom: showZoomRatio,
       servePage: htmlRenderPageServer(),
     })
   }

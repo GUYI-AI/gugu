@@ -4,6 +4,9 @@ import type { TabHistorySnapshot } from '@shared/view-state';
 import type { TabBarItemProps, TabContentProps } from './tab-host';
 import type { TabOpenOptions } from './tab-provider-registry';
 
+/** Read-only, so an edit in place (which nothing would see) does not compile; a kind not yet named stays `unknown`. */
+export type TabState<S> = unknown extends S ? S : Readonly<S>;
+
 /**
  * Plain-data identity for a single open tab.
  * The engine serializes provider state and this context's page history independently.
@@ -15,11 +18,11 @@ export interface TabEntry<S = unknown> {
   history?: TabHistorySnapshot;
   openerTabId?: string;
   /**
-   * Reactive, serializable domain state for this tab.
-   * Mutated in-place; the snapshot serializer reads it directly (no per-kind hook).
+   * Serializable domain state for this tab: a value, replaced whole and never edited in place. It is observed by
+   * reference, so nothing read from it is ever a proxy; the snapshot serializer reads it directly (no per-kind hook).
    * Replaces the old readonly `payload` + `getSerializablePayload` escape hatch.
    */
-  state: S;
+  state: TabState<S>;
 }
 
 /**

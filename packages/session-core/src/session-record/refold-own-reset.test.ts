@@ -47,8 +47,8 @@ it('folds a rewound Claude record again once after a reset, not forever', async 
   const generations = new Set<string>();
   const memory = memoryTurnStore();
   const store: TimelineTurnStore = {
+    ...memory,
     async append(generation, segment, data) { generations.add(generation); await memory.append(generation, segment, data); },
-    read: memory.read,
   };
   let opened = 0;
   let sink!: Parameters<SessionRecordSource['start']>[0];

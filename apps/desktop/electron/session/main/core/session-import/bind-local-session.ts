@@ -116,14 +116,16 @@ async function resolveImportProject(workingDirectory: string) {
 // The database-owning host claims one native session at a time; other native sessions stay independent.
 const importClaims = new KeyedMutex();
 
-type PreparedCodexImport = { row: CodexTaskSourceRow; files: SelectedRollout[]; signal: AbortSignal; automatic: boolean };
+type PreparedCodexImport = { row: CodexTaskSourceRow; files: SelectedRollout[]; signal: AbortSignal; automatic: boolean;
+  /** The copy could not be brought up to this revision yet, so the revision is not claimed. */
+  behind?: boolean };
 
 /** Called under the import claim lock. Recheck ownership before any reattachment or journal update. */
-async function reuseCodexBinding({ row, files, signal, automatic }: PreparedCodexImport) {
-  const claim = (await codexImportIdentities([row], signal, { prepared: files })).get(row);
+async function reuseCodexBinding({ row, files, signal, automatic, behind }: PreparedCodexImport) {
+  const claim = (await codexImportIdentities([row], signal, { verify: false })).get(row);
   signal.throwIfAborted();
   if (!claim) return null;
-  if (claim.blocked || claim.verification === 'conflict') throw importError('codex-import-history-conflict', basename(row.relativePath));
+  if (claim.blocked) throw importError('codex-import-history-conflict', basename(row.relativePath));
   if (claim.currentState === 'unknown') throw importError('codex-import-index-unreadable');
   if (!claim.sourcePresent) throw importError('codex-import-source-changed');
   const { sessionId, projectId, currentId } = claim;
@@ -134,7 +136,7 @@ async function reuseCodexBinding({ row, files, signal, automatic }: PreparedCode
     }
   }
   await clearProviderSessionMissing(sessionId, claim.currentState === 'present' ? currentId! : row.id);
-  await commitCodexImport(row, sessionId, files);
+  if (!behind) await commitCodexImport(row, sessionId, files);
   return { projectId, sessionId };
 }
 

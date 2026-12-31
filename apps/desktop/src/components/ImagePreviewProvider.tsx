@@ -37,10 +37,9 @@ import { requestDocument } from '@renderer/app/aux-layers'
 import { useMobileShell } from '../hooks/useMobileShell'
 import { readRendererPlatform } from '../lib/window-chrome'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
-import { bindFileZoom, showZoomRatio, zoomForCommand } from './preview/file-content-zoom'
+import { bindFileZoom, showZoomRatio } from './preview/file-content-zoom'
 import { bindImageRotation, canRotateViewedImage, rotateViewedImage } from './preview/image-rotation'
-import type { FileZoomCommand } from '@/session/shared/preview/file-zoom'
-import { clampZoom, pinchZoom } from '@/session/shared/preview/pinch-zoom'
+import { type ZoomCommand, clampZoom, pinchZoom, zoomForCommand } from '@gugu/session-shared/zoom';
 import { usesPhoneFlight, wirePhoneFlight } from './preview/image-viewer-phone-flight'
 import {
   decodedSizeOf,
@@ -109,7 +108,7 @@ function zoomOption(pick: 'initial' | 'secondary' | 'max'): PhotoSwipeOptions['i
   }
 }
 
-function zoomImageForCommand(pswp: PhotoSwipe, command: FileZoomCommand, duration: number) {
+function zoomImageForCommand(pswp: PhotoSwipe, command: ZoomCommand, duration: number) {
   const slide = pswp.currSlide
   if (!slide) return
   const padding = pswp.options.paddingFn?.(pswp.viewportSize, slide.data, slide.index)

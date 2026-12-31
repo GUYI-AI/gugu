@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { faceImageUrl, identityFace } from '@/lib/identityFace'
+import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { Avatar } from './Avatar'
 import { Unknown } from './ui/Unknown'
 
@@ -22,11 +23,13 @@ import { Unknown } from './ui/Unknown'
  * stays until the face has finished fading in. Swapping on the id alone left the place empty in between (设计 B, 12-06:
  * a faint placeholder at +328 ms, nothing at all at +363 ms, the face at +381 ms).
  */
-export function AgentFace({ agentUserId, name, size }: {
+export function AgentFace({ agentUserId, name, size, status }: {
   /** The agent, or null while the host has not minted its identity yet. */
   agentUserId: string | null
   /** What the face stands for until it has a picture (its letter and colour). */
   name: string
+  /** The agent's status, marked on the face's corner. */
+  status?: AgentDisplayStatus
   /** The face's size in px, as the surface draws every other face beside it. */
   size: number
 }) {
@@ -59,7 +62,7 @@ export function AgentFace({ agentUserId, name, size }: {
           reaches the placeholder through the container, and `rounded-full` on a 40x45 box is an ellipse whose
           bottom edge shows under the face as a pale crescent (设计 12-06). A flex box is exactly the face. */}
       <span ref={fading} data-agent-face={shown ? 'drawn' : 'waiting'} className={shown ? 'relative flex gg-face-in' : 'flex invisible'}>
-        {agentUserId ? <Avatar name={name} avatarUrl={picture} seed={agentUserId} size={size} isAgent /> : <svg aria-hidden width={size} height={size} />}
+        {agentUserId ? <Avatar name={name} avatarUrl={picture} seed={agentUserId} size={size} isAgent agentStatus={status} /> : <svg aria-hidden width={size} height={size} />}
       </span>
     </span>
   )

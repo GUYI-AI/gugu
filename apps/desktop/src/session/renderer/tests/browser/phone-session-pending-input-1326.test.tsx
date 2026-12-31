@@ -269,7 +269,7 @@ it.each([
   hostLife.view = { sessionId: 'phone-task', version: 1, kind: 'ready', stage: null, hold: null, failure: null, lastExit: null, nativeSession: null,
     pending: { count: 1, items: [{ seq: 1, messageId: 'tail-input', kind: 'session-direct', text: 'old input', preview: 'old input',
       state: 'unknown', failure: null, resendable: true, discardable: true }] } };
-  resend.mockResolvedValueOnce({ kind: 'confirmation-required', confirmation: 'phone-row-consent', reason: 'native_tail_does_not_cover_history', detail: 'EACCES /fixture/private/raw-detail-marker' });
+  resend.mockResolvedValueOnce({ kind: 'confirmation-required', confirmation: 'phone-row-consent', reason: 'native_lookup_failed', detail: 'EACCES /fixture/private/raw-detail-marker' });
   const send = vi.fn();
   harness = createReactHarness();
   harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
@@ -286,10 +286,10 @@ it.each([
   await act(async () => { await userEvent.click(document.querySelector<HTMLElement>('[data-testid="message-send-retry"]')!); });
   await until('the existing native delivery confirmation is open', () => !!document.querySelector('[role="dialog"]'));
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-  expect(dialog.textContent).toContain(locale === 'zh-CN' ? '智能体那边的对话记录' : "the agent's conversation record");
+  expect(dialog.textContent).toContain(locale === 'zh-CN' ? '智能体那边的对话记录' : "The agent's conversation record");
   expect(dialog.textContent).toContain(locale === 'zh-CN' ? '再次发送可能产生重复' : 'could create a duplicate');
   expect(dialog.textContent).not.toMatch(/原生记录|native history/i);
-  expect(dialog.textContent).not.toContain('native_tail_does_not_cover_history');
+  expect(dialog.textContent).not.toContain('native_lookup_failed');
   expect(dialog.textContent).not.toContain('raw-detail-marker');
   expect(resend).toHaveBeenCalledExactlyOnceWith('phone-task', 'tail-input', { allowConfirmation: true });
   const label = locale === 'zh-CN' ? (confirmed ? /^仍然重发/ : /^取消$/) : (confirmed ? /^Send again anyway/ : /^Cancel$/);

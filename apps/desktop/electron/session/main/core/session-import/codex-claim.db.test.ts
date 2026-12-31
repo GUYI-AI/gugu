@@ -20,7 +20,10 @@ const host = vi.hoisted(() => ({
   onPublication: undefined as (() => Promise<void>) | undefined,
   fixture: undefined as Awaited<ReturnType<typeof openFixture>> | undefined,
   source: '', managed: '', cwd: '', indexFailure: '', failPrepare: false, interrupt: false,
+  running: [] as { sessionId: string; parentId: string | null }[], engine: 'gone' as 'owned' | 'detached' | 'gone',
 }));
+vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({ running: () => host.running }) }));
+vi.mock('@main/core/sessions/session-process', () => ({ sessionEngine: async () => host.engine }));
 vi.mock('./claude-history', () => ({ managedClaudeRecord: vi.fn() }));
 vi.mock('@main/db/client', () => ({ get db() { return host.fixture!.db; } }));
 vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
@@ -131,6 +134,8 @@ beforeEach(async () => {
   host.onStage = host.onPublication = undefined;
   host.emit.mockClear();
   host.interrupt = host.failPrepare = false;
+  host.running = [];
+  host.engine = 'gone';
   vi.stubEnv('GUGU_HOME', join(root, 'managed'));
   vi.stubEnv('CODEX_HOME', host.source);
   sql().prepare("INSERT INTO projects(id,name,path) VALUES ('p','project',?)").run(root);
@@ -209,17 +214,15 @@ const message = (text: string) => JSON.stringify({
   type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] },
 }) + '\n';
 
-it.each(['manual', 'automatic', 'mixed batch'])('leaves an unrepresented source revision visible after import (%s)', async mode => {
+it.each(['manual', 'automatic', 'mixed batch'])('opens the moved session for a task continued since, copies untouched (%s)', async mode => {
   const session = await fork();
-  const before = await ledger.get(a);
   const original = join(host.source, relative(a));
   const snapshots = await Promise.all([readFile(file(a)), readFile(file(b))]);
   await appendFile(original, message('Only in the external continuation'));
   const [row] = (await scanCodexTaskImport()).rows;
   expect(row.id).toBe(a);
-  expect(row.revision).not.toBe(before?.revision);
   if (mode === 'manual') {
-    await expect.soft(pick()).rejects.toThrow('codex-import-history-conflict:');
+    expect(await pick()).toMatchObject({ sessionId: session, alreadyImported: true });
   } else {
     if (mode === 'mixed batch') {
       await record(host.source, c);
@@ -227,14 +230,93 @@ it.each(['manual', 'automatic', 'mixed batch'])('leaves an unrepresented source 
       snapshots[0] = await readFile(file(a));
     }
     const result = await importCodexTasks(mode === 'mixed batch' ? (await scanCodexTaskImport()).rows : [{ ...row, automatic: true }]);
-    expect.soft(result.items).toContainEqual({ id: a, status: 'failed', message: expect.stringContaining('codex-import-history-conflict:') });
-    if (mode === 'mixed batch') expect(result.items).toContainEqual(expect.objectContaining({ id: c, status: 'imported' }));
+    expect(result.items).toContainEqual(expect.objectContaining({ id: a, status: 'imported', sessionId: session }));
   }
   expect(await readFile(original, 'utf8')).toContain('Only in the external continuation');
   expect(await Promise.all([readFile(file(a)), readFile(file(b))])).toEqual(snapshots);
-  expect.soft(await ledger.get(a)).toEqual(before);
   expect(bindings()).toContainEqual({ id: session, thread: b, state: null, title: 'Kept' });
-  expect((await scanCodexTaskImport()).rows).toEqual([row]);
+  expect((await scanCodexTaskImport()).rows).toEqual([]);
+});
+
+const nativeTurn = () => appendFile(join(host.source, relative(a)), message('Only in the external continuation'));
+const copies = () => Promise.all([readFile(file(a), 'utf8'), readFile(join(host.source, relative(a)), 'utf8')]);
+
+it('opens the session again after the task was continued in Codex', async () => {
+  const first = await pick();
+  await nativeTurn();
+  expect(await pick()).toMatchObject({ sessionId: first.sessionId, alreadyImported: true });
+  const [managed, original] = await copies();
+  expect(managed).toBe(original);
+  expect(bindings()).toHaveLength(1);
+});
+
+it.each(['one task', 'a batch'])('finishes an import that stopped after copying, with the task continued since (%s)', async mode => {
+  await record(host.managed, a);
+  await nativeTurn();
+  if (mode === 'one task') await pick();
+  else expect((await importCodexTasks((await scanCodexTaskImport()).rows)).items).toMatchObject([{ id: a, status: 'imported' }]);
+  const [managed, original] = await copies();
+  expect(managed).toBe(original);
+  expect(bindings()).toHaveLength(1);
+});
+
+it.each(['chat', 'terminal', 'detached terminal'])('leaves the copy of a running agent alone (%s)', async leg => {
+  const first = await pick();
+  await nativeTurn();
+  if (leg === 'chat') host.running = [{ sessionId: first.sessionId, parentId: null }];
+  else host.engine = leg === 'terminal' ? 'owned' : 'detached';
+  const [before] = await copies();
+  const claimed = await ledger.get(a);
+  expect(await pick()).toMatchObject({ sessionId: first.sessionId, alreadyImported: true });
+  expect((await copies())[0]).toBe(before);
+  // Held back, not taken: the task is still offered, and a batch does not count it as already imported.
+  expect(await ledger.get(a)).toEqual(claimed);
+  expect((await scanCodexTaskImport()).rows.map(row => row.id)).toEqual([a]);
+  // Once its engine is gone, the next open brings the copy up to date.
+  host.running = [];
+  host.engine = 'gone';
+  await pick();
+  const [managed, original] = await copies();
+  expect(managed).toBe(original);
+});
+
+it.each(['archived_sessions', 'sessions/moved'])('refuses a copy that Gugu holds elsewhere instead of leaving it behind (%s)', async dir => {
+  await pick();
+  const moved = join(host.managed, dir, relative(a).split('/').at(-1)!);
+  await mkdir(dirname(moved), { recursive: true });
+  await rename(file(a), moved);
+  index(host.managed, a, moved);
+  await nativeTurn();
+  const claimed = await ledger.get(a);
+  const before = await readFile(moved, 'utf8');
+  await expect(pick()).rejects.toThrow('codex-import-history-conflict:');
+  expect(await readFile(moved, 'utf8')).toBe(before);
+  await expect(readFile(file(a))).rejects.toThrow();
+  expect(await ledger.get(a)).toEqual(claimed);
+});
+
+it('opens a task continued both in Gugu and in Codex with the Gugu copy kept', async () => {
+  const first = await pick();
+  await appendFile(file(a), message('Only in the managed continuation'));
+  await nativeTurn();
+  const [before] = await copies();
+  expect(await pick()).toMatchObject({ sessionId: first.sessionId, alreadyImported: true });
+  expect((await copies())[0]).toBe(before);
+});
+
+it('does not extend a task built on an ancestor that differs', async () => {
+  const parent = await record(host.source, b, 'first', null);
+  const source = join(host.source, relative(a));
+  const [meta, ...body] = (await readFile(source, 'utf8')).split('\n');
+  const header = JSON.parse(meta);
+  header.payload.history_base = { thread_id: b, end_ordinal_exclusive: 2, end_byte_offset: (await readFile(parent)).length };
+  await writeFile(source, [JSON.stringify(header), ...body].join('\n'));
+  await pick();
+  await writeFile(file(b), (await readFile(file(b), 'utf8')).replace('Imported history', 'Another  history'));
+  await appendFile(source, message('Only in the external continuation'));
+  const [before] = await copies();
+  await expect(pick()).rejects.toThrow('codex-import-history-conflict:');
+  expect((await copies())[0]).toBe(before);
 });
 
 it('rejects matching headers with different ancestor bytes before claiming the primary', async () => {
@@ -329,14 +411,8 @@ it.each(['unchanged', 'diverged'])('checks a committed claim without file identi
   expect(await scanCodexTaskImport()).toMatchObject({ rows: [], pending: 1 });
   await vi.waitFor(() => expect(host.emit).toHaveBeenCalledWith(expect.objectContaining({ name: 'session-import:codex-claims-changed' }), undefined));
   expect(await scanCodexTaskImport()).toMatchObject({ pending: 0 });
-  if (mode === 'diverged') {
-    expect(await ledger.get(a)).toEqual(old);
-    expect((await scanCodexTaskImport()).rows.map(row => row.id)).toEqual([a]);
-    await expectNoExternalCodexRows();
-  } else {
-    await vi.waitFor(async () => expect(await ledger.get('files:' + a)).toHaveProperty('files'));
-    expect((await scanCodexTaskImport()).rows).toEqual([]);
-  }
+  await vi.waitFor(async () => expect(await ledger.get('files:' + a)).toHaveProperty('files'));
+  expect((await scanCodexTaskImport()).rows).toEqual([]);
 });
 
 it('releases failed background checks for an explicit retry without another automatic wait', async () => {

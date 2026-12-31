@@ -6,7 +6,7 @@
  */
 import type { ChatAttachment, InputSendStatus, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
 import { matchesDeliveryIdentity } from '@gugu/core/local/agent/deliveryIdentity';
-import { DELIVERY_META, type InsertDelivery } from '@gugu/session-core/session-record/contract';
+import { DELIVERY_META, type InHistory, type InsertDelivery } from '@gugu/session-core/session-record/contract';
 import { insertTurnId } from '@gugu/session-core/session-record/inserts';
 
 export type PendingPrompt = {
@@ -31,6 +31,8 @@ export type PendingPrompt = {
   fromSender?: boolean;
   /** The person's stop holds it on the host: nothing runs for it until the stop lets go (no process row). */
   stopped?: boolean;
+  /** What its host says the session's history shows of it: it is drawn there, once the page holds that turn, never here. */
+  inHistory?: InHistory;
 };
 
 /** Whether `turns` show the input: a person's message carrying its id (its own, its client id, or a command turn's), or,
@@ -167,7 +169,8 @@ export function withPageRows({ committed, active }: { committed: readonly Transc
       for (const one of inputs) shown.add(one.id);
       const [input] = inputs;
       if (!input || item.kind !== 'message') return item;
-      return input.delivery && deliveryShownIn(turn, input.id, input.delivery.state) ? { ...item, sendStatus: input.delivery } : item;
+      if (!input.delivery || !(input.inHistory === 'shown' || deliveryShownIn(turn, input.id, input.delivery.state))) return item;
+      return { ...item, sendStatus: input.id === item.id ? input.delivery : { ...input.delivery, input: input.id } };
     });
     const result = items.some((item, index) => item !== turn.items[index]) ? { ...turn, items } : turn;
     if (turn !== active) memory.turns.set(turn, { incoming, turn: result });
@@ -175,7 +178,7 @@ export function withPageRows({ committed, active }: { committed: readonly Transc
   };
   const next = committed.map(carry);
   return { committed: next.every((turn, index) => turn === committed[index]) ? committed : next, active: active && carry(active),
-    waiting: incoming.filter(input => !shown.has(input.id)) };
+    waiting: incoming.filter(input => !input.inHistory && !shown.has(input.id)) };
 }
 
 /** Each turn with its held messages' delivery (`heldSendStatus`), the same turn object while it has none or they did not change. */
@@ -206,7 +209,7 @@ function withHeldDelivery(turn: TranscriptTurn, failureText: (failure: string) =
 }
 
 /** Whether message `id`'s delivery is drawn in `turn`: in an agent's turn the message is positive delivery evidence, so
- * unknown is said only of one standing on its own (its insert turn). */
+ * unknown is said only of one standing on its own (its insert turn), or where its host says that turn is no evidence (`InHistory`). */
 function deliveryShownIn(turn: TranscriptTurn, id: string, state: InputSendStatus['state'] | InsertDelivery['state']): boolean {
   return state !== 'unknown' || turn.id === insertTurnId(id);
 }
