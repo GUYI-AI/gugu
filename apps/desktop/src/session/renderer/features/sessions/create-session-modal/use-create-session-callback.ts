@@ -281,8 +281,7 @@ export function useCreateSessionCallback({
     deliveryErrorSubjectRef.current = deliveryErrorSubject;
     if (deliveryError) setDeliveryError(null);
   }
-  // A terminal without a first turn may have no provider record to resume.
-  const resident = Boolean(agentName) && !hasTurnContent && sessionRuntimeOfView(initialSession.sessionView) === 'acp';
+  const resident = canCreateIdleAgent(agentName, hasTurnContent, initialSession.sessionView);
   const canCreate = !isCreating
     && !!selectedProjectId
     && (hasTurnContent || resident)
@@ -614,4 +613,9 @@ export function useCreateSessionCallback({
   }, [birthChatId, canCreate, creating, initialSession.sandbox, setDeliveryError, startCreation]);
 
   return { handleCreateSession, canCreate, deliveryError };
+}
+
+// A terminal without a first turn may have no provider record to resume.
+function canCreateIdleAgent(name: string | undefined, hasTurnContent: boolean, view: InitialSessionState['sessionView']) {
+  return Boolean(name) && !hasTurnContent && sessionRuntimeOfView(view) === 'acp';
 }
