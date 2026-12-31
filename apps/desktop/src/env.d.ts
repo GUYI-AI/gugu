@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 
 declare const __GUGU_BUILD_TAG__: string
+/** The commit a release was built from (GUGU_BUILD_SHA); empty otherwise. */
+declare const __GUGU_BUILD_SHA__: string
 declare const __GUGU_TEST_NOTES__: string
 /** vite.config.mts GUGU_TARGET: 'electron' for the desktop renderer, 'web' for the browser and phone builds. */
 declare const __GUGU_TARGET__: 'electron' | 'web'

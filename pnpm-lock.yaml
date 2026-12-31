@@ -146,6 +146,9 @@ importers:
       '@capacitor/core':
         specifier: ^8.6.3
         version: 8.6.3
+      '@capacitor/device':
+        specifier: 8.0.4
+        version: 8.0.4(@capacitor/core@8.6.3)
       '@capacitor/ios':
         specifier: 8.6.3
         version: 8.6.3(@capacitor/core@8.6.3)
@@ -1482,6 +1485,11 @@ packages:
   '@capacitor/core@8.6.3':
     resolution: {integrity: sha512-WJ/DM2OTriEED5sI4jUyJU0NL3QJ/YenS2+SepW/nghMA5ixFJhm8NqGWdqDYYg+eRtJkjD8PcXtIxy4zTP0PA==}
 
+  '@capacitor/device@8.0.4':
+    resolution: {integrity: sha512-ah/TeAGRIEH3P6jFRdgZj417LBioCbyOkQa0QOxjd5YZMr3rhaAu+TuR7N/zFRXRZS6xBcxd4msf6MnWCIy71Q==}
+    peerDependencies:
+      '@capacitor/core': '>=8.0.0'
+
   '@capacitor/ios@8.6.3':
     resolution: {integrity: sha512-6J51zrE2pjH5SuQJ7n8WfffDGKeK1N504cydhxiuY5R0gfndyIajnhmhPlyA6BYKXObVC3ylwXPBdwFiInGvTA==}
     peerDependencies:
@@ -2219,6 +2227,7 @@ packages:
   '@gugu-acp/files-core@0.1.0':
     resolution: {integrity: sha512-5V7KGpdhYospds8VLq50zNrppfkqFGg5xl20jEx4KwtsHC7MPcWVDzJwDZg8xOmQm9xb6eGQJnx2vzfJ0T/ScQ==}
     engines: {node: '>=24.0.0'}
+    deprecated: Superseded by 0.2.0 (Apache-2.0 license metadata). Please upgrade.
     peerDependencies:
       yjs: 13.6.33
 
@@ -10907,6 +10916,10 @@ snapshots:
   '@capacitor/core@8.6.3':
     dependencies:
       tslib: 2.8.1
+
+  '@capacitor/device@8.0.4(@capacitor/core@8.6.3)':
+    dependencies:
+      '@capacitor/core': 8.6.3
 
   '@capacitor/ios@8.6.3(@capacitor/core@8.6.3)':
     dependencies:
