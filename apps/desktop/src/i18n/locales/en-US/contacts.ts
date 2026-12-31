@@ -303,7 +303,7 @@ export default {
     "jumpToLetter": "Jump to letter",
     "contactDetail": "Contact details",
     "contactSectionTitle": "People",
-    "createAgent": "New employee",
+    "createAgent": "New member",
     "createGroup": "Create group chat",
     "groupSectionTitle": "Groups",
     "externalSectionTitle": "External",

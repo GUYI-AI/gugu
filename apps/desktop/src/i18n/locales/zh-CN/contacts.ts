@@ -303,7 +303,7 @@ export default {
     "jumpToLetter": "按首字母跳转",
     "contactDetail": "联系人详情",
     "contactSectionTitle": "个人",
-    "createAgent": "新建员工",
+    "createAgent": "新建成员",
     "createGroup": "新建群聊",
     "groupSectionTitle": "群聊",
     "externalSectionTitle": "外部接入",

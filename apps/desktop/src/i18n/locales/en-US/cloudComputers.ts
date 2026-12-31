@@ -92,7 +92,7 @@ export default {
     "waitTitle": "No need to wait here",
     "waitBody": "Go back and do other things. Delivery continues, and we will notify you.",
     "buyAgain": "Buy again",
-    "newAgent": "New employee",
+    "newAgent": "New member",
     "later": "Do something else"
   },
   "talk": {

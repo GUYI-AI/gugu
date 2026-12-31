@@ -916,7 +916,7 @@ export default {
         "help": "帮助"
       },
       "items": {
-        "newAgent": "新建员工",
+        "newAgent": "新建成员",
         "settings": "设置",
         "exit": "退出",
         "undo": "撤销",
@@ -982,7 +982,7 @@ export default {
       "previous": "上一张"
     },
     "my": "我的",
-    "newAgent": "新建员工",
+    "newAgent": "新建成员",
     "newTask": "新建智能体",
     "sessionExpired": {
       "description": "正在自动重试。恢复连接前，无法发送消息或新建智能体。",
