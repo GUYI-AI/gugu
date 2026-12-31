@@ -7,6 +7,22 @@ export default {
   "cancel": "取消",
   "loadFailed": "读不到云电脑的信息。",
   "actionFailed": "没办成",
+  "errors": {
+    "busy": "云电脑正忙，稍后再试",
+    "unavailable": "暂时连不上云电脑，请稍后再试",
+    "not_open": "这里还没有开放云电脑",
+    "not_found": "这台云电脑已经不在了",
+    "already_exists": "你已经有一台云电脑",
+    "account_unsupported": "这个账号现在不能用云电脑",
+    "account_banned": "账号已停用，云电脑不能使用",
+    "plan_required": "还没有购买这种云电脑",
+    "credits_exhausted": "积分已用完，充值后可继续使用",
+    "expired": "云电脑已到期，续费后继续使用",
+    "refund_due": "云电脑没有开成，钱正在退给你",
+    "unauthorized": "登录已失效，重新登录后再试",
+    "network": "连不上咕咕服务，检查网络后再试",
+    "other": "出了点问题，请稍后再试"
+  },
   "emptyTitle": "还没有云电脑",
   "emptyBody": "你的电脑关着，它也接着替你干活。",
   "plan": {
