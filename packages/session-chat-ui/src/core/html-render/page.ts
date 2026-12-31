@@ -32,6 +32,8 @@
  * Dropped: shortcut and image forwarding, contained scrollIntoView, file-preview scroll.
  */
 
+import { isZoomCommand, ZOOM_KEYS, type ZoomCommand } from '@gugu/session-shared/zoom';
+
 export const HTML_RENDER_LANGUAGE = 'html-render'
 /** The example viewport used by html_preview when no width is supplied. */
 export const HTML_RENDER_PREVIEW_WIDTH = 300
@@ -47,6 +49,27 @@ const HTML_RENDER_CSP = "default-src data: blob: https: 'unsafe-inline' 'unsafe-
 const OPEN_LINK_METHOD = 'ui/open-link'
 const SIZE_CHANGED_METHOD = 'ui/notifications/size-changed'
 const CONTROL_METHOD = 'gugu/html-render-control'
+const GESTURE_METHOD = 'gugu/html-render-gesture'
+/** Host to page: how it is looked at while opened large (`view` null: in place). */
+export const HTML_RENDER_VIEW_METHOD = 'gugu/html-render-view'
+
+/** What a reader did inside an enlarged page that its view answers: points are the page's, pan distances the screen's. */
+export type HtmlRenderGesture =
+  | { kind: 'wheel'; deltaY: number; x: number; y: number }
+  | { kind: 'pinch'; factor: number; x: number; y: number }
+  | { kind: 'pan'; dx: number; dy: number }
+  | { kind: 'command'; command: ZoomCommand }
+
+export function readHtmlRenderGesture(data: unknown): HtmlRenderGesture | undefined {
+  if (!data || typeof data !== 'object' || !('method' in data) || data.method !== GESTURE_METHOD) return undefined
+  const { kind, deltaY, factor, x, y, dx, dy, command } = data as Record<string, unknown>
+  const numbers = (...values: unknown[]) => values.every((value) => Number.isFinite(value))
+  if (kind === 'wheel' && numbers(deltaY, x, y)) return { kind, deltaY: deltaY as number, x: x as number, y: y as number }
+  if (kind === 'pinch' && numbers(factor, x, y) && (factor as number) > 0) return { kind, factor: factor as number, x: x as number, y: y as number }
+  if (kind === 'pan' && numbers(dx, dy)) return { kind, dx: dx as number, dy: dy as number }
+  if (kind === 'command' && isZoomCommand(command)) return { kind, command }
+  return undefined
+}
 
 export function readHtmlRenderControl(data: unknown): 'focus' | 'escape' | undefined {
   if (!data || typeof data !== 'object' || !('method' in data) || data.method !== CONTROL_METHOD || !('action' in data)) return undefined
@@ -187,10 +210,27 @@ const FRAME_CONTROL_SCRIPT = `var control=function(a){window.parent.postMessage(
 window.addEventListener("focus",function(e){if(e.isTrusted)control("focus");});
 window.addEventListener("keydown",function(e){if(e.isTrusted&&e.key==="Escape"&&!e.defaultPrevented)control("escape");});`
 
+// Opened large, the page is zoomed by the host, which hears nothing from inside this frame: report what would zoom or pan
+// it. The page's own handlers come first (whatever it prevents is its own), and in place it keeps every gesture.
+// Ctrl+wheel (a trackpad pinch) zooms; a plain wheel zooms as over a picture, unless there is something to scroll. A
+// mouse drags a zoomed page except from its controls; a touch screen scrolls natively until zoomed and always pinches.
+const FRAME_VIEW_SCRIPT = `(function(){var view=null,points=new Map(),dragged=false,root=document.documentElement;
+function tell(g){g.method=${JSON.stringify(GESTURE_METHOD)};window.parent.postMessage(g,"*");}
+window.addEventListener("message",function(e){if(e.source!==window.parent||!e.data||e.data.method!==${JSON.stringify(HTML_RENDER_VIEW_METHOD)})return;view=e.data.view;var z=view&&view.zoom>1;root.style.touchAction=view?(z?"none":"pan-x pan-y"):"";root.style.userSelect=z?"none":"";root.style.cursor=z?"grab":"";if(!view)points.clear();});
+function scrolls(t){for(var n=t;n&&n.nodeType===1&&n!==document.body&&n!==root;n=n.parentElement){var s=getComputedStyle(n);if((n.scrollHeight>n.clientHeight&&/auto|scroll/.test(s.overflowY))||(n.scrollWidth>n.clientWidth&&/auto|scroll/.test(s.overflowX)))return true;}return root.scrollHeight>root.clientHeight||root.scrollWidth>root.clientWidth;}
+window.addEventListener("wheel",function(e){if(!view||!e.isTrusted||e.defaultPrevented)return;if(!e.ctrlKey&&!e.metaKey&&(view.long||scrolls(e.target)))return;e.preventDefault();tell({kind:"wheel",deltaY:e.deltaY,x:e.clientX,y:e.clientY});},{passive:false});
+window.addEventListener("keydown",function(e){if(!view||!e.isTrusted||e.defaultPrevented||e.isComposing||!(e.ctrlKey||e.metaKey)||e.altKey)return;var keys=${JSON.stringify(ZOOM_KEYS)};var c=Object.keys(keys).find(function(n){return keys[n].indexOf(e.key)!==-1;});if(!c)return;e.preventDefault();tell({kind:"command",command:c});});
+function two(){var p=Array.from(points.values());return{d:Math.hypot(p[0].sx-p[1].sx,p[0].sy-p[1].sy),sx:(p[0].sx+p[1].sx)/2,sy:(p[0].sy+p[1].sy)/2,x:(p[0].x+p[1].x)/2,y:(p[0].y+p[1].y)/2};}
+function at(e){return{sx:e.screenX,sy:e.screenY,x:e.clientX,y:e.clientY,mouse:e.pointerType==="mouse",moved:false};}
+window.addEventListener("pointerdown",function(e){dragged=false;if(!view||!e.isTrusted||e.defaultPrevented)return;if(e.pointerType==="mouse"&&(e.button!==0||view.zoom<=1||e.target.closest&&e.target.closest("a,button,input,select,textarea,label,summary,canvas,[draggable=true],[contenteditable],[role=button],[role=slider]")))return;points.set(e.pointerId,at(e));});
+window.addEventListener("pointermove",function(e){var p=points.get(e.pointerId);if(!p)return;if(p.mouse&&!(e.buttons&1)){points.delete(e.pointerId);return;}if(points.size===2){var a=two();points.set(e.pointerId,at(e));var b=two();dragged=true;if(a.d&&b.d)tell({kind:"pinch",factor:b.d/a.d,x:b.x,y:b.y});tell({kind:"pan",dx:b.sx-a.sx,dy:b.sy-a.sy});return;}if(points.size!==1||view.zoom<=1)return;var dx=e.screenX-p.sx,dy=e.screenY-p.sy;if(!p.moved&&Math.hypot(dx,dy)<4)return;if(!p.moved&&p.mouse&&e.target.setPointerCapture)e.target.setPointerCapture(e.pointerId);p.moved=dragged=true;p.sx=e.screenX;p.sy=e.screenY;tell({kind:"pan",dx:dx,dy:dy});});
+function lift(e){points.delete(e.pointerId);}window.addEventListener("pointerup",lift);window.addEventListener("pointercancel",lift);
+window.addEventListener("click",function(e){if(dragged){dragged=false;e.preventDefault();e.stopImmediatePropagation();}},true);})();`
+
 // Reports the page's height whenever it changes, and hands http(s) and Gugu link clicks to the host (the frame cannot navigate).
 // An in-page `#id` is this page's own fragment navigation (`:target`, `hashchange`): a srcdoc page resolves a bare `#id`
 // against the host's address, so the default click would load that into the frame instead.
-const BOOTSTRAP_SCRIPT = `(function(){if(window.parent===window)return;var n=0,h,w;${FRAME_CONTROL_SCRIPT}document.addEventListener("click",function(e){var l=e.isTrusted?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null,u;if(!l)return;if(l.getAttribute("href").charAt(0)==="#"){e.preventDefault();location.replace(location.href.split("#")[0]+l.getAttribute("href"));return;}try{u=new URL(l.getAttribute("href"),document.baseURI);}catch(x){return;}if(!/^(https?|gugu(-[a-z0-9-]+)?):$/.test(u.protocol))return;e.preventDefault();window.parent.postMessage({jsonrpc:"2.0",id:"gg-link-"+(++n),method:${JSON.stringify(OPEN_LINK_METHOD)},params:{url:u.href}},"*");},true);var z=function(){var v=${HTML_RENDER_HEIGHT_EXPRESSION};if(v===h&&innerWidth===w)return;h=v;w=innerWidth;window.parent.postMessage({jsonrpc:"2.0",method:${JSON.stringify(SIZE_CHANGED_METHOD)},params:{width:w,height:v}},"*");};var o=window.ResizeObserver?new ResizeObserver(z):null;if(o)o.observe(document.documentElement);document.addEventListener("DOMContentLoaded",function(){if(o&&document.body)o.observe(document.body);z();});window.addEventListener("load",z);window.addEventListener("resize",z);})();`
+const BOOTSTRAP_SCRIPT = `(function(){if(window.parent===window)return;var n=0,h,w;${FRAME_CONTROL_SCRIPT}${FRAME_VIEW_SCRIPT}document.addEventListener("click",function(e){var l=e.isTrusted?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null,u;if(!l)return;if(l.getAttribute("href").charAt(0)==="#"){e.preventDefault();location.replace(location.href.split("#")[0]+l.getAttribute("href"));return;}try{u=new URL(l.getAttribute("href"),document.baseURI);}catch(x){return;}if(!/^(https?|gugu(-[a-z0-9-]+)?):$/.test(u.protocol))return;e.preventDefault();window.parent.postMessage({jsonrpc:"2.0",id:"gg-link-"+(++n),method:${JSON.stringify(OPEN_LINK_METHOD)},params:{url:u.href}},"*");},true);var z=function(){var v=${HTML_RENDER_HEIGHT_EXPRESSION};if(v===h&&innerWidth===w)return;h=v;w=innerWidth;window.parent.postMessage({jsonrpc:"2.0",method:${JSON.stringify(SIZE_CHANGED_METHOD)},params:{width:w,height:v}},"*");};var o=window.ResizeObserver?new ResizeObserver(z):null;if(o)o.observe(document.documentElement);document.addEventListener("DOMContentLoaded",function(){if(o&&document.body)o.observe(document.body);z();});window.addEventListener("load",z);window.addEventListener("resize",z);})();`
 
 function bootstrapMarkup(scan: string, rootCss: string): string {
   return [

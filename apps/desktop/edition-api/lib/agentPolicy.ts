@@ -1,4 +1,5 @@
 import type { RuntimeAuthProvider } from '@gugu/core'
+import { HarnessStartupError } from '@gugu/session-core/agents/plugins'
 import type { AgentPolicy } from '../contract/main'
 
 type Reader = () => Promise<AgentPolicy | undefined>
@@ -7,8 +8,10 @@ let read: Reader | undefined
 /** Installed by the account host. A community host does not read identity or policy for launches. */
 export function installAgentPolicy(provider: () => RuntimeAuthProvider | null, load: import('../contract/main').MainEdition['agentPolicy']) {
   read = load && (async () => {
-    const auth = await provider()?.getAuth()
-    return auth ? load(auth) : undefined
+    // A sign-in that is being renewed or cannot be reached is not a reason to refuse: the edition says what holds then.
+    const auth = await provider()?.getAuth().catch(() => null)
+    try { return await load(auth?.accessToken && auth.userId ? auth : null) }
+    catch (cause) { throw new HarnessStartupError(cause instanceof Error ? cause.message : String(cause), { cause }) }
   })
 }
 export const currentAgentPolicy = () => read?.()

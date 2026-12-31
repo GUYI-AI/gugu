@@ -25,7 +25,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
   }),
 }))
 vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ ...await import('@renderer/lib/stores/app-state'), bindAppState: () => {} }))
-vi.mock('@renderer/features/sidebar/sidebar-chats-section', () => ({ SidebarChatsSection: () => null }))
+// The chat list draws the tasks it is handed (ChatListPanel, its own tests); here each stands as a bare row.
+vi.mock('@renderer/features/sidebar/sidebar-chats-section', async () => {
+  const { useSidebarTasks } = await import('@/lib/sidebarChatsBridge')
+  return { SidebarChatsSection: () => <>{useSidebarTasks().map((task) => <button key={task.sessionId} data-task-row={task.sessionId} onClick={() => task.open(false)} />)}</> }
+})
 vi.mock('@renderer/features/sidebar/sidebar-session-item', () => ({ openSidebarSession: vi.fn() }))
 vi.mock('@/components/session-watch/StatusGlyph', () => ({ SessionAvatar: () => null }))
 

@@ -7,7 +7,8 @@ import { createSessionRecordSource, createSessionTimeline, TurnFold } from '@gug
 import { matchSessionTurns } from '../search/session-turn-matches';
 import { locateSessionRecord } from '../session-timeline/locate';
 import { openFold, readCheckpoint } from '../session-timeline/fold';
-import { createTurnStore } from '../session-timeline/turn-store';
+import { TurnDirectory } from '../session-timeline/turn-directory';
+import { readTurnLines } from '../session-timeline/turn-store';
 import { createSessionIndexStore, openSessionIndex, sessionIndexPath } from './store';
 
 // Background indexing reads only the managed config root (#3658). An imported Claude session's record stays in the
@@ -55,8 +56,10 @@ it('indexes an imported session nobody opened yet from its own record file, and 
   await write();
   fold.dispose();
   const store = createSessionIndexStore(index);
-  const pages = TurnFold.readStored((await readCheckpoint(checkpoint))!, { sessionId: SESSION, turnStore: createTurnStore(turns) });
-  store.finish(SESSION, await store.replace(SESSION, pages), 'stamp');
+  const folded = (await readCheckpoint(checkpoint))!;
+  await store.follow(SESSION, { generation: folded.stored.generation,
+    directory: new TurnDirectory(join(turns, folded.stored.generation)), read: (spans) => readTurnLines(turns, folded.stored.generation, spans),
+    tail: TurnFold.checkpointTail(folded, { sessionId: SESSION }) });
   expect(matchSessionTurns(fixture.sqlite, 'imported harbor', undefined, undefined, 'history_search')).toMatchObject([{ sessionId: SESSION }]);
 });
 

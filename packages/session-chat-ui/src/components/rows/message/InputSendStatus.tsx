@@ -32,14 +32,15 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
   const [failureRoot, setFailureRoot] = createSignal<HTMLElement>();
   const status = () => props.item.publicationFailed
     ? { state: 'failed' as const, error: 'native_conversation_publication_denied', retryable: false, reason: undefined } : props.item.sendStatus;
+  const input = () => props.item.sendStatus?.input ?? props.item.id;
   const canRetry = () => !props.item.publicationFailed && !!commands().onRetrySend && (status()?.state === 'unknown'
     ? status()?.retryable === true : status()?.retryable !== false);
   const ended = () => sendLook(props.item, status()) === 'failed';
-  const manual = () => ended() && (props.item.publicationFailed || !!commands().canDiscardSend?.(props.item.id)) && !!commands().onInputSendFailureMount;
+  const manual = () => ended() && (props.item.publicationFailed || !!commands().canDiscardSend?.(input())) && !!commands().onInputSendFailureMount;
   createEffect(() => {
     const root = failureRoot(), mount = commands().onInputSendFailureMount;
     if (!root || !mount || !manual()) return;
-    const cleanup = mount({ root, itemId: props.item.id, error: status()?.error, reason: status()?.reason,
+    const cleanup = mount({ root, itemId: input(), error: status()?.error, reason: status()?.reason,
       discardable: props.item.publicationFailed ? false : undefined, retryable: canRetry() });
     if (cleanup) onCleanup(cleanup);
   });
@@ -65,7 +66,7 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
         style={{ height: `${INPUT_SEND_FAILURE_HEIGHT}px`, 'text-align': 'right', 'font-size': '12px', color: vars.fgMuted }}>
         {props.item.sendStatus?.retrying ? status()?.reason : t('transcript.waitingForEngineChoice')}
         <Show when={!props.item.sendStatus?.retrying && status()?.returnable && commands().onCancelSend}>
-          {(cancel) => <button type="button" data-slot="input-send-cancel" onClick={() => cancel()(props.item.id)}
+          {(cancel) => <button type="button" data-slot="input-send-cancel" onClick={() => cancel()(input())}
             style={{ 'margin-left': '8px', color: vars.fg, cursor: 'pointer', 'text-decoration': 'underline', 'text-underline-offset': '3px' }}>{t('transcript.cancelSend')}</button>}
         </Show>
       </div>
@@ -77,7 +78,7 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
           <span ref={setFailureRoot} style={{ 'max-width': '100%' }} />
         </Show>
         <Show when={!manual() && canRetry()}>
-          <button type="button" onClick={() => commands().onRetrySend?.(props.item.id)}
+          <button type="button" onClick={() => commands().onRetrySend?.(input())}
             style={{ color: 'inherit', cursor: 'pointer', 'flex-shrink': 0 }}>{t('transcript.retrySend')}</button>
         </Show>
         {/* A message its host could not deliver (its insert, #5882) is reported as a failed turn is: the host's own words. */}

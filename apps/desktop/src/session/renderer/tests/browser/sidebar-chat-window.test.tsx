@@ -15,11 +15,13 @@ import { readMyList } from '@/lib/sync/listAnswers';
 import { rosterKey } from '@/lib/sync/listEvents';
 import { createServer } from '../../../../../../../tests/unit/desktop/lib/sync/server';
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation';
-import { chat, contactWithProfile, createNode, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { chat, contactWithProfile, createNode, createReactHarness, renderWithAppProviders, device } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
-import { publishSidebarChatView, publishSidebarGroupAgents, setSidebarBirthGroup, toggleSidebarFilter } from '@/lib/sidebarChatsBridge';
+import { publishSidebarChatView, publishSidebarGroupAgents, publishSidebarTasks, setSidebarBirthGroup, toggleSidebarFilter } from '@/lib/sidebarChatsBridge';
 import { useRecordRestore } from '@/lib/messages/restoredAgents';
+import { publishDirectoryDevices, removeDeviceSessions, updateDeviceSessions } from '@renderer/lib/remote-sessions/session-directory';
+import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import { i18n } from '@/i18n';
 import '@/i18n/registerMessagingCatalog';
 import '@/i18n/registerMainCatalog';
@@ -437,12 +439,20 @@ it('one tray spans the pinned rows even when its last row is outside the mounted
   expect(tray()).toBeNull();
 });
 
-it('reveals the restored batch below pins and unread rows without altering activity times', async () => {
+it('orders a restored agent by the time its task carries, flashes it, and keeps the place without this window remembering', async () => {
   harness = createReactHarness();
   harness.container.style.cssText = 'width:320px;height:600px;overflow-y:auto';
   const dm = (id: string) => chat({ id, kind: 'dm', peer_user_id: id, last_message_at: new Date(base - 10000000).toISOString(), last_message_preview: id });
   const chats = [{ ...groups[0], is_pinned: true }, ...groups.slice(1, 8), { ...groups[8], marked_unread: true }, dm('first'), dm('second')];
   publishSidebarChatView({ focusedChatId: null, groups: [], oneList: true });
+  publishDirectoryDevices([device('host', [], { is_online: true })]);
+  // What a restore is in data: the task's own row says it was touched just now.
+  const restored: SessionpageSessionSummary[] = [];
+  const bringBack = (sessionId: string, agentUserId: string) => {
+    restored.push({ conversationId: sessionId, projectId: 'p', title: agentUserId, agent: { userId: agentUserId },
+      lastInteractedAt: new Date(Date.now()).toISOString() } as SessionpageSessionSummary);
+    updateDeviceSessions('host', { projects: [], sessions: [...restored], cached: false, loading: false, error: null });
+  };
   try {
     await render(chats);
     await until('initial chat rows', () => mounted().includes('first'));
@@ -455,23 +465,24 @@ it('reveals the restored batch below pins and unread rows without altering activ
     try {
       await dialog.render(createNode(ArchiveDialog));
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-      await act(async () => { restore({ sessionId: 's1', agentUserId: 'first' }); });
-      await until('first row rises with dialog still open', () => mounted()[2] === 'first');
+      await act(async () => { bringBack('s1', 'first'); restore({ sessionId: 's1', agentUserId: 'first' }); });
+      await until('first row rises with dialog still open', () => mounted()[1] === 'first');
       const flash = harness.container.querySelector('[data-chat-row="first"]')?.closest('[data-restored-agent]');
       expect(flash?.classList.contains('msg-src-flash')).toBe(true);
       expect(getComputedStyle(flash!).animationDuration).toBe('1.5s');
       await act(async () => {
         vi.advanceTimersByTime(500);
+        bringBack('s2', 'second');
         restore({ sessionId: 's2', agentUserId: 'second' });
       });
-      await until('second row rises before closing', () => mounted()[2] === 'second');
-      expect(mounted().slice(0, 5)).toEqual(['g-0', 'g-8', 'second', 'first', 'g-1']);
+      await until('second row rises before closing', () => mounted()[1] === 'second');
+      expect(mounted().slice(0, 5)).toEqual(['g-0', 'second', 'first', 'g-1', 'g-2']);
       expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(2);
     } finally {
       dialog.cleanup({ keepReads: true });
     }
     expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(2);
-    expect(mounted().slice(0, 5)).toEqual(['g-0', 'g-8', 'second', 'first', 'g-1']);
+    expect(mounted().slice(0, 5)).toEqual(['g-0', 'second', 'first', 'g-1', 'g-2']);
     await act(async () => { vi.advanceTimersByTime(999); });
     expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(2);
     await act(async () => { vi.advanceTimersByTime(1); });
@@ -480,10 +491,65 @@ it('reveals the restored batch below pins and unread rows without altering activ
     expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(0);
     vi.useRealTimers();
     await render(chats.map(row => row.id === 'g-4' ? { ...row, last_message_at: new Date(Date.now() + 1000).toISOString() } : row));
-    await until('new activity above restored', () => mounted()[2] === 'g-4');
-    expect(mounted().slice(3, 5)).toEqual(['second', 'first']);
+    await until('new activity above restored', () => mounted()[1] === 'g-4');
+    expect(mounted().slice(2, 4)).toEqual(['second', 'first']);
   } finally {
     vi.useRealTimers();
-    await act(async () => { publishSidebarChatView({ focusedChatId: null, groups: [] }); });
+    await act(async () => { publishSidebarChatView({ focusedChatId: null, groups: [] }); removeDeviceSessions('host'); publishDirectoryDevices([]); });
+  }
+});
+
+const task = (sessionId: string, time: number) => ({ sessionId, agentUserId: null, title: sessionId, time, lit: false, open: () => {}, menu: () => null });
+const lines = () => [...harness.container.querySelectorAll<HTMLElement>('[data-chat-row]')]
+  .sort((left, right) => left.getBoundingClientRect().top - right.getBoundingClientRect().top).map((row) => row.dataset.chatRow);
+
+it('puts a task among the conversations without breaking joined rows apart, and holds it still under the pointer', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width: 320px; height: 600px; overflow-y: auto;';
+  publishSidebarChatView({ focusedChatId: null, oneList: true, groups: [{ members: ['chat:g-0', 'chat:g-2'], onScreen: true }] });
+  publishSidebarTasks([task('t', base - 30_000)]);
+  try {
+    await render(groups.slice(0, 3));
+    await until('the rows', () => mounted().length === 4);
+    expect(lines()).toEqual(['g-0', 'g-2', 'task:t', 'g-1']);
+    const list = harness.container.querySelector<HTMLElement>('[data-chat-row]')!;
+    await act(async () => { list.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' })); });
+    await render([groups[0]!, { ...groups[1]!, last_message_at: new Date(base + 1000).toISOString() }, groups[2]!]);
+    expect(lines()).toEqual(['g-0', 'g-2', 'task:t', 'g-1']);
+  } finally {
+    await act(async () => { publishSidebarTasks([]); publishSidebarChatView({ focusedChatId: null, groups: [], oneList: false }); });
+  }
+});
+
+it('draws my tasks while the chat list is still loading', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width: 320px; height: 600px; overflow-y: auto;';
+  publishSidebarChatView({ focusedChatId: null, oneList: true, groups: [] });
+  publishSidebarTasks([task('t', base)]);
+  try {
+    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'sidebar' }),
+      { chat: { chats: [], activeChatId: null, loadingChats: true } });
+    await until('the task row', () => mounted().length === 1);
+  } finally {
+    await act(async () => { publishSidebarTasks([]); publishSidebarChatView({ focusedChatId: null, groups: [], oneList: false }); });
+  }
+});
+
+it.each([['with no task', false], ['with a task', true]])('keeps joined rows together when rows are joined while the pointer holds the list: %s', async (_name, withTask) => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width: 320px; height: 600px; overflow-y: auto;';
+  publishSidebarChatView({ focusedChatId: null, oneList: true, groups: [] });
+  publishSidebarTasks(withTask ? [task('t', base - 30_000)] : []);
+  const boxed = () => [...harness.container.querySelectorAll<HTMLElement>('[data-chat-row]')]
+    .sort((left, right) => left.getBoundingClientRect().top - right.getBoundingClientRect().top).map((row) => `${row.dataset.chatRow}${row.dataset.join ? ':' + row.dataset.join : ''}`);
+  try {
+    await render(groups.slice(0, 4));
+    await until('the rows', () => mounted().length === (withTask ? 5 : 4));
+    const row = harness.container.querySelector<HTMLElement>('[data-chat-row]')!;
+    await act(async () => { row.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' })); });
+    await act(async () => publishSidebarChatView({ focusedChatId: null, oneList: true, groups: [{ members: ['chat:g-0', 'chat:g-2'], onScreen: true }] }));
+    expect(boxed()).toEqual(['g-0:first', 'g-2:last', ...(withTask ? ['task:t'] : []), 'g-1', 'g-3']);
+  } finally {
+    await act(async () => { publishSidebarTasks([]); publishSidebarChatView({ focusedChatId: null, groups: [], oneList: false }); });
   }
 });

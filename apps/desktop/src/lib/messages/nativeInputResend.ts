@@ -13,16 +13,7 @@ const log = rendererLogger('session/native-resend')
 
 /** Host diagnostics select fixed copy; neither raw codes nor details belong in the dialog. */
 function reasonText(code: string): string {
-  const copies: Record<string, string> = {
-    native_tail_does_not_cover_history: 'tail',
-    native_record_boundary_missing: 'record', native_record_incomplete: 'record', native_record_invalid: 'record',
-    native_source_changed: 'changed', native_session_changed: 'changed', native_read_budget_exhausted: 'budget',
-    native_source_unreadable: 'unreadable', native_lookup_failed: 'unreadable',
-    native_session_unavailable: 'unavailable', native_location_unavailable: 'unavailable', native_format_not_supported: 'unavailable',
-    native_session_identity_unavailable: 'identity', native_input_identity_unavailable: 'identity',
-  }
-  const key = Object.hasOwn(copies, code) ? copies[code] : 'unknown'
-  return t(`nativeResend.reason.${key}`)
+  return t(code === 'native_lookup_failed' ? 'nativeResend.reason.unreadable' : 'nativeResend.reason.unknown')
 }
 
 function actionText(error: unknown): string {
@@ -32,8 +23,6 @@ function actionText(error: unknown): string {
     'This account cannot resend this input': 'account',
     'This session cannot resend an input now': 'changed',
     'The session changed while checking delivery': 'changed',
-    'Native delivery cannot be checked: native_session_changed': 'changed',
-    native_session_changed: 'changed',
   }
   const code = String((error as Error)?.message ?? error)
   const key = Object.hasOwn(copies, code) ? copies[code] : 'failed'

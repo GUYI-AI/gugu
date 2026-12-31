@@ -6,6 +6,8 @@ import { useReplica, valueOf } from '@/lib/replica';
 import { useShellIdentity } from '@/lib/shellIdentity';
 import { useThisDeviceId } from '@/store/thisDevice';
 import { useNewAccount } from '@/lib/ownedAgents';
+import { humanizeRpcError } from '@renderer/features/session-import/humanize-error';
+import { tryLocalizeImportError } from '@renderer/features/session-import/import-error-copy';
 import { listHasNoSessions } from '@renderer/features/sidebar/sidebar-one-list-empty-rule';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -77,7 +79,8 @@ export function useFirstScreen({ enabled, draftKey, askedDeviceId }: { enabled: 
       if (!went) setPicking(null);
     }).catch((error: unknown) => {
       log.error('[first-screen] could not open a card', { card: 'project' in card ? 'project' : card.example.id, error: String(error) });
-      toast({ title: translate('firstScreen.failed'), description: messageForUser(error), variant: 'destructive' });
+      const description = tryLocalizeImportError(humanizeRpcError(error, ''), translate) ?? messageForUser(error);
+      toast({ title: translate('firstScreen.failed'), description, variant: 'destructive' });
       setPicking(null);
     });
   };

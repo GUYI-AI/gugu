@@ -210,9 +210,9 @@ it('keeps the intervening record and both named parts across a store boundary', 
 
     append([end('end-b', 300), message('c', 400)]);
     await fold.whenWritten();
-    const stored = await fold.segment(0);
-    expect(stored.turns.map(ids)).toEqual(before.map(ids));
-    expect(stored.turns.map(turn => turn.seq)).toEqual([0, 1]);
+    const stored = await fold.turns(0, fold.storedCount);
+    expect(stored.map(ids)).toEqual(before.map(ids));
+    expect(stored.map(turn => turn.seq)).toEqual([0, 1]);
     expect(fold.tail().map(turn => turn.id)).toEqual(['S:next']);
   } finally {
     await fold.dispose();

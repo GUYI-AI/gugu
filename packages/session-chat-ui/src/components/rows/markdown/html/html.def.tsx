@@ -116,6 +116,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
             viewMermaid: (chart, thumb) => commands().onViewMermaid?.({ chart, blockId: id, source: 'mermaid-block', thumb }),
             viewSvg: commands().onViewSvg && ((svg, thumb) => commands().onViewSvg?.(svg, thumb)),
             servePage: commands().servePage,
+            showZoom: commands().showZoom,
           }));
         }
         // While the reply is written its last code block grows with every paint: it is coloured once it is whole.

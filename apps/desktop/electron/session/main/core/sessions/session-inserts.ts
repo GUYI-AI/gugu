@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { drawnWith, InsertPlaces, withoutDeliveries, type HeldInsert } from '@gugu/session-core/session-record/inserts';
+import type { TimelineInsert } from '@gugu/session-core/session-record';
 import { lifeInserts, waitingMessage, type LifeView } from '@shared/core/sessions/session-life';
 import { log } from '@main/lib/logger';
 import { onSessionLifeView } from './host-session-feeds';
@@ -42,6 +43,19 @@ function hold(sessionId: string, published?: LifeView): InsertPlaces | null {
 /** The session's inserts now, each where it stands. */
 export function sessionInserts(sessionId: string): readonly HeldInsert[] {
   return hold(sessionId)?.list() ?? [];
+}
+
+/** Those taken that still stand on their own (`InsertPlaces.lingering`): the session's history may show them by now. */
+export function lingeringInserts(sessionId: string): readonly TimelineInsert[] {
+  return places.get(sessionId)?.lingering() ?? [];
+}
+
+/** The session's history shows these messages: one that lingers is drawn there, not on its own. */
+export function insertsHeard(sessionId: string, ids: readonly string[]): void {
+  const one = places.get(sessionId);
+  if (!one?.heard(ids)) return;
+  if (one.list().length === 0) places.delete(sessionId);
+  for (const listener of listeners) listener(sessionId);
 }
 
 export function onSessionInserts(listener: (sessionId: string) => void): () => void {
