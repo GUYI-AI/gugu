@@ -7,8 +7,8 @@ import { bundleEntryRejection, MAX_BUNDLE_ENTRIES, MAX_BUNDLE_UNPACKED_BYTES } f
  */
 
 /** Before the first byte lands: the entry count, and every path — one bad path and the whole package is refused. */
-export function archiveRefusal(entryNames: readonly string[]): string | null {
-  if (entryNames.length > MAX_BUNDLE_ENTRIES) return `Bundle has too many entries: ${entryNames.length} > ${MAX_BUNDLE_ENTRIES}`;
+export function archiveRefusal(entryNames: readonly string[], maxEntries = MAX_BUNDLE_ENTRIES): string | null {
+  if (entryNames.length > maxEntries) return `Bundle has too many entries: ${entryNames.length} > ${maxEntries}`;
   for (const name of entryNames) {
     const rejection = bundleEntryRejection(name);
     if (rejection) return `Refusing to unpack this bundle — ${rejection}`;

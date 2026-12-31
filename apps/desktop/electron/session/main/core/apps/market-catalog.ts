@@ -21,7 +21,8 @@ import { appSearchText, marketCategoryOf, marketCategoryRank } from '@shared/ext
 import { queryScore, queryWords } from '@shared/extensions/query-score';
 import { archiveRefusal, unpackedTooMuch } from '@shared/extensions/bundle-checks';
 import { marketEntriesFrom, marketHistoryFrom, marketListingFrom, marketMetaPath, marketUpdatesFrom, type InvalidMarketRow, type MarketListing } from '@shared/extensions/market-entries';
-import { marketExpertsFrom, readMarketExpert, type MarketExpert, type MarketExpertDocument } from '@shared/extensions/market-experts';
+import { marketExpertsFrom, readMarketExpert, SKILL_BUNDLE_PATH, type MarketExpert, type MarketExpertDocument, type SkillBundle } from '@shared/extensions/market-experts';
+import { MAX_SKILL_BUNDLE_BYTES } from '@shared/extensions/market';
 import {
   marketSnapshotSource,
   type MarketIndexRead,
@@ -322,6 +323,16 @@ export class CloudAppMarket {
 
   // ── Experts ────────────────────────────────────────────────────────────
 
+  /** The archive of one expert skill's folder, checked against the fingerprint the account's skill row keeps. */
+  async skillBundle({ path, sha256, bytes }: SkillBundle): Promise<Uint8Array> {
+    if (!SKILL_BUNDLE_PATH.test(path) || bytes > MAX_SKILL_BUNDLE_BYTES) throw new Error(`Not a skill archive of the market: ${path}`);
+    const content = await this.backend.download(path, { expectedBytes: bytes });
+    if (content.byteLength !== bytes || createHash('sha256').update(content).digest('hex') !== sha256) {
+      throw new Error(`The skill archive ${path} is not the file that was published`);
+    }
+    return content;
+  }
+
   async experts(): Promise<{ experts: MarketExpert[]; invalid: string[] }> {
     return marketExpertsFrom((await this.index(false)).index, (relativePath) => this.backend.urlOf(relativePath));
   }
@@ -554,11 +565,11 @@ export function compatRefusal(appId: string, version: string, compat: NonNullabl
   return `Extension ${appId}@${version} ${marketCompatText(compat)}${compat.reason === 'needs-newer-app' ? ' — ask the person to update gugu' : ''}`;
 }
 
-export async function unpackBundle(bytes: Uint8Array, targetDir: string): Promise<void> {
+export async function unpackBundle(bytes: Uint8Array, targetDir: string, maxEntries?: number): Promise<void> {
   const zip = await JSZip.loadAsync(bytes);
   const entries = Object.values(zip.files);
   // 先把条目数和每条路径都判一遍,再落第一个字节:一个包里有一条越界路径,它整体就不可信。判据共享(手机装包同一份,L9)。
-  const refusal = archiveRefusal(entries.map((entry) => entry.name));
+  const refusal = archiveRefusal(entries.map((entry) => entry.name), maxEntries);
   if (refusal) throw new Error(refusal);
   let unpacked = 0;
   for (const entry of entries) {

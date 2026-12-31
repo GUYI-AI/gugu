@@ -229,6 +229,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       const { accessToken } = await requireRuntimeAuth(provider, 'expert skills')
       return expertSkillsForAgent({
         agentUserId,
+        download: (bundle) => cloudAppMarket().skillBundle(bundle),
         rows: async (asUser) => {
           const { data, error } = await makeIdentityClient(accessToken).rpc('agent_expert_skills_as', { p_as_user_id: asUser })
           if (error) throw new Error(`agent_expert_skills_as: ${error.message}`)

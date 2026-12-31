@@ -2707,6 +2707,8 @@ const EXPERT_SKILLS = z.array(z.object({
   name: z.string().regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/).max(64).describe('kebab-case, e.g. csv-tidy.'),
   description: z.string().min(1).max(1024).describe('When to use it: the agent loads the skill when this matches.'),
   body: z.string().min(1).max(60000).describe('The SKILL.md text.'),
+  bundle: z.object({ path: z.string(), sha256: z.string(), bytes: z.number() }).nullable().optional()
+    .describe('The skill\'s other files, as expert_get gave it for a market skill; left out, a skill of the same name keeps its own.'),
 })).max(20).optional().describe('Replaces the expert\'s skills; leave it out to keep them, [] to remove them.')
 // What expert_list shows of each expert; expert_get adds the team's people, the body and the skills.
 const EXPERT_LIST_FIELDS = ['id', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts', 'updated_at']
