@@ -16,10 +16,10 @@ import { clickElement, contact, createReactHarness, renderWithAppProviders, type
 import { registerLocaleNamespace } from '@/i18n/runtime'
 registerLocaleNamespace('resourceOffer', { 'zh-CN': { label: '团队版' }, 'en-US': { label: 'team plan' } })
 
-const fixture = vi.hoisted(() => ({ rpc: vi.fn(), mobile: false, confirm: vi.fn(), create: vi.fn() }))
+const fixture = vi.hoisted(() => ({ rpc: vi.fn(), mobile: false, billing: true, confirm: vi.fn(), create: vi.fn() }))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => fixture.mobile, readMobileShell: () => fixture.mobile }))
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
-vi.mock('@/lib/installationCapabilities', async original => ({ ...await original<object>(), useCapability: () => true }))
+vi.mock('@/lib/installationCapabilities', async original => ({ ...await original<object>(), useCapability: () => fixture.billing }))
 vi.mock('@/lib/supabase', async original => ({ ...await original<object>(), chatDb: {
   rpc: (name: string, args: unknown) => name === 'resource_usage' ? fixture.rpc(name, args) : Promise.resolve({ data: [], error: null }),
 } }))
@@ -56,6 +56,7 @@ beforeEach(() => {
   fixture.create.mockReset()
   fixture.confirm.mockReset()
   fixture.mobile = false
+  fixture.billing = true
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   view = createReactHarness()
 })
@@ -65,7 +66,8 @@ afterEach(() => {
   followRendererSession('SIGNED_OUT', null)
 })
 
-it('claims only the visible home warning and opens usage without replaying it', async () => {
+it.each([[false, 'subscriptions'], [true, 'account']] as const)('claims only the visible home warning and opens the limits without replaying it (phone: %s)', async (mobile, section) => {
+  fixture.mobile = mobile
   fixture.rpc.mockResolvedValueOnce(answer({ ...agent, warning: true })).mockResolvedValue(answer(agent))
   const home = (shown: boolean) => renderWithAppProviders(view, <SurfaceShown shown={shown}><Composer /></SurfaceShown>, providers)
   await home(false)
@@ -73,15 +75,24 @@ it('claims only the visible home warning and opens usage without replaying it', 
   await home(true)
   expect(fixture.rpc).toHaveBeenCalledWith('resource_usage', { p_group: null, p_scope: 'all', p_claim: true, p_keys: ['agent_total'] })
   expect(warning()?.title).toContain('数字员工快到上限了（12/15）')
+  expect(warning()?.action?.label).toBe('查看上限')
   const open = vi.fn()
   window.addEventListener(UI_EVENTS.openSettings, open)
   try {
     await act(async () => warning()!.action!.onClick())
-    expect(open.mock.calls[0]![0].detail.section).toBe('usage')
+    expect(open.mock.calls[0]![0].detail.section).toBe(section)
     expect(warning()).toBeUndefined()
     await act(async () => resourceUsage.refresh(null))
     expect(warning()).toBeUndefined()
   } finally { window.removeEventListener(UI_EVENTS.openSettings, open) }
+})
+
+it('warns without a button where there is no billing and so no limits section', async () => {
+  fixture.billing = false
+  fixture.rpc.mockResolvedValue(answer({ ...agent, warning: true }))
+  await renderWithAppProviders(view, <Composer />, providers)
+  expect(warning()?.title).toContain('数字员工快到上限了（12/15）')
+  expect(warning()?.action).toBeUndefined()
 })
 
 it('offers the team plan on desktop when the digital employee limit is reached', async () => {

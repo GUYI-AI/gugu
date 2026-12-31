@@ -15,10 +15,6 @@ const state = vi.hoisted(() => ({
   selectedUsage: [] as UsageDay[],
 }))
 vi.mock('../../../../apps/desktop/node_modules/@visactor/react-vchart', () => ({ VChart: () => null }))
-// Resource limits have their own lifetime and RPC, independent of this page's date range.
-vi.mock('@/components/usage/ResourceUsage', () => ({
-  ResourceUsage: () => createElement('div', { 'data-testid': 'resource-probe' }),
-}))
 vi.mock('../../../../apps/desktop/src/components/usage/useUsageData', () => ({
   useUsageData: ({ deviceId }: { deviceId: string | null }) => deviceId
     ? { ...state.activity, usage: { status: 'ready', value: state.selectedUsage } }
@@ -139,8 +135,9 @@ describe('#6334「用量」页', () => {
     const harness = await render(UsageSection)
     try {
       const root = document.querySelector('[data-testid="usage-section"]')!
-      expect(root.querySelector('[data-testid="resource-probe"]')).not.toBeNull()
       expect(root.children[1].querySelector('[data-testid="usage-tile-sessions"]')).not.toBeNull()
+      // Plan limits live with the subscription, not on the token usage page.
+      expect(root.querySelector('[data-testid="resource-usage"]')).toBeNull()
       const credit = root.querySelector('[data-testid="credit-probe"]')!
       expect(root.children[1].compareDocumentPosition(credit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     } finally { harness.cleanup() }

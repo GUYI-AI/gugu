@@ -78,6 +78,7 @@ export default {
     "group": "自己建的群",
     "near": "{{label}}快到上限了（{{used}}/{{limit}}）。归档不用的就能腾出来。",
     "usage": "查看用量",
+    "limits": "查看上限",
     "full": "{{label}}已到上限（{{used}}/{{limit}}）。",
     "over": "{{label}} {{used}} 个，上限 {{limit}} 个。已有的照常用，暂时不能新建。",
     "archive": "归档不用的",

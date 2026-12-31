@@ -1169,6 +1169,7 @@ export default {
       "machines": "{{amount}} 台",
       "full": "已满，",
       "existing": "超出 {{amount}} 个，已有的照常用。",
+      "existingAlone": "超出 {{amount}} 个，已有的照常用",
       "agentsHint": "含下属数字员工和机器人，归档的不算",
       "archive": "归档不用的",
       "freeSpace": "就能腾出来",

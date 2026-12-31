@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { formatDate, formatNumber, metadataSeparator } from '@/i18n'
 import { useResourcePricing } from '@/lib/usage/useResourcePricing'
+import { takeLimitsReveal } from '@/lib/usage/limitsReveal'
 import { AgentArchiveList } from './AgentArchiveList'
 import type { ResourceItem, ResourceUsageData } from '@/lib/usage/resources'
 import { useMobileShell } from '@/hooks/useMobileShell'
@@ -37,15 +38,17 @@ type ResourceAdviceProps = Capacity & { row: ResourceItem; upgrade: Upgrade }
 
 function GroupAdvice({ row, upgrade, near, full, excess }: ResourceAdviceProps) {
   const { t } = useTranslation('settings')
+  const pricing = useResourcePricing()
   const over = excess ? t('usage.resources.existing', { amount: excess }) : null
-  if (upgrade?.label && upgrade.groups_per_user != null && row.limit !== null
+  if (pricing && upgrade?.label && upgrade.groups_per_user != null && row.limit !== null
     && upgrade.groups_per_user > Math.max(row.limit, row.used + row.reserved)) {
     if (!near) return t('usage.resources.groupOffer', { label: upgrade.label, amount: upgrade.groups_per_user })
-    return <>{over || (full && t('usage.resources.full'))}<Action onClick={() => openShellSettings('subscriptions')}>
-      {t('usage.resources.upgrade', { label: upgrade.label })}</Action>{t('usage.resources.groupCapacity', { amount: upgrade.groups_per_user })}</>
+    return <>{over || (full && t('usage.resources.full'))}<a className="gg-resource-action" target="_blank" rel="noreferrer" href={pricing}>
+      {t('usage.resources.upgrade', { label: upgrade.label })}</a>{t('usage.resources.groupCapacity', { amount: upgrade.groups_per_user })}</>
   }
   if (!near) return t('usage.resources.groupsHint')
-  return over || (full ? t('usage.resources.groupsFull') : t('usage.resources.groupsNear'))
+  if (excess) return t('usage.resources.existingAlone', { amount: excess })
+  return full ? t('usage.resources.groupsFull') : t('usage.resources.groupsNear')
 }
 
 function DeviceAdvice({ row, upgrade, near, full, excess }: ResourceAdviceProps) {
@@ -136,13 +139,14 @@ export function PersonalResources({ data }: { data: ResourceUsageData }) {
   const group = data.group_limits
   const file = data.items.find((row) => row.key === 'file_bytes')
   const title = t('usage.resources.title')
+  const section = useRef<HTMLElement>(null)
+  // The phone's account page is long: arriving from a capacity warning has to land on the limits.
+  useEffect(() => { if (takeLimitsReveal()) section.current?.scrollIntoView?.({ block: 'start' }) }, [])
   return (
-    <section className="gg-resource-usage" aria-label={title} data-testid="resource-usage">
+    <section ref={section} className="gg-resource-usage" aria-label={title} data-testid="resource-usage">
       <div className="gg-resource-pair">
         <SectionLabel>{title}</SectionLabel>
-        <span className="gg-resource-note">{data.plan_label}
-          {pricing && <>{data.plan_label && metadataSeparator()}<a className="gg-resource-action" target="_blank" rel="noreferrer" href={pricing}>{t('usage.resources.compare')}</a></>}
-        </span>
+        {pricing && <span className="gg-resource-note"><a className="gg-resource-action" target="_blank" rel="noreferrer" href={pricing}>{t('usage.resources.compare')}</a></span>}
       </div>
       <div className="gg-resource-grid" data-phone={mobile || undefined}>
         {rows.map((row) => <Cell key={row.key} row={row} upgrade={pricing ? data.upgrade : null} />)}

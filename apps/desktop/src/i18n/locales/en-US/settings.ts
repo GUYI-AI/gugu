@@ -1169,6 +1169,7 @@ export default {
       "machines": "{{amount}}",
       "full": "Limit reached. ",
       "existing": "{{amount}} over the limit. Existing ones still work. ",
+      "existingAlone": "{{amount}} over the limit. Existing ones still work",
       "agentsHint": "Includes subagents and bots. Archived digital employees do not count.",
       "archive": "Archive unused digital employees",
       "freeSpace": " to make room.",

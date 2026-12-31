@@ -78,6 +78,7 @@ export default {
     "group": "Groups you created",
     "near": "{{label}} are near the limit ({{used}}/{{limit}}). Archive unused digital employees to make room.",
     "usage": "View usage",
+    "limits": "View limits",
     "full": "{{label}} have reached the limit ({{used}}/{{limit}}). ",
     "over": "{{label}} exceed the limit ({{used}}/{{limit}}). You can still use existing ones. ",
     "archive": "Archive unused digital employees",

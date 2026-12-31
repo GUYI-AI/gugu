@@ -3,10 +3,13 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { metadataSeparator } from '@/i18n/format'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
+import { membershipSettingsSection } from '@/lib/billing/settingsDestination'
+import { requestLimitsReveal } from '@/lib/usage/limitsReveal'
 import { persistentNotices, useNotice } from '@/lib/notices'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { useAgentLimit } from '@/lib/usage/useLimitItems'
 import { useResourcePricing } from '@/lib/usage/useResourcePricing'
+import { useCapability } from '@/lib/installationCapabilities'
 import { Button } from '../ui/Button'
 import { AgentArchiveList } from './AgentArchiveList'
 import './creation-capacity.css'
@@ -16,14 +19,20 @@ const WARNING = 'resource-agent-near'
 
 function WarningCard({ title, shared, matter }: { title: string; shared: boolean; matter?: string }) {
   const { t } = useTranslation('contacts')
+  const billing = useCapability('billing')
   useNotice(WARNING, {
     ongoing: true, tier: 'warning', title, matter, testId: 'agent-limit-warning',
-    action: {
-      label: t('creationLimit.usage'),
+    // Without billing there is no plan and no limits section to open; the sentence says it all.
+    action: !shared && !billing ? undefined : {
+      // A team's limits are still on the team usage page; only a person's own moved.
+      label: t(shared ? 'creationLimit.usage' : 'creationLimit.limits'),
       onClick: () => {
         persistentNotices.close(WARNING)
         if (shared) window.dispatchEvent(new CustomEvent(UI_EVENTS.openOrganization, { detail: { section: 'usage' } }))
-        else openShellSettings('usage')
+        else {
+          requestLimitsReveal()
+          openShellSettings(membershipSettingsSection())
+        }
       },
     },
   })

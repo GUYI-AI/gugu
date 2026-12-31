@@ -122,7 +122,8 @@ describe('resource usage', () => {
       upgrade: { label: 'Custom', groups_per_user: 37, cloud_computers: 9 } } })
     await render({ overview: true })
     expect(text()).toContain('已用和上限')
-    expect(text()).toContain('Example')
+    expect(text()).not.toContain('Example')
+    expect(text()?.includes('比较版本')).toBe(!mobile)
     expect(text()).toContain('超出 4 个，已有的照常用')
     expect(text()).toContain('单个群最多 27 人，其中数字员工 13 个、机器人 6 个。')
     expect(text()).toContain('单个文件最大 111 B。')
@@ -136,6 +137,22 @@ describe('resource usage', () => {
       await act(async () => view.container.querySelector<HTMLButtonElement>('[data-resource="storage_bytes"] button')!.click())
       expect(open.mock.calls[0][0].detail.section).toBe('files')
     } finally { window.removeEventListener(UI_EVENTS.openSettings, open) }
+  })
+
+  it('ends an over-limit group line without a period when no upgrade follows it', async () => {
+    shell.mobile = true
+    rpc.mockResolvedValue(answer([row({ key: 'groups_per_user', used: 23, limit: 20 })]))
+    await render({ overview: true })
+    expect(view.container.querySelector('[data-resource="groups_per_user"] .gg-resource-note')?.textContent).toBe('超出 3 个，已有的照常用')
+  })
+
+  it('sends a full group limit to the plans page, since the section already sits under the subscription', async () => {
+    shell.mobile = false
+    const sample = answer([row({ key: 'groups_per_user', used: 20, limit: 20 })])
+    rpc.mockResolvedValue({ ...sample, data: { ...sample.data, upgrade: { label: 'Custom', groups_per_user: 37, cloud_computers: 9 } } })
+    await render({ overview: true })
+    const upgrade = [...view.container.querySelectorAll('a')].find((link) => link.textContent === '升级Custom')
+    expect(upgrade?.getAttribute('href')).toContain('/pricing')
   })
 
   it('uses the displayed storage total and the provider action once in a shared warning', async () => {
