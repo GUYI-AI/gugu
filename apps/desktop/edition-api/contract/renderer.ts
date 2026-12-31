@@ -88,9 +88,9 @@ export interface DirectoryMembers {
  * before people from outside come in.
  */
 export interface OrganizationRoom {
-  /** What its Agents are called: their section in the member list, their source in the picker. */
+  /** What its Agents are called: their section in the member list. */
   label: string
-  /** Those in the group. `line` is their second line; `removable` whether this person may take them out. */
+  /** Those in the group. `line` is their second line, in the list and on their card; `removable` whether this person may take them out. */
   agents: ReadonlyMap<string, { line: string | null; removable: boolean }>
   /** Those that could join. One with `denied` is listed with the reason and cannot be picked. */
   offers: readonly { contact: ContactUser; line: string | null; denied: string | null }[]

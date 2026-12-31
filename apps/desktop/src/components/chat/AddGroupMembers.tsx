@@ -53,8 +53,8 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
   const room = useOrganizationRoom(chatId, agentIds, people)
   // A topic seats its group's members: an organization's Agent is added to the group.
   const offers = useMemo(() => new Map(topic ? [] : room?.offers.map((offer) => [offer.contact.id, offer])), [room, topic])
-  const organization = useMemo(() => room && offers.size ? { label: room.label, agents: [...offers.values()].map((offer) => offer.contact),
-    denied: new Set([...offers.values()].filter((offer) => offer.denied !== null).map((offer) => offer.contact.id)) } : undefined, [room, offers])
+  const organization = useMemo(() => offers.size ? { agents: [...offers.values()].map((offer) => offer.contact),
+    denied: new Set([...offers.values()].filter((offer) => offer.denied !== null).map((offer) => offer.contact.id)) } : undefined, [offers])
   const [busy, setBusy] = useState(false)
   // Said once the additions start: while the person is still being asked nothing has, and the button keeps its own words (greyed).
   const [busyLabel, setBusyLabel] = useState<string>()

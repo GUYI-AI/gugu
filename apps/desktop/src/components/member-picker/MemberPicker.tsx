@@ -88,7 +88,7 @@ type MemberPickerProps = PickerSelection & {
   /** gugu-dev#2745 This group's removed bots (adding members): listed under 外部接入; the viewer's other bots nowhere. */
   returningBots?: ReadonlyMap<string, string | null>
   /** The organization's Agents that could join this group; one in `denied` is listed and cannot be picked (`note` says why). */
-  organization?: { label: string; agents: readonly ContactUser[]; denied: ReadonlySet<string> }
+  organization?: { agents: readonly ContactUser[]; denied: ReadonlySet<string> }
 }
 
 export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, note, group, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false, phoneCreateGroup = false, returningBots, organization }: MemberPickerProps) {
@@ -111,11 +111,12 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
   const bots = useMemo(() => ({ mine: new Set((myBots ?? []).map((bot) => bot.id)), returning: new Set(returningBots?.keys()) }), [myBots, returningBots])
 
   const model = useMemo(() => pickerModel({ contacts, group, currentUserId, retiredAssistantId, devices, live,
-    recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied, bots, organization }),
+    recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied, bots, organizationAgents: organization?.agents }),
   [contacts, group, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied, bots, organization])
   const { sources } = model
   const labelOf = (source: PickerSource) => pickerSourceLabel(source, t)
   const deviceLabelOf = (id: string): string | null => {
+    if (model.offered.has(id)) return null
     const key = model.sourcesOf(id).find((k) => k !== 'recent' && k !== 'people' && k !== 'external')
     const source = key ? sources.find((s) => s.key === key) : undefined
     return source ? labelOf(source) : null

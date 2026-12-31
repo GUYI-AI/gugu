@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next'
 import { useState, type ReactNode } from 'react'
 import { searchInChat } from '@renderer/features/global-search/search-session'
 import { useShownGroupBot } from './chat/useGroupBots'
+import { useOrganizationRoom } from './chat/useOrganizationRoom'
 import { openInfoTab } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { isDom } from '@shared/dom-realm'
 
@@ -89,6 +90,7 @@ function useCardBot(chatId: string | null | undefined, memberId: string, viewer:
   return { bot, openBotSettings }
 }
 
+const NO_AGENTS: readonly string[] = []
 
 export function MemberProfilePopover({
   profile,
@@ -135,8 +137,10 @@ export function MemberProfilePopover({
   const findMessages = searchChatId ? () => { _onClose(); searchInChat(searchChatId, { userId: profile.member.id, name: displayName }) } : undefined
   const mentionAgent = useAgentCardMention(searchChatId, profile.member.type === 'agent' ? profile.member.id : null, () => { _onClose(); profile.closeForMention?.() })
   const { bot, openBotSettings } = useCardBot(profile.member.profileScope === 'group' ? searchChatId : null, memberId, user?.id, _onClose)
+  // An organization's Agent is nobody's own: its card says what its row in the member list says.
+  const organization = useOrganizationRoom(profile.member.profileScope === 'group' ? searchChatId ?? null : null, NO_AGENTS)
   const card = <MemberProfileCard member={enrichedMember} onOpenChat={onOpenChat} onMentionAgent={mentionAgent} onWhisper={onWhisper} onFindMessages={findMessages} editControls={editControls} aliasControls={aliasControls} fill={mobile}
-    bot={bot} onOpenBotSettings={openBotSettings} />
+    bot={bot} onOpenBotSettings={openBotSettings} organizationAgent={organization?.agents.get(memberId)} />
   const memberData = { 'data-profile-member-id': profile.member.id, 'data-profile-member-type': profile.member.type, 'data-profile-member-role': profile.member.role }
 
   // 手机是共用的底部面板(#6836):贴着锚点的 284 宽卡片在整行宽的成员页上左右都放不下,会整张落在屏外。

@@ -198,6 +198,8 @@ type MemberProfileCardProps = {
   bot?: GroupBot | null
   /** Its creator's 「设置」 (the bot's settings page in the group info). */
   onOpenBotSettings?: () => void
+  /** This member is an organization's Agent: the line its group says of it stands where an owner would. */
+  organizationAgent?: { line: string | null }
 }
 
 function profileAvatarSize(phone: boolean, isSingle: boolean) {
@@ -246,7 +248,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
     <div data-member-card="" data-phone-member-card={phone || undefined} className={cn('relative', fill ? profileFillClass : profileCardClass, isSingle && profileSingleClass)}>
       <PersonSafetyMenu className="absolute right-2 top-2" person={{ id: member.id, name: member.displayName, ownerUserId: member.ownerUserId }} />
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
-      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }), inGroup: permissions.isGroupProfile })}
+      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }), inGroup: permissions.isGroupProfile, organizationAgent: props.organizationAgent })}
 
       {profileActions(props, permissions, handleOpenChat, t, user?.id)}
       {groupPhone && profileListenMode(props, permissions, listenHeading, t)}
@@ -316,7 +318,7 @@ function useProfileShare(member: MemberProfileCardModel, isAgent: boolean, userI
 
 function profileHeader(
   member: MemberProfileCardModel,
-  { isAgent, shownName, avatarSize, statusLabel, phone, bot, botTag, inGroup }: {
+  { isAgent, shownName, avatarSize, statusLabel, phone, bot, botTag, inGroup, organizationAgent }: {
     isAgent: boolean
     shownName: string
     avatarSize: number
@@ -325,6 +327,7 @@ function profileHeader(
     bot: boolean
     botTag: string
     inGroup: boolean
+    organizationAgent: MemberProfileCardProps['organizationAgent']
   },
 ) {
   const status = member.agentStatus
@@ -353,7 +356,7 @@ function profileHeader(
         {isAgent ? (
           <div data-profile-agent-meta className={profileAgentMetaClass}>
             {statusLabel ? <span className="shrink-0">{statusLabel}</span> : null}
-            <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]" data-profile-agent-owner><AgentOwnerLabel ownerUserId={member.ownerUserId} ownerDisplayName={member.ownerDisplayName} /></span>
+            <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]" data-profile-agent-owner>{organizationAgent ? organizationAgent.line : <AgentOwnerLabel ownerUserId={member.ownerUserId} ownerDisplayName={member.ownerDisplayName} />}</span>
           </div>
         ) : null}
         {/* 状态与主人那行之下:harness 与模型两枚胶囊(owner 11-26「看不出它是什么智能体」)。 */}
