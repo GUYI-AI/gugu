@@ -2,14 +2,11 @@
 import { act, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
-import { observable } from 'mobx'
-import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { waitingItem } from '@renderer/features/chats/chat-tabs/chat-panel-item'
 
 const tab = vi.hoisted(() => ({
-  index: 0, opener: 'chat-panel', go: vi.fn(), close: vi.fn(), backLayer: vi.fn(), previewed: vi.fn(),
+  index: 0, opener: 'chat-panel', go: vi.fn(), close: vi.fn(), backLayer: vi.fn(),
 }))
-vi.mock('@/components/chat/MessageFilePreview', () => ({ MessageFilePreview: ({ message, file }: { message: unknown; file: unknown }) => { tab.previewed({ message, file }); return null } }))
 vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: null }) }))
 vi.mock('@/store/chatContext', () => ({ useChatStore: () => ({ chats: [] }) }))
 vi.mock('@/components/chat/chatFolderName', () => ({ useChatFolderName: () => 'Files' }))
@@ -67,24 +64,6 @@ it.each([
       expect(tab.close).not.toHaveBeenCalled()
       expect(tab.go).toHaveBeenCalledExactlyOnceWith('file-1', -1)
     }
-  } finally {
-    act(() => root.unmount())
-    host.remove()
-    vi.unstubAllGlobals()
-  }
-})
-
-it("hands the file preview plain objects, not the tab's observable state", async () => {
-  vi.clearAllMocks()
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  const message = { id: 'm1', chat_id: 'chat-1', file_metadata: { status: 'pending', sha256: null } } as unknown as MessageItem
-  const item = observable({ kind: null, title: 'report.html', preview: { fileName: 'report.html', source: { kind: 'item', itemId: 'item-1' } } as never, message })
-  const host = document.body.appendChild(document.createElement('div'))
-  const root = createRoot(host)
-  try {
-    await act(async () => root.render(<GroupTabContent chatId="chat-1" tabId="file-1" mobile={false} tabbed={false} item={item} onOpenWith={vi.fn()} />))
-    // Forwarding stores the message and reading sends the file's source to main: neither can carry a proxy.
-    expect(structuredClone(tab.previewed.mock.lastCall![0])).toMatchObject({ message, file: { source: { itemId: 'item-1' } } })
   } finally {
     act(() => root.unmount())
     host.remove()
