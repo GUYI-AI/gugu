@@ -402,6 +402,14 @@ export default {
       },
       "setupLater": "先使用{{brand}}",
       "setupUnavailable": "暂时无法打开手机设置",
+      "retirement": {
+        "ending": "手机智能体将于 {{date}} 停用。之后记录仍可查看和导出。要继续用智能体，请连接一台电脑，或试用云电脑。",
+        "stopped": "手机智能体已停用，记录可查看和导出。要继续用智能体，请连接一台电脑，或试用云电脑。",
+        "export": "导出记录",
+        "exporting": "正在导出",
+        "exportFailed": "导出失败",
+        "me": "我"
+      },
       "host": {
         "title": "手机智能体",
         "purpose": "在这台手机上运行智能体",

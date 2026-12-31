@@ -31,7 +31,7 @@ import { platform } from '@/platform'
 import { agentOpensFiles, isAgentHostDevice, isPhoneDevice, opensFile } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
-import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
+import { usePhoneAgentsCreatable } from '@/lib/devices/phoneAgentsOffered'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
 import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
@@ -191,7 +191,7 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones, loading, error } = useDevicesStore()
   const { isHome, label: machineLabel } = useMachineLabel()
-  const phoneAgents = usePhoneAgentsOffered()
+  const phoneAgents = usePhoneAgentsCreatable()
   const devices = useMemo(() => [...new Map([...hosts, ...(phoneAgents ? phones ?? [] : [])].map((one) => [one.device_id, one])).values()], [hosts, phones, phoneAgents])
   const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
   const rows = useMemo(() => createMachines(machines), [machines])

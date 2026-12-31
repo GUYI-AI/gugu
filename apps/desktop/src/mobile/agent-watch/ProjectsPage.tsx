@@ -11,7 +11,7 @@ import { ChevronDown, ChevronRight, Plus } from '@/lib/icons'
 import { useCloudComputerName } from '@/hooks/useCloudComputerName'
 import { useDevicesStore } from '@/store/devicesContext'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
-import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
+import { usePhoneAgentsCreatable, usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { deviceSessionsOf, directoryRows, retryPublishedDeviceSessions, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { AgentWatchEmpty, AgentWatchLoading, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
@@ -98,6 +98,7 @@ export const ProjectsPage = observer(function ProjectsPage({
   const { t: tCommon, i18n } = useTranslation('common')
   const { devices: allDevices, phones, loading: devicesLoading, error: devicesError, refresh: refreshDevices } = useDevicesStore()
   const phoneAgents = usePhoneAgentsOffered()
+  const phoneCreatable = usePhoneAgentsCreatable()
   const phoneOnline = useNetworkOnline()
   const devices = useMemo(() => [...new Map([...(phoneAgents ? phones ?? [] : []), ...allDevices].map((device) => [device.device_id, device])).values()], [allDevices, phones, phoneAgents])
   const live = useLiveDeviceSessions()
@@ -330,7 +331,7 @@ export const ProjectsPage = observer(function ProjectsPage({
       ) : null}
       {nothingYet && !waitingForMachines && !refreshing && !devicesError && failures.length === 0 ? (
         <AgentWatchEmpty testId="agent-watch-projects-empty" title={t('agentWatch.projects.empty')}
-          hint={hostCount > 0 ? undefined : platform.capabilities?.phoneAgentHost && phoneAgents ? tFlow('noHost') : t('agentWatch.projects.noMachines')}
+          hint={hostCount > 0 ? undefined : platform.capabilities?.phoneAgentHost && phoneCreatable ? tFlow('noHost') : t('agentWatch.projects.noMachines')}
           action={hostCount === 0 ? <PhoneHostSetupEntry /> : onCreate ? (
             <Button variant="secondary" size="lg" onClick={onCreate} data-testid="agent-watch-empty-create">{tFlow('createSession')}</Button>
           ) : undefined} />

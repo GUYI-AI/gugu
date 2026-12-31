@@ -215,6 +215,8 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
     },
     async modelAccess(body) {
       if (!await offered('platform_models')) throw Object.assign(new Error('This installation offers no official models'), { code: 'platform_models_unavailable', status: 503 })
+      // A retired phone agent takes no turn: none gets or keeps a lease. What it holds is still settled.
+      if ((body.action === 'issue' || body.action === 'renew') && await offered('phone_agents_stopped')) throw Object.assign(new Error('Phone agents have been retired'), { code: 'phone_agents_stopped', status: 403 })
       const response = await timedFetch(`${root}/functions/v1/model-access`, { method: 'POST', headers: headers(await token()), body: JSON.stringify(body) })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw Object.assign(new Error(typeof data.error === 'string' ? data.error : `model access HTTP ${response.status}`), { code: data.reason ?? 'model_access_failed', status: response.status })

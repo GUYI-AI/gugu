@@ -105,7 +105,16 @@ final class GuguIOSCloudBroker {
             switch answer {
             case .failure(let error): completion(.failure(Self.noEffect(error)))
             case .success:
-                self.request(binding: binding, path: "functions/v1/model-access", method: "POST", schema: nil, query: [], body: body, prefer: nil, completion: completion)
+                self.offered("phone_agents_stopped") { stopped in
+                    // A retired phone agent takes no turn: none gets or keeps a lease. What it holds is still settled.
+                    switch stopped {
+                    case .failure(let error): completion(.failure(Self.noEffect(error)))
+                    case .success(true) where action == "issue" || action == "renew":
+                        completion(.failure(Self.noEffect(Self.failure("phone_agents_stopped", "Phone agents have been retired"))))
+                    case .success:
+                        self.request(binding: binding, path: "functions/v1/model-access", method: "POST", schema: nil, query: [], body: body, prefer: nil, completion: completion)
+                    }
+                }
             }
         }
     }

@@ -258,3 +258,19 @@ test('an older WebView verification finishing last cannot commit its session', a
     assert.equal((await cloud.session()).refresh_token, 'rotation-2')
   } finally { checked.resolve(); await cloud.close() }
 })
+
+test('a retired phone agent gets and keeps no lease, and what it holds is still settled', async () => {
+  const sent = []
+  const cloud = createPhoneAgentCloud(config, () => undefined, async (url, init) => {
+    if (String(url).endsWith('/auth/v1/user')) return response({ id: ownerId })
+    if (String(url).endsWith('/rest/v1/rpc/capabilities')) return response({ release: 'test', capabilities: ['platform_models', 'phone_agents_stopped'] })
+    if (String(url).includes('model-access')) sent.push(JSON.parse(init.body).action)
+    return response({})
+  })
+  try {
+    await cloud.start()
+    for (const action of ['issue', 'renew']) await assert.rejects(cloud.modelAccess({ action }), error => error.code === 'phone_agents_stopped')
+    for (const action of ['catalog', 'checkpoint', 'revoke']) await cloud.modelAccess({ action })
+    assert.deepEqual(sent, ['catalog', 'checkpoint', 'revoke'])
+  } finally { await cloud.close() }
+})
