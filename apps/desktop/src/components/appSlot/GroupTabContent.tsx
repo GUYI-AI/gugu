@@ -3,6 +3,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import { toast } from '@renderer/lib/hooks/use-toast'
 import { showInChatFolder } from '../chat/showInChatFolder'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { toJS } from 'mobx'
 import { observer } from 'mobx-react-lite'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -127,8 +128,11 @@ function usesWorkspaceTextHeader(name: string) {
   return /\.txt$/i.test(name) || (language != null && language !== 'markdown' && language !== 'plaintext')
 }
 
-export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId, item, tabbed, inWindow = false, mobile, visible, onForward, onOpenWith }: GroupTabContentProps) {
+export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId, item: tabItem, tabbed, inWindow = false, mobile, visible, onForward, onOpenWith }: GroupTabContentProps) {
   const { t } = useTranslation('messaging')
+  // A tab's state is deeply observable; the page, its preview and what either hands on (a message to forward, a file to
+  // read) get plain objects, never a proxy that cannot be stored or sent to main. The state is replaced, never edited.
+  const item = useMemo(() => toJS(tabItem), [tabItem])
   const slot = groupPageSlot(chatId, tabId)
   const folderName = useChatFolderName()
   const { chats } = useChatStore('chats')

@@ -139,7 +139,8 @@ it('rejects and logs only the uncloneable row in one physical batch', async () =
     async write(owner, puts, removes) {
       batches.push(puts.map(item => item.id))
       if (batches.length === 1) { entered.resolve(); await release.promise }
-      await storage.write(owner, puts, removes)
+      // The queue takes plain data only, so a row the database refuses is made here, under it.
+      await storage.write(owner, puts.map(item => item.id === 'n-15' ? { ...item, payload: { cannotClone: () => null } } : item), removes)
     },
   })
   box.register(quiet)
@@ -148,7 +149,7 @@ it('rejects and logs only the uncloneable row in one physical batch', async () =
   await entered.promise
   const ids = Array.from({ length: 31 }, (_, i) => `n-${i}`)
   const results = Promise.allSettled(ids.map((id, i) =>
-    box.enqueue('note', i === 15 ? { cannotClone: () => null } : { i }, { id })))
+    box.enqueue('note', { i }, { id })))
   for (let i = 0; i < 62; i++) await Promise.resolve()
   release.resolve()
   await held
