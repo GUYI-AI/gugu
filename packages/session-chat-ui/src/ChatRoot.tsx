@@ -68,6 +68,7 @@ import { TurnStateContext } from './components/contexts/TurnStateContext';
 import { createFrameScheduler } from './components/engine/frame-scheduler';
 import { createTweenRegistry } from './components/engine/tween-registry';
 import { createActivityGeometry } from './components/engine/activity-geometry';
+import { createRowTransitions } from './components/engine/row-transitions';
 import { SEGMENTERS, UNIT_REGISTRY } from './components/engine/unit-registry';
 import { CONVERSATION_PREVIEW_MAX_H } from './components/engine/row-metrics';
 import { UnitRow } from './components/engine/UnitRow';
@@ -1571,6 +1572,7 @@ export function ChatRoot(props: ChatRootProps) {
     if (scrollEl) frame.shadowScrollTop = scrollEl.scrollTop;
   }
 
+  const rowTransitions = createRowTransitions({ rows: rowEls, canvas: () => canvasEl, viewport: () => scrollEl, shown: () => viewShown() && !frame.skipped });
   const writePhase = (): boolean => {
     if (frame.skipped) return false; // @@@skipped-scroller
     publishDirtyHeight();
@@ -1627,6 +1629,10 @@ export function ChatRoot(props: ChatRootProps) {
     commit(next, nextVisible);
     emitViewportProtection(nextVisible);
     seeRows();
+    rowTransitions.frame({
+      model: state(), settled: committedBuild()!.indexById, settledUnits: committedUnits(), live: activeUnits(),
+      folded: (unit) => !!unit.activityFold && unit.kind !== 'agent-activity' && !viewState().isCollapsed(unit.activityFold),
+    });
 
     // With nothing below the fold there is no bottom to go to, wherever the reader's anchor sits.
     emitAtBottom((anchor().kind === 'tail' || maxScrollTop() <= SCROLL_END_EPSILON_PX) && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
