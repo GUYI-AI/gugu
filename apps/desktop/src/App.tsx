@@ -167,6 +167,15 @@ function AppScreens() {
   useEffect(() => watchReferralLinks(platform.watchOpenedLinks), [])
   useEffect(() => edition.shell.start(), [])
   useEffect(() => {
+    const attach = edition.shell.connectShelf
+    if (!attach) return
+    let active = true, detach: (() => void) | undefined
+    void import('./components/appSlot/shelfCatalog').then(({shelfCatalog}) => {
+      if (active) detach = attach(shelfCatalog)
+    })
+    return () => { active = false; detach?.() }
+  }, [])
+  useEffect(() => {
     const attach = edition.shell.connectDirectory
     if (!attach) return
     let active = true, detach: (() => void) | undefined

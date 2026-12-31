@@ -195,7 +195,9 @@ export async function boxed(
   ask: AskHost,
   load: SrtLoader = loadSrt
 ): Promise<AgentHostAcpSpawn> {
-  const srt = await startSrt(load, ask, plan.failed, scope);
+  // startSrt checks non-public addresses before asking. Local model and host endpoints stay on their existing list.
+  const decide: AskHost = plan.network === 'allow' ? async () => true : plan.network === 'deny' ? async () => false : ask;
+  const srt = await startSrt(load, decide, plan.failed, scope);
   const home = await realpath(homedir());
 
   const commandId = randomBytes(16).toString('base64url');

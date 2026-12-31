@@ -1,3 +1,4 @@
+import { shelfChoices } from '@/components/appSlot/shelfCatalog';
 import { edition } from '@gugu/edition/renderer';
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
 import { AppIcon } from '@renderer/lib/components/app-icon';
@@ -1240,10 +1241,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           )}
 
           {extraSelected && <extra.Page query={query} installed={apps?.manifests.map(({ id, version }) => ({ id, version }))}
-            choices={[
-              ...(fullShelf?.items ?? []).map(({ manifest }) => ({ app: manifest.id, name: manifest.name, version: manifest.version, installed: false })),
-              ...(apps?.manifests ?? []).map(manifest => ({ app: manifest.id, name: manifest.name, version: manifest.version, installed: true })),
-            ]}
+            choices={fullShelf && apps ? [
+              ...fullShelf.items.flatMap(({ manifest }) => shelfChoices(manifest, false)),
+              ...apps.manifests.flatMap(manifest => shelfChoices(manifest, true)),
+            ] : undefined}
             capture={source => rpc.extensions.copyForShelf(source)}
             install={async listing => {
               const answer = await rpc.extensions.installShelfApp({ listing, automatic: false });

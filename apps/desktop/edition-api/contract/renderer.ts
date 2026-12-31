@@ -116,6 +116,11 @@ export interface RendererEdition {
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
   readonly id: string
   shell: {
+    connectShelf?: (host:{
+      choices: () => Promise<{app:string;name:string;version:string;installed:boolean;kind:string;needs:string[]}[]>
+      capture: (source:{app:string;version:string;installed:boolean})=>Promise<string>
+      versions: (app:string)=>Promise<string[]>
+    }) => () => void
     connectDirectory?: (host: {
       devices: () => {id:string; name:string; online:boolean}[]
       subscribe: (listener:()=>void) => () => void
@@ -130,7 +135,7 @@ export interface RendererEdition {
       Page: ComponentType<{
         query: string
         installed?: { id: string; version: string }[]
-        choices: { app: string; name: string; version: string; installed: boolean }[]
+        choices?: { app: string; name: string; version: string; installed: boolean; kind?: string; needs?:string[] }[]
         capture: (source: { app: string; version: string; installed: boolean }) => Promise<string>
         install: (listing: string) => Promise<string>
       }>

@@ -1,6 +1,6 @@
 import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { useContext } from 'react'
+import { useContext, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatAttachmentSize } from '@gugu/core/shared/ui/attachmentModels'
 import { formatDate, formatNumber, metadataSeparator } from '@/i18n'
@@ -19,20 +19,27 @@ type Props = {
   groupId?: string
   scope?: ResourceScope
   overview?: boolean
+  caption?: ReactNode
+  fullAction?: ReactNode
   /** Only claim warnings for the meters visible on this page. */
   keys?: readonly string[]
 }
 
 const SHARED_ORDER = ['agent_total', 'storage_bytes', 'download_bytes', 'devices', 'tunnels']
 
-export function ResourceUsage({ groupId, scope = 'all', keys, overview }: Props) {
+function useUsageTitle(overview: boolean | undefined, groupId: string | undefined, scope: ResourceScope) {
+  const { t } = useTranslation('settings')
+  return overview ? t('usage.resources.title') : groupId ? t('usage.resources.group')
+    : scope === 'shared' ? t('usage.resources.shared') : t('usage.resources.personal')
+}
+
+export function ResourceUsage({ groupId, scope = 'all', keys, overview, caption, fullAction }: Props) {
   const { t } = useTranslation('settings')
   const phone = useMobileShell()
   const shown = useContext(SurfaceShownContext)
   const reading = useReplica(resourceUsage, shown ? [groupId ?? null, groupId ? 'all' : scope, true, keys] : null)
-  const title = overview ? t('usage.resources.title') : groupId ? t('usage.resources.group')
-    : scope === 'shared' ? t('usage.resources.shared') : t('usage.resources.personal')
-  let body
+  const title = useUsageTitle(overview, groupId, scope)
+  let body, atCapacity = false
   if (reading.state === 'unknown') {
     body = <AwaitingNetwork><Unknown className="w-full" /></AwaitingNetwork>
   } else if (reading.state === 'error' || reading.error) {
@@ -41,6 +48,7 @@ export function ResourceUsage({ groupId, scope = 'all', keys, overview }: Props)
     if (overview) return <PersonalResources data={reading.value} />
     const rows = reading.value.items.filter((row) => !keys || keys.includes(row.key))
     if (!rows.length) return null
+    atCapacity = rows.some(row => !row.observe_only && row.limit !== null && row.used + row.reserved >= row.limit)
     if (scope === 'shared') rows.sort((a, b) => SHARED_ORDER.indexOf(a.key) - SHARED_ORDER.indexOf(b.key))
     const meters = rows.map((row) => groupId ? <GroupResourceRow key={row.key} row={row} />
       : <ResourceCell key={row.key} row={row} showShared={scope === 'all'} />)
@@ -48,10 +56,16 @@ export function ResourceUsage({ groupId, scope = 'all', keys, overview }: Props)
   }
   return (
     <section className="gg-resource-usage" aria-label={title} data-group={groupId ? '' : undefined} data-testid="resource-usage">
-      {!keys && <SectionLabel trailing={t('usage.resources.columns')}>{title}</SectionLabel>}
+      {!keys && <SectionLabel trailing={atCapacity && fullAction ? fullAction : t('usage.resources.columns')}>{title}</SectionLabel>}
+      {caption && <div className="gg-resource-note">{caption} {atCapacity && t('usage.resources.pooledExisting')}</div>}
       {body}
     </section>
   )
+}
+
+function sharedStorageWarning(row: ResourceItem) {
+  if (row.key !== 'storage_bytes' || !row.shared || row.observe_only || !row.warning || !row.action || row.limit === null) return
+  return { used: usageBytes(row.used + row.reserved), limit: usageBytes(row.limit), action: row.action }
 }
 
 function useResourceNote(row: ResourceItem, showShared: boolean, full: boolean) {
@@ -59,18 +73,23 @@ function useResourceNote(row: ResourceItem, showShared: boolean, full: boolean) 
   const amount = row.unit === 'bytes' ? usageBytes : formatNumber
   const pooled = row.shared && showShared && t('usage.resources.pooled')
   const reserved = row.reserved > 0 && t('usage.resources.reserved', { amount: amount(row.reserved) })
-  const reset = row.resets_at && t('usage.resources.reset', {
+  const reset = row.resets_at && t('usage.resources.resetSentence', {
     time: formatDate(row.resets_at, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
   })
   const details = [pooled, reserved, reset].filter(Boolean).join(metadataSeparator())
   if (row.observe_only && row.key === 'download_bytes' && full) {
     const message = row.overage > 0
       ? t('usage.resources.overage', { amount: amount(row.overage) }) : t('usage.resources.keepDownloading')
-    return { message, details }
+    return {
+      message: reset ? t('usage.resources.downloadAndReset', { notice: message, reset }) : message,
+      details: [pooled, reserved].filter(Boolean).join(metadataSeparator()),
+    }
   }
   if (row.key === 'storage_bytes' && full && !row.shared && !row.observe_only) {
     return { message: t('usage.resources.personalStorageFull'), details }
   }
+  const warning = sharedStorageWarning(row)
+  if (warning) return { message: t('usage.resources.sharedStorageUsage', warning), details }
   const message = (row.warning || full) && (resourceLimitMessage(row.message) ?? row.message)
   return { message, details }
 }
@@ -97,6 +116,8 @@ function ResourceCell({ row, showShared }: { row: ResourceItem; showShared: bool
   const near = row.limit !== null && row.limit > 0 && used * 5 >= row.limit * 4
   const { message, details } = useResourceNote(row, showShared, full)
   const guidance = useResourceHint(row, near)
+  const remaining = near && !full && row.limit !== null
+    ? t('usage.resources.remaining', { amount: amount(row.limit - used) }) : null
   const label = t(`usage.resources.labels.${row.key}`, { defaultValue: row.label })
   if (row.key === 'file_bytes') {
     return <div className="gg-resource-cell" data-resource={row.key}>
@@ -115,7 +136,7 @@ function ResourceCell({ row, showShared }: { row: ResourceItem; showShared: bool
     </div>
     {row.limit !== null && row.limit > 0 && <progress className="gg-resource-meter" aria-label={label} value={Math.min(used, row.limit)} max={row.limit} />}
     <div className="gg-resource-note" role={message ? 'status' : undefined}>
-      {[message || guidance, details].filter(Boolean).join(' ')}
+      {[remaining, message || guidance, details].filter(Boolean).join(' ')}
     </div>
   </div>
 }

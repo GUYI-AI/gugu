@@ -43,6 +43,34 @@ afterEach(() => {
 })
 
 describe('resource usage', () => {
+  it('keeps the amount left visible after a warning was claimed and excludes observed limits from blocking actions', async () => {
+    rpc.mockResolvedValueOnce(answer([
+      row({ shared: true, used: 6, reserved: 2, limit: 10 }),
+      row({ shared: true, key: 'devices', used: 7, limit: 10 }),
+      row({ shared: true, key: 'download_bytes', unit: 'bytes', used: 17, limit: 10, overage: 7, observe_only: true }),
+    ]))
+    await render({ scope: 'shared', caption: 'Shared', fullAction: 'Manage' })
+    expect(text()).toContain('还剩 2。')
+    expect(text()).not.toContain('还剩 3。')
+    expect(text()).not.toContain('Manage')
+    expect(text()).not.toContain('已有的不受影响')
+  })
+
+  it('offers the supplied action only at a blocking limit', async () => {
+    rpc.mockResolvedValueOnce(answer([row({ shared: true, used: 15, message: 'Full' })]))
+    await render({ scope: 'shared', caption: 'Shared', fullAction: 'Manage' })
+    expect(text()).toContain('Manage')
+    expect(text()).toContain('已有的不受影响')
+    expect(text()).not.toContain('还剩 0')
+  })
+
+  it('accepts an empty action check when pooled usage is hidden', async () => {
+    rpc.mockResolvedValueOnce(answer([]))
+    await render({ keys: ['agent_total'] })
+    expect(rpc).toHaveBeenCalledWith('resource_usage', { p_group: null, p_scope: 'all', p_claim: true, p_keys: ['agent_total'] })
+    expect(view.container.childElementCount).toBe(0)
+  })
+
   it('claims the server warning on the full view, and keeps a full-limit message on refresh', async () => {
     const full = row({ key: 'friends', used: 17, limit: 17, message: 'At capacity' })
     rpc.mockResolvedValueOnce(answer([row({ warning: true, message: 'Almost there' }), full]))
@@ -77,7 +105,7 @@ describe('resource usage', () => {
     expect(text()).toContain('预留的 7 B')
     expect(text()).toContain('已超出 3 B，可以继续下载，不扣费。')
     expect(text()).not.toContain('仅记录')
-    expect(text()).toContain('重置')
+    expect(text()).toMatch(/不扣费。\d+月\d+日 \d+:\d+ 重置。/)
   })
 
   it.each([false, true])('uses server limits and links to storage without offering upgrades on a phone (%s)', async (mobile) => {
@@ -110,11 +138,21 @@ describe('resource usage', () => {
     } finally { window.removeEventListener(UI_EVENTS.openSettings, open) }
   })
 
+  it('uses the displayed storage total and the provider action once in a shared warning', async () => {
+    rpc.mockResolvedValueOnce(answer([row({ key: 'storage_bytes', unit: 'bytes', used: 142, reserved: 2, limit: 180,
+      shared: true, warning: true, message: 'Unabridged warning', action: '请清理文件。' })]))
+    await render({ scope: 'shared' })
+    expect(text()).toContain('已用 144 B，上限 180 B。请清理文件。')
+    expect(text()).not.toContain('Unabridged warning')
+  })
+
   it('keeps personal storage guidance independent of organization administration', async () => {
-    rpc.mockResolvedValueOnce(answer([row({ key: 'storage_bytes', unit: 'bytes', used: 71, limit: 71, message: '联系管理员' })]))
+    rpc.mockResolvedValueOnce(answer([row({ key: 'storage_bytes', unit: 'bytes', used: 71, limit: 71, message: '联系管理员' }),
+      row({ key: 'download_bytes', unit: 'bytes', resets_at: '2032-08-01T00:00:00Z' })]))
     await render({ scope: 'personal' })
     expect(text()).toContain('存储已满，新文件传不上去。删掉一些文件后再传。')
     expect(text()).not.toContain('联系管理员')
+    expect(text()).toContain('重置。')
   })
 
   it('does not expose the previous account after switching during a read', async () => {

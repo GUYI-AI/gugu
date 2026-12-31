@@ -49,7 +49,7 @@ async function readUsage(_owner: string, groupId: string | null, scope: Resource
   })
   if (error) throw new Error(error.message)
   const result = usage.parse(data)
-  if (result.group_id !== groupId || (scope === 'all' && !result.items.length)
+  if (result.group_id !== groupId || (scope === 'all' && (groupId !== null || !keys?.length) && !result.items.length)
     || result.items.some((row) => scope !== 'all' && row.shared !== (scope === 'shared'))) {
     throw new Error('Unexpected resource usage scope')
   }

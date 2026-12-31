@@ -1,4 +1,4 @@
-import { currentAgentPolicy, requiresIsolation } from '../../../../permissions/agent-policy';
+import { currentAgentPolicy, requiresIsolation } from '../../../../../edition-api/lib/agentPolicy';
 import { existsSync } from 'node:fs';
 import { mkdtemp, realpath } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -70,7 +70,7 @@ async function launchRestrictions(project: string) {
   for (const folder of restricted) {
     if (project === folder || project.startsWith(folder + sep)) throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
   }
-  return { restricted, deniedPrograms: policy?.deniedPrograms };
+  return { restricted, network:policy?.network, deniedPrograms: policy?.deniedPrograms };
 }
 
 /**
@@ -93,7 +93,7 @@ export async function planSandbox(
   if (home === project || home.startsWith(project === sep ? sep : project + sep)) {
     throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
   }
-  const { restricted, deniedPrograms } = await launchRestrictions(project);
+  const { restricted, deniedPrograms, network } = await launchRestrictions(project);
   const shared = Object.values(runContext.configRootEnv).filter((path) => isAbsolute(path));
   const bring = shared.flatMap((root) => declared.bring.map((name) => join(root, name)));
   const config = await sessionConfigRoot(input, bring);
@@ -104,7 +104,7 @@ export async function planSandbox(
     read: [handed!, ...bring.filter((path) => existsSync(path)), ...declared.given(input), ...platformFiles ?? []],
     denyWrite: [sandboxConfigPin(config)],
     hide: [...shared, ...restricted],
-    deniedPrograms,
+    deniedPrograms, network,
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,
     handed: handed!,
