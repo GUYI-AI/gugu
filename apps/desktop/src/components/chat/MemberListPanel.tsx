@@ -258,6 +258,13 @@ export type MemberListPanelProps = {
 type MembersView = { query: string; myAgentsExpanded: boolean }
 const MEMBERS_DEFAULT: MembersView = { query: '', myAgentsExpanded: true }
 
+function RosterExport({ chatId, userId, members }: { chatId: string; userId?: string; members: ReturnType<typeof useUnifiedMembers> }) {
+  const policy = useInteractionPolicy()
+  const role = (members.find(row => row.id === userId && row.type === 'human')?.raw as GroupMemberItem | undefined)?.role
+  if (!policy || policy.accountId !== userId || (role !== 'owner' && role !== 'admin')) return null
+  return <Button size="sm" variant="ghost" onClick={() => policy.exportGroup(chatId)}>{policy.exportRoster}</Button>
+}
+
 export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snapshot, settingsState, error, onReload: load, onOpenUserChat, onWhisper }: MemberListPanelProps) {
   const { t } = useTranslation('messaging')
   const { t: tContacts } = useTranslation('contacts')
@@ -278,9 +285,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const agentModels = useAgentModelNames(agentIds)
   const agentEngines = useAgentEngineTypes(agentIds)
   const shownAgent = useShownAgentStatus() // #7199 角标 / 资料画的那一格:宿主闲时收回着 ≠ 不在线
-  const policy = useInteractionPolicy()
   const unified = useUnifiedMembers(snapshot)
-  const myRole = (unified.find(row => row.id === user?.id && row.type === 'human')?.raw as GroupMemberItem | undefined)?.role
   const people = useMemo(() => unified.filter((member) => member.type === 'human'), [unified])
   const agentMembers = useMemo(() => unified.filter((member) => member.type === 'agent'), [unified])
 
@@ -385,8 +390,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
             {memberListAgents({ myAgents, otherAgents, shownAgents, myAgentsOpen, toggleMyAgents, needle, scroller, renderAgentRow, t })}
           </>}
         </div>
-        {chatKind === 'group' && policy && policy.accountId === user?.id && (myRole === 'owner' || myRole === 'admin') &&
-          <Button size="sm" variant="ghost" onClick={() => policy.exportGroup(chatId)}>{policy.exportRoster}</Button>}
+        {chatKind === 'group' && <RosterExport chatId={chatId} userId={user?.id} members={unified} />}
       </div>
       {group.overlays}
     </>
