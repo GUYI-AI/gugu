@@ -1,5 +1,6 @@
 import React from 'react'
-import { CrashFeedback, crashFeedbackCopy } from './CrashFeedback'
+import { CrashFeedback } from './CrashFeedback'
+import { crashFeedbackCopy } from './crashFeedbackCopy'
 import type { Crash } from '../lib/diagnostics/crashReport'
 import { useTranslation } from 'react-i18next'
 import { Button } from './ui/Button'

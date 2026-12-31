@@ -9,6 +9,7 @@ import { page } from 'vitest/browser'
 import { ShellErrorBoundary } from '@/components/ShellErrorBoundary'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { appVersion } from '@/lib/appVersion'
+import { installErrorRingBuffer } from '@/lib/diagnostics/errorRingBuffer'
 import en from '@/i18n/locales/en-US/main'
 import zh from '@/i18n/locales/zh-CN/main'
 import enCommon from '@/i18n/locales/en-US/common'
@@ -30,7 +31,8 @@ vi.mock('@capacitor/core', async (original) => {
   } }
 })
 
-const safe = 'Maximum update depth exceeded.'
+// The app installs this from main.tsx; the report's earlier errors come from it.
+installErrorRingBuffer()
 const unsafe = 'PRIVATE-CHAT fixture@example.invalid /Users/fixture/notes.md token=ggwh_fake-only'
 const networkFailure = 'Failed to fetch'
 const feedbackOwnerId = '10000000-0000-4000-8000-000000000001'

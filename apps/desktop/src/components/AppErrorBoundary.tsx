@@ -1,7 +1,8 @@
 import React from 'react'
 import { i18n } from '../i18n/runtime'
 import { AppErrorBrand } from './AppErrorBrand'
-import { CrashFeedback, crashFeedbackCopy, type CrashFeedbackCopy } from './CrashFeedback'
+import { CrashFeedback } from './CrashFeedback'
+import { crashFeedbackCopy, type CrashFeedbackCopy } from './crashFeedbackCopy'
 import type { Crash } from '../lib/diagnostics/crashReport'
 import { getRendererSession } from '../lib/sessionPublication'
 

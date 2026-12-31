@@ -1,5 +1,6 @@
 import React from 'react';
-import { CrashFeedback, crashFeedbackCopy } from '@/components/CrashFeedback';
+import { CrashFeedback } from '@/components/CrashFeedback';
+import { crashFeedbackCopy } from '@/components/crashFeedbackCopy';
 import { i18n } from '@/i18n/runtime';
 import type { Crash } from '@/lib/diagnostics/crashReport';
 import { rendererLogger } from '@/lib/log';
