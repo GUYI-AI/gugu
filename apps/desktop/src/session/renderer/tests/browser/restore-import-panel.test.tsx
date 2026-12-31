@@ -388,8 +388,8 @@ describe('恢复 / 导入智能体', () => {
     render(() => {});
     await tab('import');
     const dialog = screen.getByTestId('agent-import-dialog');
-    await dialog.getByRole('combobox').click();
-    await screen.getByRole('option', { name: 'd22' }).click();
+    await dialog.getByTestId('agent-import-machine').click();
+    await screen.getByRole('menuitem', { name: /d22/ }).click();
     await expect.element(dialog.getByText('远程会话示例')).toBeVisible();
   });
 
@@ -402,15 +402,33 @@ describe('恢复 / 导入智能体', () => {
     const dialog = screen.getByTestId('agent-import-dialog');
     await expect.element(dialog.getByText('外部会话 0', { exact: true })).toBeVisible();
     const search = dialog.getByPlaceholder('搜索会话名称或文件夹').element().getBoundingClientRect();
-    const device = dialog.getByRole('combobox').element().getBoundingClientRect();
+    const device = dialog.getByTestId('agent-import-machine').element().getBoundingClientRect();
     expect(device.left).toBeGreaterThanOrEqual(search.right);
     expect(Math.abs(device.top - search.top)).toBeLessThan(5);
     expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ mode: 'cached', limit: 80 }));
     expect(mocks.list).not.toHaveBeenCalledWith(expect.objectContaining({ limit: 160 }));
     const scroll = dialog.element().querySelector('[data-growing-list]')!;
+    // The scrollbar stands for all 180 from the start; dragged to its end, the pages up to there are asked for.
+    expect(scroll.scrollHeight).toBeGreaterThan(180 * 30);
     scroll.scrollTop = scroll.scrollHeight;
-    await vi.waitFor(() => expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ limit: 160 })));
+    await vi.waitFor(() => expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ limit: 240 })));
     expect(scroll.scrollTop).toBeGreaterThan(0);
+  });
+
+  it('keeps the list its full length while the last page is still being read', async () => {
+    const rows = Array.from({ length: 170 }, (_, i) => gugu({ key: 'gugu:s' + i, title: '旧任务' + i, status: 'archived', archivedAt: NOW - i }));
+    mocks.remoteList.mockResolvedValue(pageOf([]));
+    mocks.list.mockImplementation(async ({ limit }) => limit > 80 ? new Promise(() => {}) : pageOf(rows.slice(0, limit), { matched: rows.length }));
+    render();
+    const dialog = screen.getByTestId('archived-agents-dialog');
+    await expect.element(dialog.getByText('旧任务0', { exact: true })).toBeVisible();
+    const scroller = dialog.element().querySelector('[data-growing-list]')!;
+    scroller.scrollTop = scroller.scrollHeight;
+    const end = scroller.scrollTop;
+    await vi.waitFor(() => expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ limit: 240 })));
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(scroller.scrollHeight).toBeGreaterThan(170 * 40);
+    expect(scroller.scrollTop).toBeGreaterThanOrEqual(end - 200);
   });
 
   it('keeps folder-only matches pageable, then finds deep and searched rows offline', async () => {
@@ -432,8 +450,8 @@ describe('恢复 / 导入智能体', () => {
     await expect.element(dialog.getByText('任务0', { exact: true })).toBeVisible();
     const scroller = dialog.element().querySelector('[data-growing-list]')!;
     scroller.scrollTop = scroller.scrollHeight;
-    await vi.waitFor(() => expect(mocks.remoteList).toHaveBeenCalledWith('dev-d22', expect.objectContaining({ query: 'atlas', limit: 160 })));
-    await expect.element(dialog.getByText('任务81', { exact: true })).toBeInTheDocument();
+    await vi.waitFor(() => expect(mocks.remoteList).toHaveBeenCalledWith('dev-d22', expect.objectContaining({ query: 'atlas', limit: 240 })));
+    await expect.element(dialog.getByText('任务169', { exact: true })).toBeInTheDocument();
     await search.fill('任务169');
     await expect.element(dialog.getByText('任务169', { exact: true })).toBeVisible();
     const host = remoteHostsStore.hosts.get('dev-d22')!;
@@ -552,7 +570,7 @@ describe('恢复 / 导入智能体', () => {
     await dialog.getByRole('checkbox', { name: BILLING_ROWS[0].title }).click();
     await dialog.getByRole('button', { name: /导入.*1/ }).click();
     await expect.element(dialog).toHaveTextContent('正在导入智能体');
-    await expect.element(dialog.getByRole('combobox')).not.toBeInTheDocument();
+    await expect.element(dialog.getByTestId('agent-import-machine')).not.toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
     expect(close).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(dialog.element().getBoundingClientRect().height).toBeLessThan(300));
@@ -596,8 +614,8 @@ describe('恢复 / 导入智能体', () => {
     render(close);
     await tab('import');
     const dialog = screen.getByTestId('agent-import-dialog');
-    await dialog.getByRole('combobox').click();
-    await screen.getByRole('option', { name: 'd22' }).click();
+    await dialog.getByTestId('agent-import-machine').click();
+    await screen.getByRole('menuitem', { name: /d22/ }).click();
     await dialog.getByRole('checkbox', { name: '全选当前列表' }).click();
     await dialog.getByRole('button', { name: /导入.*2/ }).click();
     await expect.element(dialog).toHaveTextContent('已成功导入 2 个智能体');

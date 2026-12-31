@@ -9,7 +9,7 @@ import { replica, refreshFailure, retryOf, useReplica } from '@/lib/replica';
 import { rpcOn } from '@renderer/lib/ipc';
 import { DialogHeader, DialogTitle, DialogFooter } from '@renderer/lib/ui/dialog';
 import { Button } from '@renderer/lib/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/lib/ui/select';
+import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
 import { SearchGlyph } from '@renderer/lib/ui/search-glyph';
 import { SearchInput } from '@renderer/lib/ui/search-input';
 import { useDebounce } from '@renderer/lib/hooks/useDebounce';
@@ -50,9 +50,9 @@ const available = replica({
   refreshEvery: value => value && value.round < 40 && (!value.round || value.page.local?.pending) ? 300 : false,
 });
 
-function SessionChoices({ rows, selected, setSelected, preview, more, loadMore }: {
-  more: boolean;
-  loadMore: () => void;
+function SessionChoices({ rows, selected, setSelected, preview, total, loadTo }: {
+  total: number;
+  loadTo: (index: number) => void;
   rows: LocalSessionRow[];
   selected: Map<string, LocalSessionRow>;
   setSelected: (next: Map<string, LocalSessionRow>) => void;
@@ -74,7 +74,7 @@ function SessionChoices({ rows, selected, setSelected, preview, more, loadMore }
       <input type="checkbox" checked={rows.every(row => selected.has(row.filePath))}
         onChange={event => toggle(rows, event.target.checked)} />{translate('sessionImport.shown')}
     </label>
-    <HistoryWindow estimatedRowHeight={40} rows={rows} rowKey={row => row.filePath} more={more} loadMore={loadMore} renderRow={(row, index) => {
+    <HistoryWindow estimatedRowHeight={40} rows={rows} total={total} rowKey={row => row.filePath} loadTo={loadTo} renderRow={(row, index) => {
       const date = dates.format(row.updatedAt);
       const folder = row.cwd?.split(/[\\/]/).filter(Boolean).at(-1);
       return <div key={row.filePath}>
@@ -165,15 +165,8 @@ export default observer(function AgentImportDialog({ onClose, children }: { onCl
     return () => clearTimeout(timer);
   }, [single, machine, onClose]);
   const picker = <>
-    {(choices.length > 1 || !device) && <Select value={machine}
-      onValueChange={value => { if (value) setMachine(value); }}>
-      <SelectTrigger className="max-w-[40%] shrink-0 truncate" aria-label={translate('sessionHistory.machineFilter')}>
-        <SelectValue>{device?.label ?? translate('sessionHistory.localUnavailable')}</SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {choices.map(choice => <SelectItem value={choice.id} key={choice.id}>{choice.label}</SelectItem>)}
-      </SelectContent>
-    </Select>}
+    {(choices.length > 1 || !device) && <MachinePicker testId="agent-import-machine" machines={choices} selectedId={machine}
+      onSelect={setMachine} offlineSelectable outlined side="bottom" align="end" />}
   </>;
   return <div ref={surface} className="agent-import flex min-h-0 flex-col overflow-hidden"
       data-testid="agent-import-dialog" data-import-state={phase}>
@@ -193,8 +186,10 @@ function useImportPage(machine: string, filter: Filter, query: string, limit: nu
   const page = previous.current?.filter === filter && previous.current.query === query ? previous.current.page : null;
   const failure = refreshFailure(reading);
   const rows = page?.rows.flatMap(row => row.local && row.status === 'not-imported' ? [row.local] : []);
-  const more = reading.state === 'value' && reading.value.page.matched > limit;
-  return { page, reading, failure, rows, more };
+  // While a longer page is read the last one stands, with its count.
+  const unread = !!page && (reading.state !== 'value' || reading.value.page.matched > limit);
+  const total = unread ? page.matched : rows?.length ?? 0;
+  return { page, reading, failure, rows, total };
 }
 
 function ImportPicker({ machine, label, onImport, onClose, children, picker }: {
@@ -208,7 +203,7 @@ function ImportPicker({ machine, label, onImport, onClose, children, picker }: {
   const [limit, setLimit] = useState(batch);
   const [preview, setPreview] = useState<LocalSessionRow | null>(null);
   const [selected, setSelected] = useState(new Map<string, LocalSessionRow>());
-  const { page, reading, failure, rows, more } = useImportPage(machine, filter, query, limit);
+  const { page, reading, failure, rows, total } = useImportPage(machine, filter, query, limit);
   const picked = rows?.filter(row => selected.has(row.filePath)) ?? [];
   const source = resolveImportSource(machine, remoteHostsStore.device(machine)?.directTerminal === true);
   const describe = (error: unknown, kind: 'list' | 'preview') => describeImportFailure(error, source, label, kind, translate);
@@ -259,7 +254,8 @@ function ImportPicker({ machine, label, onImport, onClose, children, picker }: {
           {failure ? describe(failure, 'list') : translate('sessionImport.error.codexIndexUnreadable')}
           <Button variant="ghost" onClick={retryOf(reading)}>{translate('common.retry')}</Button>
         </div> : null}
-        {!!rows?.length && <SessionChoices rows={rows} selected={selected} setSelected={setSelected} preview={setPreview} more={more} loadMore={() => setLimit(limit + batch)} />}
+        {!!rows?.length && <SessionChoices rows={rows} selected={selected} setSelected={setSelected} preview={setPreview} total={total}
+          loadTo={index => setLimit(current => Math.max(current, Math.ceil((index + batch / 2) / batch) * batch))} />}
         <ListStatus page={page} searching={!!query || filter !== 'all'} failed={!!failure} />
       </div></div>
       <DialogFooter>

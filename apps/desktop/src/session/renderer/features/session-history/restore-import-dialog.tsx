@@ -22,7 +22,7 @@ export function RestoreImportDialog({ onClose }: Pick<BaseModalProps, 'onClose'>
     </DialogHeader>
   );
   return <div className="flex min-h-0 flex-col overflow-hidden" data-testid="restore-import-dialog">
-    <Suspense fallback={<div className="flex h-48 items-center justify-center"><LoadingIndicator size="inline" /></div>}>
+    <Suspense fallback={<div className="flex flex-1 items-center justify-center"><LoadingIndicator size="inline" /></div>}>
       {tab === 'restore' ? <Restore>{header}</Restore> : <Import onClose={onClose}>{header}</Import>}
     </Suspense>
   </div>;

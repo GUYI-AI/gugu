@@ -1,6 +1,3 @@
-[data-slot="dialog-content"]:has([data-testid="restore-import-dialog"] .agent-import) {
-  width: fit-content;
-}
 .agent-import[data-import-state] {
   max-width: 100%;
   width: min(36rem, 100vw - 2rem);
