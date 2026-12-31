@@ -449,6 +449,8 @@ describe('恢复 / 导入智能体', () => {
     await vi.waitFor(() => expect(mocks.remoteList).toHaveBeenCalledWith('dev-d22', expect.objectContaining({ query: 'atlas', limit: 80 })));
     await expect.element(dialog.getByText('任务0', { exact: true })).toBeVisible();
     const scroller = dialog.element().querySelector('[data-growing-list]')!;
+    // Until the search answers, the list is only the rows already known; scroll once it stands for all 170.
+    await vi.waitFor(() => expect(scroller.scrollHeight).toBeGreaterThan(170 * 40));
     scroller.scrollTop = scroller.scrollHeight;
     await vi.waitFor(() => expect(mocks.remoteList).toHaveBeenCalledWith('dev-d22', expect.objectContaining({ query: 'atlas', limit: 240 })));
     await expect.element(dialog.getByText('任务169', { exact: true })).toBeInTheDocument();
