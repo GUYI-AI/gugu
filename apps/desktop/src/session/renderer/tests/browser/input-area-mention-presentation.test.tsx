@@ -22,7 +22,7 @@ vi.mock('@renderer/lib/shell-port', async (importOriginal) => ({
   }] }),
 }))
 
-const customAvatar = faceImageUrl(identityFace({ id: 'alice-uploaded-avatar', avatar: null, type: 'human' }), 'test')!
+const customAvatar = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>'
 const members: GroupRosterCandidate[] = [
   { id: 'human-alice', name: 'Alice', type: 'human', avatar: customAvatar },
   { id: 'agent-claude', name: 'Claude', type: 'agent' },

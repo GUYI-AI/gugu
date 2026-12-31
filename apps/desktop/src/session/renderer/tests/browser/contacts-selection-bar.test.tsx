@@ -155,7 +155,9 @@ it('archives each of my selected agents as it would be archived alone, names the
     ['a-3', { removeSocialIdentity: true }], ['a-4', { removeSocialIdentity: false }],
   ]);
   await until('the failure is reported by name', () => document.body.textContent!.includes('· Tunnel patrol: The device is offline. Try again when it is back online.'));
-  expect(document.body.textContent).toContain('Archived 3 of 4 agents. Not archived:');
+  // a-3 could only be removed, so it is counted as a removal and the other two as archived.
+  expect(document.body.textContent).toContain('Archived 2 agents');
+  expect(document.body.textContent).toContain('Removed 1 agent');
   // The failed agent and the person stay selected; the archived ones leave the selection.
   await until('two are still selected', () => q('[data-contacts-selection-bar]')?.textContent?.includes('2 selected') ?? false);
   expect(q('[data-testid="contacts-section-pane"] [data-contact-id="p-1"]')!.getAttribute('aria-pressed')).toBe('true');

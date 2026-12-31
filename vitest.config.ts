@@ -512,10 +512,6 @@ export default defineConfig({
             // The model import form uses the shared provider combobox; discover it before tests mount React.
             '@base-ui/react/autocomplete',
             '@base-ui/react/combobox',
-            // #6325 会话页投递卡的头像投影经 @/lib/identityFace 引了 DiceBear(没上传头像时的生成脸)。
-            // CI 冷缓存上它跑到一半才被发现 ⇒ 预构建 + 整页重载 ⇒ 两份 React,5818 整个文件 Invalid hook call、行永远挂不上。
-            '@dicebear/core',
-            '@dicebear/collection',
             // Group mention matching uses pinyin; prebundle it before mounting the shared composer.
             'pinyin-pro',
             // #6544 确认框几何判据挂真 Dialog + Checkbox(ConfirmActionDialog 的页脚)。

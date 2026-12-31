@@ -16,7 +16,7 @@ export class Resource implements TabResource {
     if (!this.panel) {
       const restored = ownedAgentResourceTabs().open(this.state.chatId, this.state.item);
       if (!restored) throw new Error('The chat resource could not be restored');
-      this.state.sourceTabId = restored;
+      entry.state = { ...entry.state, sourceTabId: restored };
     }
     this.stop = reaction(() => this.panel !== null, exists => { if (!exists) void handle.close({ force: true }); });
   }

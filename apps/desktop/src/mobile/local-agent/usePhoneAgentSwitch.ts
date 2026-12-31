@@ -2,7 +2,7 @@ import '@/i18n/registerSettingsCatalog'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { showModal } from '@renderer/lib/modal/modal-provider'
-import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
+import { usePhoneAgentsCreatable } from '@/lib/devices/phoneAgentsOffered'
 import { messageForUser } from '@/lib/userFacingError'
 import { platform } from '@/platform'
 import { useAuth } from '@/store/auth'
@@ -20,7 +20,7 @@ import { usePhoneHostIdentity } from './usePhoneHostIdentity'
 export function usePhoneAgentSwitch() {
   const { t } = useTranslation('settings', { keyPrefix: 'devices.phoneActions.host' })
   const ownerId = useAuth().user?.id ?? null
-  const offered = usePhoneAgentsOffered() && platform.capabilities.phoneAgentHost
+  const offered = usePhoneAgentsCreatable() && platform.capabilities.phoneAgentHost
   const { ios, deviceId } = usePhoneHostIdentity(ownerId)
   const settings = usePhoneDeviceSettings(ownerId)
   const { host, link } = usePhoneDevice()

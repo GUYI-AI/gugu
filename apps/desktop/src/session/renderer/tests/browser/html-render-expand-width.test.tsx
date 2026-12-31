@@ -104,3 +104,45 @@ it('remeasures the mounted page when its column reflows', async () => {
   column.style.width = '600px';
   await until('the widened frame shrinks back to the content height', height, value => value === 137);
 });
+
+it('fits a page whose innerWidth rounds the other way from the frame clientWidth', async () => {
+  document.documentElement.style.zoom = '0.9';
+  cleanups.push(() => { document.documentElement.style.zoom = ''; });
+  let viewport: number | undefined;
+  const onMessage = (event: MessageEvent) => { if (event.data?.probe === 'viewport') viewport = event.data.width; };
+  window.addEventListener('message', onMessage);
+  cleanups.push(() => window.removeEventListener('message', onMessage));
+  // The bubble's padding leaves the frame 694.78px wide.
+  const column = chart(718.78, `<div style="height:120px">Chart</div>
+<script>addEventListener('load',()=>parent.postMessage({probe:'viewport',width:innerWidth},'*'))</script>`);
+  await until('the page loads', () => viewport !== undefined);
+  const frame = column.querySelector('iframe')!;
+  expect(viewport).not.toBe(frame.clientWidth);
+  await until('the frame fits the page', () => frame.getAttribute('height'), value => value === '136');
+});
+
+it('does not keep the height of a report that arrives after the column changed width', async () => {
+  const content = `<style>
+    .chart { height: 120px; }
+    @media (max-width: 400px) { .chart { height: 220px; } }
+  </style><div class="chart">Late report</div>`;
+  const late: number[] = [];
+  // Registered before the frame's own listener: the column is wide again by the time the host reads the narrow report.
+  const widen = (event: MessageEvent) => {
+    if (event.data?.method !== 'ui/notifications/size-changed' || event.data.params.width > 400) return;
+    late.push(event.data.params.height);
+    column.style.width = '600px';
+  };
+  window.addEventListener('message', widen);
+  cleanups.push(() => window.removeEventListener('message', widen));
+  const column = chart(600, content);
+  const height = () => column.querySelector('iframe')?.getAttribute('height');
+  await until('the wide page fits', height, value => value === '136');
+  column.style.width = '340px';
+  await until('the narrow report arrives late', () => late.length > 0);
+  await until('the page reports again at the current width', height, value => value === '136');
+  // The next view of the same page at that width opens from the cache.
+  const again = chart(600, content);
+  await until('the second view is drawn', () => !!again.querySelector('[data-gg-figure]')?.getAttribute('data-height'));
+  expect(again.querySelector<HTMLElement>('[data-gg-figure]')!.dataset.height).toBe('136');
+});

@@ -4,28 +4,28 @@ div.gg-contacts-letter-grid { display: grid; grid-template-columns: repeat(5, mi
 .gg-contacts-letter-grid > [data-slot='button'] { min-height: var(--control-h-touch); font-size: var(--font-title); }
 
 /* A section initial shares the first row. Separate sections from the avatar column to the date column. */
-[data-desktop-directory] { gap: var(--spacing-lg); }
-[data-desktop-directory] [data-directory-section] {
+[data-directory-letters] { gap: var(--spacing-lg); }
+[data-directory-letters] [data-directory-section] {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr);
   padding-block: 2px;
   position: relative;
 }
-[data-desktop-directory] [data-directory-section] + [data-directory-section]::before {
+[data-directory-letters] [data-directory-section] + [data-directory-section]::before {
   content: '';
   position: absolute;
   inset: 0 var(--row-pad) auto calc(36px + var(--row-pad));
   border-block-start: 1px solid var(--border);
 }
-[data-desktop-directory] [data-directory-section] > .gg-section-label {
+[data-directory-letters] [data-directory-section] > .gg-section-label {
   height: 56px;
   font-size: var(--font-body);
   font-weight: var(--font-weight-semibold);
   color: var(--muted-fg);
 }
-[data-desktop-directory] [data-directory-section][data-pinned] { display: block; }
-[data-desktop-directory] [data-pinned] > .gg-section-label { height: var(--control-h-sm); font-size: var(--font-caption); }
-[data-desktop-directory] [data-pinned] > :last-child { margin-inline-start: 36px; }
+[data-directory-letters] [data-directory-section][data-pinned] { display: block; }
+[data-directory-letters] [data-pinned] > .gg-section-label { height: var(--control-h-sm); font-size: var(--font-caption); }
+[data-directory-letters] [data-pinned] > :last-child { margin-inline-start: 36px; }
 /* The pane itself bounds the scrollport. Short rails are centered, tall rails start at their first button. */
 [data-contacts-body]:has([data-desktop-directory]) { container-type: size; }
 .gg-directory-index {

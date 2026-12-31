@@ -185,6 +185,13 @@ export const electronPlatform: AppPlatform = {
     if (status === null || status === 'granted' || status === 'already_claimed' || status === 'device_full' || status === 'not_confirmed') return status
     throw new Error('Unexpected device free credits status')
   },
+  async readDeviceClaimHash() {
+    const api = electronApi()
+    if (!api?.invoke) throw unavailable('Device claim hash')
+    const hash = await api.invoke('device:claim-hash')
+    if (typeof hash !== 'string') throw new Error('Unexpected device claim hash')
+    return hash
+  },
   async getAppVersion() {
     const api = electronApi()
     return api?.getAppVersion ? api.getAppVersion() : ''

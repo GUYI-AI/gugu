@@ -7,6 +7,7 @@ import { FirstScreenCards } from '@renderer/features/sessions/first-screen/first
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { EXAMPLE_FILES } from '@shared/core/app/example-files'
 import { mobileCreationDraftKey } from '../agent-watch/create-session-draft'
+import { usePhoneAgentRetirement } from '@/lib/devices/phoneAgentsOffered'
 import { usePhoneAgentSwitch } from '../local-agent/usePhoneAgentSwitch'
 
 const CARDS = FIRST_SCREEN_EXAMPLES.map((example) => ({ example }))
@@ -20,8 +21,10 @@ export const PhoneFirstScreen = observer(function PhoneFirstScreen({ onOpen, usu
   const { locale, translate } = useSessionMessages()
   const ownerId = useAuth().user?.id ?? null
   const phone = usePhoneAgentSwitch().deviceId
+  const retiring = !!usePhoneAgentRetirement()
   const draft = ownerId ? composerDrafts.forKey(mobileCreationDraftKey(ownerId)) : null
-  if (!draft || draft.hasOwnInput) return usual
+  // The examples start on this phone: they guide nobody there once phone agents are retiring.
+  if (retiring || !draft || draft.hasOwnInput) return usual
   const open = (example: FirstScreenExample) => {
     const words = translate(example.phonePrompt)
     const files = Object.entries(EXAMPLE_FILES[locale][example.id]).map(([name, content]) => new File([content], name, { type: 'text/csv' }))

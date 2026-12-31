@@ -35,15 +35,6 @@ import { InnerSidebarFoldButton } from './inner-sidebar-parts';
  * @@@screen-home — one conversation list belongs to the screen's entry, outside the split message area.
  * Focus, block order and the number of message blocks never select or resize this column.
  */
-/** The screen column's chosen width, shared across screens and clamped to the whole reading surface. */
-const draggedWidth = observable.box<number | null>(null);
-const chosenWidth = (): number => draggedWidth.get() ?? readPaneWidth(INNER_SIDEBAR_PANE);
-function setColumnWidth(width: number, persist: boolean): void {
-  const next = clampInnerSidebarWidth(width);
-  if (persist) writePaneWidth(INNER_SIDEBAR_PANE, next);
-  runInAction(() => draggedWidth.set(persist ? null : next));
-}
-
 const columnState = observable({ away: false, beside: false, present: false });
 /** Only the top-left message strip reserves the screen's single restore button. */
 export const screenColumnRestoreLane = (blockId: string | null | undefined): boolean =>
@@ -91,12 +82,19 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
   const home = homeRoomOfContent(content, summaries, (id) => readableTopic.peekValue(id)?.source_chat_id ?? null);
   const hostRef = useRef<HTMLDivElement>(null);
   const hostWidth = useWidth(hostRef);
-  const width = innerSidebarShownWidth(chosenWidth(), hostWidth);
+  const [preview] = useState(() => observable.box<number | null>(null));
+  const draggedWidth = preview.get();
+  const width = innerSidebarShownWidth(draggedWidth ?? readPaneWidth(INNER_SIDEBAR_PANE), hostWidth);
   const crowded = hostWidth !== null && hostWidth - width < INNER_SIDEBAR_BODY_MIN_PX;
   const [openedCrowded, setOpenedCrowded] = useState(false);
   useEffect(() => { if (!crowded) setOpenedCrowded(false); }, [crowded]);
   const folded = screenColumnFolded();
-  const shown = home !== null && !folded && (!crowded || openedCrowded);
+  // Keep the edge through a resize, even past the fold threshold. A switch to a
+  // screen without that edge cancels the gesture, so no release will clear its preview.
+  const shown = home !== null && !folded && (!crowded || openedCrowded || draggedWidth !== null);
+  useLayoutEffect(() => {
+    if (!shown) runInAction(() => preview.set(null));
+  }, [preview, shown]);
   const homeKey = home?.chatId ?? null;
   const track = useInnerColumnTrack();
   const placed = useRef<boolean | null>(null);
@@ -176,7 +174,6 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
   useEffect(() => {
     if (focused) runInAction(() => innerSidebarChat.set(room));
   }, [focused, room?.kind, room?.chatId]);
-  const resized = useRef(false);
   const expand = () => (folded ? setScreenColumnFolded(false) : setOpenedCrowded(true));
   const fold = useCallback(() => setScreenColumnFolded(true), []);
   return (
@@ -190,14 +187,13 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
             minSize={INNER_SIDEBAR_MIN_WIDTH_PX}
             maxSize={() => innerSidebarMaxWidth(hostWidth)}
             onSize={(size) => {
-              if (size === width) return;
-              resized.current = true;
-              setColumnWidth(size, false);
+              if (preview.get() === null && size === width) return;
+              runInAction(() => preview.set(clampInnerSidebarWidth(size)));
             }}
             onSizeCommit={(size) => {
-              if (!resized.current) return;
-              resized.current = false;
-              setColumnWidth(size, true);
+              if (preview.get() === null) return;
+              writePaneWidth(INNER_SIDEBAR_PANE, size);
+              runInAction(() => preview.set(null));
             }}
           />
         ) : null}>

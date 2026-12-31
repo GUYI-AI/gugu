@@ -1,4 +1,10 @@
 export default {
+  "tryIt": "Free trial",
+  "entry": {
+    "from": "From ¥{{price}}",
+    "delivering": "Setting up",
+    "expired": "Expired"
+  },
   "title": "Cloud computer",
   "mine": "My cloud computers",
   "buy": "Buy",
@@ -7,6 +13,42 @@ export default {
   "cancel": "Cancel",
   "loadFailed": "Could not read your cloud computer.",
   "actionFailed": "That did not work",
+  "errors": {
+    "being_delivered": "A cloud computer you paid for is still being set up",
+    "has_other": "This account already has another cloud computer",
+    "trial_off": "The free trial is not open right now",
+    "trial_used": "This account has already had a trial or a cloud computer",
+    "trial_device_used": "A trial was already claimed on this device",
+    "trial_full_today": "Today’s trials are all taken. Try again tomorrow",
+    "not_confirmed": "Verify your email or phone number before starting a trial",
+    "not_on_sale": "Cloud computers are not on sale right now",
+    "busy": "The cloud computer is busy. Try again in a moment.",
+    "unavailable": "The cloud computer cannot be reached right now. Try again later.",
+    "not_open": "Cloud computers are not available here yet.",
+    "not_found": "This cloud computer no longer exists.",
+    "already_exists": "You already have a cloud computer.",
+    "account_unsupported": "This account cannot use a cloud computer.",
+    "account_banned": "This account is disabled, so the cloud computer cannot be used.",
+    "plan_required": "You have not bought this kind of cloud computer.",
+    "credits_exhausted": "You have run out of credits. Top up to go on.",
+    "expired": "The cloud computer has expired. Renew to go on.",
+    "refund_due": "The cloud computer was not delivered. Your money has been refunded or is being refunded.",
+    "refund_pending": "This period is being refunded, so it cannot be reopened.",
+    "membership_expired": "Your membership no longer includes running in the cloud. Renew, or move back to your own computer.",
+    "target_changed": "The cloud computer has changed. Check it, then try again.",
+    "delete_unconfirmed": "It is not clear yet whether it was deleted. Open this page again in a minute to check.",
+    "unauthorized": "You have been signed out. Sign in again, then retry.",
+    "network": "Could not reach the Gugu service. Check your network and try again.",
+    "other": "Something went wrong. Try again later."
+  },
+  "delete": {
+    "title": "Delete cloud computer",
+    "hint": "Its files and agents are deleted with it",
+    "action": "Delete",
+    "ask": "Delete this cloud computer?",
+    "body": "Its files, its agents and the device are deleted. This cannot be undone.",
+    "paid": "Deleting does not refund you. Until {{date}} you can open a new, empty one for free."
+  },
   "emptyTitle": "No cloud computer yet",
   "emptyBody": "It keeps working for you while your own computer is off.",
   "plan": {
@@ -17,6 +59,9 @@ export default {
   "perDays": " / {{days}} days",
   "rate": "{{hours}} hours included, then about {{rate}} credits/hour",
   "status": {
+    "trial": "Trial, ends {{when}}",
+    "trialEnded": "Trial ended",
+    "trialEndedKept": "Trial ended, files kept until {{date}}",
     "paying": "Waiting for the payment",
     "delivering": "On its way: {{step}}",
     "failed": "Not delivered. You can retry",
@@ -46,6 +91,9 @@ export default {
     "stopped": "This step was interrupted"
   },
   "delivery": {
+    "trialFree": "Free trial",
+    "trialTitle": "Your trial",
+    "trialVoid": "If it is not ready within 30 minutes, this trial does not count and you can claim it again.",
     "heading": "Delivery",
     "waiting": "Waiting for the payment",
     "refunding": "We could not deliver it",
@@ -58,7 +106,7 @@ export default {
     "paid": "Paid ¥{{price}}",
     "paidTitle": "Already paid? Nothing more to do",
     "paidBody": "Delivery starts by itself when the payment arrives, and we notify you. Do not pay twice.",
-    "notPaying": "I did not pay. Cancel",
+    "notPaying": "I haven’t paid. Cancel",
     "moneyTitle": "About your money",
     "moneyBack": "It goes back to where you paid from. No need to ask.",
     "moneyBills": "Follow it under Billing on the website.",
@@ -76,6 +124,9 @@ export default {
     "later": "Do something else"
   },
   "talk": {
+    "trialEnded": "The cloud computer trial has ended. Your messages are kept.",
+    "trialEndedKept": "The cloud computer trial has ended. Your messages are kept, and files until {{date}}. Buy it to go on.",
+    "trialEndedKeptNoBuy": "The cloud computer trial has ended. Your messages are kept, and files until {{date}}.",
     "gone": "The cloud computer has expired. Your message is kept, files are kept until {{date}}, and it continues after you renew.",
     "goneNoDate": "The cloud computer has expired. Your message is kept and it continues after you renew.",
     "goneNoBuy": "The cloud computer has expired. Your message is kept and files are kept until {{date}}.",
@@ -87,6 +138,9 @@ export default {
     "wakefail": "Could not wake the cloud computer. Your message is kept and it continues once it wakes."
   },
   "manage": {
+    "trialStops": "It stops at that time. Buy it to go on",
+    "trialStopsNoBuy": "It stops at that time",
+    "trialFiles": "Buy it to go on. Files are deleted after {{date}} and may not be recoverable",
     "lostTitle": "This cloud computer can no longer be used",
     "lostDesc": "The cloud provider took the machine back. This is not your fault. Choose what to do below.",
     "goneDesc": "Stopped. Files are kept until {{date}}",
@@ -126,9 +180,10 @@ export default {
     "machine": "This machine"
   },
   "lost": {
+    "swapTrial": "Free. The trial ends at the same time",
     "youCan": "You can",
-    "swapKept": "Another one, with the files saved on {{date}}",
-    "swapEmpty": "Another, empty one",
+    "swapKept": "A new one, with the files saved on {{date}}",
+    "swapEmpty": "A new, empty one",
     "swapFree": "Free, and your 30 days start again",
     "swap": "Get another one",
     "refundTitle": "Give it up and get the rest back",
@@ -160,6 +215,10 @@ export default {
     "reopen": "Reopen for free"
   },
   "buyPage": {
+    "trial": "Try free for {{hours}} hours",
+    "payInstead": "Buy (opens the web)",
+    "trialTitle": "The trial stops {{hours}} hours after it starts",
+    "trialHint": "Time asleep counts. Once per account and per device",
     "title": "Buy a cloud computer",
     "choose": "Choose a configuration",
     "sleeps": "It sleeps when idle and wakes for new work. Sleeping uses no hours.",

@@ -32,17 +32,18 @@ function beforeHeldHistory(input: PendingPrompt, first: number | undefined): boo
 /**
  * The host rows a page draws itself, on a host that does not draw them in its timeline (`hostEmitsInserts`): each one
  * while the host holds it, and no longer. One taken by the agent (`accepted`) is not drawn: its record has it, or will.
- * A message waiting in the queue above the composer is drawn there until it goes.
+ * A message waiting in the queue above the composer is drawn there until it goes. `hostDraws`: the host draws its rows
+ * itself; what is left to the page are those a turn of the history shows (`InHistory`), whose delivery that turn does not say.
  */
 export function hostRowPrompts(view: LifeView | null, turns: readonly TranscriptTurn[], starting?: PendingPrompt['starting'],
-  hasOlder = false): PendingPrompt[] {
+  hasOlder = false, hostDraws = false): PendingPrompt[] {
   if (!view) return []
-  return view.pending.items.filter(row => !waitingInQueue(view, row)).flatMap(row => {
+  return view.pending.items.filter(row => !waitingInQueue(view, row) && (!hostDraws || row.inHistory === 'shown')).flatMap(row => {
     if (row.state === 'accepted') return []
     const delivery = heldSendStatus(rowDelivery(row, view.hold), failureWords)
     const stopped = view.hold === 'user-stop' && row.state === 'queued'
     return [{ id: row.messageId, text: row.text, sentAt: row.sentAt, received: readDeliveryEnvelope(row.text) !== null,
       hostSequence: row.seq, held: true, ...(row.annotations?.length ? { annotations: row.annotations } : {}),
-      starting, delivery, ...(stopped ? { stopped } : {}) }]
-  }).filter(input => !hasOlder || !beforeHeldHistory(input, turns[0]?.startedAt)).sort((a, b) => (a.hostSequence ?? 0) - (b.hostSequence ?? 0))
+      starting, delivery, ...(stopped ? { stopped } : {}), ...(row.inHistory ? { inHistory: row.inHistory } : {}) }]
+  }).filter(input => !hasOlder || input.inHistory || !beforeHeldHistory(input, turns[0]?.startedAt)).sort((a, b) => (a.hostSequence ?? 0) - (b.hostSequence ?? 0))
 }

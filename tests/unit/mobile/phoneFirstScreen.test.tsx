@@ -7,7 +7,8 @@ import '@renderer/lib/stores/app-state'
 import { chat, clickElement, createNode, createReactHarness, deferred, renderWithAppProviders } from '../../support/testHarness'
 import { until } from '../../support/awaitCondition'
 
-const state = vi.hoisted(() => ({ ever: vi.fn<() => Promise<boolean>>() }))
+const state = vi.hoisted(() => ({ ever: vi.fn<() => Promise<boolean>>(), retirement: null as null | { endsOn: Date; stopped: boolean } }))
+vi.mock('../../../apps/desktop/src/lib/devices/phoneAgentsOffered', async original => ({ ...await original<object>(), usePhoneAgentRetirement: () => state.retirement }))
 vi.mock('../../../apps/desktop/src/lib/identityReadAdapter', async original => ({ ...await original<object>(), readEverOwnedAgent: state.ever }))
 vi.mock('../../../apps/desktop/src/store/auth', async original => ({ ...await original<object>(), useAuth: () => ({ user: { id: 'me' } }) }))
 vi.mock('../../../apps/desktop/src/platform', () => import('../../support/capacitorPlatformTestDouble'))
@@ -36,6 +37,7 @@ const face = () => cards().length ? 'cards' : text().includes('暂无对话') ? 
 beforeEach(() => {
   setLocalePreference('zh-CN')
   h = createReactHarness(); open.mockReset(); state.ever.mockReset().mockResolvedValue(false)
+  state.retirement = null
   signIn(1)
 })
 afterEach(() => { h.cleanup(); composerDrafts.discard(KEY); publishRendererSession('SIGNED_OUT', null); queryClient.clear() })
@@ -45,6 +47,13 @@ it('a new account: the three examples', async () => {
   await until('the cards', () => cards().length === 3)
   expect(cards().map(card => card.textContent)).toEqual(['分析一张销售表', '做一个个人主页', '对比三款扫地机'])
   expect(text()).not.toContain('暂无对话')
+})
+
+it('phone agents retiring: no examples, which would start on this phone', async () => {
+  state.retirement = { endsOn: new Date(2027, 0, 30), stopped: false }
+  await render()
+  await until('the usual empty list', () => face() === 'usual')
+  expect(cards()).toHaveLength(0)
 })
 
 it.each([['not begun', {}], ['under way', { loadingChats: true }]])('the list read %s: loading, neither the cards nor "no chats"', async (_how, list) => {

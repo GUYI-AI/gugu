@@ -43,6 +43,7 @@ import { useLinkNavigation } from '../hooks/useLinkNavigation'
 import { ChatListPanel } from '../components/ChatListPanel'
 import { ActiveChatArea } from '../components/ActiveChatArea'
 import { PhoneChatLayers } from '../mobile/chat/PhoneChatLayers'
+import { noteScreen } from '../lib/diagnostics/screenTrail'
 import type { MemberProfileChatTarget } from '../components/MemberProfileCard'
 import { ContactsPanel } from '../components/ContactsPanel'
 import { SettingsPanel } from '../components/SettingsPanel'
@@ -1462,6 +1463,7 @@ function InnerLayout({
   const leavePhoneChat = useCallback(() => leaveShellPhoneChat(shellTab, setActiveChatId), [shellTab, setActiveChatId])
   const backFromPhoneChat = useCallback(() => backFromShellPhoneChat(phoneChatPage, leavePhoneChat), [leavePhoneChat])
   const shownChatId = shownShellChat(activeTab, showCreateSurface, mobile, phoneChatShown, activeChatId)
+  noteScreen({ tab: activeTab, mobile, chat: shownChatId, kind: shownChatId ? readChats().activeChat?.kind : null, creating: showCreateSurface, settings: settingsModalOpen ? settingsSection : null })
   useReportChatOnScreen(shownChatId)
   // showSessionCreate already derives "closed" the instant activeTab leaves 'chats', but the underlying state must
   // reset too — otherwise switching back to chats later silently resurrects a create page the user never reopened.

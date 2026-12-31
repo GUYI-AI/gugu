@@ -103,10 +103,11 @@ globalStyle(`${desktopComposerColumn} > [data-composer-band]::before`, {
   background: 'linear-gradient(to top, var(--chat-bg), transparent)',
 });
 
-// The phone's composer and everything below it is backed, with the fade over its top edge; the cards above it stay
-// see-through. Drawn from the composer, not from the input card inside it: that card clips what is drawn outside it, so
-// the messages showed under the key row and ended on a hard edge. No `top`: it starts where the composer does.
-globalStyle(`${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"]:not([data-phone-expanded])::before`, {
+// The input card clips its contents, so the composer backs the card and the keys below it.
+// Its negative margin puts the full-width fade immediately above the card.
+const phoneComposer = `${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"]:not([data-phone-expanded])`;
+globalStyle(`${phoneComposer}[data-phone-chat-draft]`, { position: 'relative' });
+globalStyle(`${phoneComposer}::before`, {
   content: '""',
   position: 'absolute',
   zIndex: -1,
@@ -117,19 +118,4 @@ globalStyle(`${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"]:n
   transform: 'translateX(-50%)',
   background: `linear-gradient(to bottom, transparent, var(--chat-bg) ${CHAT_COMPOSER_EDGE_FADE_PX}px)`,
   pointerEvents: 'none',
-});
-
-// The composer with its keys in a row under the input: the input bar clips what is drawn outside it, so the whole composer
-// carries the fade above and the solid page color behind it, down past the keys, the slot's bottom gap and the safe area.
-const phoneDraft = `${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"][data-phone-chat-draft]:not([data-phone-expanded])`;
-globalStyle(phoneDraft, { position: 'relative' });
-globalStyle(`${phoneDraft}::before`, {
-  ...composerEdgeFade,
-  left: '50%',
-  right: 'auto',
-  width: '100vw',
-  transform: 'translateX(-50%)',
-  top: -CHAT_COMPOSER_EDGE_FADE_PX,
-  height: '100vh',
-  background: `linear-gradient(to bottom, transparent, var(--chat-bg) ${CHAT_COMPOSER_EDGE_FADE_PX}px)`,
 });

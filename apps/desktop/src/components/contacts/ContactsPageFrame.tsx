@@ -80,7 +80,7 @@ export function ContactsPageFrame({ title, subtitle, actions, drawer, onCloseDra
       {/* The modal centers this page's content column (desktop-shell.css @@@page-modal). */}
       <Pane paneRole="detail" data-testid={testId} data-contacts-page="">
         <PaneHeader divider atWindowEdge titleLevel="panel" title={title} subtitle={subtitle} actions={actions} />
-        <div className="flex-1 overflow-y-auto !px-6 !pb-6" data-contacts-body="" onPointerDown={closeOnBlank}>
+        <div className="flex-1 overflow-y-auto !px-6 !pb-6" data-contacts-body="" data-directory-scroll="" onPointerDown={closeOnBlank}>
           <div data-contacts-content=""><DrawerContext.Provider value={slot}>{children}</DrawerContext.Provider></div>
         </div>
       </Pane>

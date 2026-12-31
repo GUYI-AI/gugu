@@ -54,8 +54,7 @@ async function session() {
   const request = { locator: null, place: { harness: 'codex', roots: [root] }, journal: journalLocator('S'), journalPrimary: true, sessionId: 'S',
     checkpoint: join(mocks.userData, 'archive', 'S.json'), turns: join(mocks.userData, 'archive', 'S.turns') };
   const said = async (fold: Awaited<ReturnType<typeof openFold>>['fold']) => {
-    const stored = [];
-    for (let index = 0; index * 64 < fold.storedCount; index += 1) stored.push(...(await fold.segment(index)).turns);
+    const stored = await fold.turns(0, fold.storedCount);
     return [...stored, ...fold.tail()].map((one) => one.items.map((item) => item.kind === 'message' ? item.text : `${item.kind}:${(item as { detail?: string }).detail ?? ''}`.slice(0, 40)));
   };
   const drawn = async () => {
@@ -330,9 +329,7 @@ it('turns a rolled-back build committed into a v1 file, which the record holds t
 // Compared whole, every field: what a reader is sent.
 const shown = (turns: TranscriptTurn[]): TranscriptTurn[] => JSON.parse(JSON.stringify(turns));
 async function allTurns(fold: Awaited<ReturnType<typeof openFold>>['fold']): Promise<TranscriptTurn[]> {
-  const stored: TranscriptTurn[] = [];
-  for (let index = 0; index * 64 < fold.storedCount; index += 1) stored.push(...(await fold.segment(index)).turns);
-  return [...stored, ...fold.tail()];
+  return [...await fold.turns(0, fold.storedCount), ...fold.tail()];
 }
 const journalFile = () => join(journalLocator('S').roots[0]!, 'S.v2.jsonl');
 const lastLineOf = async (key: string) => (await readFile(journalFile(), 'utf8')).trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>).findLast((line) => line.key === key)!;

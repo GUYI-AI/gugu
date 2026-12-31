@@ -41,8 +41,8 @@ function parseVersion(version: string | null): semver.SemVer | null {
 type InstallTarget = { platform: string; arch: string };
 
 function isNewerVersion(installed: string, latest: string): boolean {
-  const a = semver.coerce(installed);
-  const b = semver.coerce(latest);
+  const a = parseVersion(installed);
+  const b = parseVersion(latest);
   if (a === null || b === null) return false;
   return semver.gt(b, a);
 }

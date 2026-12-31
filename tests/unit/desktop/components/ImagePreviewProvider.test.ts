@@ -16,6 +16,7 @@ import { Sheet } from '../../../../apps/desktop/src/components/ui/Sheet'
 import type { ToastContextValue } from '../../../../apps/desktop/src/components/toastContext'
 import * as platformMock from '../../../support/capacitorPlatformTestDouble'
 import { fileZoomScript } from '../../../../apps/desktop/src/session/shared/preview/file-zoom'
+import * as attachments from '../../../../apps/desktop/src/lib/files/attachmentBytes'
 import * as fileHost from '../../../../apps/desktop/src/lib/fileHost'
 import {
   clickElement,
@@ -62,6 +63,16 @@ async function openViewer(options: { toast?: ToastContextValue['toast']; images?
 }
 
 describe('ImagePreviewProvider', () => {
+  it('downloads a chat file the way its message does, not by saving the drawn bytes', async () => {
+    const download = vi.spyOn(attachments, 'downloadAttachment').mockResolvedValue()
+    const fileSource = { kind: 'item' as const, itemId: 'photo' }
+    await openViewer({ images: [{ ...IMAGES[0], fileSource, file: { name: 'one.png' } }] })
+    await clickElement(byTestId(AUTOMATION_TEST_IDS.imagePreviewDownload)!)
+    await waitForCondition(() => download.mock.calls.length === 1, 'the chat file was not saved its own way')
+    expect(download).toHaveBeenCalledWith(fileSource, 'one.png')
+    expect((platformMock.platform as { saveFile?: unknown }).saveFile).not.toHaveBeenCalled()
+  })
+
   it('quotes the viewed image from the phone toolbar', async () => {
     platformMock.platform.kind = 'capacitor'
     const quote = vi.fn()

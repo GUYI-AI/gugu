@@ -1,18 +1,20 @@
-// @@@2314 反馈诊断快照的「最近报错」来源:内存环形缓冲(≤20 条,单条截 500 字)。
+// @@@2314 反馈诊断快照的「最近报错」来源:内存环形缓冲(≤50 条,单条截 2000 字,带调用栈)。
 // 内存那份不落盘不外传;仅当用户主动提交反馈时,collectFeedbackDiagnostics 读走随快照上传——这是一次性
 // 快照的组成部分,不是遥测(B 档持续埋点被 owner 否掉,见 #2314)。#2382 起同一批报错另外回传到**本机**
 // 主进程日志文件(见下方 forwardToMainLog),仍然只在本机、不外传。
 
+import { redactReport } from '@gugu/session-shared/logger'
 import { hasRendererLogBridge, rendererLogger } from '../log'
 
 interface RecentError {
   at: string
   kind: 'error' | 'unhandledrejection' | 'console.error'
   message: string
+  stack?: string[]
 }
 
-const MAX_ENTRIES = 20
-const MAX_MESSAGE = 500
+const MAX_ENTRIES = 50
+const MAX_MESSAGE = 2000
 
 const buf: RecentError[] = []
 
@@ -90,9 +92,10 @@ function toMessage(value: unknown): string {
 
 function push(kind: RecentError['kind'], value: unknown, ctx: ForwardContext = {}): void {
   const message = toMessage(value).slice(0, MAX_MESSAGE)
-  buf.push({ at: new Date().toISOString(), kind, message })
+  const stack = ctx.stack ?? stackOf(value)
+  buf.push({ at: new Date().toISOString(), kind, message, ...(stack ? { stack: redactReport(stack).split('\n') } : {}) })
   if (buf.length > MAX_ENTRIES) buf.shift()
-  forwardToMainLog(kind, message, { stack: ctx.stack ?? stackOf(value), source: ctx.source })
+  forwardToMainLog(kind, message, { stack, source: ctx.source })
 }
 
 let installed = false
@@ -122,6 +125,7 @@ export function installErrorRingBuffer(): void {
   }
 }
 
+/** Leaves the machine only inside feedback the person submits, with keys and tokens removed. */
 export function recentErrors(): RecentError[] {
-  return [...buf]
+  return buf.map((entry) => ({ ...entry, message: redactReport(entry.message) }))
 }

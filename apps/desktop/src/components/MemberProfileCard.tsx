@@ -246,7 +246,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
     <div data-phone-member-card={phone || undefined} className={cn('relative', fill ? profileFillClass : profileCardClass, isSingle && profileSingleClass)}>
       <PersonSafetyMenu className="absolute right-2 top-2" person={{ id: member.id, name: member.displayName, ownerUserId: member.ownerUserId }} />
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
-      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }) })}
+      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }), inGroup: permissions.isGroupProfile })}
 
       {profileActions(props, permissions, handleOpenChat, t, user?.id)}
       {groupPhone && profileListenMode(props, permissions, listenHeading, t)}
@@ -316,7 +316,7 @@ function useProfileShare(member: MemberProfileCardModel, isAgent: boolean, userI
 
 function profileHeader(
   member: MemberProfileCardModel,
-  { isAgent, shownName, avatarSize, statusLabel, phone, bot, botTag }: {
+  { isAgent, shownName, avatarSize, statusLabel, phone, bot, botTag, inGroup }: {
     isAgent: boolean
     shownName: string
     avatarSize: number
@@ -324,9 +324,15 @@ function profileHeader(
     phone: boolean
     bot: boolean
     botTag: string
+    inGroup: boolean
   },
 ) {
   const status = member.agentStatus
+  // What the organization says by the name, on a card opened in a group: of the person, or of an Agent's owner.
+  const { MemberMark } = edition.directory
+  const personId = isAgent ? member.ownerUserId : member.id
+  const mark = MemberMark && inGroup && personId ? <MemberMark personId={personId} /> : null
+  const marked = (name: ReactNode) => mark ? <div className="flex min-w-0 items-center gap-2">{name}{mark}</div> : name
   return (
     <div className={profileHeaderClass}>
       <div style={{ width: avatarSize, height: avatarSize, flexShrink: 0, position: 'relative' }}>
@@ -342,7 +348,7 @@ function profileHeader(
       <div className={profileHeaderTextClass} style={{ flex: 1, minWidth: 0 }}>
         {/* A bot's name is changed on its settings page (gugu-dev#2745); its 机器人 tag sits by the name. */}
         {bot ? <div className="flex min-w-0 items-center gap-2"><span className={profileNameClass}>{shownName}</span><Chip appearance="filled" className="shrink-0" data-profile-bot-tag="true">{botTag}</Chip></div>
-          : isAgent ? <OwnedAgentNameEditor key={member.id} agentId={member.id} name={member.displayName} ownerUserId={member.ownerUserId} status={status} membership={member.membership} className={cn('text-base font-semibold', !phone && '[--control-h-sm:24px]')}><span className={profileNameClass}>{shownName}</span></OwnedAgentNameEditor> : <div className={profileNameClass}>{member.displayName}</div>}
+          : marked(isAgent ? <OwnedAgentNameEditor key={member.id} agentId={member.id} name={member.displayName} ownerUserId={member.ownerUserId} status={status} membership={member.membership} className={cn('text-base font-semibold', !phone && '[--control-h-sm:24px]')}><span className={profileNameClass}>{shownName}</span></OwnedAgentNameEditor> : <div className={profileNameClass}>{member.displayName}</div>)}
         {/* One metadata line, the same cells-with-gap idiom as the agent's row in the member list. */}
         {isAgent ? (
           <div data-profile-agent-meta className={profileAgentMetaClass}>

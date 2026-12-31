@@ -5,7 +5,7 @@ import { Archive, Tag, Users } from '@/lib/icons'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { Button } from '../ui/Button'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { confirmOwnedAgentsArchive, shortNameList, type AgentArchiveOptions } from '../../lib/archiveOwnedAgent'
+import { confirmOwnedAgentsArchive, type AgentArchiveOptions } from '../../lib/archiveOwnedAgent'
 import { isOwnedAgent } from '../../lib/ownedAgentConversation'
 import { displayName } from '../../lib/contactsListSort'
 import { messageForUser } from '../../lib/userFacingError'
@@ -42,9 +42,7 @@ export function ContactsSelectionBar({ open, children, contacts, selectedIds, me
       const left = new Set(selectedIds)
       for (const agent of result.archived) left.delete(agent.id)
       onSelectionChange(left)
-      if (result.failed.length === 0) return toast(t('toast.archivedAgents', { count: result.archived.length }), 'success')
-      toast(t('toast.archiveAgentsPartial', { archived: result.archived.length, count: agents.length }), 'error',
-        shortNameList(result.failed.map(({ agent, error }) => `· ${agent.name}: ${messageForUser(error)}`)).join('\n'))
+      toast(result.notice.title, result.failed.length ? 'error' : 'success', result.notice.description)
     } catch (error) {
       toast(t('toast.deleteAgentFailed'), 'error', messageForUser(error))
     }

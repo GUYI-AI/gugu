@@ -32,9 +32,9 @@ async function open(readPage?: () => Promise<void>, onError: (error: unknown) =>
   const feed = new FoldFeed(1, push(), {
     post: () => {},
     call: async (_feed, call) => {
-      if (!('segment' in call)) return undefined;
+      if (!('turns' in call)) return undefined;
       await readPage?.();
-      return { turns: [...stored], images: [] };
+      return stored.slice(call.turns.from, call.turns.to);
     },
     close: async () => {},
   });

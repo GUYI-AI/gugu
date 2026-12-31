@@ -18,6 +18,15 @@ export function withoutCloudComputer<T extends CloudComputerRow>(devices: readon
   return devices.filter((device) => !isCloudComputer(device, cloudDeviceId))
 }
 
+/** The name the cloud controller gives a computer it delivers, whatever language its owner reads. */
+const DELIVERED_NAME = '云电脑'
+
+/** A bought computer still under that name is shown under the interface language's word for it; a renamed one keeps its own. */
+export function withBoughtComputerName(devices: Device[], name: string): Device[] {
+  const unnamed = (device: Device) => !!device.cloud_computer_bought && device.label === DELIVERED_NAME && name !== DELIVERED_NAME
+  return devices.some(unnamed) ? devices.map((device) => (unnamed(device) ? { ...device, label: name } : device)) : devices
+}
+
 /** Removing a device also removes its agents. Purchased machines belong to the cloud controller. */
 export function canRemoveDevice(device: Pick<Device, 'cloud_computer_bought' | 'is_current_device'>): boolean {
   return !device.is_current_device && !device.cloud_computer_bought

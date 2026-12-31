@@ -12,6 +12,8 @@ import { installErrorRingBuffer } from './errorRingBuffer'
 import { installLocalRendererDiagnostics } from '../localRendererDiagnostics'
 import { installBetaTypingDiagnostics } from '../messages/betaTypingDiagnostics'
 
+// V8 keeps 10 frames by default, which is mostly React's own: a render crash report needs the callers too.
+Error.stackTraceLimit = 100
 installErrorRingBuffer()
 installLocalRendererDiagnostics()
 void installBetaTypingDiagnostics()

@@ -6,6 +6,8 @@ import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { ExtensionAppDetailLink } from '@gugu/core/shared/ui/guguLink'
 import { CloudComputerPane } from '@/components/cloudComputer/CloudComputerPane'
+import { wantsCloudComputerArea } from '@/components/cloudComputer/entry'
+import { useSelect } from '@/lib/selectStore'
 import { MobileAppsSection } from '@/components/settings/MobileAppsSection'
 import { SettingsDetailNavigation, type SettingsDetailState } from '@/components/settings/SettingsDetailNavigation'
 import { ModalBack } from '@/components/ui/ModalClose'
@@ -43,7 +45,13 @@ interface Props {
 }
 
 export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, showMarketTabs, installedOpen, onCloseInstalled, onCreateAgent }: Props) {
-  const [choice, setArea] = useState(initialArea)
+  const wanted = useSelect(wantsCloudComputerArea, (value) => value)
+  const [choice, setArea] = useState<Area>(wanted ? 'computer' : initialArea)
+  useEffect(() => {
+    if (!wanted) return
+    setArea('computer')
+    wantsCloudComputerArea.set(false)
+  }, [wanted])
   const [requestedApp, setRequestedApp] = useState(() => appDetail ? { link: appDetail, installed: true } : undefined)
   useEffect(() => { if (appDetail) setRequestedApp({ link: appDetail, installed: true }) }, [appDetail])
   const { devices, phones } = useDevicesStore()

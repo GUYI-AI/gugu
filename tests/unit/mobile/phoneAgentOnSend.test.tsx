@@ -12,6 +12,8 @@ const OWNER = 'phone-send-owner', PHONE = `phone-install-${OWNER}`, SETTINGS = `
 const io = vi.hoisted(() => ({ create: vi.fn(), enable: vi.fn(), restart: vi.fn(), modal: vi.fn(), host: true,
   edit: null as null | ((file: File, caption: string) => unknown),
   phone: { link: { state: 'off' }, host: null } as Record<string, unknown>, store: { devices: [] as import('@gugu/core/shared/types/chat').Device[] } }))
+// The cloud computer entry beside the folders reads billing; its own test is desktop/cloudComputerTrial.
+vi.mock('@/components/cloudComputer/entry', () => ({ useCloudComputerEntry: () => null, openCloudComputerOnPhone: vi.fn() }))
 vi.mock('@gugu/core/cloud/userSettings', async original => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('../../../apps/desktop/src/store/auth', async original => ({ ...await original<object>(), useAuth: () => ({ user: { id: 'phone-send-owner' } }) }))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: io.store.devices, phones: [], loading: false, error: null }) }))

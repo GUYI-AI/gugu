@@ -7,7 +7,6 @@ import { fileOriginPath, forgetOpenedOrigin, recordFileOrigin } from '@gugu/core
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { acquireStateLock } from '@gugu/core/local/state/fileLocks'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
-import { fileRefKey, type FileContext } from '@gugu/core/shared/fileResolver'
 import { coreLogger } from '@gugu/core/log'
 import { homePath } from '@gugu/core/local/state/localData'
 
@@ -23,25 +22,26 @@ const inspect = (path: string) => lstat(path, { bigint: true }).catch(missing)
 const stamp = (file: BigIntStats) => [file.dev, file.ino, file.birthtimeNs, file.mtimeNs, file.size].join(':')
 const receipt = (home: string, path: string) => requireAgentFileAccess(homePath(home, 'file-opened', createHash('sha256').update(path).digest('hex')))
 
-// An explicit save belongs to one reader and entry. Unlike a managed copy it never authorizes a later overwrite.
-function saveReceipt(home: string, { actor, ref }: FileContext) {
-  const key = JSON.stringify([actor.accountId, actor.actorId, fileRefKey(ref)])
+// Where this account last saved these bytes. Keyed by content, so every way of naming a file (its folder item, a
+// message, an App's page) reads the one record. Unlike a managed copy it never authorizes a later overwrite.
+function saveReceipt(home: string, accountId: string, sha: string) {
+  const key = JSON.stringify([accountId, sha])
   return requireAgentFileAccess(homePath(home, 'file-saved', createHash('sha256').update(key).digest('hex')))
 }
 
-export async function rememberSave(home: string, context: FileContext, sha: string, path: string) {
+export async function rememberSave(home: string, accountId: string, sha: string, path: string) {
   const file = await inspect(path)
   if (!file?.isFile()) return
-  await atomicWriteText(await saveReceipt(home, context), JSON.stringify({ path, sha, stamp: stamp(file) }))
+  await atomicWriteText(await saveReceipt(home, accountId, sha), JSON.stringify({ path, stamp: stamp(file) }))
 }
 
-export async function savedCopy(home: string, context: FileContext, sha: string): Promise<string | null> {
+export async function savedCopy(home: string, accountId: string, sha: string): Promise<string | null> {
   // A receipt is only evidence for Reveal. Losing it or access to its destination cannot prevent a new save.
   try {
-    const text = await readFile(await saveReceipt(home, context), 'utf8').catch(missing)
+    const text = await readFile(await saveReceipt(home, accountId, sha), 'utf8').catch(missing)
     if (!text) return null
-    const saved = JSON.parse(text) as { path: string; sha: string; stamp: string } | null
-    if (saved?.sha !== sha || typeof saved.path !== 'string' || !isAbsolute(saved.path)) return null
+    const saved = JSON.parse(text) as { path: string; stamp: string } | null
+    if (typeof saved?.path !== 'string' || !isAbsolute(saved.path)) return null
     const file = await inspect(saved.path)
     if (!file?.isFile() || stamp(file) !== saved.stamp) return null
     await requireAgentFileAccess(saved.path)

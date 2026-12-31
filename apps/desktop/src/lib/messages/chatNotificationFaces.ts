@@ -56,10 +56,8 @@ function topicFaceSvg(face: string, badge: string): string {
     + `<svg x="66" y="66" width="42" height="42" viewBox="0 0 24 24">${topicBadgeMarkup(badge)}</svg></svg>`
 }
 
-async function userFace(identity: { id: string; avatar: string | null }): Promise<string | null> {
-  const face = await memberFace(identity.id, identity.avatar)
-  // memberFace hands the Boring agent default back as the original SVG; an OS notification cannot read SVG.
-  return face && face.startsWith('data:image/svg') ? rasterize(face) : face
+function userFace(identity: { id: string; avatar: string | null }): Promise<string | null> {
+  return memberFace(identity.id, identity.avatar)
 }
 
 async function roomFace({ id, name, avatar }: { id: string; name: string; avatar: string | null }): Promise<string | null> {

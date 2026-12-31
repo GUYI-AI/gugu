@@ -56,9 +56,9 @@ function Preview({ agent }: { agent: ArchivedAgent }) {
   </div>;
 }
 
-function ArchiveList({ agents, onView, onRemove, restoreButton, more, loadMore }: {
-  more: boolean;
-  loadMore: () => void;
+function ArchiveList({ agents, onView, onRemove, restoreButton, total, loadTo }: {
+  total: number;
+  loadTo: (index: number) => void;
   agents: ArchivedAgent[];
   onView: (key: string) => void;
   onRemove: (agent: ArchivedAgent) => void;
@@ -73,7 +73,7 @@ function ArchiveList({ agents, onView, onRemove, restoreButton, more, loadMore }
   const short = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });
   const date = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' });
   const group = (time: number) => time >= +today ? 0 : time >= +yesterday ? -1 : -2;
-  return <HistoryWindow rows={agents} rowKey={agent => agent.key} more={more} loadMore={loadMore} renderRow={(agent, index) => {
+  return <HistoryWindow rows={agents} total={total} rowKey={agent => agent.key} loadTo={loadTo} renderRow={(agent, index) => {
     const day = group(agent.archivedAt);
     return <div key={agent.key}>
       {(!index || group(agents[index - 1]!.archivedAt) !== day) && <h3 className="px-3 pt-5 pb-1 text-xs text-foreground-muted">
@@ -133,7 +133,7 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
       <div className="px-5 pt-1"><SearchInput icon={<SearchGlyph />} containerClassName="bg-[var(--input-bg)]" value={query} onChange={event => setQuery(event.target.value)}
         placeholder={translate('archive.search')} aria-label={translate('archive.search')} /></div>
       <div inert={search !== query.trim()} className="flex min-h-0 flex-1 flex-col px-3 pb-4">
-        {!!shown.length && <ArchiveList more={model.more} loadMore={model.loadMore} agents={shown} onView={select} onRemove={remove} restoreButton={restoreButton} />}
+        {!!shown.length && <ArchiveList total={model.total - (model.agents.length - shown.length)} loadTo={model.loadTo} agents={shown} onView={select} onRemove={remove} restoreButton={restoreButton} />}
         {model.failed && <div className="p-3 text-center text-xs text-foreground-muted" role="alert">
           {translate('archive.unavailable')} <Button variant="ghost" onClick={() => void model.refresh()}>{translate('common.retry')}</Button>
         </div>}

@@ -1,11 +1,12 @@
 // One identity, one face: every surface that draws a face — React rows, headers, bubbles and mentions (`<Avatar>`) and the
-// image-only ones (delivery cards, App pages, notifications, the share poster) — shows the string `identityFace` +
-// `faceImageUrl` give for it.
+// image-only ones (delivery cards, App pages, notifications, the share poster) — uses the same source image.
 import { AVATAR_PALETTE, avatarColorIndex } from '@gugu/core/shared/ui/avatarPalette.mjs'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
+import { createSharePosterCanvas } from '@/components/sharePosterCanvas'
+import { createNotificationFaceSources } from '@/lib/chatNotificationFaces'
 import { Avatar, TopicMark } from '@/components/Avatar'
 import { publishChatSummaries } from '@/lib/chatSummariesBridge'
 import { installShellIdentityBridge, publishShellIdentity } from '@/lib/shellIdentity'
@@ -67,18 +68,18 @@ async function drawn(node: React.ReactNode): Promise<HTMLImageElement | null> {
 }
 
 describe('an ordinary agent', () => {
-  it('row, header, bubble (caller knows it is an agent): the same beam as the image path, at 19px', async () => {
+  it('row, header, bubble (caller knows it is an agent): the same WebP as the image path, at 19px', async () => {
     const img = await drawn(<Avatar name="a" seed="agent-plain" isAgent size={19} />)
     expect(img?.dataset.face).toBe('agent')
     expect(img?.getAttribute('src')).toBe(face('agent-plain'))
   })
 
-  it('mention and group tile (caller passes only the id): the directory says agent, same beam', async () => {
+  it('mention and group tile (caller passes only the id): the directory says agent, same WebP', async () => {
     const img = await drawn(<Avatar name="a" seed="agent-plain" size={19} />)
     expect(img?.getAttribute('src')).toBe(face('agent-plain'))
   })
 
-  it('a stored look address draws the beam', async () => {
+  it('a stored look address draws the WebP', async () => {
     const img = await drawn(<Avatar name="a" seed="agent-with-look" avatarUrl={LOOK} isAgent size={32} />)
     expect(host.querySelector('canvas')).toBeNull()
     expect(img?.getAttribute('src')).toBe(face('agent-with-look'))
@@ -103,13 +104,33 @@ describe('an ordinary agent', () => {
     expect(host.querySelector('img')?.getAttribute('src')).toBe(face('agent-assistant'))
   })
 
-  it('App page member, OS notification and phone tab (memberFace): the same string', async () => {
-    expect(await memberFace('agent-plain', null)).toBe(face('agent-plain'))
+  it.each(['agent-plain', 'human-plain'])('decodes %s for chat, App pages and OS notifications', async (id) => {
+    const img = await drawn(<Avatar name="before" seed={id} size={32} />)
+    const before = img!.src
+    await img!.decode()
+    expect([img!.naturalWidth, img!.naturalHeight]).toEqual([256, 256])
+    expect((await drawn(<Avatar name="after" seed={id} size={32} />))?.src).toBe(before)
+    const encoded = await memberFace(id, null)
+    expect(encoded).toMatch(/^data:image\/webp;base64,/)
+    const bitmap = new Image()
+    bitmap.src = encoded!
+    await bitmap.decode()
+    expect([bitmap.naturalWidth, bitmap.naturalHeight]).toEqual([128, 128])
+    const identity = readIdentityDirectoryBridge()!.getSnapshot()![id]!
+    expect(await createNotificationFaceSources().userFace(identity)).toBe(encoded)
+  })
+
+  it('exports a share poster containing both local portraits', async () => {
+    const poster = await createSharePosterCanvas({
+      title: 'Studio', subtitle: 'Members', qrDataUrl: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>',
+      memberAvatarUrls: [face('human-plain'), face('agent-plain')],
+    })
+    expect(poster.toDataURL()).toMatch(/^data:image\/png;base64,/)
   })
 })
 
 describe('the assistant', () => {
-  it('draws the beam like any agent: nothing animates', async () => {
+  it('draws the WebP like any agent: nothing animates', async () => {
     const img = await drawn(<Avatar name="a" seed="agent-assistant" isAgent size={40} />)
     expect(host.querySelector('canvas')).toBeNull()
     expect(img?.dataset.face).toBe('agent')
@@ -180,12 +201,12 @@ it("draws a topic the reader has not joined with its source's face in its tabs",
   }
 })
 
-it("wears the peer's picture for a topic of a 1:1, on the phone too", async () => {
+it("wears the peer's face for a topic of a 1:1, on the phone too", async () => {
   await page.viewport(1280, 800)
   publishChatSummaries([{ id: 'direct', kind: 'dm', peer_user_id: 'human-with-look', name: 'h', first_unread: null, calls: 0 }])
   try {
     const img = await drawn(<TopicMark sourceId="direct" size={40} />)
-    expect(img?.getAttribute('src')).toBe(LOOK)
+    expect(img?.getAttribute('src')).toBe(face('human-with-look'))
     await page.viewport(390, 844)
     await drawn(<TopicMark key="phone" sourceId="direct" size={40} />)
     expect(host.querySelector('[data-topic-face]')).not.toBeNull()
@@ -209,18 +230,18 @@ it('draws the same group initials after a failed image and accepts a replacement
 })
 
 describe('a human', () => {
-  it('default face: the same Notionists string on every path', async () => {
+  it('default face: the same bundled WebP on every path', async () => {
     const img = await drawn(<Avatar name="h" seed="human-plain" isAgent={false} size={19} />)
     expect(img?.dataset.face).toBe('human')
     expect(img?.getAttribute('src')).toBe(face('human-plain'))
     expect(senderAvatarUrl('user:human-plain', readIdentityDirectoryBridge()!)).toBe(face('human-plain'))
   })
 
-  it('a look address on a human is just a picture', async () => {
+  it('a stored system look on a human gives way to their own default', async () => {
     const img = await drawn(<Avatar name="h" seed="human-with-look" avatarUrl={LOOK} isAgent={false} size={32} />)
-    expect(img?.dataset.face).toBe('picture')
-    expect(img?.getAttribute('src')).toBe(LOOK)
-    expect(face('human-with-look')).toBe(LOOK)
+    expect(img?.dataset.face).toBe('human')
+    expect(img?.getAttribute('src')).toBe(face('human-with-look'))
+    expect(face('human-with-look')).not.toBe(LOOK)
   })
 })
 

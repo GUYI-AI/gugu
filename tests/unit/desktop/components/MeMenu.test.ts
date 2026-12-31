@@ -54,8 +54,8 @@ it('draws each account from its own picture and follows the theme without borrow
   const image = () => harness.container.querySelector('img')
   try {
     document.documentElement.dataset.theme = 'light'
-    await render({ ...person, avatarUrl: 'https://example.test/portrait.png' })
-    expect(image()?.src).toBe('https://example.test/portrait.png')
+    await render({ ...person, avatarUrl: 'https://example.test/storage/v1/object/public/avatars/other.png' })
+    expect(image()?.src).toBe('https://example.test/storage/v1/object/public/avatars/other.png')
     await render(person)
     expect(image()?.dataset.face).toBe('human')
     await render({ ...organization, logo: 'light.png', logoDark: 'dark.png' })

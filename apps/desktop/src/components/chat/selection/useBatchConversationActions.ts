@@ -12,7 +12,7 @@ import { chatsInReadScope, conversationCanHide, hasUnreadInRows } from '@rendere
 import { directoryRows, useDeviceSessions, useDirectoryDevices } from '../../../session/renderer/lib/remote-sessions/session-directory'
 import { nativeUnreadTargets } from '../../../lib/nativeUnreadTargets'
 import { isOwnedAgentPeer } from '../../../lib/agents/ownedAgentConversation'
-import { confirmOwnedAgentsArchive, shortNameList } from '../../../lib/archiveOwnedAgent'
+import { confirmOwnedAgentsArchive } from '../../../lib/archiveOwnedAgent'
 import { rendererLogger } from '../../../lib/log'
 import { ownedAgents } from '../../../lib/ownedAgents'
 import { useReplica } from '../../../lib/replica'
@@ -99,9 +99,7 @@ export function useBatchConversationActions(selectedIds: readonly string[], grou
     try {
       const result = await confirmOwnedAgentsArchive(actions.archive.map(({ id, name }) => ({ id, name })), removeOwnedAgent)
       if (!result) return
-      if (result.failed.length === 0) return toast(t('toast.archivedAgents', { ns: 'contacts', count: result.archived.length }), 'success')
-      toast(t('toast.archiveAgentsPartial', { ns: 'contacts', archived: result.archived.length, count: actions.archive.length }), 'error',
-        shortNameList(result.failed.map(({ agent, error }) => `· ${agent.name}: ${messageForUser(error)}`)).join('\n'))
+      toast(result.notice.title, result.failed.length ? 'error' : 'success', result.notice.description)
     } catch (error) {
       log.error({ error: String(error) }, 'batch archive failed')
       toast(t('toast.deleteAgentFailed', { ns: 'contacts' }), 'error', messageForUser(error))

@@ -43,12 +43,17 @@ describe('retired assistant archive confirmation', () => {
 
   it('preserves the current ordinary confirmation option', () => {
     confirmArchive({ childCount: 0, proceed: vi.fn() })
-    expect(mocks.showModal.mock.calls.at(-1)![1].option).toMatchObject({ defaultChecked: true, disabled: false })
+    expect(mocks.showModal.mock.calls.at(-1)![1].option).toMatchObject({ defaultChecked: true })
   })
 
   it('still asks for explicit orphan removal when ordinary confirmation is disabled', () => {
     mocks.shouldConfirm.mockReturnValue(false)
-    confirmArchive({ childCount: 0, identity: 'only', proceed: vi.fn() })
-    expect(mocks.showModal.mock.calls.at(-1)![1].option).toMatchObject({ defaultChecked: true, disabled: true })
+    const proceed = vi.fn()
+    confirmArchive({ childCount: 0, identity: 'only', proceed })
+    const modal = mocks.showModal.mock.calls.at(-1)![1]
+    // Removal is all there is to confirm, and the description says so: no checkbox about keeping or restoring.
+    expect(modal.option).toBeUndefined()
+    modal.onSuccess({ dontAskAgain: false, scopeChecked: false, optionChecked: false })
+    expect(proceed).toHaveBeenCalledWith(false, true)
   })
 })

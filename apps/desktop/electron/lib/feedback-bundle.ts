@@ -1,7 +1,7 @@
 import { basename } from 'node:path'
 import type { WebContents } from 'electron'
 import { withoutHelpLink } from '@gugu/session-core/acp'
-import { redactAll } from '@gugu/session-shared/logger'
+import { redactAll, redactReport } from '@gugu/session-shared/logger'
 import type { FeedbackAttachments, FeedbackContext, FeedbackItem, SessionFeedback, SessionFeedbackReading } from '../../shared/feedback-attachments'
 import { currentLogFile } from './logger'
 import { feedbackWindow, fitBundle, linesWithin, readTail, type FeedbackWindow } from './feedback-trim'
@@ -17,7 +17,8 @@ const JOURNAL_TURNS = 3
 /**
  * @@@feedback-collect - runs before the form draws, so the screenshot shows what the person saw. Nothing leaves the
  * machine here: the renderer uploads the result only when the person submits. Every line in the bundle (journal,
- * agent record, logs) and the turn's error line go through redactAll, the redaction the task log is written with; the
+ * agent record, logs) and the turn's error line go through redactAll, the redaction the task log is written with (a
+ * crash report's through redactReport: keys and tokens only); the
  * bundle also says which window it was cut from and how the reported turn was matched in the journal. Nothing here
  * fails the report: a screenshot over its cap is left out, a file not there yet reads as empty, the trim always ends.
  */
@@ -26,13 +27,20 @@ export async function collectFeedbackAttachments(window: WebContents, context: F
   const screenshot = await captureWindow(window)
   const span = feedbackWindow(context, now)
   const { journal, record } = 'unavailable' in session ? { journal: null, record: null } : session
-  const logs = await readLogs(span)
+  const redact = redaction(context)
+  const logs = await readLogs(span, redact)
   // The account's own process writes files of the same names in its own directory.
   if (!('unavailable' in session) && session.pid !== process.pid) {
     for (const [name, lines] of Object.entries(session.logs)) logs[`account-process/${name}`] = lines
   }
-  const summary = context.summary === undefined ? {} : { summary: redactAll(context.summary) }
-  const content = { context: { ...context, ...summary }, collectedAt: now, window: span, journal, record, logs, ...('unavailable' in session ? { sessionUnavailable: session.unavailable } : {}) }
+  // Lines are redacted where they are read; every other piece of text in the bundle is redacted here.
+  const content = {
+    context: redactStrings(context, redact), collectedAt: now, window: span,
+    journal: journal && { ...journal, turnId: redactStrings(journal.turnId, redact) },
+    record: record && { ...record, file: redact(record.file) },
+    logs,
+    ...('unavailable' in session ? { sessionUnavailable: redact(session.unavailable) } : {}),
+  }
   const hasBundle = Boolean(journal?.turns.length || record?.lines.length || Object.values(logs).some((lines) => lines.length > 0))
   // Trims the lists in place, so the sizes below are what is sent.
   const bundle = hasBundle ? await fitBundle(content, [...Object.values(logs), record?.lines ?? [], journal?.turns ?? []], BUNDLE_MAX_BYTES) : null
@@ -47,21 +55,30 @@ export async function collectFeedbackAttachments(window: WebContents, context: F
 /** The part of a report the process that holds the sessions has: the window itself, or the account's own process. */
 export async function collectSessionFeedback(context: FeedbackContext): Promise<SessionFeedback> {
   const span = feedbackWindow(context, Date.now())
-  const journal = context.sessionId ? await readJournal(context.sessionId, context.turn) : null
+  const journal = context.sessionId ? await readJournal(context.sessionId, context.turn, redaction(context)) : null
   return {
     pid: process.pid,
     journal,
     // The current record can describe a different run. Do not attach its history for an unmatched turn.
-    record: context.sessionId && (!context.turn || journal?.matchedBy) ? await readRecordLines(context.sessionId, span) : null,
-    logs: await readLogs(span),
+    record: context.sessionId && (!context.turn || journal?.matchedBy) ? await readRecordLines(context.sessionId, span, redaction(context)) : null,
+    logs: await readLogs(span, redaction(context)),
   }
 }
 
+const redaction = (context: FeedbackContext) => context.keysOnly ? redactReport : redactAll
+
+function redactStrings<T>(value: T, redact: (text: string) => string): T {
+  if (typeof value === 'string') return redact(value) as T
+  if (typeof value !== 'object' || value === null) return value
+  if (Array.isArray(value)) return value.map((entry) => redactStrings(entry, redact)) as T
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, redactStrings(entry, redact)])) as T
+}
+
 /** This process's log files in the log window. */
-async function readLogs(span: FeedbackWindow): Promise<Record<string, string[]>> {
+async function readLogs(span: FeedbackWindow, redact: (line: string) => string): Promise<Record<string, string[]>> {
   const logs: Record<string, string[]> = {}
   for (const file of [currentLogFile(), currentSessionLogFile()]) {
-    if (file) logs[basename(file)] = linesWithin(await readTail(file, logTime, span.logs.from), logTime, span.logs).map(redactAll)
+    if (file) logs[basename(file)] = linesWithin(await readTail(file, logTime, span.logs.from), logTime, span.logs).map(redact)
   }
   return logs
 }
@@ -79,7 +96,7 @@ async function captureWindow(window: WebContents): Promise<string | null> {
 }
 
 /** Runtime ids repeat after restart. A reconstructed turn can instead have a different id from the journal. */
-async function readJournal(sessionId: string, turn: FeedbackContext['turn']) {
+async function readJournal(sessionId: string, turn: FeedbackContext['turn'], redact: (line: string) => string) {
   const turns = await journalTurns(sessionId)
   let matchedBy: 'id' | 'time' | null = null
   let through = turns.length
@@ -96,14 +113,14 @@ async function readJournal(sessionId: string, turn: FeedbackContext['turn']) {
     through = turns.indexOf(matches[0]!) + 1
   }
   const selected = turns.slice(Math.max(0, through - JOURNAL_TURNS), through)
-  return { turnId: turn?.id ?? null, matchedBy, turns: selected.map(entry => redactAll(JSON.stringify(withoutHelpLink(entry)))) }
+  return { turnId: turn?.id ?? null, matchedBy, turns: selected.map(entry => redact(JSON.stringify(withoutHelpLink(entry)))) }
 }
 
 /** The agent's own record lines in the record window. Records kept in a database (no line timestamps) are left out. */
-async function readRecordLines(sessionId: string, span: FeedbackWindow) {
+async function readRecordLines(sessionId: string, span: FeedbackWindow, redact: (line: string) => string) {
   const record = await sessionRecordFile(sessionId)
   if (!record) return null
-  const lines = linesWithin(await readTail(record.path, recordTime, span.record.from), recordTime, span.record).map(redactAll)
+  const lines = linesWithin(await readTail(record.path, recordTime, span.record.from), recordTime, span.record).map(redact)
   return { harness: record.harness, file: basename(record.path), lines }
 }
 

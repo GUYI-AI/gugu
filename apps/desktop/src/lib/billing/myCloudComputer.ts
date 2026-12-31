@@ -2,7 +2,8 @@
 // 那台机器此刻醒没醒、交付到哪一步,问管家(lib/devices/cloudComputer);时长用了多少也问它(`/usage`)。
 // 下单和退款都在网页上做,这里只跳过去。
 import { billingSchema } from '@gugu/core/cloud/billingSchema'
-import { CloudComputerError, type CloudComputerClient, type CloudComputerUsage } from '@gugu/core/cloud/cloudComputer'
+import { platform } from '@/platform'
+import { CloudComputerError, type CloudComputerClient, type CloudComputerDeleteTarget, type CloudComputerUsage } from '@gugu/core/cloud/cloudComputer'
 import { rendererCloudComputerClient } from '../cloudComputerClient'
 import { cloudComputer } from '../devices/cloudComputer'
 import { useCapability } from '../installationCapabilities'
@@ -30,12 +31,16 @@ export type CloudComputerPeriod = CloudComputerSpec & {
   filesUntil: string | null
   /** 删掉了而付过的时间还没用完:能免费重开一台空的。 */
   canReopen: boolean
+  /** 这一期是试用:从交付起算,到点停机,没有可续的。 */
+  trial: boolean
 }
 
 export type MyCloudComputer = {
   /** 这个账号能买的几种;自己不付钱的账号(团队成员)是空的。 */
   onSale: CloudComputerOffer[]
   mine: CloudComputerPeriod | null
+  /** 这个账号此刻能领的试用。 */
+  trial: { planId: string; hours: number } | null
 }
 
 type Row = Record<string, unknown>
@@ -56,7 +61,7 @@ function spec(row: Row): CloudComputerSpec {
 }
 
 export function parseMyCloudComputer(value: unknown): MyCloudComputer {
-  const { on_sale: onSale, mine } = value as { on_sale: Row[]; mine: Row | null }
+  const { on_sale: onSale, mine, trial } = value as { on_sale: Row[]; mine: Row | null; trial?: Row | null }
   if (!Array.isArray(onSale)) throw new Error('my_cloud_computer: on_sale is not a list')
   let period: CloudComputerPeriod | null = null
   if (mine) {
@@ -68,6 +73,7 @@ export function parseMyCloudComputer(value: unknown): MyCloudComputer {
       endsAt: typeof mine.ends_at === 'string' ? mine.ends_at : null,
       filesUntil: typeof mine.files_until === 'string' ? mine.files_until : null,
       canReopen: mine.can_reopen === true,
+      trial: mine.trial === true,
     }
   }
   return {
@@ -79,6 +85,7 @@ export function parseMyCloudComputer(value: unknown): MyCloudComputer {
       overageCreditsPerHour: field(row, 'overage_credits_per_hour', 'number'),
     })),
     mine: period,
+    trial: trial ? { planId: field(trial, 'plan_id', 'string'), hours: field(trial, 'hours', 'number') } : null,
   }
 }
 
@@ -106,7 +113,7 @@ export const myCloudComputer = replica({
   read: async (_owner: string): Promise<MyCloudComputer> => {
     const { data, error } = await (await billingSchema(dataClient)).rpc('my_cloud_computer')
     // A server that does not sell them by the machine has no such function: an answer, not a failure.
-    if (error?.code === 'PGRST202') return { onSale: [], mine: null }
+    if (error?.code === 'PGRST202') return { onSale: [], mine: null, trial: null }
     if (error) throw new Error(error.message)
     const value = parseMyCloudComputer(data)
     const state = value.mine?.state
@@ -121,7 +128,7 @@ export const myCloudComputer = replica({
   },
   // Read prices again when Market reopens, even within the same session.
   keep: 0,
-  persist: { maxBytes: 4096, maxEntries: 1, kept: ({ mine }) => ({ mine, onSale: [] }) },
+  persist: { maxBytes: 4096, maxEntries: 1, kept: ({ mine }) => ({ mine, onSale: [], trial: null }) },
 })
 
 export function useMyCloudComputer(): Reading<MyCloudComputer> {
@@ -166,9 +173,27 @@ async function changed(): Promise<void> {
   await Promise.all([cloudComputer.refresh(), myCloudComputer.refresh(), cloudComputerUsage.refresh()])
 }
 
+/** 领试用:记下来就算数,交付由管家去做。拒绝的原因是库里报的那个码。 */
+export async function claimCloudComputerTrial(): Promise<void> {
+  const deviceHash = await platform.readDeviceClaimHash!()
+  const { error } = await (await billingSchema(dataClient)).rpc('claim_cloud_computer_trial', { p_device_hash: deviceHash })
+  // 拒了:能不能领可能刚变过,重读一次。
+  if (error) {
+    await myCloudComputer.refresh()
+    throw new CloudComputerError(0, error.message, error.message)
+  }
+  await changed()
+}
+
 /** 交付买来的那台:没交付成的接着装,被收回的换一台,删掉而没到期的重开。 */
 export async function provisionCloudComputer(planId: string): Promise<void> {
   await client().provision(planId)
+  await changed()
+}
+
+/** 删掉机器、文件、设备和上面的智能体;`target` 是确认时看着的那一台。 */
+export async function removeCloudComputer(target: CloudComputerDeleteTarget): Promise<void> {
+  await client().remove(target)
   await changed()
 }
 

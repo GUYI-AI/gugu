@@ -1,4 +1,5 @@
 import { wakeCreditPrompt } from '@/lib/billing/creditExhaustion'
+import { usePhoneSessionRetirement } from '@/mobile/local-agent/usePhoneSessionRetirement'
 import { PhoneSessionSidebarControls } from '../../mobile/chat/PhoneSessionSidebarControls'
 import { usePhoneSessionSidebar } from '../../mobile/chat/usePhoneSessionSidebar'
 import { PhoneSessionBrowser, PHONE_SESSION_BROWSER } from './PhoneSessionBrowser'
@@ -186,6 +187,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const detailsAgentId = agentUserId && isOwnedAgentPeer(agentUserId) ? agentUserId : null
   const identity = useAvatarIdentity(agentUserId ?? '')
   const shownName = useShownAgentName({ name: session.title, createdAt: identity?.created_at ?? undefined })
+  const retiring = usePhoneSessionRetirement(phoneHost, { local, deviceId: device.device_id, sessionId: session.conversationId, title: shownName })
   // A machine that does not answer: its agent's presence (which outlives it as long as its lease) is not shown. Offline
   // only when the device is; while connecting the avatar claims nothing.
   const presentation = !answering ? (agentUserId && connection === 'device_offline' ? presentAgentStatus({ reading: null, reachability: 'offline' }) : null)
@@ -296,6 +298,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       bodyFill
     >
       {offlineHelp && <DeviceOfflineHelp name={machineLabel(device)} />}
+      {retiring.banner}
       {recovery.canStartFresh ? <Button variant="secondary" onClick={() => { void recovery.startFresh() }} disabled={recovery.busy}>
         {translateSessionMessage('transcript.condition.startFresh')}
       </Button> : null}
@@ -307,6 +310,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       {(
         <SessionConversation
           permissionsInWork={mobile}
+          closedNotice={retiring.closedNotice}
           composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || !!pendingFirstPrompt || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}

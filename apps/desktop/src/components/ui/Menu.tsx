@@ -12,7 +12,8 @@
  */
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
 import { ContextMenu as ContextMenuPrimitive } from '@base-ui/react/context-menu'
-import { Children, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react'
+import { detectPlatform, matchesKeyboardEvent, type Hotkey } from '@tanstack/react-hotkeys'
+import { Children, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { Check, ChevronLeft, ChevronRight, Search, X } from '@/lib/icons'
@@ -248,9 +249,11 @@ interface MenuItemProps {
   nativeButton?: MenuPrimitive.Item.Props['nativeButton']
   /**
    * 右对齐的快捷键提示(应用菜单那种「粘贴  Ctrl+V」)。只写**真的按得出来**的组合 ——
-   * 这一格只是文字,不注册任何按键。
+   * 这一格只是文字,不注册任何按键;要菜单开着时按得出来、作用在这一行上,给 `hotkey`。
    */
   shortcut?: string
+  /** Pressed while the row is in an open menu, it picks the row: the object the menu is about, ❌ whatever is selected behind it. */
+  hotkey?: Hotkey | null
   /** What the row holds for you at its trailing edge (a topic's red @N or grey dot); unlike `shortcut`, read aloud. */
   mark?: ReactNode
   /** false = 点了菜单不收(如话题行的置顶开关);默认点了就收。 */
@@ -264,9 +267,28 @@ interface MenuItemProps {
   children: ReactNode
 }
 
-export function MenuItem({ icon, danger, disabled, title, tooltip, className, style, 'data-testid': testId, render, nativeButton, shortcut, mark, closeOnClick, checked, submenu, onClick, children }: MenuItemProps) {
+/** The row is drawn only while its menu is open, so it listens only then. */
+function useRowHotkey(row: RefObject<HTMLElement | null>, hotkey: Hotkey | null | undefined) {
+  useEffect(() => {
+    const doc = row.current?.ownerDocument
+    if (!doc || !hotkey) return
+    const press = (event: KeyboardEvent) => {
+      if (event.repeat || !matchesKeyboardEvent(event, hotkey, detectPlatform())) return
+      event.preventDefault()
+      event.stopPropagation()
+      row.current?.click()
+    }
+    doc.addEventListener('keydown', press, true)
+    return () => doc.removeEventListener('keydown', press, true)
+  }, [row, hotkey])
+}
+
+export function MenuItem({ icon, danger, disabled, title, tooltip, className, style, 'data-testid': testId, render, nativeButton, shortcut, hotkey, mark, closeOnClick, checked, submenu, onClick, children }: MenuItemProps) {
+  const row = useRef<HTMLDivElement>(null)
+  useRowHotkey(row, disabled ? null : hotkey)
   const item = (
     <MenuPrimitive.Item
+      ref={row}
       {...(checked === undefined ? {} : { role: 'menuitemradio', 'aria-checked': checked })}
       className={cn('group/menu-item', menuItem, className)}
       style={style}

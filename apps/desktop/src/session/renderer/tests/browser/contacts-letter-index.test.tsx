@@ -13,7 +13,7 @@ afterEach(() => harness?.cleanup());
 
 async function directory(items: string[], mobile = false) {
   harness = createReactHarness();
-  await harness.render(<div data-contacts-body="" style={{ width: 620, height: 320, overflowY: 'auto' }}>
+  await harness.render(<div data-contacts-body="" data-directory-scroll="" style={{ width: 620, height: 320, overflowY: 'auto' }}>
     <DirectoryLetters items={items} name={name => name} pinned={name => name === 'Pinned'} mobile={mobile}
       render={name => <div key={name} style={{ height: 58 }}>{name}</div>} />
   </div>);
@@ -55,8 +55,9 @@ it('tracks manual scrolling and distinguishes the last two targets at the same s
     .toBeLessThan(pane.querySelector('[role="group"]')!.getBoundingClientRect().left);
 });
 
-it('keeps phone section navigation separate from the desktop rail', async () => {
+it('lays phone sections out like the desktop without sizing the pane for its rail', async () => {
   const { pane, buttons } = await directory(['Dong', 'Dana', 'Group'], true);
   expect(buttons.map(b => b.textContent)).toEqual(['D', 'G']);
   expect(pane.querySelector('[data-desktop-directory]')).toBeNull();
+  expect(getComputedStyle(pane.querySelector('[data-directory-section]')!).display).toBe('grid');
 });

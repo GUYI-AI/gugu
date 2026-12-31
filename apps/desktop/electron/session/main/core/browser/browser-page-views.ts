@@ -10,7 +10,7 @@ import {
   type BrowserPageMode,
   type BrowserPageState,
 } from '@shared/events/browserEvents';
-import { BROWSER_PINCH_MAX_LEVEL } from '@shared/preview/pinch-zoom';
+import { BROWSER_PINCH_MAX_LEVEL } from '@gugu/session-shared/zoom';
 import { hardenWebPreferences } from '../../../../foundation/devtools-lock';
 import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../foundation/page-fullscreen';
 import {
@@ -375,6 +375,8 @@ export function leaseBrowserPagePresentation(browserId: string, host: BrowserWin
       presentation.visible = !!next && next.width > 0 && next.height > 0;
       if (presentation.visible) presentation.rect = next;
       page.placed.apply();
+      // The App's own page is a view in the same window, and may have been attached after this one.
+      if (presentation.visible) page.placed.raise();
     },
     close() {
       if (closed) return; closed = true;

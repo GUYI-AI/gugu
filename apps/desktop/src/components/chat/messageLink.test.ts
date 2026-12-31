@@ -67,7 +67,9 @@ it('offers the file manager for a file: link in the message menu, without asking
   actions.onCopyLink?.()
   expect(copy).toHaveBeenCalledWith('/Applications')
   openIn.mockResolvedValue({ success: true })
-  actions.onRevealLink?.()
+  if (actions.fileSource?.kind !== 'local') throw new Error('not this computer\'s file')
+  expect(actions.fileSource.open).toBeFalsy()
+  actions.fileSource.reveal?.()
   await vi.waitFor(() => expect(openIn).toHaveBeenCalledWith({ app: 'finder', path: '/Applications' }))
 })
 

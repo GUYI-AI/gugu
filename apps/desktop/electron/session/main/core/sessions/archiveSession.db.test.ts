@@ -264,9 +264,17 @@ describe('archiveSession', () => {
   it('keeps the existing offline archive and restore path when removal is explicitly false', async () => {
     insertSession('offline');
     setSessionIdentityHost(null);
+    const touchedAt = () => fixture.sqlite.prepare("SELECT last_interacted_at FROM sessions WHERE id = 'offline'").pluck().get();
+    fixture.sqlite.prepare("UPDATE sessions SET last_interacted_at = '2026-01-01T00:00:00.000Z' WHERE id = 'offline'").run();
     await archiveSession('p1', 'offline', { removeSocialIdentity: false });
     expect(archivedAt('offline')).not.toBeNull();
+    expect(touchedAt()).toBe('2026-01-01T00:00:00.000Z');
     await expect(restoreSession('p1', 'offline')).resolves.toMatchObject({ id: 'offline', archivedAt: null });
+    // Restoring is the person touching the task, and the row carries it: lists order by this after any reload.
+    const restoredAt = touchedAt();
+    expect(restoredAt).not.toBe('2026-01-01T00:00:00.000Z');
+    await restoreSession('p1', 'offline');
+    expect(touchedAt()).toBe(restoredAt);
     expect(identityHost.archive).not.toHaveBeenCalled();
     expect(identityHost.restore).not.toHaveBeenCalled();
   });

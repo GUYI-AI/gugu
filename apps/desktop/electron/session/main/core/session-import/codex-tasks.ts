@@ -10,8 +10,10 @@ import { prepareManagedCodexHistory } from '@main/core/agents/managed-codex-hist
 import { log } from '@main/lib/logger';
 import { importError, importErrorMessage, parseImportError } from '@shared/core/session-import/import-error-code';
 import type { CodexTaskScan, CodexTaskImportResult, CodexTaskSourceRow, ImportCodexTaskParams } from '@shared/core/session-import/codex-tasks';
-import { homeForTasks, codexImportIdentities } from './codex-import-identity';
+import { homeForTasks, codexImportIdentities, codexThreadHolders } from './codex-import-identity';
 import { bindLocalSession } from './bind-local-session';
+import { sessionLife } from '@main/core/sessions/session-life';
+import { sessionEngine } from '@main/core/sessions/session-process';
 import type { ImportLocalSessionParams, LocalSessionPreview } from '@shared/core/session-import/session-import';
 import type { CodexTaskSelection, HistorySelection, SelectedRollout } from './codex-task-source';
 import type { BirthGroup } from '@shared/core/sessions/create-session';
@@ -47,9 +49,9 @@ async function prepareHistory(
   single?: CodexTaskSelection,
 ) {
   await ensureAgentHome(home);
-  const plan = await copyHistory(home, selected, signal, single);
+  const { destinations: plan, running } = await copyHistory(home, selected, signal, single);
   const eligible = selected.filter(row => plan[row.id]);
-  if (!eligible.length) return plan;
+  if (!eligible.length) return { files: plan, running };
   const verified = await verifyCodexTaskFiles(home.configRoot, eligible, signal, {
     originalRoot: home.userConfigRoot, scope: 'complete', selected: plan,
   });
@@ -58,7 +60,11 @@ async function prepareHistory(
     if (!single) preparation = { phase: 'history', startedAt: Date.now() };
     await prepareManagedCodexHistory(home, signal, undefined, ready);
   }
-  return verified.selected;
+  return { files: verified.selected, running };
+}
+
+async function engineRunning(sessionId: string) {
+  return sessionLife().running().some(run => run.sessionId === sessionId) || await sessionEngine(sessionId) !== 'gone';
 }
 
 async function copyHistory(
@@ -70,14 +76,29 @@ async function copyHistory(
     if (!ownership.has(relativePath)) ownership.set(relativePath, { id: row.id, primary: false });
   }));
   // Use the same planner with the source-validated complete lineage as each session's bundle.
-  const selectedHome = { ...home, upgradeHistory: [...ownership.keys()], historySession: (path: string) => ownership.get(path) ?? null };
+  const selectedHome = { ...home, upgradeHistory: [...ownership.keys()], historySession: (path: string) => {
+    const owner = ownership.get(path);
+    return owner ? { ...owner, ...(path.endsWith('.jsonl') && { appendOnly: true as const }) } : null;
+  } };
   const sessionIds = new Set(selected.map(row => row.id));
   const plan = await planAgentHomeHistory(selectedHome, Number.MAX_SAFE_INTEGER, { sessionIds, includeShared: false });
   if (plan.issues.length || [...ownership.keys()].some(path => !plan.paths.includes(path))) throw importError('codex-import-source-changed');
   if (!single) preparation = { phase: 'copying', startedAt: Date.now() };
   const destinations: HistorySelection = {};
+  /** Threads whose copy stays behind for now, because an engine has them open. */
+  const running = new Set<string>();
   await appendAgentHomeHistory(selectedHome, plan.paths, {
-    signal, validate: async root => {
+    signal, extend: true,
+    // A thread whose session moved on to another one (a route fork) is left as it is.
+    mayExtend: async threadId => {
+      const { on, moved } = await codexThreadHolders(threadId);
+      if (moved) return false;
+      for (const sessionId of on) {
+        if (await engineRunning(sessionId)) { running.add(threadId); return false; }
+      }
+      return true;
+    },
+    validate: async root => {
       await verifyCodexTaskFiles(root, selected, signal);
       const latest = await readCodexTasks(home.userConfigRoot, signal, single);
       const revisions = new Map(latest.rows.map(row => [row.id, row.revision]));
@@ -89,11 +110,11 @@ async function copyHistory(
       return new Set(Object.values(destinations).flat().filter(file => !file.stamp).map(file => file.relativePath));
     },
   });
-  return destinations;
+  return { destinations, running };
 }
 
 async function bindPrepared(row: CodexTaskSourceRow, files: SelectedRollout[], configRoot: string, signal: AbortSignal,
-  sessionView: ImportLocalSessionParams['sessionView'], birthGroup?: BirthGroup, automatic = false, preview?: LocalSessionPreview) {
+  sessionView: ImportLocalSessionParams['sessionView'], behind: boolean, birthGroup?: BirthGroup, automatic = false, preview?: LocalSessionPreview) {
   signal.throwIfAborted();
   const fallback = !row.named && preview?.titleFromMessage && (!row.title.trim()
     || row.title.startsWith('Side conversation boundary. Everything before this boundary is inherited')
@@ -102,7 +123,7 @@ async function bindPrepared(row: CodexTaskSourceRow, files: SelectedRollout[], c
   const verified = fallback ? { ...meta, titleFromMessage: true } : meta;
   const filePath = join(configRoot, files[0].relativePath);
   return bindLocalSession({ ...meta, engine: 'codex', filePath, sessionView, ...(birthGroup && { birthGroup }) }, verified,
-    { row, files, signal, automatic });
+    { row, files, signal, automatic, behind });
 }
 
 /** The host preview has checked the file against the native scan roots. Never use the caller's id or cwd. */
@@ -119,9 +140,9 @@ export async function importCodexSession(params: ImportLocalSessionParams, previ
     if (scan.status !== 'ready') throw importError('codex-import-index-unreadable');
     const row = scan.rows[0];
     if (!row) throw importError(scan.blocked.length ? 'codex-import-source-changed' : 'codex-import-not-indexed');
-    const verified = await prepareHistory(home, [row], signal, single);
+    const { files: verified, running } = await prepareHistory(home, [row], signal, single);
     if (!verified[row.id]) throw importError('codex-import-history-conflict', basename(row.relativePath));
-    return bindPrepared(row, verified[row.id], home.configRoot, signal, params.sessionView, params.birthGroup, false, preview);
+    return bindPrepared(row, verified[row.id], home.configRoot, signal, params.sessionView, running.has(row.id), params.birthGroup, false, preview);
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof Error && parseImportError(error.message)) throw error;
@@ -130,9 +151,9 @@ export async function importCodexSession(params: ImportLocalSessionParams, previ
   }
 }
 
-async function bindTask(row: CodexTaskSourceRow, files: SelectedRollout[], configRoot: string, sourceRoot: string, signal: AbortSignal, birthGroup: BirthGroup | undefined, automatic: boolean): Promise<CodexTaskImportResult['items'][number]> {
+async function bindTask(row: CodexTaskSourceRow, files: SelectedRollout[], configRoot: string, sourceRoot: string, signal: AbortSignal, behind: boolean, birthGroup: BirthGroup | undefined, automatic: boolean): Promise<CodexTaskImportResult['items'][number]> {
   try {
-    const binding = await bindPrepared(row, files, configRoot, signal, 'general', birthGroup, automatic);
+    const binding = await bindPrepared(row, files, configRoot, signal, 'general', behind, birthGroup, automatic);
     return { id: row.id, status: 'imported', projectId: binding.projectId, sessionId: binding.sessionId };
   } catch (error) {
     signal.throwIfAborted();
@@ -172,17 +193,17 @@ export async function importCodexTasks(params: readonly ImportCodexTaskParams[],
       if (row.revision !== request.revision) { result.items.push({ id: request.id, status: 'changed' }); continue; }
       const existing = identities.get(row);
       if (existing?.verification === 'verified') result.items.push({ id: row.id, status: 'existing', sessionId: existing.sessionId, projectId: existing.projectId });
-      else if (existing?.blocked || existing?.verification === 'conflict') result.items.push(historyConflict(row));
+      else if (existing?.blocked) result.items.push(historyConflict(row));
       else if (request.automatic && existing?.manualOnly) {
         result.items.push({ id: row.id, status: 'missing' });
       } else selected.push(row);
     }
     if (!selected.length) return result;
-    const verified = await prepareHistory(home, selected, signal);
+    const { files: verified, running: open } = await prepareHistory(home, selected, signal);
     preparation = { phase: 'binding', startedAt: Date.now() };
     for (const row of selected) {
       result.items.push(!verified[row.id] ? historyConflict(row)
-        : await bindTask(row, verified[row.id], home.configRoot, sourceRoot, signal, birthGroup, !!requests.get(row.id)?.automatic));
+        : await bindTask(row, verified[row.id], home.configRoot, sourceRoot, signal, open.has(row.id), birthGroup, !!requests.get(row.id)?.automatic));
     }
     return result;
   } catch (error) {

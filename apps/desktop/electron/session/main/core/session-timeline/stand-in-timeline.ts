@@ -1,3 +1,4 @@
+import { turnNames } from '@gugu/session-core/session-record';
 import type {
   RecordCursor,
   SessionTimeline,
@@ -79,6 +80,10 @@ export function createStandInTimeline(input: StandInTimelineInput): SessionTimel
     getSettlements: () => [],
     getOlder: async () => ({ epoch, turns: [], hasOlder: false }),
     async *pages() { yield snapshot().turns; },
+    findTurn: async (by) => turns.find((turn) => 'seq' in by ? turn.seq === by.seq : turnNames(turn).includes(by.name)),
+    // Nothing is read here that could hold an input: what the stand-in says is the host's own row.
+    hear: async () => [],
+    onSaid: () => () => {},
     subscribe: (from, listener: (result: TimelineAfterResult) => void) => {
       // A reader that holds nothing of this timeline gets it whole at once, as from a record's timeline.
       if (from && from.epoch !== epoch) listener({ ok: false, reset: 'epoch_changed', snapshot: snapshot() });

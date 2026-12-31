@@ -16,7 +16,7 @@ export type Translate = (key: SessionMessageLookupKey, values?: SessionMessageVa
 // ── 「上次在线 X 前」 ──────────────────────────────────────────────────────────
 
 /** 上次在线距今多久(人话);没有记录 / 解析不了 = null。 */
-export function formatAgo(lastSeenAt: string | null | undefined, now: number, translate: Translate): string | null {
+function formatAgo(lastSeenAt: string | null | undefined, now: number, translate: Translate): string | null {
   if (!lastSeenAt) return null;
   const at = Date.parse(lastSeenAt);
   if (Number.isNaN(at)) return null;

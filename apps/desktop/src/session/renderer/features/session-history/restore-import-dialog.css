@@ -5,3 +5,18 @@
 [data-testid='restore-import-dialog'] [data-slot='dialog-header'] > [data-slot='dialog-close'] {
   margin: 0;
 }
+
+/* One size from the first frame and on both tabs: loading a tab's code or its list changes nothing around it. Only the
+   import's progress and result pages (import-feedback.css) are smaller. */
+[data-slot='dialog-content']:has([data-testid='restore-import-dialog']) {
+  width: fit-content;
+}
+[data-testid='restore-import-dialog'] {
+  width: min(36rem, 100vw - 2rem);
+  max-width: 100%;
+  height: min(680px, 85dvh);
+}
+[data-testid='restore-import-dialog']:has(.agent-import:not([data-import-state='picker'])) {
+  width: auto;
+  height: auto;
+}

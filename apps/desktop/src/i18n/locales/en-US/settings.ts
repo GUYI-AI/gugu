@@ -370,6 +370,14 @@ export default {
       },
       "setupLater": "Use {{brand}} first",
       "setupUnavailable": "Could not open phone settings",
+      "retirement": {
+        "ending": "Phone agents end on {{date}}. You can still read and export your conversations afterwards. To keep using agents, connect a computer or try a cloud computer.",
+        "stopped": "Phone agents have ended. You can still read and export your conversations. To keep using agents, connect a computer or try a cloud computer.",
+        "export": "Export conversation",
+        "exporting": "Exporting",
+        "exportFailed": "Could not export the conversation",
+        "me": "Me"
+      },
       "host": {
         "title": "Phone Agent",
         "purpose": "Run agents on this phone",
@@ -891,6 +899,7 @@ export default {
       "server": "Server",
       "cloud": "Gugu Cloud",
       "cloudComputer": "Gugu",
+      "boughtComputer": "Cloud computer",
       "phone": "Phone"
     },
     "lastSeen": "Last online {{time}}",
