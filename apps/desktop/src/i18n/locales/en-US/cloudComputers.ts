@@ -1,7 +1,8 @@
 export default {
   "tryIt": "Free trial",
   "entry": {
-    "from": "From {{amount}} credits",
+    "from": "From ¥{{price}}",
+    "fromCredits": "From {{amount}} credits",
     "delivering": "Setting up",
     "expired": "Expired"
   },
@@ -79,7 +80,8 @@ export default {
     "hoursLeft": "{{hours}} hours left",
     "on": "Awake",
     "asleep": "Asleep",
-    "waking": "Waking…"
+    "waking": "Waking…",
+    "paying": "Waiting for the payment"
   },
   "steps": {
     "machine": { "title": "Prepare the machine", "now": "Setting one up just for you in a Beijing data centre", "done": "Ready" },
@@ -113,7 +115,13 @@ export default {
     "waitBody": "Go back and do other things. Delivery continues, and we will notify you.",
     "buyAgain": "Buy again",
     "newAgent": "New member",
-    "later": "Do something else"
+    "later": "Do something else",
+    "waiting": "Waiting for the payment",
+    "paid": "Paid ¥{{price}}",
+    "paidTitle": "Already paid? Nothing more to do",
+    "paidBody": "Delivery starts by itself when the payment arrives, and we notify you. Do not pay twice.",
+    "notPaying": "I haven’t paid. Cancel",
+    "payAgain": "Continue to pay"
   },
   "talk": {
     "trialEnded": "The cloud computer trial has ended. Your messages are kept.",
@@ -168,7 +176,8 @@ export default {
     "noAgents": "None yet",
     "next": "next {{when}}",
     "noAgentsHint": "Choose “Cloud computer” when you create an agent",
-    "machine": "This machine"
+    "machine": "This machine",
+    "renewPrice": "Renew ¥{{price}}"
   },
   "lost": {
     "swapTrial": "Free. The trial ends at the same time",
@@ -271,10 +280,14 @@ export default {
     "linux": "Linux, with no desktop to look at. No Windows or Mac software.",
     "cold": "After 3 days asleep only the files in the home folder are kept. Software added to the system has to be installed again.",
     "day": "{{hours}} hours a day",
-    "about": "About {{price}} credits",
+    "about": "about ¥{{price}}",
+    "aboutCredits": "About {{price}} credits",
     "assume": "Over {{days}} days. Sleep is free",
     "stops": "Out of credits, it stops",
     "stopsHint": "Top up to go on. Files are kept",
-    "starts": "Your period starts on delivery"
+    "starts": "Your period starts on delivery",
+    "payInstead": "Buy (opens the web)",
+    "startsHint": "Full refund if we cannot deliver",
+    "pay": "Go to payment"
   }
 }

@@ -7,6 +7,7 @@ import { rendererCloudComputerClient } from '../cloudComputerClient'
 import { cloudComputer } from '../devices/cloudComputer'
 import { useCapability } from '../installationCapabilities'
 import { replica, useReplica, type Reading } from '../replica'
+import { createSelectStore, useSelect } from '../selectStore'
 import { dataClient } from '../supabase'
 import { parseMyCloudComputer, type MyCloudComputer } from './cloudComputerOrder'
 
@@ -14,6 +15,19 @@ export { parseMyCloudComputer } from './cloudComputerOrder'
 export type { CloudComputerOffer, CloudComputerPeriod, CloudComputerSpec, MyCloudComputer } from './cloudComputerOrder'
 
 const empty: MyCloudComputer = { ownerKind: 'personal', payerId: null, purchaseBlocked: 'cloud_only', members: [], onSale: [], mine: null, trial: null }
+
+/** 个人账号点了「去付款」、还没看到账的那一种;关掉应用就忘了(付过的照样会交付,到时账上看得到)。 */
+const paying = createSelectStore<string | null>(null, { scope: 'account' })
+
+export function setPayingCloudComputer(planId: string | null): void {
+  paying.set(planId)
+  // 问的间隔由它定:换了就现问一次,间隔跟着重排。
+  if (planId) void myCloudComputer.refresh()
+}
+
+export function usePayingCloudComputer(): string | null {
+  return useSelect(paying, (value) => value)
+}
 
 const AWAITING_MS = 5_000
 const SHOWN_MS = 30_000
@@ -29,12 +43,13 @@ export const myCloudComputer = replica({
     if (error) throw new Error(error.message)
     const value = parseMyCloudComputer(data)
     const state = value.mine?.state
+    if (state === 'being_delivered' || state === 'active') paying.set(null)
     // 到账了、交付在走:走到哪一步在管家那里。
     if (state === 'being_delivered') void cloudComputer.refresh()
     return value
   },
   refreshEvery: (value) => {
-    if (value?.mine?.state === 'being_delivered' || value?.members.some(member => member.mine?.state === 'being_delivered')) return AWAITING_MS
+    if (value?.mine?.state === 'being_delivered' || value?.members.some(member => member.mine?.state === 'being_delivered') || paying.get()) return AWAITING_MS
     return value && !shown(value) ? false : SHOWN_MS
   },
   // Read prices again when Market reopens, even within the same session.

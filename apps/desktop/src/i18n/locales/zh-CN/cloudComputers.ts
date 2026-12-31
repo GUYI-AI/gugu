@@ -1,7 +1,8 @@
 export default {
   "tryIt": "免费试用",
   "entry": {
-    "from": "{{amount}} 积分起",
+    "from": "¥{{price}} 起",
+    "fromCredits": "{{amount}} 积分起",
     "delivering": "正在开通",
     "expired": "已到期"
   },
@@ -79,7 +80,8 @@ export default {
     "hoursLeft": "还剩 {{hours}} 小时",
     "on": "醒着",
     "asleep": "已休眠",
-    "waking": "正在唤醒…"
+    "waking": "正在唤醒…",
+    "paying": "等付款到账"
   },
   "steps": {
     "machine": { "title": "准备机器", "now": "在北京的机房给你单独开一台", "done": "开好了" },
@@ -113,7 +115,13 @@ export default {
     "waitBody": "返回去做别的，交付不会停，好了通知你。",
     "buyAgain": "重新购买",
     "newAgent": "新建成员",
-    "later": "先去忙别的"
+    "later": "先去忙别的",
+    "waiting": "等付款到账",
+    "paid": "已付款 ¥{{price}}",
+    "paidTitle": "付过了就不用管",
+    "paidBody": "到账后自己开始交付，也会通知你，不用再付一次。",
+    "notPaying": "没付，不买了",
+    "payAgain": "接着付款"
   },
   "talk": {
     "trialEnded": "云电脑试用已结束。消息留着。",
@@ -168,7 +176,8 @@ export default {
     "noAgents": "还没有",
     "next": "下次 {{when}}",
     "noAgentsHint": "新建成员时选「云电脑」就行",
-    "machine": "这台机器"
+    "machine": "这台机器",
+    "renewPrice": "续费 ¥{{price}}"
   },
   "lost": {
     "swapTrial": "免费，试用时间不变",
@@ -271,10 +280,14 @@ export default {
     "linux": "Linux 系统，没有桌面画面，装不了 Windows 和 Mac 软件。",
     "cold": "连续休眠 3 天后只保留主目录里的文件，另外装进系统的软件要重装。",
     "day": "每天用 {{hours}} 小时",
-    "about": "约 {{price}} 积分",
+    "about": "约 ¥{{price}}",
+    "aboutCredits": "约 {{price}} 积分",
     "assume": "按 {{days}} 天算，休眠不算",
     "stops": "积分用完，机器会停下",
     "stopsHint": "充值后接着用，文件还在",
-    "starts": "交付后开始计算周期"
+    "starts": "交付后开始计算周期",
+    "payInstead": "购买（打开网页）",
+    "startsHint": "没交成全额退款",
+    "pay": "去付款"
   }
 }

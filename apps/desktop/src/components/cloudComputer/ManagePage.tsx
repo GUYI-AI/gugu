@@ -9,7 +9,7 @@ import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimit
 import { serverNow } from '@gugu/core/shared/serverClock'
 import { formatCalendarDay, formatRelativeTime } from '@/i18n/format'
 import { provisionCloudComputer, removeCloudComputer, sleepCloudComputer, type CloudComputerPeriod } from '@/lib/billing/myCloudComputer'
-import { offersComputerPurchase } from '@/lib/billing/cloudComputerCheckout'
+import { offersComputerPurchase, payComputerOnWeb } from '@/lib/billing/cloudComputerCheckout'
 import { MoveOut } from './MoveOut'
 import { formatCredits } from '@/lib/billing'
 import { wakeCloudComputer } from '@/lib/devices/cloudComputer'
@@ -155,14 +155,14 @@ function Nap({ power }: { power: ComputerView['power'] }) {
 }
 
 /** 底栏那一个按钮;没有可做的 = 不给底栏。 */
-function useFoot({ trouble }: ComputerView, shared: boolean, trial: boolean, onRenew?: () => void, onNewAgent?: () => void): ReactNode {
+function useFoot({ trouble }: ComputerView, shared: boolean, trial: boolean, price: number | undefined, onRenew?: () => void, onNewAgent?: () => void): ReactNode {
   const { t } = useTranslation('cloudComputers')
   const { busy, run } = useAction()
   const links = !shared && billingLinksAvailable()
   switch (trouble) {
     case 'lost':
     case 'blocked': return undefined
-    case 'gone': return onRenew ? <Button variant="primary" onClick={onRenew}>{t(trial ? 'buy' : 'manage.renew')}</Button> : undefined
+    case 'gone': return onRenew ? <Button variant="primary" onClick={onRenew}>{trial ? t('buy') : price === undefined ? t('manage.renew') : t('manage.renewPrice', { price })}</Button> : undefined
     case 'out': return links ? <Button variant="primary" onClick={() => openDashboard('topup')}>{t('manage.topup')}</Button> : undefined
     case 'wakefail': return <Button variant="primary" disabled={busy} onClick={() => run(() => wakeCloudComputer())}>{t('retry')}</Button>
     case null: return onNewAgent ? <Button variant="primary" onClick={() => onNewAgent()}>{t('delivery.newAgent')}</Button> : undefined
@@ -205,17 +205,23 @@ function Delete({ target, endsAt }: { target: CloudComputerDeleteTarget; endsAt:
   )
 }
 
+/** 续费走哪儿:个人账号直接去网页扫码;团队账号在这儿给那个成员下单。null = 这里没有这条路。 */
+function renewal({ billing }: CloudComputerData, view: ComputerView, period: CloudComputerPeriod, onRenew: () => void): (() => void) | undefined {
+  if (billing.ownerKind === 'personal') return billingLinksAvailable() ? () => payComputerOnWeb(period.planId) : undefined
+  const renewable = period.machineId && !period.canReopen && offersComputerPurchase(billing)
+    && offerOf(billing, view.planId) && billing.members.some(row => row.mine?.machineId === period.machineId)
+  return renewable ? onRenew : undefined
+}
+
 function Computer({ data, view, period, onBack, onRenew, onNewAgent, onOpenAgent }: Props & { view: ComputerView; period: CloudComputerPeriod }) {
   const { t } = useTranslation('cloudComputers')
   const words = usePlanWords()
   const { agents, partial } = useAgentsOn(data.snapshot.deviceId)
   const gone = view.trouble === 'gone'
   const shared = data.billing.ownerKind === 'shared'
-  const renewable = period.machineId && !period.canReopen && offersComputerPurchase(data.billing)
-    && offerOf(data.billing, view.planId) && (!shared || data.billing.members.some(row => row.mine?.machineId === period.machineId))
-  const renew = renewable ? onRenew : undefined
+  const renew = renewal(data, view, period, onRenew)
   const hero = useHero(view, period, data.snapshot.reason, shared)
-  const foot = useFoot(view, shared, period.trial, renew, onNewAgent)
+  const foot = useFoot(view, shared, period.trial, shared ? undefined : offerOf(data.billing, view.planId)?.price, renew, onNewAgent)
   return (
     <Page back={onBack} title={t('title')} foot={foot}>
       <Hero title={hero.title} bad={!!view.trouble} description={hero.description} control={view.trouble ? undefined : <Nap power={view.power} />} />

@@ -3,6 +3,7 @@
 import type { TFunction } from 'i18next'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { payComputerOnWeb } from '@/lib/billing/cloudComputerCheckout'
 import { myCloudComputer } from '@/lib/billing/myCloudComputer'
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/devices/cloudComputer'
 import { useCapability } from '@/lib/installationCapabilities'
@@ -51,7 +52,11 @@ function troubleTalk(t: Words, trouble: CloudComputerTrouble, held: Bought, { wa
   const handle = manage && { label: t('talk.handle'), run: manage }
   const said = (text: string, action?: CloudComputerTalk['action']): CloudComputerTalk => ({ text, action })
   switch (trouble) {
-    case 'gone': return said(goneText(t, held, !!handle && held.renewable), handle)
+    // 个人账号直接去扫码付;团队账号进它那一页。
+    case 'gone': {
+      const renew = links ? { label: t(held.mine.trial ? 'buy' : 'manage.renew'), run: () => payComputerOnWeb(held.mine.planId) } : handle
+      return said(goneText(t, held, !!renew && (links || held.renewable)), renew)
+    }
     case 'lost': return said(t('talk.lost'), handle)
     case 'out': return said(t(held.shared ? 'checkout.sharedOut' : links ? 'talk.out' : 'talk.outNoBuy'), links ? { label: t('manage.topup'), run: () => openDashboard('topup') } : handle)
     case 'wakefail': return said(t('talk.wakefail'), { label: t('retry'), run: wake })

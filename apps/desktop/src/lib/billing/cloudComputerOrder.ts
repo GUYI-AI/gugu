@@ -2,7 +2,8 @@
 type Row = Record<string, unknown>
 export type CloudComputerSpec = { planId: string; cpuCores: number; memoryGb: number; diskGb: number }
 export type CloudComputerOffer = CloudComputerSpec & {
-  priceCredits: number; periodDays: number; includedHours: number; overageCreditsPerHour: number
+  /** 个人账号是人民币(price_cny,网页扫码付);团队账号是积分(price_credits)。 */
+  price: number; periodDays: number; includedHours: number; overageCreditsPerHour: number
   quote: Readonly<Row>
 }
 const STATES = ['being_delivered', 'active', 'expired', 'not_delivered', 'refunded'] as const
@@ -59,9 +60,10 @@ export function parseMyCloudComputer(value: unknown): MyCloudComputer {
     const seat = object(value)
     return { memberId: string(seat.member_id), name: string(seat.display_name), mine: period(seat.mine) }
   })
+  const priceField = row.owner_kind === 'shared' ? 'price_credits' : 'price_cny'
   const onSale = row.on_sale.map((value: unknown) => {
     const quote = object(value)
-    return { ...spec(quote), priceCredits: number(quote.price_credits), periodDays: number(quote.period_days),
+    return { ...spec(quote), price: number(quote[priceField]), periodDays: number(quote.period_days),
       includedHours: number(quote.included_hours, true), overageCreditsPerHour: number(quote.overage_credits_per_hour, true), quote }
   })
   if (new Set(onSale.map(plan => plan.planId)).size !== onSale.length
@@ -119,7 +121,7 @@ export function computerReceipt(value: unknown, order: ComputerOrder) {
   const row = object(value)
   // A retried delivery may have become active while its first answer was in flight.
   if (row.request_id !== order.requestId || row.member_id !== order.memberId || row.payer_id !== order.payerId
-    || row.owner_kind !== (order.payerId ? 'shared' : 'personal') || row.price_credits !== order.offer.priceCredits
+    || row.owner_kind !== (order.payerId ? 'shared' : 'personal') || row.price_credits !== order.offer.price
     || row.plan_id !== order.offer.planId || (order.machineId && row.machine_id !== order.machineId)) return invalid()
   return { periodId: string(row.period_id), ...receiptStatus(row, order) }
 }

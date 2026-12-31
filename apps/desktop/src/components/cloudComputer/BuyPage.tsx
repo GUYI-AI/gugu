@@ -4,20 +4,20 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { claimCloudComputerTrial, type CloudComputerOffer, type MyCloudComputer } from '@/lib/billing/myCloudComputer'
-import { Clock, Coins, Files, Moon, ShieldCheck, SquareTerminal } from '@/lib/icons'
+import { ArrowUpRight, Clock, Coins, Files, Moon, ShieldCheck, SquareTerminal } from '@/lib/icons'
 import { SearchField } from '@/components/ui/SearchField'
 import { useToast } from '@/components/toastContext'
 import { useAuth } from '@/store/auth'
-import { checkComputerOrder, offersComputerPurchase, submitComputerOrder, usePendingComputer } from '@/lib/billing/cloudComputerCheckout'
+import { checkComputerOrder, offersComputerPurchase, payComputerOnWeb, submitComputerOrder, usePendingComputer } from '@/lib/billing/cloudComputerCheckout'
 import { computerRefusal, computerTarget, prepareComputerOrder, type ComputerOrder, type ComputerRefusal } from '@/lib/billing/cloudComputerOrder'
 import { trialOffer } from './entry'
 import { Hero, Page } from './parts'
 import { day, useAction, usePlanWords } from './words'
 
-/** 本期预计用掉的积分，含时长内不产生额外费用。 */
+/** 一个月每天醒这么多小时要花多少(个人:元;团队:积分,1 元买 1 积分),超出含的时长才多花。 */
 function monthly(offer: CloudComputerOffer, hoursADay: number): { price: number; over: boolean } {
   const extra = Math.max(0, hoursADay * offer.periodDays - offer.includedHours)
-  return { price: Math.round((offer.priceCredits + extra * offer.overageCreditsPerHour) * 100) / 100, over: extra > 0 }
+  return { price: Math.round((offer.price + extra * offer.overageCreditsPerHour) * 100) / 100, over: extra > 0 }
 }
 
 type Props = { billing: MyCloudComputer; renewOwn: boolean; onBack: () => void; onPurchased: () => void }
@@ -76,7 +76,7 @@ function Review({ order, billing, back, onPurchased }: Pick<Props, 'billing' | '
       {memberName && <strong className="break-all">{t('checkout.forMember', { name: memberName })}</strong>}
       <div>{words.name(offer.planId)} · {words.spec(offer)}</div>
       <div>{t('checkout.period', { days: offer.periodDays, hours: offer.includedHours, rate: offer.overageCreditsPerHour })}</div>
-      <b className="text-[length:var(--font-title)]">{t(order.payerId ? 'checkout.sharedCharge' : 'checkout.personalCharge', { amount: offer.priceCredits })}</b>
+      <b className="text-[length:var(--font-title)]">{t(order.payerId ? 'checkout.sharedCharge' : 'checkout.personalCharge', { amount: offer.price })}</b>
       <p>{t(machineId ? 'checkout.extends' : 'buyPage.starts')}</p>
       {order.previousEnd && <p>{t('checkout.previousEnd', { date: day(order.previousEnd) })}</p>}
       <p className="text-[var(--text-secondary)]">{t('checkout.manual')}</p>
@@ -149,25 +149,32 @@ function Shop({ billing, renewOwn, onBack, onPurchased }: Props) {
     return <Review order={review} billing={billing} onPurchased={onPurchased} back={pending ? onBack : () => setOrder(undefined)} />
   }
   const target = computerTarget(billing, memberId)
-  const canChooseMember = billing.ownerKind === 'shared' && !billing.purchaseBlocked
+  const shared = billing.ownerKind === 'shared'
+  const canChooseMember = shared && !billing.purchaseBlocked
   const selector = canChooseMember && <Members billing={billing} selected={memberId} choose={id => { setMemberId(id); setChosen(null) }} />
-  const offer = target.offers.find(one => one.planId === chosen) ?? target.offers[0]
-  const title = t(target.machineId ? 'checkout.renew' : 'buyPage.title')
+  // 个人账号续费走网页,在这一页的只有新买:卖的几种都给。
+  const offers = shared ? target.offers : billing.purchaseBlocked ? [] : billing.onSale
+  const offer = offers.find(one => one.planId === chosen) ?? offers[0]
+  const title = t(shared && target.machineId ? 'checkout.renew' : 'buyPage.title')
   if (!offer) return <Page back={onBack} title={title}>
     {selector}
     <NoOffer canChooseMember={canChooseMember} members={billing.members.length} memberId={memberId} refusal={target.refusal} />
   </Page>
 
   const rate = (one: CloudComputerOffer) => t('rate', { hours: one.includedHours, rate: one.overageCreditsPerHour })
-  const price = (one: CloudComputerOffer) => <>{t('checkout.credits', { amount: one.priceCredits })}<small className="text-[length:var(--font-caption)] font-normal text-[var(--muted-fg)]">{t('perDays', { days: one.periodDays })}</small></>
+  const amount = (value: number) => shared ? t('checkout.credits', { amount: value }) : `¥${value}`
+  const price = (one: CloudComputerOffer) => <>{amount(one.price)}<small className="text-[length:var(--font-caption)] font-normal text-[var(--muted-fg)]">{t('perDays', { days: one.periodDays })}</small></>
   // 试用只送一种配置:选着别的时不给,免得以为试的是选中的那个。
   const trial = trialOffer(billing)
   const tried = trial?.planId === offer.planId ? trial : null
   const actions = <>
     {tried && <TrialButton hours={tried.hours} onClaimed={onPurchased} />}
     <Button variant={tried ? 'secondary' : 'primary'} size="xl" disabled={!user} data-testid="cloud-computer-pay" onClick={() => {
-      if (user) setOrder(prepareComputerOrder(user.id, billing, memberId, offer.planId))
-    }}>{t('checkout.review')}</Button>
+      if (!user) return
+      if (shared) { setOrder(prepareComputerOrder(user.id, billing, memberId, offer.planId)); return }
+      payComputerOnWeb(offer.planId)
+      onPurchased()
+    }}>{shared ? t('checkout.review') : <>{t(tried ? 'buyPage.payInstead' : 'buyPage.pay')}<ArrowUpRight className="size-3" aria-hidden /></>}</Button>
   </>
 
   return (
@@ -177,7 +184,7 @@ function Shop({ billing, renewOwn, onBack, onPurchased }: Props) {
           {selector}
           <h2 className="mb-3 mt-0 text-[length:var(--font-body)] font-semibold">{t('buyPage.choose')}</h2>
           <div role="radiogroup" aria-label={t('buyPage.choose')} className="flex flex-col gap-3">
-            {target.offers.map((one) => (
+            {offers.map((one) => (
               <Button key={one.planId} variant="option" size="option" role="radio" aria-checked={one.planId === offer.planId}
                 className="flex-col items-stretch gap-1 rounded-[var(--radius-document)] px-4 py-4 font-normal" onClick={() => setChosen(one.planId)}>
                 <span className="flex items-baseline justify-between gap-3 text-[length:var(--font-title)] font-semibold">
@@ -208,7 +215,7 @@ function Shop({ billing, renewOwn, onBack, onPurchased }: Props) {
                   const cost = monthly(offer, hours)
                   return [
                     <span key={`${hours}h`}>{t('buyPage.day', { hours })}</span>,
-                    <b key={`${hours}c`}>{cost.over ? t('buyPage.about', { price: cost.price }) : t('checkout.credits', { amount: cost.price })}</b>,
+                    <b key={`${hours}c`}>{cost.over ? t(shared ? 'buyPage.aboutCredits' : 'buyPage.about', { price: cost.price }) : amount(cost.price)}</b>,
                   ]
                 })}
                 <small className="col-span-2 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('buyPage.assume', { days: offer.periodDays })}</small>
@@ -216,7 +223,8 @@ function Shop({ billing, renewOwn, onBack, onPurchased }: Props) {
             </li>
             {tried && promise(Clock, t('buyPage.trialTitle', { hours: tried.hours }), t('buyPage.trialHint'))}
             {promise(Coins, t('buyPage.stops'), t('buyPage.stopsHint'))}
-            {promise(ShieldCheck, t(target.machineId ? 'checkout.extends' : 'buyPage.starts'), t('checkout.manual'))}
+            {shared ? promise(ShieldCheck, t(target.machineId ? 'checkout.extends' : 'buyPage.starts'), t('checkout.manual'))
+              : promise(ShieldCheck, t('buyPage.starts'), t('buyPage.startsHint'))}
           </ul>
           {!phone && <div className="mt-6 flex flex-col gap-2">{actions}</div>}
         </aside>

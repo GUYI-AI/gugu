@@ -20,6 +20,7 @@ function useStatusLine({ billing, snapshot, view, usage }: CloudComputerData): {
   const { t } = useTranslation('cloudComputers')
   switch (view.kind) {
     case 'none': return null
+    case 'paying': return { text: t('status.paying'), tone: 'idle' }
     case 'refunding': return { text: t('status.refunding'), tone: 'danger' }
     case 'spare': return { text: t('status.spare', { count: daysLeft(billing.mine) ?? 0 }), tone: 'warn' }
     case 'delivering': {
