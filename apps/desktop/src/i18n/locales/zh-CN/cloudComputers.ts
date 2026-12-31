@@ -22,7 +22,7 @@ export default {
     "refund_pending": "这一期正在退款，不能再开",
     "membership_expired": "当前会员权益不含云端运行，可续费或搬回自己的电脑",
     "target_changed": "云电脑已经变了，看一下再试",
-    "delete_unconfirmed": "还不确定删掉没有，请刷新确认",
+    "delete_unconfirmed": "还不确定删掉没有，过一分钟重新打开这一页看看",
     "unauthorized": "登录已失效，重新登录后再试",
     "network": "连不上咕咕服务，检查网络后再试",
     "other": "出了点问题，请稍后再试"

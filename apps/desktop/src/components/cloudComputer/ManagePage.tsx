@@ -195,11 +195,10 @@ function Computer({ data, view, period, onBack, onNewAgent, onOpenAgent }: Props
   const gone = view.trouble === 'gone'
   const hero = useHero(view, period, data.snapshot.reason)
   const foot = useFoot(view, offerOf(data.billing, view.planId)?.priceCny, onNewAgent)
-  const remove = data.snapshot.deleteTarget && <Delete target={data.snapshot.deleteTarget} endsAt={period.endsAt} />
   return (
     <Page back={onBack} title={t('title')} foot={foot}>
       <Hero title={hero.title} bad={!!view.trouble} description={hero.description} control={view.trouble ? undefined : <Nap power={view.power} />} />
-      {view.trouble === 'lost' ? <><Lost data={data} />{remove && <SettingsGroup>{remove}</SettingsGroup>}</> : (
+      {view.trouble === 'lost' ? <Lost data={data} /> : (
         <>
           <SettingsGroup title={t('manage.hoursGroup')}>
             <Hours data={data} />
@@ -208,7 +207,8 @@ function Computer({ data, view, period, onBack, onNewAgent, onOpenAgent }: Props
           <Agents agents={agents} partial={partial} onOpen={onOpenAgent} />
           <SettingsGroup title={t('manage.machine')}>
             <SettingsRow title={words.name(view.planId)} description={words.spec(period)} />
-            {remove}
+            {/* 只给按台买的(带 plan);助理时代的云端家也有 deleteTarget。收回的那台走上面的换机 / 退款,这里不给删。 */}
+            {data.snapshot.plan && data.snapshot.deleteTarget && <Delete target={data.snapshot.deleteTarget} endsAt={period.endsAt} />}
           </SettingsGroup>
         </>
       )}

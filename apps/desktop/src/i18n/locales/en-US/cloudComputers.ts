@@ -22,7 +22,7 @@ export default {
     "refund_pending": "This period is being refunded, so it cannot be reopened.",
     "membership_expired": "Your membership no longer includes running in the cloud. Renew, or move back to your own computer.",
     "target_changed": "The cloud computer has changed. Check it, then try again.",
-    "delete_unconfirmed": "It is not clear yet whether it was deleted. Refresh to check.",
+    "delete_unconfirmed": "It is not clear yet whether it was deleted. Open this page again in a minute to check.",
     "unauthorized": "You have been signed out. Sign in again, then retry.",
     "network": "Could not reach the Gugu service. Check your network and try again.",
     "other": "Something went wrong. Try again later."
