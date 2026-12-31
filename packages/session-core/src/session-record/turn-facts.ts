@@ -19,12 +19,12 @@ export type TurnFacts = {
   readonly from: number | null;
   readonly names: readonly string[];
   /** Each message of a person's in it, by the names an input is found by (`echoNames`); `native`: as `StoredEcho`. */
-  readonly echoes: readonly { readonly id: string; readonly native: boolean | null; readonly ids: readonly string[]; readonly sources: readonly string[] }[];
+  readonly echoes: readonly { readonly id: string; readonly native: boolean; readonly ids: readonly string[]; readonly sources: readonly string[] }[];
   readonly outline: TranscriptTurn;
 };
 
 export function turnFacts({ turn, native }: StoredTurn): TurnFacts {
-  const shown = userMessages(turn).map((item) => ({ ...inputEcho({ id: item.id, text: item.text, clientMessageId: clientMessageIdOf(item) }), native: native ? false : null }));
+  const shown = userMessages(turn).map((item) => ({ ...inputEcho({ id: item.id, text: item.text, clientMessageId: clientMessageIdOf(item) }), native: false }));
   const echoes = [...(native ?? []).map((echo) => ({ ...echo, native: true })), ...shown];
   return {
     id: turn.id,

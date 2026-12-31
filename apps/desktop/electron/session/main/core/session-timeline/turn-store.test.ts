@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
+import { TurnDirectory } from './turn-directory';
 import { createTurnStore, type TurnStore } from './turn-store';
 
 const disposers: Array<() => unknown> = [];
@@ -27,7 +28,7 @@ it('reads turns as appended: one written again at its place, and an item\'s pict
   await turns.append('g', 0, lines(turn(2, 'c')));
   await turns.append('g', 0, { ...lines(turn(1, 'b again')), images: [['m0', [{ path: 'r', start: 1, bytes: 2 } as never]]] });
   expect(await read(turns, 0, 64)).toEqual([[0, 'a'], [1, 'b again'], [2, 'c']]);
-  expect(await turns.pictures('g', 'm0')).toEqual([{ path: 'r', start: 1, bytes: 2 }]);
+  expect(await turns.pictures('g', 0, 'm0')).toEqual([{ path: 'r', start: 1, bytes: 2 }]);
 });
 
 it('leaves out a last line an append did not finish, and the next append removes it', async () => {
@@ -128,7 +129,7 @@ it('reads on what an older build wrote: a file without a directory, and lines ad
   const file = join(dir, 'g', '0.jsonl');
   await mkdir(join(dir, 'g'));
   await writeFile(file, `${JSON.stringify({ turn: person(0) })}\n`);
-  expect(await turns.echoes('g', { id: 'input-00000000000000000000', sources: [] }, 0, 64)).toMatchObject([{ seq: 0, native: null }]);
+  expect(await turns.echoes('g', { id: 'input-00000000000000000000', sources: [] }, 0, 64)).toMatchObject([{ seq: 0, native: false }]);
   // An older build goes on with the same file (a downgrade), and this one reads it again.
   await appendFile(file, `${JSON.stringify({ turn: person(1) })}\n${JSON.stringify({ turn: turn(0, 'written again') })}\n`);
   const again = createTurnStore(dir);
@@ -144,6 +145,29 @@ it('makes a damaged directory again from the segment files', async () => {
   await turns.append('g', 0, lines(turn(0, 'a'), turn(1, 'b')));
   await writeFile(join(dir, 'g', 'directory-1.sqlite'), 'not a database, and long enough to be read as one'.repeat(100));
   expect(await read(createTurnStore(dir), 0, 64)).toEqual([[0, 'a'], [1, 'b']]);
+});
+
+it.each(['deleted', 'garbled'])('answers whole from a directory %s under it, whatever is asked first', async (damage) => {
+  const { dir, store: turns } = await store();
+  const file = join(dir, 'g', 'directory-1.sqlite');
+  const input = { id: 'input-00000000000000000000', sources: [] };
+  await turns.append('g', 0, lines(person(0), ...Array.from({ length: 63 }, (_, n) => turn(n + 1, `t${n + 1}`))));
+  await turns.append('g', 1, { turns: [{ turn: turn(64, 'last') }], images: [['m64', [{ path: 'r', start: 1, bytes: 2 } as never]]] });
+  const asked = [
+    () => read(turns, 0, 65), () => turns.outline('g', 0, 65), () => turns.began('g', 0), () => turns.find('g', 't5', 65),
+    () => turns.echoes('g', input, 0, 65), () => turns.pictures('g', 64, 'm64'),
+    async () => { await turns.cover('g', 65); return new TurnDirectory(join(dir, 'g')).since(null, 0).written.length; },
+  ];
+  for (const ask of asked) {
+    const before = await ask();
+    expect(before).toBeTruthy();
+    if (damage === 'deleted') await rm(file); else await writeFile(file, Buffer.alloc(8192, 7));
+    expect(await ask()).toEqual(before);
+  }
+  // Several at once, and one that writes on.
+  await rm(file);
+  await Promise.all([...asked.map((ask) => ask()), turns.append('g', 1, lines(turn(65, 'after')))]);
+  expect((await read(turns, 0, 66)).length).toBe(66);
 });
 
 it('knows an input in a stored turn by its id or by all of its sources, and by whose word', async () => {

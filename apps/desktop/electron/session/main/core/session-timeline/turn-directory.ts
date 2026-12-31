@@ -19,7 +19,7 @@ const SCHEMA = `
   CREATE TABLE gone (id TEXT NOT NULL, wrote INTEGER NOT NULL);
   CREATE INDEX gone_wrote ON gone (wrote);
   CREATE TABLE names (name INTEGER NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (name, seq)) WITHOUT ROWID;
-  CREATE TABLE said (name TEXT NOT NULL, seq INTEGER NOT NULL, n INTEGER NOT NULL, native INTEGER, id TEXT NOT NULL, PRIMARY KEY (name, seq, n)) WITHOUT ROWID;
+  CREATE TABLE said (name TEXT NOT NULL, seq INTEGER NOT NULL, n INTEGER NOT NULL, native INTEGER NOT NULL, id TEXT NOT NULL, PRIMARY KEY (name, seq, n)) WITHOUT ROWID;
   CREATE INDEX said_seq ON said (seq);
   CREATE TABLE outline (seq INTEGER PRIMARY KEY, turn TEXT NOT NULL);
   CREATE TABLE pictures (item TEXT PRIMARY KEY, refs TEXT NOT NULL) WITHOUT ROWID;
@@ -32,6 +32,11 @@ export type TurnSpan = { seq: number; segment: number; at: number; size: number 
 /** A turn's line by its id; `wrote`: its place among everything written to the directory. */
 export type WrittenTurn = TurnSpan & { id: string; wrote: number };
 
+/** The directory is not the one it was: removed or damaged, it was started again, and covers nothing yet. */
+export class DirectoryRenewed extends Error {
+  constructor(dir: string) { super(`the directory of the stored turns at ${dir} was started again`); }
+}
+
 /**
  * @@@turn-directory - what is known of a generation's stored turns without reading them (`<generation>/directory-1.sqlite`):
  * where each one's line is, when it ran, the names it goes by, what the person said in it, and its outline. A page, a
@@ -40,10 +45,17 @@ export type WrittenTurn = TurnSpan & { id: string; wrote: number };
  * their lines, each file as far as `segments.bytes`, so a file it does not cover (stored by an older build, or cut off
  * between the two writes) is read on from there, once, when something in it is asked for.
  *
- * Opened for each operation: a generation is removed whole while others may read it.
+ * Opened for each operation: a generation is removed whole while others may read it. What a caller knows of a directory
+ * (the segments it covers) is of the one it asked first: an operation that finds another in its place throws
+ * `DirectoryRenewed` instead of answering from it.
  */
 export class TurnDirectory {
+  private key: string | null = null;
+
   constructor(private readonly dir: string) {}
+
+  /** Throws unless the directory is there and the one asked before. */
+  check(): void { this.use(() => undefined); }
 
   /** How much of a segment's file the directory covers; 0: none of it. */
   covered(segment: number): number {
@@ -76,7 +88,7 @@ export class TurnDirectory {
         for (const one of facts.names) name.run(nameKey(one), seq);
         unsay.run(seq);
         facts.echoes.forEach((echo, n) => {
-          const native = echo.native === null ? null : Number(echo.native);
+          const native = Number(echo.native);
           for (const id of echo.ids) say.run(`i:${id}`, seq, n, native, echo.id);
           for (const source of echo.sources) say.run(`s:${source}`, seq, n, native, echo.id);
         });
@@ -122,8 +134,8 @@ export class TurnDirectory {
         ${names.length ? `UNION SELECT seq, n FROM said WHERE name IN (${names.map(() => '?').join()}) AND seq >= ? AND seq < ? GROUP BY seq, n HAVING count(*) = ${names.length}` : ''}
       ) AS hit JOIN said ON said.seq = hit.seq AND said.n = hit.n JOIN turns ON turns.seq = said.seq
       GROUP BY said.seq, said.n ORDER BY said.seq, said.n`)
-      .all(`i:${id}`, from, to, ...(names.length ? [...names, from, to] : [])) as { seq: number; turn: string; id: string; native: number | null }[]);
-    return rows.map((one) => ({ ...one, native: one.native === null ? null : one.native === 1 }));
+      .all(`i:${id}`, from, to, ...(names.length ? [...names, from, to] : [])) as { seq: number; turn: string; id: string; native: number }[]);
+    return rows.map((one) => ({ ...one, native: one.native === 1 }));
   }
 
   /**
@@ -172,6 +184,8 @@ export class TurnDirectory {
           db.prepare('INSERT INTO meta VALUES (?, 0)').run(randomUUID());
         }).immediate();
       }
+      const key = db.prepare('SELECT id FROM meta').pluck().get() as string;
+      if ((this.key ??= key) !== key) throw new DirectoryRenewed(this.dir);
       return run(db);
     } finally { db.close(); }
   }

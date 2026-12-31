@@ -88,15 +88,16 @@ function attachDeliveries(entry: TimelineEntry): void {
   const sessionId = entry.conversationId;
   if (!isLifeSession(sessionId)) return;
   const hear = () => {
-    void sessionLife().hear(sessionId);
+    void sessionLife().historyOpened(sessionId);
     const lingering = lingeringInserts(sessionId);
     if (!lingering.length) return;
     entry.timeline.hear(lingering).then((heard) => insertsHeard(sessionId, heard.map((one) => one.id)))
       .catch((error: unknown) => log.warn('sessionTimeline: taken messages could not be looked for', { conversationId: sessionId, error: String(error) }));
   };
-  entry.stopLive = entry.timeline.onSaid((said) => {
-    if (said === null) { hear(); return; }
-    sessionLife().said(sessionId, said);
+  entry.stopLive = entry.timeline.onSaid((change) => {
+    if (change === null) { hear(); return; }
+    const { said, unsaid } = change;
+    sessionLife().said(sessionId, said, unsaid);
     insertsHeard(sessionId, lingeringInserts(sessionId).flatMap((insert) => (said.some((echo) => isInputEcho(insert, echo)) ? [insert.id] : [])));
   });
   hear();

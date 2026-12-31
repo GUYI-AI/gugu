@@ -117,7 +117,7 @@ export function memoryTurnStore(): TimelineTurnStore & { segments: Map<string, s
       const seqs = facts(generation, below).filter((one) => one.facts.names.includes(name)).map(({ seq }) => seq);
       return seqs.length ? Math.max(...seqs) : null;
     },
-    async pictures(generation, itemId) {
+    async pictures(generation, _seq, itemId) {
       note('pictures', []);
       return [...segments.keys()].filter((key) => key.startsWith(`${generation}/`))
         .flatMap((key) => parts(generation, Number(key.slice(generation.length + 1)))).flatMap(({ images }) => images)

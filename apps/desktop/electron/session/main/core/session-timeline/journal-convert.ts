@@ -140,7 +140,7 @@ async function* timelineOf(fold: TurnFold): AsyncGenerator<Said> {
   const stored = fold.storedCount;
   for await (const turns of fold.pages()) for (const turn of turns) yield await said(turn, async (id, index) => {
     if (turn.seq >= stored) return (await fold.readToolImage(id, index))?.data ?? null;
-    const place = (await fold.storedPictures(id))?.[index];
+    const place = (await fold.storedPictures(turn.seq, id))?.[index];
     return place ? readRecordImage(place) : null;
   });
 }

@@ -15,9 +15,9 @@ const feeds = vi.hoisted(() => ({
   reads: 0,
   lingering: [] as unknown[],
   insertsHeard: vi.fn(),
-  hear: vi.fn(async () => {}),
+  opened: vi.fn(async () => {}),
   said: vi.fn(),
-  told: null as null | ((said: unknown[] | null) => void),
+  told: null as null | ((change: { said: unknown[]; unsaid: unknown[] } | null) => void),
 }));
 const hold = <T>(list: T[]) => (listener: T) => { list.push(listener); return () => { list.splice(list.indexOf(listener), 1); }; };
 
@@ -26,7 +26,7 @@ vi.mock('../sessions/session-inserts', () => ({
   lingeringInserts: () => feeds.lingering, insertsHeard: feeds.insertsHeard,
 }));
 vi.mock('../sessions/host-session-feeds', () => ({ onSessionLifeView: hold(feeds.life) }));
-vi.mock('../sessions/session-life', () => ({ sessionLife: () => ({ hear: feeds.hear, said: feeds.said, read: () => { feeds.reads += 1; return { pending: { items: feeds.rows }, hold: null }; } }) }));
+vi.mock('../sessions/session-life', () => ({ sessionLife: () => ({ historyOpened: feeds.opened, said: feeds.said, read: () => { feeds.reads += 1; return { pending: { items: feeds.rows }, hold: null }; } }) }));
 vi.mock('../sessions/session-pending', () => ({ isLifeSession: () => feeds.persisted }));
 vi.mock('../sessions/session-row-readers', () => ({ summaryRuntime: () => 'acp' }));
 vi.mock('./live-permissions', () => ({ watchSessionState: (_id: string, onState: (...state: unknown[]) => void) => {
@@ -86,15 +86,17 @@ describe('the host feeds of an open timeline', () => {
     feeds.lingering = [{ id: 'taken-already', text: 'words' }];
     const one = entry();
     attachInteractive(one, { id: 'S', projectId: 'p', runtime: {} } as unknown as SessionRow);
-    expect(feeds.hear.mock.calls).toEqual([['S']]);
+    expect(feeds.opened.mock.calls).toEqual([['S']]);
+    // What it may show is said before any message is drawn beside it.
+    expect(feeds.opened.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(one.timeline.syncInserts).mock.invocationCallOrder[0]!);
     await vi.waitFor(() => expect(feeds.insertsHeard).toHaveBeenCalledWith('S', ['taken-already']));
     const said = [{ id: 'taken-already', turn: 't', native: true }, { id: 'other', turn: 't', native: true }];
-    feeds.told!(said);
-    expect(feeds.said).toHaveBeenCalledWith('S', said);
+    feeds.told!({ said, unsaid: [] });
+    expect(feeds.said).toHaveBeenCalledWith('S', said, []);
     expect(feeds.insertsHeard).toHaveBeenCalledTimes(2);
-    expect(feeds.hear).toHaveBeenCalledTimes(1);
+    expect(feeds.opened).toHaveBeenCalledTimes(1);
     feeds.told!(null);
-    expect(feeds.hear).toHaveBeenCalledTimes(2);
+    expect(feeds.opened).toHaveBeenCalledTimes(2);
     one.stopLive!();
     expect(feeds.told).toBeNull();
   });

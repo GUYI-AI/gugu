@@ -88,7 +88,7 @@ export const forkStore: LifeStore = {
     const seq = ++nextSeq as Seq;
     fork.rows.set(seq, { readSettled: false, row: { seq, sessionId: input.sessionId, sentAt: Date.now(), kind: input.kind, state: 'queued', failure: null,
       message: { id: input.messageId, text: input.text, ...(input.delivery ? { delivery: input.delivery } : {}) },
-      sources: [], turn: input.turn ?? { kind: 'prompt' }, echoed: null } });
+      sources: [], turn: input.turn ?? { kind: 'prompt' } } });
     return { inserted: true, seq, state: 'queued' as const };
   },
   reviseQueued(forkId, revision) {
@@ -120,7 +120,7 @@ export const forkStore: LifeStore = {
         const found = entry(forkId, effect.seq);
         const receipt: Receipt = effect.receipt;
         // A dispatching row keeps the loss it went back to the queue with (#552: its second loss fails it).
-        found.row = { ...found.row, state: receipt.state, echoed: null,
+        found.row = { ...found.row, state: receipt.state,
           ...(receipt.state === 'queued' && receipt.disarmInsert ? { message: { ...found.row.message, delivery: stoppedDelivery(found.row.message.delivery) } } : {}),
           failure: receipt.state === 'dispatching' ? found.row.failure
           : receipt.state === 'failed' ? receipt.cause : receipt.state === 'unknown' ? receipt.cause ?? null
@@ -136,7 +136,6 @@ export const forkStore: LifeStore = {
     }
     return claimed;
   },
-  echoed(forkId, seq, turnId) { const found = entry(forkId, seq); found.row = { ...found.row, echoed: turnId }; },
   acceptedUnsettled(forkId) {
     return [...record(forkId).rows.values()].filter(value => value.row.state === 'accepted' && !value.readSettled).map(value => value.row.seq);
   },

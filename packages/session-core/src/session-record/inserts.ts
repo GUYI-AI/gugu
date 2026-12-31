@@ -213,7 +213,7 @@ export function insertTurn(insert: TimelineInsert): TranscriptTurn {
 export type HeldInsert = { insert: TimelineInsert; place: PlacedInsert | null };
 
 function sameInsert(a: TimelineInsert, b: TimelineInsert): boolean {
-  return a.text === b.text && a.sending === b.sending && JSON.stringify(a.delivery) === JSON.stringify(b.delivery);
+  return a.text === b.text && a.sending === b.sending && a.inHistory === b.inHistory && JSON.stringify(a.delivery) === JSON.stringify(b.delivery);
 }
 
 /** One the agent took: drawn as taken, and no longer on its way. */

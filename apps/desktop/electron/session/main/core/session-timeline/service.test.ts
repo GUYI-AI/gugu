@@ -168,7 +168,7 @@ vi.mock('../sessions/session-row-readers', async (importOriginal) => {
 const originalTurn = vi.hoisted(() => Symbol());
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
   busyTurn: () => originalTurn,
-  hear: async () => undefined,
+  historyOpened: async () => undefined,
   said: () => undefined,
   read: () => ({ kind: state.lifeKind, pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }),
   enqueue: state.forkEnqueue,

@@ -19,7 +19,7 @@ import { discardable, isCompact, isContinuation, isInserted, type LegAdapter, ty
 import type { EnqueuePending } from './session-pending';
 import { LifeEvents, UncommittedLifeEvent } from './session-life-events';
 import { isInputEcho } from '@gugu/core/local/agent/deliveryIdentity';
-import type { HeardInput, HearInput, SaidInput } from '@gugu/session-core/session-record';
+import type { HeardInput, HearInput, InHistory, SaidInput } from '@gugu/session-core/session-record';
 
 export interface LifeStore {
   /** resumes: a start would continue the engine's own session (it has a native session id, or forks one), not open a new one. */
@@ -35,8 +35,6 @@ export interface LifeStore {
   reviseQueued(sessionId: string, revision: QueuedRevision): boolean;
   /** Claim only this session's interrupted dispatches (now unknown, never replayed); returns the rows it claimed. */
   claim(sessionId: string): readonly Seq[];
-  /** The session's history shows this row in `turnId` (`SessionLife.heard`): it is not listed beside it any more. */
-  echoed(sessionId: string, seq: Seq, turnId: string): void;
   acceptedUnsettled(sessionId: string): readonly Seq[];
   settleRead(sessionId: string, seq: Seq): void;
   remove(sessionId: string): void;
@@ -161,9 +159,9 @@ function claimResendConfirmation(scope: RecoveryScope, messageId: string, option
   return confirmation;
 }
 
-/** What `hear` asks about: a row that came to nothing, as far as the host knows, and that no turn is known to show. */
-function unheard(row: PendingRow): boolean {
-  return (row.state === 'unknown' || row.state === 'failed') && row.echoed === null;
+/** What the session's history is asked about: a row that came to nothing, as far as the host knows. */
+function notTaken(row: PendingRow): boolean {
+  return row.state === 'unknown' || row.state === 'failed';
 }
 
 function hearInput(row: PendingRow): HearInput {
@@ -180,6 +178,11 @@ export class SessionLife {
   private readonly draining = new Map<string, Promise<void>>();
   private readonly hearing = new Map<string, Promise<void>>();
   private readonly hearAgain = new Set<string>();
+  /**
+   * What each session's history says of its rows (`InHistory`), by message id, since it was last opened or read anew: a
+   * reading of that history, never stored, so one that is rewound or replaced takes it back. Another map each time.
+   */
+  private readonly inHistory = new Map<string, Map<string, InHistory>>();
   /** Callers waiting for a run to come up (startAndAwait); each answers true once it has settled. */
   private readonly startWaiters = new Map<string, Set<(life: Life) => boolean>>();
   /**
@@ -717,12 +720,34 @@ export class SessionLife {
   private writeReceipt(sessionId: string, seq: Seq, receipt: Receipt): void {
     this.ports.store(sessionId).commit(sessionId, [{ e: 'write-receipt', seq, receipt, ...(receipt.state === 'queued' ? { resentAt: new Date().toISOString() } : {}) }]);
     this.logReceipt(sessionId, seq, receipt);
+    // Sent again, it is asked about again if that comes to nothing too.
+    this.inHistory.get(sessionId)?.delete(this.ports.store(sessionId).row(sessionId, seq).message.id);
     this.publish(sessionId, this.entry(sessionId));
   }
 
   /**
-   * Looks for the rows whose outcome is not known in the session's history: when one becomes so, when the session is
-   * opened, and when its history is read anew. What is written meanwhile arrives by itself (`said`). Never resends.
+   * The session's history opened, or is read anew: nothing said of it before holds, and until it was looked through none
+   * of the rows it may show is drawn beside it. Said before this returns, so its first page is drawn by it.
+   */
+  historyOpened(sessionId: string): Promise<void> {
+    const rows = this.ports.store(sessionId).unaccepted(sessionId).filter(notTaken);
+    this.inHistory.set(sessionId, new Map(rows.map(row => [row.message.id, 'unread'])));
+    if (rows.length) this.publish(sessionId, this.entry(sessionId));
+    return this.hear(sessionId);
+  }
+
+  /** The history was looked through, or cannot be: a row it was not found to show is drawn on its own. */
+  private historyRead(sessionId: string): void {
+    const said = this.inHistory.get(sessionId);
+    const unread = [...said ?? []].filter(([, one]) => one === 'unread');
+    if (!unread.length) return;
+    for (const [id] of unread) said!.delete(id);
+    this.publish(sessionId, this.entry(sessionId));
+  }
+
+  /**
+   * Looks for the rows whose outcome is not known in the session's history: when one becomes so, and when the history
+   * opens (`historyOpened`). What is written meanwhile arrives by itself (`said`). Never resends.
    */
   hear(sessionId: string): Promise<void> {
     const under = this.hearing.get(sessionId);
@@ -731,7 +756,11 @@ export class SessionLife {
       .catch((error: unknown) => this.ports.failed(sessionId, error))
       .then(() => {
         this.hearing.delete(sessionId);
-        return this.hearAgain.delete(sessionId) ? this.hear(sessionId) : undefined;
+        if (this.hearAgain.delete(sessionId)) return this.hear(sessionId);
+        this.historyRead(sessionId);
+      })
+      .catch((error: unknown) => {
+        this.ports.failed(sessionId, error);
       });
     this.hearing.set(sessionId, operation);
     return operation;
@@ -740,24 +769,32 @@ export class SessionLife {
   private async hearRows(sessionId: string): Promise<void> {
     const { account } = this;
     if (!this.ports.hear || account === null) return;
-    const rows = this.ports.store(sessionId).unaccepted(sessionId).filter(unheard);
+    const rows = this.ports.store(sessionId).unaccepted(sessionId).filter(row => notTaken(row) && this.inHistory.get(sessionId)?.get(row.message.id) !== 'shown');
     if (!rows.length || !await this.ports.ownedBy(sessionId, account)) return;
-    this.heard(sessionId, await this.ports.hear(sessionId, rows.map(hearInput)));
+    const heard = await this.ports.hear(sessionId, rows.map(hearInput));
+    // Asked again meanwhile, maybe of a history read anew: that answer is the one.
+    if (!this.hearAgain.has(sessionId)) this.heard(sessionId, heard);
   }
 
-  /** Messages the session's history was just read to hold (`SessionTimeline.onSaid`). */
-  said(sessionId: string, said: readonly SaidInput[]): void {
-    const rows = this.ports.store(sessionId).unaccepted(sessionId).filter(row => unheard(row) || row.state === 'unknown');
+  /** Messages the session's history was just read to hold, and those a revert took out of it (`SessionTimeline.onSaid`). */
+  said(sessionId: string, said: readonly SaidInput[], unsaid: readonly SaidInput[] = []): void {
+    const rows = this.ports.store(sessionId).unaccepted(sessionId).filter(notTaken);
     this.heard(sessionId, rows.flatMap((row): HeardInput[] => {
       const echoes = said.filter(echo => isInputEcho(row.message, echo));
       const echo = echoes.find(one => one.native) ?? echoes[0];
       return echo ? [{ id: row.message.id, turn: echo.turn, nativeReceiptId: echo.native ? echo.id : null }] : [];
     }));
+    // Another turn may still show one: it is looked for again.
+    const history = this.inHistory.get(sessionId);
+    const gone = rows.filter(row => history?.get(row.message.id) === 'shown' && unsaid.some(echo => isInputEcho(row.message, echo)));
+    for (const row of gone) history!.set(row.message.id, 'unread');
+    if (gone.length) void this.hear(sessionId);
   }
 
   /**
    * @@@one-echo-judgement - the answer is written here, once: the agent's own record holds an unknown input, so it was
-   * accepted; or a turn shows a row, so it is not listed beside that turn, and whether the agent has it stays unknown.
+   * accepted; or a turn shows a row, so it is drawn there and nowhere else, and the row stays: whether the agent has it is
+   * not known, and the person can send it again or let it go.
    */
   private heard(sessionId: string, heard: readonly HeardInput[]): void {
     if (this.account === null || !heard.length) return;
@@ -769,8 +806,8 @@ export class SessionLife {
         this.entries.get(sessionId)?.resendConfirmations.delete(row.message.id);
         this.writeReceipt(sessionId, row.seq, { state: 'accepted', nativeReceiptId: found.nativeReceiptId });
         this.reconcileRead(sessionId, row.seq);
-      } else if (unheard(row) && found.turn !== null) {
-        store.echoed(sessionId, row.seq, found.turn);
+      } else if (notTaken(row) && found.turn !== null && this.inHistory.get(sessionId)?.get(row.message.id) !== 'shown') {
+        this.inHistory.set(sessionId, (this.inHistory.get(sessionId) ?? new Map()).set(row.message.id, 'shown'));
         this.publish(sessionId, this.entry(sessionId));
       }
     }
@@ -936,6 +973,7 @@ export class SessionLife {
       this.dropStartRetry(sessionId);
       this.ports.store(sessionId).remove(sessionId);
       this.entries.delete(sessionId);
+      this.inHistory.delete(sessionId);
       this.ports.removed(sessionId);
       // The internal sealed archived result of delete is never a published projection; its IO still runs below.
     } else if (shouldPublishLife(previous, life, effects, retiredRetries)) this.publish(sessionId, entry);
@@ -1148,7 +1186,10 @@ export class SessionLife {
     return { sessionId, version: entry.version, kind: life.kind,
       stage: stageOf(entry), resumes: entry.resumes,
       pending: { count: rows.filter(row => row.state === 'queued' || row.state === 'dispatching').length,
-        items: rows.filter(row => row.echoed === null).map(row => pendingItem(row, life, held.has(row.seq), entry.insertCancellations?.get(row.message.id)?.retry === true)) },
+        items: rows.map(row => {
+          const inHistory = notTaken(row) ? this.inHistory.get(sessionId)?.get(row.message.id) : undefined;
+          return { ...pendingItem(row, life, held.has(row.seq), entry.insertCancellations?.get(row.message.id)?.retry === true), ...(inHistory ? { inHistory } : {}) };
+        }) },
       hold: hold?.reason ?? null,
       ...(hold?.reason === 'start-failed' && hold.awaitsPerson ? { awaitsPerson: true as const } : {}),
       failure: life.kind === 'failed' ? { at: life.hold.reason === 'start-failed' ? life.hold.stage : null,

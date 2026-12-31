@@ -288,7 +288,7 @@ it('tells of an input as it is read, of one asked about only once it is asked, a
   stop();
 
   const said: string[] = [];
-  timeline.onSaid(all => { said.push(...(all ?? []).filter(one => one.native).map(one => one.turn)); });
+  timeline.onSaid(change => { said.push(...(change?.said ?? []).filter(one => one.native).map(one => one.turn)); });
   await appendFile(file, turnLines(300, 302));
   await timeline.catchUp();
   const latest = (await timeline.getSnapshot({ limit: 2 })).turns.map(turn => turn.id);
@@ -299,6 +299,43 @@ it('tells of an input as it is read, of one asked about only once it is asked, a
   await timeline.catchUp();
   expect(said).not.toEqual(expect.arrayContaining([latest[0]]));
   expect(said).toHaveLength(1);
+});
+
+// The first page after an upgrade: the history takes seconds to look through, and shows the message far up.
+it('draws a message once from the first page on: in the turn that shows it, or on its own once none is known to', async () => {
+  const { root } = await stage(300);
+  const store = memoryStore();
+  const checkpoint = await fold(root, store, null);
+  const timeline = await open(root, { store, checkpoint });
+  const shown = (await timeline.findTurn({ seq: 5 }))!.items.find(item => item.kind === 'message' && item.role === 'user')!.id;
+  const row = (id: string, inHistory?: 'unread' | 'shown') => ({ place: null, insert: { id, text: 'words', sentAt: START + 299 * 60_000 + 30_000, ...(inHistory ? { inHistory } : {}),
+    delivery: { state: 'unknown' as const, resendable: true, failure: null } } });
+  const drawn = async (id: string) => (await allPages(timeline)).flatMap(turn => turn.items.filter(item => item.id === id).map(() => turn.id));
+  timeline.syncInserts([row(shown, 'unread'), row('nowhere', 'unread')]);
+  expect(await drawn(shown)).toHaveLength(1);
+  expect(await drawn('nowhere')).toEqual([]);
+  timeline.syncInserts([row(shown, 'shown'), row('nowhere')]);
+  expect(await drawn(shown)).toHaveLength(1);
+  expect(await drawn('nowhere')).toEqual(['pending:nowhere:turn']);
+});
+
+// Where turns before it are stored, a revert reads both sources anew instead, and everything is asked again.
+it('tells of the messages a revert takes out of the history, and of no other', async () => {
+  const { root } = await stage(3);
+  const note = { ...journal([]) };
+  let sink!: Parameters<SessionRecordSource['start']>[0];
+  note.start = async events => { sink = events; };
+  const timeline = await open(root, { journal: note });
+  const unsaid: string[] = [];
+  timeline.onSaid(change => { unsaid.push(...(change?.unsaid ?? []).map(one => one.id)); });
+  const line = (id: string, startedAt: number) => ({ key: `gugu:${id}`, committed: { id, seq: 0, initiator: 'user', startedAt, endedAt: startedAt + 1, outcome: { kind: 'done' },
+    items: [{ id: `said-${id}`, kind: 'message', role: 'user', text: id, seq: 1, revertAnchor: `anchor-${id}` }] } as TranscriptTurn });
+  sink.onEntries([line('kept', START + 10 * 60_000), line('dropped', START + 11 * 60_000)]);
+  await timeline.catchUp();
+  expect(unsaid).toEqual([]);
+  sink.onEntries([{ key: 'revert', at: START + 12 * 60_000, revert: { anchor: 'anchor-dropped', startedAt: START + 11 * 60_000 } } as never]);
+  await timeline.catchUp();
+  expect(unsaid).toEqual(['said-dropped']);
 });
 
 it('drops native evidence on a new branch, even if the pending id survives', async () => {

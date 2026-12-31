@@ -46,7 +46,7 @@ import { sessionLaunchSandboxed } from '../../../../foundation/session-sandbox';
 const gen = { attempt: 1 } as unknown as Gen;
 const pending = (text: string): PendingRow => ({
   seq: 7 as PendingRow['seq'], sessionId: 's', sentAt: 0, kind: 'inbox-batch', state: 'dispatching', failure: null,
-  message: { id: 'row-7', text } as PendingRow['message'], sources: [], turn: { kind: 'prompt', origin: 'communication' }, echoed: null,
+  message: { id: 'row-7', text } as PendingRow['message'], sources: [], turn: { kind: 'prompt', origin: 'communication' },
 });
 
 async function terminal(providerId: string) {

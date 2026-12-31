@@ -12,7 +12,7 @@ import { SessionLife } from './session-life';
 const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
 import { lifeStore } from './session-pending';
-import { rowDelivery } from '@shared/core/sessions/session-life';
+import { lifeInserts, rowDelivery } from '@shared/core/sessions/session-life';
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 let blocker: Database.Database;
@@ -27,6 +27,9 @@ afterEach(() => { blocker.close(); fixture.close(); mocks.db = undefined; });
 function lock() { blocker.exec("BEGIN IMMEDIATE; UPDATE projects SET name='locked' WHERE id='p'"); }
 type Hear = (sessionId: string, inputs: readonly HearInput[]) => Promise<HeardInput[]>;
 const nothing: Hear = async () => [];
+/** A turn shows every input asked about, by the host's own copy alone. */
+const drawnOnly: Hear = async (_sessionId, inputs) => inputs.map(input => ({ id: input.id, turn: 't1', nativeReceiptId: null }));
+const standing = (r: ReturnType<typeof rig>) => r.owner.read('s').pending.items.map(row => row.inHistory);
 /** The agent's own record holds every input asked about. */
 const recorded: Hear = async (_sessionId, inputs) => inputs.map(input => ({ id: input.id, turn: 'turn', nativeReceiptId: `native-${input.id}` }));
 function rig(ownedBy = async () => true, first: Hear = nothing) {
@@ -205,7 +208,7 @@ it('a fresh explicit resend after the stop is allowed without replaying a second
 });
 
 // @@@one-echo-judgement: concluded where the row is written, and there once.
-it('what the history is read to hold later settles the row by itself: the agent\'s record accepts it, the journal alone only stops listing it', async () => {
+it('what the history is read to hold later settles the row by itself: the agent\'s record accepts it, the journal alone only says where it is drawn', async () => {
   const native = interrupted('0123456789abcdef-native'), drawn = interrupted('0123456789abcdef-drawn'), other = interrupted('0123456789abcdef-other');
   const r = rig(); await r.owner.signIn('A'); await r.owner.hear('s');
   expect(r.owner.read('s').pending.items).toHaveLength(3);
@@ -216,13 +219,17 @@ it('what the history is read to hold later settles the row by itself: the agent\
     { id: 'unrelated', turn: 't3', native: true },
   ]);
   expect(lifeStore.row('s', native.seq)).toMatchObject({ state: 'accepted' });
-  expect(lifeStore.row('s', drawn.seq)).toMatchObject({ state: 'unknown', echoed: 't2' });
-  expect(lifeStore.row('s', other.seq)).toMatchObject({ state: 'unknown', echoed: null });
-  expect(r.owner.read('s').pending.items.map(row => row.messageId)).toEqual(['0123456789abcdef-other']);
-  // Written: the next host asks only about the one nothing is known of.
+  expect(lifeStore.row('s', drawn.seq)).toMatchObject({ state: 'unknown' });
+  expect(lifeStore.row('s', other.seq)).toMatchObject({ state: 'unknown' });
+  // Both still wait for the person, one of them drawn by the turn that shows it.
+  expect(r.owner.read('s').pending.items).toMatchObject([
+    { messageId: '0123456789abcdef-drawn', state: 'unknown', inHistory: 'shown', resendable: true, discardable: true },
+    { messageId: '0123456789abcdef-other', state: 'unknown', resendable: true, discardable: true }]);
+  expect(standing(r)).toEqual(['shown', undefined]);
+  // A reading of the history, not a fact of the row: the next host asks again.
   const next = rig(); await next.owner.signIn('A'); await next.owner.hear('s');
-  expect(next.owner.read('s').pending.items.map(row => row.messageId)).toEqual(['0123456789abcdef-other']);
-  expect(next.hear.mock.calls.map(call => call[1].map(input => input.id))).toEqual([['0123456789abcdef-other']]);
+  expect(standing(next)).toEqual([undefined, undefined]);
+  expect(next.hear.mock.calls.map(call => call[1].map(input => input.id))).toEqual([['0123456789abcdef-drawn', '0123456789abcdef-other']]);
   // The agent's record says so after the journal did.
   next.owner.said('s', [{ id: '0123456789abcdef-drawn', turn: 't2', native: true }]);
   expect(lifeStore.row('s', drawn.seq).state).toBe('accepted');
@@ -240,14 +247,55 @@ it('an answer lost before it was written is found again when the session opens',
   expect(lifeStore.row('s', seq).state).toBe('accepted'); expect(next.dispatch).not.toHaveBeenCalled();
 });
 
-it('a journal-only echo still asks before an unknown input is sent again, and the resent row is listed again', async () => {
-  const { seq } = interrupted(); const r = rig(undefined, async (_id, inputs) => inputs.map(input => ({ id: input.id, turn: 't1', nativeReceiptId: null })));
+it('a journal-only echo still asks before an unknown input is sent again, and the resent row is asked about anew', async () => {
+  const { seq } = interrupted(); const r = rig(undefined, drawnOnly);
   await r.owner.signIn('A'); await r.owner.hear('s');
-  expect(r.owner.read('s').pending.items).toEqual([]);
+  expect(standing(r)).toEqual(['shown']);
   expect(await r.owner.retryUnknownRow('s', 'interrupted', { allowConfirmation: true })).toMatchObject({ kind: 'confirmation-required', reason: 'native_input_absent' });
   await resend(r);
-  expect(lifeStore.row('s', seq).echoed).toBeNull();
   await vi.waitFor(() => expect(r.dispatch).toHaveBeenCalledTimes(1));
+  expect(lifeStore.row('s', seq).state).toBe('accepted');
+});
+
+it('a journal-only echo can be let go, and never comes back', async () => {
+  interrupted(); const r = rig(undefined, drawnOnly); await r.owner.signIn('A'); await r.owner.historyOpened('s');
+  expect(standing(r)).toEqual(['shown']);
+  await r.owner.discardRow('s', 'interrupted');
+  expect(r.owner.read('s').pending.items).toEqual([]);
+});
+
+// Until it is known whether the history shows a row, drawing it beside that history may draw it twice.
+it.each([['shows it', drawnOnly, 'shown'], ['does not show it', nothing, undefined],
+  ['cannot be read', (async () => { throw new Error('unreadable'); }) as Hear, undefined]] as const)(
+  'a row waits, from the moment the history opens, until it was looked through: the history %s', async (_name, answer, after) => {
+    interrupted(); const r = rig(); await r.owner.signIn('A'); await r.owner.hear('s');
+    const read = Promise.withResolvers<void>();
+    r.hear.mockImplementation(async (...asked) => { await read.promise; return answer(...asked); });
+    const opened = r.owner.historyOpened('s');
+    expect(standing(r)).toEqual(['unread']);
+    expect(lifeInserts(r.owner.read('s'))).toMatchObject([{ id: 'interrupted', inHistory: 'unread' }]);
+    read.resolve(); await opened;
+    expect(standing(r)).toEqual([after]);
+  });
+
+it('a message whose turn a revert took back is drawn on its own again', async () => {
+  interrupted('0123456789abcdef-back'); const r = rig(undefined, drawnOnly); await r.owner.signIn('A'); await r.owner.historyOpened('s');
+  expect(standing(r)).toEqual(['shown']);
+  r.hear.mockImplementation(nothing);
+  r.owner.said('s', [], [{ ...inputEcho({ id: '0123456789abcdef-back', text: 'original envelope' }), turn: 't1', native: false }]);
+  await r.owner.hear('s');
+  expect(standing(r)).toEqual([undefined]);
+});
+
+it('a history read anew takes back what the one before it said, an answer of that one still on its way too', async () => {
+  interrupted(); const r = rig(undefined, drawnOnly); await r.owner.signIn('A'); await r.owner.historyOpened('s');
+  expect(standing(r)).toEqual(['shown']);
+  const old = Promise.withResolvers<void>();
+  r.hear.mockImplementationOnce(async (...asked) => { await old.promise; return drawnOnly(...asked); }).mockImplementation(nothing);
+  void r.owner.historyOpened('s');
+  const again = r.owner.historyOpened('s');
+  old.resolve(); await again;
+  expect(standing(r)).toEqual([undefined]);
 });
 
 function refused(id = 'refused', kind: 'session-direct' | 'inbox-batch' = 'session-direct') {

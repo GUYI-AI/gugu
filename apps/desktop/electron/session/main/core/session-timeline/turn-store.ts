@@ -1,12 +1,15 @@
 import { mkdir, open, readdir, rm, stat, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TIMELINE_SEGMENT_TURNS, turnFacts, type StoredTurn, type TimelineSegment, type TimelineTurnStore } from '@gugu/session-core/session-record';
-import { TurnDirectory, type TurnLine, type TurnSpan } from './turn-directory';
+import { DirectoryRenewed, TurnDirectory, type TurnLine, type TurnSpan } from './turn-directory';
 
 /** How much of a segment file is read at a time: a line longer than this is gathered across reads. */
 const READ_CHUNK = 1 << 20;
 /** How many characters of lines a segment append gathers before it writes them. */
 const WRITE_BATCH_CHARS = 4 << 20;
+
+/** How often one read starts over because the directory was: once for each time it was removed or damaged meanwhile. */
+const RENEWALS = 3;
 
 type StoredLine = Partial<StoredTurn> & { image?: TimelineSegment['images'][number] };
 export type TurnStore = TimelineTurnStore & {
@@ -26,9 +29,28 @@ const fileOf = (dir: string, generation: string, segment: number) => join(dir, g
  * checkpoint's count is read, so a line lost that way is folded again.
  */
 export function createTurnStore(dir: string): TurnStore {
-  const directoryOf = (generation: string) => new TurnDirectory(join(dir, generation));
-  /** Segments the directory covers whole: this process alone adds to them, and covers what it adds. */
-  const covered = new Set<string>();
+  /** A generation's directory, and the segments it covers whole: this process alone adds to them, and covers what it adds. */
+  type Known = { readonly directory: TurnDirectory; readonly covered: Set<number> };
+  const known = new Map<string, Known>();
+  const knownOf = (generation: string): Known => {
+    let one = known.get(generation);
+    if (!one) known.set(generation, one = { directory: new TurnDirectory(join(dir, generation)), covered: new Set() });
+    return one;
+  };
+  /**
+   * What `run` reads by the directory. What is known of the directory holds for that one alone: when another is in its
+   * place (`DirectoryRenewed`), both go, and the read starts over from the segment files.
+   */
+  const lookUp = async <T>(generation: string, run: (known: Known) => Promise<T>): Promise<T> => {
+    for (let renewed = 0; ; renewed += 1) {
+      const one = knownOf(generation);
+      try { return await run(one); }
+      catch (error) {
+        if (!(error instanceof DirectoryRenewed) || renewed === RENEWALS) throw error;
+        if (known.get(generation) === one) known.delete(generation);
+      }
+    }
+  };
   const busy = new Map<string, Promise<unknown>>();
   /** One at a time on a segment: its append, and the directory catching up with its file. */
   const alone = <T>(key: string, run: () => Promise<T>): Promise<T> => {
@@ -38,16 +60,14 @@ export function createTurnStore(dir: string): TurnStore {
     return next;
   };
 
-  const coverSegment = async (generation: string, segment: number): Promise<void> => {
-    const key = `${generation}/${segment}`;
-    if (covered.has(key)) return;
-    await alone(key, async () => {
-      if (covered.has(key)) return;
+  const coverSegment = async (generation: string, segment: number, { directory, covered }: Known): Promise<void> => {
+    if (covered.has(segment)) return;
+    await alone(`${generation}/${segment}`, async () => {
+      if (covered.has(segment)) return;
       const { size } = await stat(fileOf(dir, generation, segment));
-      const directory = directoryOf(generation);
-      const known = directory.covered(segment);
-      const afresh = known > size;
-      const from = afresh ? 0 : known;
+      const reached = directory.covered(segment);
+      const afresh = reached > size;
+      const from = afresh ? 0 : reached;
       if (from < size || afresh) {
         const handle = await open(fileOf(dir, generation, segment), 'r');
         try {
@@ -63,13 +83,13 @@ export function createTurnStore(dir: string): TurnStore {
           directory.write(segment, from, to, [...turns.values()], [...pictures], afresh);
         } finally { await handle.close(); }
       }
-      covered.add(key);
+      covered.add(segment);
     });
   };
 
   /** The newest segment first: a page asked for meanwhile is most likely of it, and finds it covered. */
-  const coverBetween = async (generation: string, from: number, to: number): Promise<void> => {
-    for (let segment = segmentAt(to - 1); segment >= segmentAt(from) && to > from; segment -= 1) await coverSegment(generation, segment);
+  const coverBetween = async (generation: string, from: number, to: number, one: Known): Promise<void> => {
+    for (let segment = segmentAt(to - 1); segment >= segmentAt(from) && to > from; segment -= 1) await coverSegment(generation, segment, one);
   };
 
   return {
@@ -102,8 +122,10 @@ export function createTurnStore(dir: string): TurnStore {
           }
           for (const image of data.images) await add(`${JSON.stringify({ image })}\n`);
           await flush();
-          // Not covered up to here: the directory reads the file on when something in it is asked for.
-          if (!directoryOf(generation).write(segment, from, at, turns, data.images)) covered.delete(`${generation}/${segment}`);
+          await lookUp(generation, async ({ directory, covered }) => {
+            // Not covered up to here: the directory reads the file on when something in it is asked for.
+            if (!directory.write(segment, from, at, turns, data.images)) covered.delete(segment);
+          });
         } finally {
           await handle.close();
         }
@@ -113,37 +135,43 @@ export function createTurnStore(dir: string): TurnStore {
       return stat(fileOf(dir, generation, segment)).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; });
     },
     async read(generation, from, to) {
-      await coverBetween(generation, from, to);
+      const spans = await lookUp(generation, async (one) => { await coverBetween(generation, from, to, one); return one.directory.spans(from, to); });
       const out: StoredTurn[] = [];
-      for await (const line of readTurnLines(dir, generation, directoryOf(generation).spans(from, to))) out.push(line.stored);
+      for await (const line of readTurnLines(dir, generation, spans)) out.push(line.stored);
       return out;
     },
-    async outline(generation, from, to) {
-      await coverBetween(generation, from, to);
-      return directoryOf(generation).outline(from, to);
-    },
-    async began(generation, segment) {
-      await coverSegment(generation, segment);
-      return directoryOf(generation).began(segment);
-    },
-    async find(generation, name, below) {
+    outline: (generation, from, to) => lookUp(generation, async (one) => {
+      await coverBetween(generation, from, to, one);
+      return one.directory.outline(from, to);
+    }),
+    began: (generation, segment) => lookUp(generation, async (one) => {
+      await coverSegment(generation, segment, one);
+      return one.directory.began(segment);
+    }),
+    find: (generation, name, below) => lookUp(generation, async (one) => {
       // The newest first: a segment not covered yet is read only once every newer one is known not to hold it.
       for (let top = segmentAt(below - 1); top >= 0;) {
         let low = top;
-        while (low > 0 && covered.has(`${generation}/${low}`)) low -= 1;
-        await coverSegment(generation, low);
-        const found = directoryOf(generation).find(name, low * TIMELINE_SEGMENT_TURNS, below);
+        while (low > 0 && one.covered.has(low)) low -= 1;
+        await coverSegment(generation, low, one);
+        const found = one.directory.find(name, low * TIMELINE_SEGMENT_TURNS, below);
         if (found !== null) return found;
         top = low - 1;
       }
       return null;
-    },
-    async pictures(generation, itemId) { return directoryOf(generation).pictures(itemId); },
-    async echoes(generation, input, from, to) {
-      await coverBetween(generation, from, to);
-      return directoryOf(generation).echoes(input, from, to);
-    },
-    cover: (generation, count) => coverBetween(generation, 0, count),
+    }),
+    pictures: (generation, seq, itemId) => lookUp(generation, async (one) => {
+      await coverSegment(generation, segmentAt(seq), one);
+      return one.directory.pictures(itemId);
+    }),
+    echoes: (generation, input, from, to) => lookUp(generation, async (one) => {
+      await coverBetween(generation, from, to, one);
+      return one.directory.echoes(input, from, to);
+    }),
+    cover: (generation, count) => lookUp(generation, async (one) => {
+      await coverBetween(generation, 0, count, one);
+      one.directory.check();
+    }),
   };
 }
 

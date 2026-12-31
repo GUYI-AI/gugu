@@ -246,7 +246,8 @@ function changed(live: Live, change: FoldChange): void {
   const first = live.queued === null;
   live.queued = { ...live.queued, ...change, ...(live.queued?.questions || change.questions ? { questions: [...live.queued?.questions ?? [], ...change.questions ?? []] } : {}),
     ...(live.queued?.left || change.left ? { left: [...live.queued?.left ?? [], ...change.left ?? []] } : {}),
-    ...(live.queued?.said || change.said ? { said: [...live.queued?.said ?? [], ...change.said ?? []] } : {}) };
+    ...(live.queued?.said || change.said ? { said: [...live.queued?.said ?? [], ...change.said ?? []] } : {}),
+    ...(live.queued?.unsaid || change.unsaid ? { unsaid: [...live.queued?.unsaid ?? [], ...change.unsaid ?? []] } : {}) };
   if (first) setImmediate(() => flush(live));
   live.timer ??= setTimeout(() => {
     live.timer = null;

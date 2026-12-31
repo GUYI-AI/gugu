@@ -216,8 +216,8 @@ export interface TimelineTurnStore {
    * written again may still be given for a name it had: the caller reads the turn.
    */
   find(generation: string, name: string, below: number): Promise<number | null>;
-  /** An item's pictures' places in the record. */
-  pictures(generation: string, itemId: string): Promise<RecordImageRef[] | undefined>;
+  /** Where the pictures of an item of the turn at `seq` are in the record. */
+  pictures(generation: string, seq: number, itemId: string): Promise<RecordImageRef[] | undefined>;
   /** Where an input is echoed (`echoNames`) at a place from `from` to before `to`. */
   echoes(generation: string, input: { id: string; sources: readonly string[] }, from: number, to: number): Promise<StoredEcho[]>;
 }
@@ -228,8 +228,8 @@ export type TimelineSegment = { turns: StoredTurn[]; images: [string, RecordImag
  * What the turn shows beside them is only the host's journal's word. Absent on a turn an older build stored.
  */
 export type StoredTurn = { readonly turn: TranscriptTurn; readonly native?: readonly InputEcho[] };
-/** `native`: the agent's record holds it (true), only the journal is known to (false), or an older build did not say (null). */
-export type StoredEcho = { readonly seq: number; readonly turn: string; readonly id: string; readonly native: boolean | null };
+/** `native`: the agent's own record is known to hold it. Not: the turn shows it, which the host's journal alone may do, and an older build did not say which. */
+export type StoredEcho = { readonly seq: number; readonly turn: string; readonly id: string; readonly native: boolean };
 
 /** A person's message as a turn holds it (`TurnFold`): in the agent's own record (`native`), or in what the host drew. */
 export type SaidInput = InputEcho & { readonly turn: string; readonly native: boolean };
@@ -477,7 +477,16 @@ export type TimelineInsert = {
    * way when its session failed to start is drawn as failed.
    */
   sending?: true;
+  /** What the session's history says of it: either way it has no place of its own there. */
+  inHistory?: InHistory;
 };
+
+/**
+ * What a session's history says of a message whose delivery came to nothing or is not known (@@@one-echo-judgement):
+ * `unread`: it has not been looked through for it since it opened; `shown`: a turn shows it, by the host's own copy, which
+ * says it was sent and not that the agent has it. Absent: no turn shows it.
+ */
+export type InHistory = 'unread' | 'shown';
 
 /**
  * A held message's delivery, for the page: on its way (`receiving`), taken (`accepted`), held by a failed start until the
@@ -692,7 +701,7 @@ export interface SessionTimeline {
   /** Which of `inputs` the session's history holds, as read by now (@@@one-echo-judgement). */
   hear(inputs: readonly HearInput[]): Promise<HeardInput[]>;
   /** Told of the person's messages as the fold reads them; null: it started over, and what was heard before is not known. */
-  onSaid(listener: (said: readonly SaidInput[] | null) => void): () => void;
+  onSaid(listener: (change: { readonly said: readonly SaidInput[]; readonly unsaid: readonly SaidInput[] } | null) => void): () => void;
   /** Subscribe from the cursor, catching up immediately. Local readers replacing entire turns opt into
    * wholeTurns. Transport subscribers still get only the items that changed. */
   subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean; wholeTurns?: boolean }): () => void;

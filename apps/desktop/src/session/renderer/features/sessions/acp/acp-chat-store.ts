@@ -921,8 +921,8 @@ export class AcpChatStore {
     const transcriptState = this.chatState.transcript.state;
     const nativeTurns = [...transcriptState.committedTurns, ...(transcriptState.activeTurnSnapshot ? [transcriptState.activeTurnSnapshot] : [])];
     // A host that draws its held messages in the timeline is their one writer (`hostEmitsInserts`): the page draws only
-    // the sender's own copies. Otherwise the page draws the host's rows while it holds them.
-    const hostRows = this._hostEmitsInserts() ? [] : hostRowPrompts(projectionView, nativeTurns, starting, this.canLoadOlderHistory);
+    // the sender's own copies, and says on a message of the history what its row says. Otherwise the page draws the host's rows while it holds them.
+    const hostRows = hostRowPrompts(projectionView, nativeTurns, starting, this.canLoadOlderHistory, this._hostEmitsInserts());
     const incoming = [...hostRows, ...projectSenderSessionInputs(sender, projectionView?.pending.items ?? [], nativeTurns, session.state.pendingPrompt?.id ?? null)];
     if (!isDeepEqual(session.state.pendingMessages, incoming)) runInAction(() => {
       session.setPendingMessages(incoming);

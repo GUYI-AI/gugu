@@ -23,7 +23,6 @@ import type {
   RecordCursor,
   RecordImageRef,
   RecordResetReason,
-  SaidInput,
   SessionRecordSource,
   SessionTimeline,
   SettleResult,
@@ -289,7 +288,7 @@ class RecordTimeline implements SessionTimeline {
   private insertsRevision = 0;
   private insertedTurns = new WeakMap<TranscriptTurn, { revision: number; value: TranscriptTurn }>();
   private readonly echoes = new InsertEchoes();
-  private readonly saidListeners = new Set<(said: readonly SaidInput[] | null) => void>();
+  private readonly saidListeners = new Set<Parameters<SessionTimeline['onSaid']>[0]>();
   /** When the turns of the segments undelivered messages stand in began (`placeholderPlace`), by segment and its end. */
   private readonly begins = new Map<string, Promise<{ seq: number; from: number | null }[]>>();
   /** Placeholders readers were shown: they stand between turns, never in the store, so one retired is always told as removed. */
@@ -394,11 +393,16 @@ class RecordTimeline implements SessionTimeline {
     }
     for (const id of change.questions ?? []) this.foldQuestion(id);
     // Told before the publish: the host concludes what was said there, and one publish shows both.
-    if (change.reset || change.said?.length) for (const listener of [...this.saidListeners]) listener(change.reset ? null : change.said!);
+    this.tellSaid(change);
     this.publish();
   }
 
-  onSaid(listener: (said: readonly SaidInput[] | null) => void): () => void {
+  private tellSaid({ reset, said = [], unsaid = [] }: FoldChange): void {
+    if (!reset && !said.length && !unsaid.length) return;
+    for (const listener of [...this.saidListeners]) listener(reset ? null : { said, unsaid });
+  }
+
+  onSaid(listener: Parameters<SessionTimeline['onSaid']>[0]): () => void {
     this.saidListeners.add(listener);
     return () => { this.saidListeners.delete(listener); };
   }
@@ -775,7 +779,8 @@ class RecordTimeline implements SessionTimeline {
     // One the host placed in a turn that opened over it stands on its own here until this timeline has that turn.
     const opening = inserts.filter(({ insert, place }) => place?.opening && !undelivered(insert));
     this.openedIn = new Map(opening.map(({ insert, place }) => [insert.id, place!.turn]));
-    const own = inserts.flatMap(({ insert, place }) => place && !this.openedIn.has(insert.id) ? [] : [insert]);
+    // One the history shows is drawn there, and one it has not been looked through for yet may be (`InHistory`).
+    const own = inserts.flatMap(({ insert, place }) => insert.inHistory || (place && !this.openedIn.has(insert.id)) ? [] : [insert]);
     const ids = new Set(own.map(input => input.id));
     for (const id of this.ownInsertTurns.keys()) if (!ids.has(id)) this.ownInsertTurns.delete(id);
     this.standalone = own.filter(input => !undelivered(input));

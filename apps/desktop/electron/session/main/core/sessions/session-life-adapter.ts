@@ -38,8 +38,6 @@ export interface PendingRow {
   readonly message: SessionMessage & { readonly delivery?: SessionMessageDelivery };
   readonly sources: readonly PendingSource[];
   readonly turn: PendingTurn;
-  /** The turn of the session's history that shows this unsettled row (`SessionLife.heard`); null while none is known to. */
-  readonly echoed: string | null;
 }
 
 export interface LegAdapter {
