@@ -1,7 +1,7 @@
 import { remoteErrorCode } from '@renderer/features/remote-hosts/remote-failure-copy';
 import { rawSessionFailure } from '../stores/raw-session-failure';
 import { isCodexStartupFailure } from '../session-input-failure-copy';
-import { sessionpageLegOfView, type Session } from '@shared/core/sessions/sessions';
+import { sessionpageLegOfView, sessionRuntimeOfView, type Session } from '@shared/core/sessions/sessions';
 import { i18n } from '@/i18n/runtime';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { messageForUser } from '@/lib/userFacingError';
@@ -281,7 +281,8 @@ export function useCreateSessionCallback({
     deliveryErrorSubjectRef.current = deliveryErrorSubject;
     if (deliveryError) setDeliveryError(null);
   }
-  const resident = Boolean(agentName) && !hasTurnContent;
+  // A terminal without a first turn may have no provider record to resume.
+  const resident = Boolean(agentName) && !hasTurnContent && sessionRuntimeOfView(initialSession.sessionView) === 'acp';
   const canCreate = !isCreating
     && !!selectedProjectId
     && (hasTurnContent || resident)

@@ -183,11 +183,11 @@ it('an existing room task opens the Topics drawer and dispatches the actual topi
  } finally { window.removeEventListener(OPEN_LINK_TARGET,capture) }
 })
 
-it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,theme}))))('$width/$theme: the five-control row fits with one visible glyph per label and a clickable agent control between Topics and Work',async({width,theme})=>{
+it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,theme}))))('$width/$theme: the three-control row fits with one visible glyph per label and a clickable agent control between Topics and Work',async({width,theme})=>{
  await mount('room-task','chat:room',true,width,theme)
  await vi.waitFor(()=>{
   const controls=harness!.container.querySelectorAll<HTMLElement>('[data-phone-composer-controls] .gg-phone-composer-control')
-  expect(controls).toHaveLength(5)
+  expect(controls).toHaveLength(3)
   for(const button of controls){
    expect(button.matches(':disabled, [data-disabled]')).toBe(false)
    expect(button.getBoundingClientRect().width,button.outerHTML).toBeGreaterThan(0)
@@ -197,7 +197,8 @@ it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,
  await document.fonts.ready
  const row=harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!
  const buttons=[...row.querySelectorAll<HTMLElement>('.gg-phone-composer-control')]
- expect(buttons.map(button=>button.getAttribute('aria-label'))).toEqual([expect.stringContaining('话题'),'智能体','工作','表情与表情包','添加'])
+ expect(buttons.map(button=>button.getAttribute('aria-label'))).toEqual([expect.stringContaining('话题'),'智能体','工作'])
+ expect(harness!.container.querySelector('[data-phone-inline-tools] [aria-label="添加"]')).not.toBeNull()
  const items=row.querySelector<HTMLElement>('.gg-phone-composer-controls-items')!
  expect(items.scrollWidth).toBeLessThanOrEqual(items.clientWidth)
  expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
@@ -226,11 +227,12 @@ it('an unrelated task does not inherit room navigation',async()=>{
 })
 
 
-it.each(['room-task'])('%s: Work fixes the device and Agent while model selection uses the existing action', async sessionId => {
+it.each(['room-task', 'other'])('%s: Work keeps the engine fixed while model selection uses the existing action', async sessionId => {
  await mount(sessionId,sessionId === 'room-task' ? 'chat:room' : null,true)
  await page.getByTestId('agent-watch-create-model-device').click()
  const panel = document.querySelector('[data-testid="agent-watch-create-controls-sheet"]')!
- expect(panel.querySelectorAll('[data-testid="agent-watch-create-readonly"]')).toHaveLength(2)
+ expect(panel.querySelectorAll('[data-testid="agent-watch-create-readonly"]')).toHaveLength(sessionId === 'room-task' ? 2 : 1)
+ if (sessionId === 'other') expect(panel.querySelector('[data-dimension="machine"]')).toBeNull()
  expect(panel.querySelector('[data-dimension="machine"] button')).toBeNull()
  expect(harness!.container.querySelector('[data-composer-locked-agent]')).toBeNull()
  expect(harness!.container.querySelector('[data-testid="composer-model-trigger"]')).toBeNull()
@@ -307,10 +309,10 @@ it('reads on first open; native skill, provider command and saved prompt share t
  expect(actions.send.mock.calls[0]![0].trim()).toBe('$ts-check')
 })
 
-it.each([['model', /GLM-5.3/], ['effort', /高/]] as const)('/%s opens its Work choices, tapped or sent; with words after it, it goes to the agent', async (name, choice) => {
+it.each([['model', /GLM-5.3/, 'room-task'], ['effort', /高/, 'room-task'], ['model', /GLM-5.3/, 'other'], ['effort', /高/, 'other']] as const)('/%s opens its Work choices, tapped or sent; with words after it, it goes to the agent', async (name, choice, sessionId) => {
  actions.efforts = { low: { name: '低' }, high: { name: '高' } }
  actions.advertised = ['model', 'effort', 'mcp', 'review'].map(one => ({ name: one, token: `/${one}`, description: 'agent: ' + one }))
- await mount('room-task', 'chat:room', true, 390, 'dark', [], true)
+ await mount(sessionId, sessionId === 'room-task' ? 'chat:room' : null, true, 390, 'dark', [], true)
  const sheet = page.getByTestId('agent-watch-create-controls-sheet')
  await page.elementLocator(editable()).click()
  await userEvent.keyboard('/')
@@ -394,11 +396,11 @@ it.each([null, '话题读取失败'])('an unread topic list stays explicit and r
  if(error){await page.getByRole('button',{name:'重试',exact:true}).click();expect(actions.reloadTopics).toHaveBeenCalledOnce()}
 })
 
-it('a childless Agent uses only the inline draft', async()=>{
+it('a childless Agent keeps Work alongside the inline draft without room navigation', async()=>{
  await mount('other',null,true)
- expect(document.querySelector('[data-session-work]')).toBeNull()
+ expect(document.querySelector('[data-session-work]')).not.toBeNull()
  expect(document.querySelector('[data-phone-inline-tools]')).not.toBeNull()
- expect(document.querySelector('[data-phone-composer-controls]')?.hasAttribute('hidden')).toBe(true)
+ expect(document.querySelector('[data-phone-composer-controls]')?.hasAttribute('hidden')).toBe(false)
  expect(document.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
  expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull()
  expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()

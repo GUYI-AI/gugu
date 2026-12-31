@@ -44,7 +44,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   machine: CreateMachine | undefined
   machineLabel: (device: CreateMachine['device']) => string; busy: boolean
   configuration?: CreationConfiguration; scopeChatId?: string | null
-  existingSession?: { agentName: string; model?: ExistingSessionModel }
+  existingSession?: { hideDevice?: boolean; agentName: string; model?: ExistingSessionModel }
   controlsExtra?: ReactNode
   nativeSkills?: ReactNode
   liveControl?: ReactNode
@@ -69,7 +69,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   const activeModel = existingModel?.options?.[activeModelId ?? '']
   const modelLabel = existingSession ? activeModel?.name : modelName
   const phone = !!machine && isPhoneDevice(machine.device)
-  const menu = existingSession ? phoneMenuBar('roomAgent', { work: !!machine || !!existingModel?.options || existingPermissions.length > 0 }) : []
+  const menu = existingSession ? phoneMenuBar('roomAgent', { work: !!machine || !!nativeSkills || !!existingModel?.effortOptions || !!existingModel?.options || existingPermissions.length > 0 }) : []
   const thinking = existingModel ?? (configuration ? creationThinking(configuration.models, configuration.selection) : null)
   const autoReview = configuration?.models?.autoReview
   const openModels = () => {
@@ -106,7 +106,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
       onBack={workOpen && view !== 'device' ? () => setView('device') : undefined}
       anchor={newAgent ? undefined : modelButton} taskPicker={newAgent} testId="agent-watch-create-controls-sheet">
       {view === 'device' && <>
-        {existingSession && <Summary dimension="machine" title={t('device')} value={machineName} readOnly onClick={() => {}} />}
+        {existingSession && !existingSession.hideDevice && <Summary dimension="machine" title={t('device')} value={machineName} readOnly onClick={() => {}} />}
         {(!phone || existingSession) && <Summary dimension="harness" title={t('agent')} value={existingSession?.agentName ?? selectedHarness?.name ?? tf('noMachine')} readOnly={!!existingSession} disabled={!configuration?.options} onClick={() => setView('harness')} />}
         <Summary dimension="model" title={t('model')} value={phoneModelName(activeModelId ?? '', modelLabel || tm('agentWatch.create.modelDefault'), t)}
           disabled={existingSession ? !Object.keys(existingModel?.options ?? {}).length : !configuration?.options} onClick={openModels} />

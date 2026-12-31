@@ -272,6 +272,16 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     dom.window.close();
   });
 
+  it('requires a first turn in terminal mode even when the agent has a name', async () => {
+    initialSession.sessionView = 'code';
+    await act(async () => root.render(React.createElement(Probe, { prompt: '  ', agentName: '小序' })));
+    expect(latest!.canCreate).toBe(false);
+    await act(async () => latest!.handleCreateSession());
+    expect(mocks.createSession).not.toHaveBeenCalled();
+    await act(async () => root.render(React.createElement(Probe, { prompt: '开始', agentName: '小序' })));
+    expect(latest!.canCreate).toBe(true);
+  });
+
   it('creates an idle group member without inventing a message or starting a task', async () => {
     await act(async () => root.render(React.createElement(Probe, { prompt: '  ', agentName: '小序', birthChatId: 'group', agentCardChatId: 'group' })));
     expect(latest!.canCreate).toBe(true);

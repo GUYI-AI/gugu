@@ -38,7 +38,7 @@ const fixture = vi.hoisted(() => ({
   owner: 'attachment-page-owner', empty: false, offline: false, onPhone: false, photos: false, photo: vi.fn(), mount: vi.fn(), registerProject: vi.fn(), inspectProject: vi.fn(),
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
   phone: { device_id: 'phone-install-owner', label: 'Pixel', hostname: 'phone', platform: 'android', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['pi'], host_kind: 'phone', host_runtime_capability: 1 } },
-  create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
+  create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), reread: vi.fn(async () => {}), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
 }))
 // A first turn with files on a host whose configuration is already ready: create, then send it, its files going into its DM.
 
@@ -72,7 +72,7 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
 }))
 // A task mount exists in each creation context used by the attachment tests.
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
-  myMounts: { reread: vi.fn(async () => {}) },
+  myMounts: { reread: fixture.reread },
   useAgentCreationMounts: (chatId: string | null) => ({ state: 'value', value: fixture.empty ? [] : [
     { chatId: chatId ?? 'task-dm', deviceId: 'attachment-device', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' },
   ], stale: false, error: null }), mountFolder: fixture.mount,
@@ -140,7 +140,7 @@ beforeEach(() => {
   fixture.empty = false; fixture.offline = false; fixture.onPhone = false; fixture.phone.platform = 'android'; Reflect.deleteProperty(fixture.phone.capabilities, 'text_attachments'); fixture.photos = false
   fixture.photo.mockReset().mockImplementation(async () => new File(['recent photo bytes'], 'recent.png', { type: 'image/png' }))
   fixture.mount.mockReset().mockResolvedValue(undefined)
-  for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
+  for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.reread, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
   fixture.inspectProject.mockReset().mockImplementation(async ({ path }) => ({
     isDirectory: true, isGitRepo: false,
     ...(path === '/fixture' ? { existingProject: { id: 'fixture-project' }, existingFolderPath: path } : {}),
@@ -209,6 +209,7 @@ it('creates an idle agent with the bio separate from the empty draft', async () 
   expect(fixture.create.mock.calls[0]![1]).toMatchObject({ title: '山月', resident: true, prompt: '' })
   expect(fixture.create.mock.calls[0]![1]).not.toHaveProperty('initialMessageId')
   expect(fixture.chat).toHaveBeenCalledWith(fixture.device.device_id, { projectId: created.projectId, sessionId: created.conversationId })
+  await until('private folders refreshed', () => fixture.reread.mock.calls.length === 1)
   expect(fixture.created.mock.calls[0]?.[2]).toBeUndefined()
   expect(fixture.enqueue).not.toHaveBeenCalled()
 })
@@ -219,6 +220,7 @@ it('keeps an idle agent when opening its folder fails', async () => {
   await send()
   await until('created once', () => fixture.created.mock.calls.length === 1)
   expect(fixture.chat).toHaveBeenCalledTimes(1)
+  expect(fixture.reread).not.toHaveBeenCalled()
   expect(fixture.create).toHaveBeenCalledTimes(1)
   expect(fixture.enqueue).not.toHaveBeenCalled()
 })
