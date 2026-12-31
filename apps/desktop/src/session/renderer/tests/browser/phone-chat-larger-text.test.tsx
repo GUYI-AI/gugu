@@ -237,7 +237,7 @@ it.each([
   { width: 320, scale: 1, locale: 'zh-CN', says: '通知 16 个智能体' }, { width: 320, scale: 1, locale: 'en-US', says: 'Notify 16 agents' },
   { width: 320, scale: 1.25, locale: 'zh-CN', says: '通知 16 个智能体' }, { width: 320, scale: 1.25, locale: 'en-US', says: 'Notify 16 agents' },
   { width: 360, scale: 1.25, locale: 'en-US', says: 'Notify 16 agents' }, { width: 375, scale: 1.25, locale: 'en-US', says: 'Notify 16 agents' },
-] as const)('at $widthpx and $scale× a long draft cuts no word of "$says", on the card and full screen', async ({ width, scale, locale, says }) => {
+] as const)('at $width px and $scale× a long draft cuts no word of "$says", on the card and full screen', async ({ width, scale, locale, says }) => {
   lookup.active = TEAM.map(agent => agent.id)
   const { of, notice } = await mountRoom(`narrow-${width}-${scale}-${locale}`, { scale, locale })
   // The App holds the composer 12px in from each side of the screen.
