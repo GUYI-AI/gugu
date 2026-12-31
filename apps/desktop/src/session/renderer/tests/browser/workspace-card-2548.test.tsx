@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { commands, page } from 'vitest/browser';
+import { readInterface, writeInterface } from '@/lib/workspace/workspace';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { act } from 'react';
 import { runInAction } from 'mobx';
 import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
-import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
+import { INNER_SIDEBAR_WIDTH_STORAGE_KEY, WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { ScreenHomeColumn } from '@renderer/features/sidebar/home-column';
 import { setScreenColumnFolded } from '@renderer/features/sidebar/inner-sidebar-fold';
@@ -44,7 +45,8 @@ vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
 let harness: ReturnType<typeof createReactHarness>;
 beforeEach(async () => {
   await page.viewport(1100, 700);
-  localStorage.removeItem('gugu.taskpage.sidebarWidth');
+  writeInterface('gugu.taskpage.sidebarWidth', undefined);
+  writeInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY, undefined);
   document.documentElement.dataset.platform = 'mac';
   sidebarFolds.clear();
   modules.open = null;
@@ -55,6 +57,8 @@ beforeEach(async () => {
 });
 afterEach(() => {
   harness?.cleanup();
+  writeInterface('gugu.taskpage.sidebarWidth', undefined);
+  writeInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY, undefined);
   sidebarFolds.clear();
   delete document.documentElement.dataset.theme;
   delete document.documentElement.dataset.windowMaterial;
@@ -98,6 +102,27 @@ async function renderDesktop(theme: 'light' | 'dark', inner: boolean, folded = f
   const content = harness.container.querySelector<HTMLElement>('[data-screen-content]')!;
   return { shell: shell.getBoundingClientRect(), list: list.getBoundingClientRect(), surface, column, content };
 }
+
+it('saves a drag across the fold boundary and automatically folds until there is room again', async () => {
+  const { surface } = await renderDesktop('light', true);
+  const drag = async (edge: string, x: number) => {
+    const handle = harness.container.querySelector<HTMLElement>(edge)!;
+    const rect = handle.getBoundingClientRect();
+    const start = rect.left + rect.width / 2;
+    expect(handle.contains(document.elementFromPoint(start, 200))).toBe(true);
+    await commands.pressMouse(start, 200);
+    await commands.releaseMouse(x, 200);
+  };
+  const inner = '[data-panel-slot="inner"] [data-panel-resize-handle]';
+  await drag('[data-sidebar-resize-handle]', 346);
+  await expect.poll(() => Math.abs(surface.clientWidth - 750)).toBeLessThanOrEqual(2);
+  await drag(inner, 712);
+  await expect.poll(() => harness.container.querySelector(inner)).toBeNull();
+  const saved = readInterface<number>(INNER_SIDEBAR_WIDTH_STORAGE_KEY);
+  expect(saved).toBe(Math.round(surface.clientWidth * 0.4));
+  await page.viewport(1300, 700);
+  await expect.poll(() => surface.querySelector<HTMLElement>('[data-panel-slot="inner"]')!.clientWidth).toBe(saved);
+});
 
 for (const theme of ['light', 'dark'] as const) {
   it(`${theme}: without an inner column the content surface alone is the card, inset and rounded at every corner`, async () => {
