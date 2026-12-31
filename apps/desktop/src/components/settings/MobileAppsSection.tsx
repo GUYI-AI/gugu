@@ -1,3 +1,4 @@
+import { shelfChoices } from '../appSlot/shelfCatalog'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { edition } from '@gugu/edition/renderer'
 import { copyPhoneOffer, installPhoneShelf } from '../appSlot/phoneApps'
@@ -120,9 +121,7 @@ export const MobileAppsSection = observer(function MobileAppsSection({
         onChange={value => { setShowShelf(value === 'extra'); setQuery('') }} />
     </div>}
     {mode === 'market' && extra && showShelf ? <extra.Page query={query} installed={store?.manifests.map(({ id, version }) => ({ id, version }))}
-      choices={phoneCatalog.state === 'value' ? phoneMarketRows(phoneCatalog.value.entries, '').map(({manifest}) => ({
-        app:manifest.id, name:manifest.name, version:manifest.version, installed:false,
-      })) : []}
+      choices={phoneCatalog.state === 'value' ? phoneMarketRows(phoneCatalog.value.entries, '').flatMap(({manifest}) => shelfChoices(manifest, false)) : undefined}
       capture={copyPhoneOffer}
       install={async id => {
         const outcome = await installPhoneShelf(extra.read, id, false)
