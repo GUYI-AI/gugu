@@ -1,5 +1,4 @@
-import { shelfChoices } from '@/components/appSlot/shelfCatalog';
-import { edition } from '@gugu/edition/renderer';
+import { useMarketShelf } from '@/components/appSlot/marketShelf';
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
 import { AppIcon } from '@renderer/lib/components/app-icon';
 import { openWebLink } from '@renderer/lib/open-web-link';
@@ -12,10 +11,10 @@ import { skillPlace } from '@renderer/features/apps/skill-market/skill-market';
 import { closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
-import { BookOpen, CircleAlert, Cloud, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
+import { BookOpen, Buildings, CircleAlert, Cloud, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
 import { useCloudComputersTab } from '@/lib/billing/myCloudComputer';
 import { openSidebarSession } from '@renderer/features/sidebar/sidebar-session-item';
-import type { Expert } from '@/lib/experts';
+import { expertCatalog, type Expert } from '@/lib/experts';
 import type { Forging } from '@renderer/features/apps/panel/expert-forge';
 import { ExpertMarket } from '@renderer/features/apps/panel/expert-market';
 import { expertChoices, pickExpert } from '@renderer/features/sessions/expert-choice';
@@ -182,11 +181,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       };
     });
   };
-  const useExtraShelf = edition.shell.useMarketShelf ?? noExtraShelf;
-  const accountShelf = useExtraShelf();
+  const accountShelf = useMarketShelf();
   const extra = host.local ? accountShelf : null;
   const [onExtra, setOnExtra] = useState(false);
-  const extraSelected = !!extra && onExtra && tab === 'market' && !installedPlace && !location.detail;
+  const extraSelected = !!extra && onExtra && tab !== 'computer' && !installedPlace && !location.detail;
   const selectScope = (value?: string) => {
     setOnExtra(value === 'extra');
     if (value === 'installed' && !installedPlace) {
@@ -211,7 +209,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
 
   const scroller = () => scrollingAncestor(rootRef.current);
   // The connector and skill markets keep their own words, pages and scroll (@@@market-listing).
-  const place = location.installed ? null : tab === 'connectors' ? connectorPlace : tab === 'skills' ? skillPlace : null;
+  const place = location.installed || extraSelected ? null : tab === 'connectors' ? connectorPlace : tab === 'skills' ? skillPlace : null;
   const [query, setQuery] = useState('');
   // 搜索词打到服务端去,所以敲字要缓一拍 —— 每个字符一趟请求是在替用户刷自己的清单接口。
   const debouncedQuery = useDebounce(tab === 'market' ? query.trim() : '', 250);
@@ -805,7 +803,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     onOpenInWindow: onRail(manifest) ? () => void openAppInWindow(manifest.id) : undefined,
     onForward: host.local ? () => forwardApp(manifest) : undefined,
     autoUpdate: autoUpdateOf(manifest),
-    onUninstall: apps!.isPreinstalled(manifest.id) ? undefined : () => confirmUninstall(manifest),
+    onUninstall: removable(manifest.id) ? () => confirmUninstall(manifest) : undefined,
   });
   // 「自动更新」(owner 10-19):市场装的才有。这台机器(或资源库里那一台)的主进程记着;打开回来,它当场更新一遍。
   const autoUpdateOf = (manifest: ExtensionManifest) => {
@@ -820,6 +818,9 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         }),
     };
   };
+  // One from the extra shelf says so, and one put on every computer from there stays.
+  const markOf = (id: string) => accountShelf?.mark({ kind: 'app', id, publisher: apps!.publishers[id]?.id }) ?? null;
+  const removable = (id: string) => !apps!.isPreinstalled(id) && !markOf(id)?.fixed;
   const toggleOf = (manifest: ExtensionManifest) =>
     apps!.isPreinstalled(manifest.id) ? undefined : (enabled: boolean) => void switchApp(manifest, enabled);
 
@@ -935,7 +936,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           await installFromShelf({ extensionId: manifest.id, version: state.version }, manifest.id, { singleMachine: true });
           return peekInstalledApps(host.key)?.manifests.find((entry) => entry.id === manifest.id)?.version === state.version;
         } : undefined,
-        remove: apps!.isPreinstalled(manifest.id) ? undefined : async () => {
+        mark: markOf(manifest.id)?.label,
+        remove: !removable(manifest.id) ? undefined : async () => {
           await uninstall(manifest);
           if (peekInstalledApps(host.key)?.manifests.some((entry) => entry.id === manifest.id)) throw new Error('The app was not removed');
         },
@@ -1015,7 +1017,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       <MarketRailRow selected={!installedPlace && !extraSelected} onSelect={() => selectScope('market')} icon={Compass} testId="apps-open-market">
         {translate('apps.tabMarket')}
       </MarketRailRow>
-      {extra && tab === 'market' && <MarketRailRow selected={extraSelected} onSelect={() => selectScope('extra')} icon={LayoutGrid} testId="apps-open-extra">
+      {extra && <MarketRailRow selected={extraSelected} onSelect={() => selectScope('extra')} icon={Buildings} testId="apps-open-extra">
         {extra.label}
       </MarketRailRow>}
       <MarketRailRow selected={!!installedPlace} onSelect={() => selectScope('installed')} icon={Download} testId="apps-open-installed">
@@ -1023,7 +1025,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       </MarketRailRow>
     </MarketRailList>
   );
-  const add = tab === 'connectors' && !detail ? <AddConnectorButton /> : tab === 'skills' && !installedPlace ? <AddSkillButton /> : undefined;
+  const add = extraSelected ? undefined : tab === 'connectors' && !detail ? <AddConnectorButton /> : tab === 'skills' && !installedPlace ? <AddSkillButton /> : undefined;
 
   const header = (aside?: ReactNode) => (
     <PageHeader sticky title={translate('apps.tabMarket')} aside={aside} />
@@ -1160,6 +1162,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           backLabel={detail.fromApp ? localizedManifestText(managed, locale).name : translate((previousAppsLocation()?.installed ?? location.installed) ? 'apps.tabInstalled' : 'apps.title')}
           notice={noticeOf(updates, managed, locale)}
           origin={origin}
+          mark={markOf(managed.id)?.label}
           variants={apps.variants[managed.id]}
           revoked={takenBack(revoked, managed.id)}
           hostKey={host.key}
@@ -1215,17 +1218,31 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         <fieldset disabled={!!notice?.readOnly} className="contents">
           {listing && installedPage}
 
-          {shownTab === 'skills' && <SkillMarket selected={skillId}
+          {extraSelected && <extra.Page tab={tab === 'market' ? 'app' : SHELF_KINDS[tab]} query={query}
+            installed={apps?.manifests.map(({ id, version }) => ({ id, version }))}
+            openAgent={onOpenAgentDetail}
+            useExpert={(marketId, prompt) => {
+              const reading = expertCatalog.peek();
+              const expert = reading.state === 'value' ? reading.value.experts.find((row) => row.marketId === marketId) : undefined;
+              if (expert) takeExpert(expert, prompt);
+            }}
+            install={async listing => {
+              const answer = await rpc.extensions.installShelfApp({ listing, automatic: false });
+              if (answer === 'confirmed') await refresh();
+              return answer;
+            }} />}
+
+          {shownTab === 'skills' && !extraSelected && <SkillMarket selected={skillId}
             onOpen={(id) => (skillId ? replacePage : openPage)({ page: 'skill', extensionId: id })} onBack={() => closeAppsDetail({ ...location, detail: undefined })} />}
 
-          {shownTab === 'connectors' && <ConnectorMarketPage />}
+          {shownTab === 'connectors' && !extraSelected && <ConnectorMarketPage />}
 
-          {shownTab === 'experts' && (
+          {shownTab === 'experts' && !extraSelected && (
             <ExpertMarket query={query} installedOnly={!!installedPlace} onUse={takeExpert}
               forging={forging} onForge={(next) => { if (!next !== !forging) setQuery(''); setForging(next); }} />
           )}
 
-          {shownTab === 'agents' && onOpenAgentDetail && (
+          {shownTab === 'agents' && !extraSelected && onOpenAgentDetail && (
             <div className="pb-14" data-testid="agent-market-panel">
               {machineOffline ? (
                 <div className="mk-status" role="status">{translate('apps.marketOfflineUnreachable')}</div>
@@ -1240,17 +1257,6 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
             </div>
           )}
 
-          {extraSelected && <extra.Page query={query} installed={apps?.manifests.map(({ id, version }) => ({ id, version }))}
-            choices={fullShelf && apps ? [
-              ...fullShelf.items.flatMap(({ manifest }) => shelfChoices(manifest, false)),
-              ...apps.manifests.flatMap(manifest => shelfChoices(manifest, true)),
-            ] : undefined}
-            capture={source => rpc.extensions.copyForShelf(source)}
-            install={async listing => {
-              const answer = await rpc.extensions.installShelfApp({ listing, automatic: false });
-              if (answer === 'confirmed') await refresh();
-              return answer;
-            }} />}
           {shownTab === 'market' && !extraSelected && (
             <div className="pb-14 mk-browse" data-testid="apps-market-panel" data-browsing={browsing ? '' : undefined}>
               <div className="mk-browse-list">
@@ -1303,4 +1309,4 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   );
 });
 
-function noExtraShelf() { return null; }
+const SHELF_KINDS = { agents: 'agent', connectors: 'connector', skills: 'skill', experts: 'expert' } as const;

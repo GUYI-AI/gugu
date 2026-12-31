@@ -24,6 +24,8 @@ import { ShelfSkeleton } from './app-skeletons';
 import { ExpertForge, newForging, type Forging } from './expert-forge';
 import { ForgeButton } from './forge-button';
 import { MarketShellSlot } from './market-rail';
+import { useMarketClosed, useMarketShelf } from '@/components/appSlot/marketShelf';
+import { MarketClosedNote } from './market-closed-note';
 import { MarketCategoryBar, MarketList, MarketRow } from './desktop-market-list';
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
 
@@ -55,6 +57,16 @@ export function useExpertListing(query: string, installedOnly: boolean) {
   return { catalog, account, failed, loading, cards, listed, active, choices, setCategory, categoryLabel, installs };
 }
 
+/** Who an expert is from: its author in the market, the account, or the extra shelf; `fixed`: it stays. */
+export function useExpertMaker() {
+  const { translate } = useSessionMessages();
+  const shelf = useMarketShelf();
+  return (expert: Expert) => {
+    const mark = expert.marketId && !expert.market ? shelf?.mark({ kind: 'expert', id: expert.marketId }) : null;
+    return { name: expert.market?.author ?? mark?.label ?? translate(expert.mine ? 'expert.mine' : 'expert.gone'), fixed: !!mark?.fixed };
+  };
+}
+
 /**
  * The market's 专家 tab: the App market's rows, categories, featured card and detail dialog, for the experts of the same
  * index (market-experts.ts). 市场 lists the market's; 已安装 the account's own and its copies of the market's. A copy
@@ -71,6 +83,7 @@ export function ExpertMarket({ query, installedOnly, onUse, forging, onForge }: 
 }) {
   const { translate } = useSessionMessages();
   const { catalog, account, failed, loading, cards, listed, active, choices, setCategory, categoryLabel, installs } = useExpertListing(query, installedOnly);
+  const makerOf = useExpertMaker();
   const [openId, setOpenId] = useState<string | null>(null);
   const titleId = useId();
   if (failed) {
@@ -105,7 +118,7 @@ export function ExpertMarket({ query, installedOnly, onUse, forging, onForge }: 
             // Description and tags are in its dialog; the row names it and says what it is and whose.
             <MarketRow key={expert.id} testId={`expert-market-card-${expert.marketId ?? expert.id}`} name={expert.name}
               icon={<ExpertAvatar expert={expert} size={36} />}
-              description={`${expert.profession} · ${expert.market?.author ?? translate(expert.mine ? 'expert.mine' : 'expert.gone')}`}
+              description={`${expert.profession} · ${makerOf(expert).name}`}
               detail={expert.description}
               trailing={!installedOnly && installs(expert) > 0 ? <InstallCount n={installs(expert)} atLeast /> : undefined}
               status={expertUpdate(expert) ? translate('expert.hasUpdate') : !installedOnly && isInstalled(expert) ? translate('expert.installed') : undefined}
@@ -179,6 +192,9 @@ export function ExpertDetail({ expert, titleId, categoryLabel, installs, onUse, 
   const [busy, setBusy] = useState(false);
   const [published, setPublished] = useState(false);
   const { market } = expert;
+  const maker = useExpertMaker()(expert);
+  const shut = useMarketClosed('expert', expert.marketId ?? expert.id);
+  const closed = isInstalled(expert) ? null : shut;
   const update = expertUpdate(expert);
   const run = (work: Promise<void>, failed: 'expert.installFailed' | 'expert.updateFailed' | 'expert.removeFailed', done?: () => void) => {
     setBusy(true);
@@ -198,11 +214,11 @@ export function ExpertDetail({ expert, titleId, categoryLabel, installs, onUse, 
     <MarketDetailCard
       titleId={titleId}
       name={expert.name}
-      publisher={`${expert.profession}\u3000${categoryLabel(expert.category)}\u3000${market?.author ?? translate(expert.mine ? 'expert.mine' : 'expert.gone')}`}
+      publisher={`${expert.profession}\u3000${categoryLabel(expert.category)}\u3000${maker.name}`}
       icon={<ExpertAvatar expert={expert} size={68} />}
       subtitle={expert.description}
       uninstallLabel={translate('expert.remove')}
-      onUninstall={isInstalled(expert) ? () => void remove() : undefined}
+      onUninstall={isInstalled(expert) && !maker.fixed ? () => void remove() : undefined}
       facts={market ? [
         ...(installs > 0 ? [{ label: translate('skillMarket.factInstalls'), value: `${installs.toLocaleString(locale)}+` }] : []),
         { label: translate('expert.factVersion'), value: market.version },
@@ -212,8 +228,9 @@ export function ExpertDetail({ expert, titleId, categoryLabel, installs, onUse, 
       notice={update && <WhatsNew version={update} text={market!.whatsNew} />}
       actions={(
         <>
-          {onUse && <Button type="button" disabled={busy} data-testid="expert-market-use" onClick={() => onUse(expert)}>{translate('expert.use')}</Button>}
-          {installLabel && expert.marketId && !isInstalled(expert) && (
+          {closed && <MarketClosedNote text={closed} />}
+          {onUse && !closed && <Button type="button" disabled={busy} data-testid="expert-market-use" onClick={() => onUse(expert)}>{translate('expert.use')}</Button>}
+          {installLabel && !closed && expert.marketId && !isInstalled(expert) && (
             <Button type="button" variant="outline" disabled={busy} data-testid="expert-market-install"
               onClick={() => run(installExpert(expert.marketId!), 'expert.installFailed')}>{installLabel}</Button>
           )}
@@ -239,9 +256,9 @@ export function ExpertDetail({ expert, titleId, categoryLabel, installs, onUse, 
       <section>
         <h5 className={HEADING}>{translate('expert.askLike')}</h5>
         {expert.quickPrompts.map((prompt) => (
-          <button key={prompt} type="button" disabled={busy || !onUse} className="-mx-3 flex min-h-9 w-[calc(100%+24px)] items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-row-hover"
+          <button key={prompt} type="button" disabled={busy || !onUse || !!closed} className="-mx-3 flex min-h-9 w-[calc(100%+24px)] items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-row-hover"
             onClick={() => onUse?.(expert, prompt)}>
-            {onUse && <ReturnArrow />}
+            {onUse && !closed && <ReturnArrow />}
             {prompt}
           </button>
         ))}

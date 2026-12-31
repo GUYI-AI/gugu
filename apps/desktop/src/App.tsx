@@ -232,7 +232,7 @@ function AppScreens() {
             {session.status === 'authenticated' && !AccountFrame && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
             <ViewStateGate key={user.id} account={user.id}>
               {AccountFrame ? <AccountFrame user={user} aside={platform.kind === 'electron' && <AgentInstallHost />}>
-                {edition.shell.useMarketShelf && <ShelfInstalls useShelf={edition.shell.useMarketShelf} />}
+                <ShelfInstalls />
                 <AuthenticatedProduct user={user} />
               </AccountFrame> : <FirstRunGate user={user}>
                 <AuthenticatedProduct user={user} />

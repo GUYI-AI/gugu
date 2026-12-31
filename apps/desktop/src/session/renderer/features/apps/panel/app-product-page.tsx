@@ -4,16 +4,11 @@ import {
   Bell,
   Check,
   ExternalLink,
-  Eye,
-  Globe,
   LayoutGrid,
   Lock,
   MessageCircle,
   Moon,
-  Pencil,
   Share2,
-  Terminal,
-  Users,
   Wrench,
 } from '@/lib/icons';
 import './apps-panel.css';
@@ -47,6 +42,9 @@ import {
 } from '@shared/extensions/market';
 import { describeCapability, programDetails, type SessionTranslate } from '../app-consent';
 import type { AppsApi } from '../apps-host';
+import { useMarketClosed } from '@/components/appSlot/marketShelf';
+import { PermissionIcon } from './permission-icon';
+import { MarketClosedNote } from './market-closed-note';
 import { AppLifecycleButton, type AppLifecycle } from './app-lifecycle-button';
 import { useReplica } from '@/lib/replica';
 import { LOCAL_HOST } from '../apps-api';
@@ -138,6 +136,8 @@ export function AppProductPage({
   backgroundSupported = true, phoneAgentCapabilities = [], resource,
 }: ProductPageProps) {
   const { manifest, cloud, installedVersion } = subject;
+  const shut = useMarketClosed('app', manifest.id);
+  const closed = installedVersion ? null : shut;
   // 没点过切换就跟界面语言(界面语言换了也跟着换);点过的那一格还在就用它。
   const languages = manifestLanguages(manifest, locale);
   const [picked, setPicked] = useState<string | null>(null);
@@ -279,7 +279,7 @@ export function AppProductPage({
                 <VersionHistorySection
                   reading={history} extensionId={manifest.id} installedVersion={installedVersion} offeredVersion={null}
                   locale={locale} translate={translate} onOpenExternal={onOpenExternal}
-                  onInstallVersion={!installedVersion && onInstallVersion ? (version) => onInstallVersion({ extensionId: manifest.id, version }) : undefined}
+                  onInstallVersion={!installedVersion && !closed && onInstallVersion ? (version) => onInstallVersion({ extensionId: manifest.id, version }) : undefined}
                 />
               </div>
             </fieldset>
@@ -451,15 +451,15 @@ export function AppProductPage({
     return (
       <fieldset disabled={readOnly} className="contents" data-testid="app-detail-actions">
         <div className="mk-acts" aria-busy={pending ? 'true' : undefined}>
-          <AppLifecycleButton primary state={lifecycle} pending={pending} percent={pendingPercent}
+          {closed ? <MarketClosedNote text={closed} /> : <AppLifecycleButton primary state={lifecycle} pending={pending} percent={pendingPercent}
             disabled={readOnly} translate={translate} onClick={onLifecycle} testId="app-product-action"
-          />
+          />}
           {onManage ? (
             <Button type="button" variant="outline" size="lg" onClick={onManage} data-testid="app-product-manage">
               {translate('apps.appSettings')}
             </Button>
           ) : null}
-          {targetSummary}
+          {!closed && targetSummary}
           {onForward ? (
             <Button type="button" variant="ghost" size="lg" onClick={onForward} data-testid="app-product-forward">
               <Share2 className="size-4" />
@@ -553,17 +553,6 @@ export function AppProductPage({
 
     </div>
   );
-}
-
-export function PermissionIcon({ permission, side }: { permission: DeclaredPermission; side: 'see' | 'do' }) {
-  // 照原型:看 = 眼睛;做按做的是什么(跑程序 / 替 agent 动手 / 通知 / 替人发话 / 联网),其余一支笔。
-  if (side === 'see') return <Eye className="size-4" />;
-  if (permission.kind === 'network') return <Globe className="size-4" />;
-  if (permission.key === 'agents:tools') return <Terminal className="size-4" />;
-  if (permission.key.startsWith('agents:control')) return <Users className="size-4" />;
-  if (permission.key === 'notifications') return <Bell className="size-4" />;
-  if (permission.key === 'chat:relay') return <MessageCircle className="size-4" />;
-  return <Pencil className="size-4" />;
 }
 
 /** 「2026年10月8日」:关于此 App 里的更新日期(照 Google Play 写全)。 */

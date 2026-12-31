@@ -45,6 +45,12 @@ vi.mock('../apps-api', async (original) => ({
     marketExpert: async ({ id }: { id: string }) => ({ success: true, data: { ...(site.experts as MarketExpert[]).find((expert) => expert.id === id)!, body: `# ${id}\nbody`, skills: [] } }),
   }),
 }));
+// The extra shelf an account may have, off unless a test says otherwise.
+const extra = vi.hoisted(() => ({ shelf: null as null | object }));
+vi.mock('@gugu/edition/renderer', async (original) => {
+  const { edition } = await original<{ edition: { shell: object } }>();
+  return { edition: { ...edition, shell: { ...edition.shell, useMarketShelf: () => extra.shelf } } };
+});
 vi.mock('@/lib/connection', () => import('../../../../../../../../tests/support/quietConnection'));
 const mine = vi.hoisted(() => ({
   agents: [{ id: 'agent-notes', display_name: '发版助手', avatar: null }, { id: 'agent-away', display_name: '周报', avatar: null }],
@@ -94,6 +100,7 @@ beforeEach(() => {
     offer('tester', { name: '测试工程师', category: 'engineering' }),
   ];
   site.down = false;
+  extra.shelf = null;
   db.uses = []; db.counts = []; db.calls = [];
   db.refused = null;
   followRendererSession('SIGNED_IN', 'expert-market-fixture');
@@ -449,4 +456,28 @@ it('one of the account\'s own experts is updated; a market expert is a reference
   await click(back);
   expect(cards()).toEqual(['own', 'reviewer']);
   expect(dialog()).toBeNull();
+});
+
+it('offers no install from the market to an account that installs from its own shelf only, and keeps what that shelf fixed', async () => {
+  extra.shelf = {
+    label: 'Shelf', preinstall: [], only: { label: 'Shelf only', allows: () => false },
+    mark: ({ id }: { id: string }) => id.startsWith('org-') ? { label: 'Shelf', fixed: id === 'org-fixed' } : null,
+  };
+  db.experts = [copy('org-fixed'), copy('org-own')];
+  await render();
+  await until('the market is listed', () => cards().length === 3);
+  await click(host.querySelector('[data-testid=expert-market-card-tester]'));
+  await until('its page is open', () => !!dialog());
+  expect(dialog()!.textContent).toContain('Shelf only');
+  expect(document.querySelector('[data-testid=expert-market-install]')).toBeNull();
+  await render({ installedOnly: true });
+  expect(cards()).toEqual(['org-fixed', 'org-own']);
+  expect(host.textContent).toContain('Shelf');
+  const removable = async (id: string) => {
+    await click(host.querySelector(`[data-testid=expert-market-card-${id}]`));
+    await until('its page is open', () => !!dialog()?.textContent?.includes(`${id} 1.0.0`));
+    return !!dialog()!.querySelector('[data-testid=market-detail-more]');
+  };
+  expect(await removable('org-fixed')).toBe(false);
+  expect(await removable('org-own')).toBe(true);
 });

@@ -12,6 +12,7 @@ import { translateSessionMessage } from '../../session/renderer/localization/loc
 import { localizedManifestText } from '../../session/shared/extensions/catalog'
 import type { ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { phoneApps } from '../appSlot/phoneApps'
+import { useMarketShelf } from '../appSlot/marketShelf'
 import { Button } from '../ui/Button'
 import { AskSheet, AskText } from '../ui/Ask'
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './SettingsPrimitives'
@@ -53,6 +54,7 @@ export function AppsSection({ installed, offered, onManage }: {
   }
 
   const apps = installedApps(installed)
+  const shelf = useMarketShelf()
   const unusable = unusableApps(installed)
 
   return (
@@ -82,7 +84,7 @@ export function AppsSection({ installed, offered, onManage }: {
                       ? t('settings.apps.updateTo', { version: offered.value.offered[manifest.id] })
                       : phoneApps.originOf(manifest.id) === 'market'
                         ? t('settings.apps.fromMarket', { version: manifest.version })
-                        : t('settings.apps.from', { version: manifest.version, name: from ?? '—' }),
+                        : t('settings.apps.from', { version: manifest.version, name: shelf?.mark({ kind: 'app', id: manifest.id, publisher: installed.publishers[manifest.id]?.id })?.label ?? from ?? '—' }),
                     ...(enabled ? [] : [translateSessionMessage('apps.switchedOff')]),
                     ...(offered.state === 'value' && offered.value.gone.includes(manifest.id) ? [translateSessionMessage('apps.rowGone')] : []),
                   ].join(metadataSeparator())}

@@ -25,7 +25,10 @@ export const createSkillLibraryController = (enabledAppSkills: () => AppSkill[])
   addFolder: (path: string): Promise<LibrarySkill> => skillLibraryService.addFolder(path),
   remove: (id: string): Promise<void> => skillLibraryService.remove(id),
   /** From the skill market: this machine fetches skills.sh skill `id` at `commit` and adds it to its library. */
-  installFromMarket: (id: string, commit: string, replace?: boolean): Promise<LibrarySkill> => skillLibraryService.installFromMarket(id, commit, replace),
+  installFromMarket: async (id: string, commit: string, replace?: boolean): Promise<LibrarySkill> => {
+    if (!replace) await (await import('../apps/market-access')).requireMarketOpen();
+    return skillLibraryService.installFromMarket(id, commit, replace);
+  },
   /** Listed, never toggled here: an App's skills are managed on its page. */
   appSkills: async (): Promise<AppSkill[]> => enabledAppSkills(),
   /**

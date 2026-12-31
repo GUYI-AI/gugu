@@ -4,6 +4,7 @@ import { pinsAutoUpdate } from '@shared/extensions/market-entries';
 import { marketDownloadProgressChannel } from '@shared/extensions/marketEvents';
 import { events } from '@main/lib/events';
 import { applyInstalledApp } from './app-after-install';
+import { requireMarketOpen } from './market-access';
 import { announceInstalledChanged } from './app-bridge-relay';
 import { appsService } from './apps-root';
 import { installPlan } from './install-plan';
@@ -123,6 +124,7 @@ export async function installAppFromMarket(
       return { installed: true, outcome: 'confirmed', ...summary, manifest: installed.manifest, rootDir: installed.rootDir, asked: false, announced };
     }
     const consent = install.consent ?? { kind: 'here' as const };
+    if (!plan.displaced) await requireMarketOpen();
     const done = await installPrepared({
       dir: prepared.sourceDir,
       // Where these bytes came from, with their verified release when they had one (#1931): what the install keeps.

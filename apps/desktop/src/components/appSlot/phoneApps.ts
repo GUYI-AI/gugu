@@ -663,17 +663,18 @@ async function installCheckedPackage(pkg: ReadPackage, publisher: Publisher, arg
 }
 
 type ShelfDownload = (listing: string) => Promise<{app:string;version:string;archive:string;digest:string;preinstall:boolean;name:string;team:string}>
-export async function installPhoneShelf(read: ShelfDownload, listing: string, automatic: boolean) {
+export async function installPhoneShelf(read: ShelfDownload, listing: string, automatic: boolean, asked = false) {
   await writable()
   const item = await read(listing)
-  if (automatic && (!item.preinstall || installedHere(item.app))) return 'skipped'
+  const wanted = (row: { preinstall: boolean }) => row.preinstall || asked
+  if (automatic && (!wanted(item) || installedHere(item.app))) return 'skipped'
   if (item.archive.length > 22369624) throw Error('Invalid package size')
   const pkg = await readPackage(base64ToBytes(item.archive))
   if (pkg.sha256 !== item.digest || pkg.manifest.id !== item.app || pkg.manifest.version !== item.version) throw Error('Shelf package changed')
   const before = installedHere(item.app)
   const result = await installCheckedPackage(pkg, {id:'shelf-'+item.team, name:item.name}, {}, automatic, async () => {
     const latest = await read(listing)
-    if (latest.team !== item.team || latest.digest !== item.digest || (automatic && (!latest.preinstall || installedHere(item.app))) ||
+    if (latest.team !== item.team || latest.digest !== item.digest || (automatic && (!wanted(latest) || installedHere(item.app))) ||
       before?.manifest.version !== installedHere(item.app)?.manifest.version) throw Error('Shelf or installation changed')
   })
   if (!result.success || !result.data) throw Error('Installation failed')
@@ -681,7 +682,8 @@ export async function installPhoneShelf(read: ShelfDownload, listing: string, au
 }
 
 export async function copyPhoneOffer({app,version}:{app:string;version:string}) {
-  const {bytes} = await market.fetch(app,version)
+  // One for computers only is still copied from here.
+  const {bytes} = await market.fetch(app,version).catch(() => market.fetchData(app))
   const {manifest} = await readPackage(bytes)
   if (bytes.length>16*1024*1024 || manifest.id!==app || manifest.version!==version) throw Error('App version or size mismatch')
   return bytesToBase64(bytes)

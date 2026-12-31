@@ -21,6 +21,7 @@ vi.mock('../session-extension-services', () => ({ currentAccountAccessToken: asy
 vi.mock('../activity/signals', () => ({ activitySignal: vi.fn() }));
 vi.mock('./app-after-install', () => ({ applyInstalledApp: () => true }));
 vi.mock('./app-given', () => ({ installGrant: () => null, recordInstallGrant: () => null }));
+vi.mock('../skill-library/service', () => ({ skillLibraryService: { list: async () => [{ name: 'weekly', description: 'Writes\nthe weekly report', dir: fixture.source }] } }));
 vi.mock('./market-ranking', () => ({ recordMarketInstall: vi.fn() }));
 vi.mock('./app-bridge-relay', () => ({ announceInstalledChanged: async () => 'shown', actInWindow: vi.fn(), requestAppInstallConsent: vi.fn() }));
 vi.mock('@main/lib/logger', () => ({ log: console }));
@@ -70,4 +71,22 @@ it('refuses a listing revoked between inspection and installation', async () => 
   fixture.read.mockResolvedValueOnce(await copy()).mockRejectedValueOnce(new Error('revoked'));
   await expect(installShelfApp({ listing: randomUUID(), automatic: false })).rejects.toThrow('revoked');
   expect(fixture.service.list().extensions).toEqual([]);
+});
+
+it('wraps a library skill as an App that only gives agents the skill, and refuses a folder outside the library', async () => {
+  writeFileSync(path.join(fixture.source, 'SKILL.md'), '---\nname: weekly\ndescription: Writes the weekly report\n---\nSteps');
+  const source = { app: 'skill-0123456789abcdef', version: '1.0.1', installed: false };
+  const archive = await copyForShelf({ ...source, skill: fixture.source });
+  await expect(copyForShelf({ ...source, skill: fixture.root })).rejects.toThrow('no longer on this computer');
+  fixture.read.mockResolvedValue({ archive, app: source.app, version: source.version, preinstall: false, name: 'Publisher', team: randomUUID(),
+    digest: createHash('sha256').update(Buffer.from(archive, 'base64')).digest('hex') });
+  // Not for everyone, so only somebody who asked for it gets it unclicked; giving agents a skill is still theirs to allow.
+  expect(await installShelfApp({ listing: randomUUID(), automatic: true })).toBe('skipped');
+  expect(await installShelfApp({ listing: randomUUID(), automatic: true, asked: true })).toBe('permission');
+  expect(fixture.service.list().extensions).toEqual([]);
+});
+
+it('installs by itself what a person asked for and was let have', async () => {
+  fixture.read.mockResolvedValue({ ...await copy(), preinstall: false });
+  expect(await installShelfApp({ listing: randomUUID(), automatic: true, asked: true })).toBe('confirmed');
 });

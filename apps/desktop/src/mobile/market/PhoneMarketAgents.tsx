@@ -16,6 +16,8 @@ import { ChevronLeft } from '@/lib/icons'
 import { IconButton } from '@/components/ui/IconButton'
 import { SettingsNote } from '@/components/settings/SettingsPrimitives'
 import { PhoneMarketInstallSheet, PhoneMarketInstallSummary } from './PhoneMarketInstallSheet'
+import { useMarketClosed } from '@/components/appSlot/marketShelf'
+import { MarketClosedNote } from '@renderer/features/apps/panel/market-closed-note'
 import { usePhoneAgentInstallTargets } from './phoneMarketTargets'
 import type { AgentPayload } from '@shared/core/agents/agent-payload'
 import { AppConnectionListPlaceholder } from '@/components/connections/AppConnectionHero'
@@ -129,19 +131,20 @@ function AgentPane({ name, onClose, children }: { name: string; onClose(): void;
   </Pane>
 }
 
-function PhoneMarketAgentDetail({ agent, targets, onClose }: { agent: AgentPayload; targets: readonly Device[]; onClose(): void }) {
+export function PhoneMarketAgentDetail({ agent, targets, onClose }: { agent: AgentPayload; targets: readonly Device[]; onClose(): void }) {
   const { t } = useTranslation('main')
   const { translate, locale } = useSessionMessages()
   const [choosing, setChoosing] = useState(false)
   const rows = usePhoneAgentInstallTargets(agent.id, targets)
+  const shut = useMarketClosed('agent', agent.id)
   const category = translate(`apps.agentCategory.${agentMarketCategoryOf(agent.id)}`)
   return <Sheet fullScreenMobile onClose={onClose} ariaLabel={agent.name} testId="phone-market-agent-detail">
     <AgentPane name={agent.name} onClose={onClose}>
       <PhoneMarketRow name={agent.name} description={agent.publisher && vendorName(agent.publisher)}
         icon={<AppIcon id={agent.id} size={42} />} testId="phone-market-agent-detail-title" />
       <p className="phone-market-agent-description">{marketAgentDescription(agent, locale)}</p>
-      <Button variant="primary" className="phone-market-install-submit" data-testid="phone-market-agent-install"
-        onClick={() => setChoosing(true)}>{t('phoneMarket.install')}</Button>
+      {shut ? <MarketClosedNote text={shut} /> : <Button variant="primary" className="phone-market-install-submit" data-testid="phone-market-agent-install"
+        onClick={() => setChoosing(true)}>{t('phoneMarket.install')}</Button>}
       <PhoneMarketInstallSummary rows={rows} />
       <dl className="phone-market-agent-facts">
         {agent.latestVersion && <div><dt>{t('phoneMarket.latestVersion')}</dt><dd>{agent.latestVersion}</dd></div>}

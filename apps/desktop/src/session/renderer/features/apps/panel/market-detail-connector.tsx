@@ -13,6 +13,8 @@ import { GithubConnectModal } from '@renderer/features/settings/components/githu
 import { GithubDeviceFlowModal } from '@renderer/lib/components/github-device-flow-modal';
 import type { LibraryHost } from '@renderer/features/library/library-host';
 import { MarketDetailCard, MarketDetailDialog, useMarketDetailConfirmation, useMarketDetailQueue } from './market-detail-dialog';
+import { useMarketClosed } from '@/components/appSlot/marketShelf';
+import { MarketClosedNote } from './market-closed-note';
 import { MarketDevicePicker, useMarketDevicePicker } from './market-detail-devices';
 
 export type ConnectorTarget = { deviceId: string | null; host: LibraryHost };
@@ -52,6 +54,7 @@ function MarketConnectorCard({
 }: MarketConnectorProps & { titleId: string }) {
   const { translate } = useSessionMessages();
   const confirm = useMarketDetailConfirmation();
+  const shut = useMarketClosed('connector', id);
   const { active, enqueue, finish } = useMarketDetailQueue<ConnectorTarget>();
   const connect = () => void enqueue(local);
   const authorization = active?.value;
@@ -86,9 +89,9 @@ function MarketConnectorCard({
         notice={status ? <p role="status" className="text-foreground-muted">{status}</p> : null}
         actions={(
           <>
-            <Button disabled={connected || readOnly} onClick={connect}>
+            {shut && !connected ? <MarketClosedNote text={shut} /> : <Button disabled={connected || readOnly} onClick={connect}>
               {translate(connected ? 'integrations.statusConnected' : 'integrations.connect')}
-            </Button>
+            </Button>}
             {connected && !readOnly && (
               <DropdownMenu>
                 <DropdownMenuTrigger render={<Button variant="outline" size="icon" aria-label={translate('common.more')} />}>
@@ -104,7 +107,7 @@ function MarketConnectorCard({
             )}
           </>
         )}
-        devices={readDevice && !readOnly ? (
+        devices={readDevice && !readOnly && !shut ? (
           <MarketConnectorDevices id={id} readDevice={readDevice} connect={enqueue} authorizing={!!authorization} />
         ) : undefined}
       >
