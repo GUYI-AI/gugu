@@ -59,9 +59,11 @@ describe('an agent\'s face before its identity exists', () => {
     expect(faceSlot()!.className, 'its box is held open, nothing of it drawn').toContain('invisible')
   })
 
-  it('a face with no picture of its own paints with its element, so it arrives at once', async () => {
+  it('a default face waits for its bundled image before fading in, so it arrives at once', async () => {
     identities.set('agent-1', { avatar: null, display_name: 'Release notes' })
     await draw('agent-1')
+    expect(shown()).toBe(false)
+    await act(async () => { decoded.forEach((resolve) => resolve()) })
     expect(shown()).toBe(true)
     // Drawn over the placeholder; the placeholder goes when the face has finished fading in.
     expect(placeholder()).not.toBeNull()

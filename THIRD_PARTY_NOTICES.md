@@ -48,7 +48,7 @@ SOFTWARE.
 - Project: https://github.com/boringdesigners/boring-avatars
 - Version: 2.0.4
 - License: MIT
-- Used in: deterministic SVG default avatars for agents; the beam variant is ported into `apps/desktop/src/lib/identityFace.ts` (face takes the identity colour).
+- Used in: the pinned agent face generator in `packages/core/src/shared/ui/agentFace.mjs` shared with the backend.
 
 ```
 MIT License
@@ -74,11 +74,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Notionists
+## Default avatar images
 
-- Project: https://heyzoish.gumroad.com/l/notionists, by Zoish
-- Used in: the default face of a person without a picture (`apps/desktop/src/lib/account/identityFace.ts`), drawn with DiceBear's notionists style
-- License: CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
+- Files: `apps/desktop/public/assets/faces/human/001.webp`–`224.webp` and `apps/desktop/public/assets/faces/agent/001.webp`–`224.webp` (448 images).
+- Origin: generated for Gugu with OpenAI image generation through the project's AI agents, then cropped, recoloured and resized. They are not photographs, and no third-party image library or artwork file is included.
+- Style reference: the flat-illustration look of the agent set grew out of a generated sample that referred to a flat illustration found on Pinterest (original author unknown). No figure, composition or pixels of that illustration are reused.
+- Rights and distribution: OpenAI's terms assign the user whatever rights OpenAI has in the output, to the extent the law allows. AI-generated images may resemble other output and may not be protected by copyright, so no exclusivity is claimed. The images are distributed with this repository and the installers under the repository `LICENSE`.
 
 ## Lucide 0.564.0
 

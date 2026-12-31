@@ -38,7 +38,6 @@ import { composerDrafts, type SubmittedComposerDraft, type UnansweredCreation, t
 import { PERMISSION_TIER_LABEL_KEYS } from '../acp/permission-mode-options';
 import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
 import type { Expert } from '@/lib/experts';
-import { giveExpertFaceAtBirth } from '../expert-agent-face';
 import { groupSettings } from '@/components/chat/useGroupChatSettings';
 import { groupRoster } from '@/hooks/useRoomCollab';
 import { addPendingAgentCard, announceAgentCardLaunch, removePendingAgentCard, type PendingAgentCard } from '@/lib/messages/pendingAgentCardBridge';
@@ -409,7 +408,6 @@ export function useCreateSessionCallback({
     let created = false;
     return (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
       try {
-        giveExpertFaceAtBirth(sessionId, expert ?? null);
         requested = true;
         awaitFirstTurn(sessionId, tell);
         await sessionManager.createSession(createInput, {

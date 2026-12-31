@@ -24,7 +24,7 @@ export interface AvatarProps {
   agentStatus?: AgentDisplayStatus
   // A group: `seed` is its chat id. With no
   // picture of its own it shows the default face: that id's colour around the first characters of `name`.
-  variant?: 'default' | 'group'
+  variant?: 'default' | 'group' | 'expert'
   imageMatteColor?: string
 }
 
@@ -93,7 +93,7 @@ function Face({
   const theme = useAvatarTheme()
   const [imgFailed, setImgFailed] = useState(false)
   const identityKey = (seed ?? '').trim()
-  const { agent, face, url } = useAvatarFace(identityKey, avatarUrl, variant, isAgent, theme)
+  const { agent, face, url } = useAvatarFace(identityKey, avatarUrl, variant, isAgent)
   // @@@1482 url 变化时在 render 期重置加载失败态（React 官方「按 prop 变化调整 state」模式，非 useEffect）：
   // 新 url 的第一帧就不带上一张图的失败态，不会先闪一下空态。
   const [trackedUrl, setTrackedUrl] = useState(url)
@@ -176,12 +176,11 @@ function useAvatarFace(
   avatarUrl: AvatarProps['avatarUrl'],
   variant: NonNullable<AvatarProps['variant']>,
   isAgent: AvatarProps['isAgent'],
-  theme: ReturnType<typeof useAvatarTheme>,
 ) {
   const identity = useAvatarIdentity(isAgent === undefined && variant !== 'group' ? identityKey : '')
   const agent = isAgent ?? (identity ? identity.type === 'agent' : undefined)
   // Which face this is: lib/identityFace.ts decides it for every surface; this component only draws it.
-  const face = identityFace({ id: identityKey, avatar: avatarUrl, type: variant === 'group' ? 'group' : agent === undefined ? undefined : agent ? 'agent' : 'human' })
-  const url = face.kind === 'picture' || face.kind === 'human' || face.kind === 'agent' ? faceImageUrl(face, 'avatar', theme) : null
+  const face = identityFace({ id: identityKey, avatar: avatarUrl, type: variant !== 'default' ? variant : agent === undefined ? undefined : agent ? 'agent' : 'human' })
+  const url = face.kind === 'picture' || face.kind === 'human' || face.kind === 'agent' ? faceImageUrl(face, 'avatar') : null
   return { agent, face, url }
 }
