@@ -1,4 +1,5 @@
 import { currentAgentPolicy, requiresIsolation } from '../../../../../edition-api/lib/agentPolicy';
+import { approvedGroupWrites } from './group-writes';
 import { existsSync } from 'node:fs';
 import { mkdtemp, realpath } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -70,7 +71,7 @@ async function launchRestrictions(project: string) {
   for (const folder of restricted) {
     if (project === folder || project.startsWith(folder + sep)) throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
   }
-  return { restricted, network:policy?.network, deniedPrograms: policy?.deniedPrograms };
+  return { restricted, policy, network:policy?.network, deniedPrograms: policy?.deniedPrograms };
 }
 
 /**
@@ -93,13 +94,24 @@ export async function planSandbox(
   if (home === project || home.startsWith(project === sep ? sep : project + sep)) {
     throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
   }
-  const { restricted, deniedPrograms, network } = await launchRestrictions(project);
+  const { restricted, policy, deniedPrograms, network } = await launchRestrictions(project);
   const shared = Object.values(runContext.configRootEnv).filter((path) => isAbsolute(path));
   const bring = shared.flatMap((root) => declared.bring.map((name) => join(root, name)));
+  let additional: string[] = [];
+  if (policy?.sandbox && policy.writableMounts?.length) {
+    // A team setting alone never establishes access to a folder on this machine.
+    const { sessionBirthGroup } = await import('../sessions/session-birth-group');
+    const group = await sessionBirthGroup(input.sessionId);
+    if (group) {
+      const { otherMachines } = await import('../sessions/session-family');
+      const mounted = await otherMachines().groupFolders(group.chatId, policy.accountId);
+      additional = await approvedGroupWrites(policy.writableMounts, mounted, project, home, [...shared, ...restricted]);
+    }
+  }
   const config = await sessionConfigRoot(input, bring);
   const [tmp, handed] = await Promise.all(['gugu-sandbox-', 'gugu-sandbox-files-'].map(async (name) => realpath(await mkdtemp(join(tmpdir(), name)))));
   const sandbox: AgentSandboxPlan = {
-    write: [project, config, tmp!],
+    write: [project, config, tmp!, ...additional],
     // The person's skills and instructions, and what Gugu wrote for this start.
     read: [handed!, ...bring.filter((path) => existsSync(path)), ...declared.given(input), ...platformFiles ?? []],
     denyWrite: [sandboxConfigPin(config)],
