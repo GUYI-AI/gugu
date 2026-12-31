@@ -1331,7 +1331,8 @@ it.each(phones)('$surface: keeps session controls below a full-width card, a cha
         expect(row.bottom).toBe(height - 8)
       }
       expect(u.editor.getBoundingClientRect().left).toBe(bar.left + (surface === 'agent' ? 44 : 16))
-      const keys = [u.mic, ...(raised ? [u.send()] : [])]
+      // An agent session keeps Send in place, off, while there is nothing to send.
+      const keys = [u.mic, ...(raised || surface === 'agent' ? [u.send()!] : [])]
       expect([...u.get('[data-slot="composer-phone-chat-tools"]').querySelectorAll(':scope > button')]).toEqual(keys)
       let edge = bar.left
       for (const button of keys) {
