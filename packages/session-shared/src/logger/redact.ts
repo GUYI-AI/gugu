@@ -135,7 +135,7 @@ const REPORT_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
     '$1$2$3$4[REDACTED]$4',
   ],
   [
-    new RegExp(`(^|\\\\[nrt]|[^A-Za-z0-9_?&#])(${REPORT_NAMES})(\\s*[:=]\\s*)(?:(?:bearer|basic|token)\\s+)?(?!\\\\+["'])[^\\s,"'}]+`, 'gi'),
+    new RegExp(`(^|\\\\[nrt]|[^A-Za-z0-9_?&#-])(${REPORT_NAMES})(\\s*[:=]\\s*)(?:(?:bearer|basic|token)\\s+)?(?!\\\\+["'])[^\\s,"'}]+`, 'gi'),
     '$1$2$3[REDACTED]',
   ],
 ];
