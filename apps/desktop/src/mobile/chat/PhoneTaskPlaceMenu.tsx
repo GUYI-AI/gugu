@@ -71,7 +71,7 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     </div>
   }
 
-  const cloud = useCloudRow(close)
+  const cloudRows = useCloudRows(close)
   const more = first && <Button variant="ghost" className="gg-phone-composer-choice" data-testid="phone-task-other-folder" onClick={() => go('browse')}>
     <Folder aria-hidden="true" /><span className="min-w-0 flex-1 text-[var(--fg)]">{translateSessionMessage('groupAgent.otherFolder')}</span><ChevronRight />
   </Button>
@@ -80,7 +80,7 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
   if (step === 'browse' && computer) {
     const deviceId = computer.device.device_id
     return <PhoneComposerSheet {...sheet} title={translateSessionMessage('groupAgent.chooseFolder')} className="gg-phone-place-sheet gg-phone-place-browse" onBack={offered.length ? () => go('folders') : undefined}>
-      {(computers.length > 1 || cloud) && <PlaceRow id={deviceId} testId="phone-task-computer" icon={<Monitor />} name={machineLabel(computer.device)} drill off={false} onClick={() => go('computers')} />}
+      {computers.length + cloudRows.length > 1 && <PlaceRow id={deviceId} testId="phone-task-computer" icon={<Monitor />} name={machineLabel(computer.device)} drill off={false} onClick={() => go('computers')} />}
       {/* A computer gone offline while its folders are open is said so, with when it was last seen; back online, they are listed again. */}
       {canBrowse(computer)
         ? <RemoteFolderPicker compact deviceId={deviceId} initialPath={!offered.length && computer === usedLast ? last?.path : undefined} onSelect={path => { void select(deviceId, path) }} />
@@ -93,20 +93,21 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
   if (step === 'folders') return <PhoneComposerSheet {...sheet} {...searchedList({ title: translateSessionMessage('groupAgent.chooseFolder'), hint: t('searchFolders'), none: translateSessionMessage('groupAgent.noFoldersMatch'), search, setSearch,
     // With no computer to list, this is the only list of places there is, so the cloud computer closes it.
     rows: [...offered.map(place => ({ words: isPhone(place) ? place.phone.name : `${place.folder.path} ${deviceName(place.folder.deviceId)}`, row: folderRow(place) })),
-      ...(!first && cloud ? [cloud] : [])],
+      ...(first ? [] : cloudRows)],
     more })} />
   return <PhoneComposerSheet {...sheet} onBack={() => go('browse')} {...searchedList({ title: t('chooseComputer'), hint: t('searchComputers'), none: t('noComputersMatch'), search, setSearch,
     rows: [...[...computers].sort((a, b) => Number(canBrowse(b)) - Number(canBrowse(a))).map(row => ({ words: machineLabel(row.device), row: <PlaceRow key={row.device.device_id} id={row.device.device_id}
       testId="phone-task-browse-folder" icon={<Monitor />} name={machineLabel(row.device)} off={!canBrowse(row)} why={why(row.device)} selected={row === computer}
-      onClick={() => { setComputerId(row.device.device_id); go('browse') }} /> })), ...(cloud ? [cloud] : [])] })} />
+      onClick={() => { setComputerId(row.device.device_id); go('browse') }} /> })), ...cloudRows] })} />
 }
 
-/** The cloud computer among the places: dimmed because there is none to use yet, and it opens its own page. */
-function useCloudRow(close: () => void): { words: string; row: ReactNode } | null {
+/** The cloud computer among the places, when there is none to use yet: dimmed, and it opens its own page. */
+function useCloudRows(close: () => void): { words: string; row: ReactNode }[] {
   const cloud = useCloudComputerEntry()
-  return cloud && { words: cloud.label, row: <PlaceRow key="cloud-computer" id="cloud-computer" testId="phone-task-cloud-computer"
+  if (!cloud) return []
+  return [{ words: cloud.label, row: <PlaceRow key="cloud-computer" id="cloud-computer" testId="phone-task-cloud-computer"
     icon={<Cloud className="text-[var(--muted-fg)]" />} name={cloud.label} detail={cloud.hint} dim drill off={false}
-    onClick={() => { close(); openCloudComputerOnPhone() }} /> }
+    onClick={() => { close(); openCloudComputerOnPhone() }} /> }]
 }
 
 /** What the sheet shows for a list of places: its rows, and under them the search a long list gets and one more row. */
