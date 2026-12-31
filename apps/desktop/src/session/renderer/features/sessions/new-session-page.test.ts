@@ -252,6 +252,7 @@ vi.mock('@renderer/lib/ipc', async (original) => {
 const myMountRows = vi.hoisted(() => ({ rows: [] as Record<string, string>[] }));
 vi.mock('@/components/usage/AgentArchiveList', () => ({ AgentArchiveList: () => null }));
 vi.mock('@/lib/supabase', () => ({
+  dataClient: {},
   getCurrentAuthUserId: () => null,
   identityDb: {
     rpc: async (fn: string, args?: { p_device_id: string; p_chat_id: string; p_path: string }) => {
