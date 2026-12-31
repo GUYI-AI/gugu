@@ -95,14 +95,14 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, unavail
   );
 });
 
-/** 通到市场里的「云电脑」;不该给时什么都不画。 */
+/** 通到市场里的「云电脑」;不该给时什么都不画。还没有能用的那台,所以画得比旁边的行暗。 */
 function CloudComputerMenuItem() {
   const cloud = useCloudComputerEntry();
   if (!cloud) return null;
   return (
-    <MenuItem icon={<Cloud size={14} />} data-testid="folder-menu-cloud-computer" onClick={() => openAppsLocation({ tab: 'computer' })}>
+    <MenuItem icon={<Cloud size={14} className="text-(--em-foreground-muted)" />} data-testid="folder-menu-cloud-computer" onClick={() => openAppsLocation({ tab: 'computer' })}>
       <span className="flex items-baseline justify-between gap-3">
-        <span>{cloud.label}</span>
+        <span className="text-(--em-foreground-muted)">{cloud.label}</span>
         {cloud.hint && <span className="text-[length:var(--font-caption)] text-(--em-foreground-muted)">{cloud.hint}</span>}
       </span>
     </MenuItem>

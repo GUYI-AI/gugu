@@ -96,7 +96,7 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
       onClick={() => { setComputerId(row.device.device_id); go('browse') }} /> })) })} />
 }
 
-/** The fixed rows under the folders: a folder not listed (when some computer can list them), and the cloud computer. */
+/** The fixed rows under the folders: a folder not listed (when some computer can list them), and the cloud computer, dimmed because there is none to use yet. */
 function useRowsUnderTheFolders(listable: boolean, browse: () => void, close: () => void): ReactNode {
   const cloud = useCloudComputerEntry()
   if (!listable && !cloud) return undefined
@@ -105,7 +105,7 @@ function useRowsUnderTheFolders(listable: boolean, browse: () => void, close: ()
       <Folder aria-hidden="true" /><span className="min-w-0 flex-1 text-[var(--fg)]">{translateSessionMessage('groupAgent.otherFolder')}</span><ChevronRight />
     </Button>}
     {cloud && <Button variant="ghost" className="gg-phone-composer-choice" data-testid="phone-task-cloud-computer" onClick={() => { close(); openCloudComputerOnPhone() }}>
-      <Cloud aria-hidden="true" /><span className="min-w-0 flex-1 text-[var(--fg)]">{cloud.label}</span>{cloud.hint && <span className="text-[var(--muted-fg)]">{cloud.hint}</span>}<ChevronRight />
+      <Cloud aria-hidden="true" className="text-[var(--muted-fg)]" /><span className="min-w-0 flex-1 text-[var(--muted-fg)]">{cloud.label}</span>{cloud.hint && <span className="text-[var(--muted-fg)]">{cloud.hint}</span>}<ChevronRight />
     </Button>}
   </>
 }
