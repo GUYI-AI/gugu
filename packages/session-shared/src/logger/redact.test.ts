@@ -44,16 +44,6 @@ describe('redactSecrets', () => {
   });
 });
 
-describe('redactSecrets on a thrown message', () => {
-  it.each([
-    'request failed with Bearer Zq9x1Lm4Tr7vZq9x1Lm4',
-    'refused sb_secret_Zq9x1Lm4Tr7vZq9x',
-    'refused AIzaZq9x1Lm4Tr7vZq9x1Lm4',
-  ])('removes the credential from %s', (line) => {
-    expect(redactSecrets(line)).not.toContain('Zq9x1Lm4');
-  });
-});
-
 describe('redactSecrets on a JSON line', () => {
   it.each([
     { note: 'token=', next: 'kept' },

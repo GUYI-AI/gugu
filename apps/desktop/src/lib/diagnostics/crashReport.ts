@@ -19,9 +19,15 @@ const MAX_LINE = 2000
 const MAX_CAUSES = 5
 const SECRET_FIELD = /(?:token|secret|password|passphrase|authorization|cookie|api[_-]?key|private[_-]?key)/i
 
-/** Keys and tokens are the only things removed from a report. */
+/** Keys and tokens are the only things removed from a report. A thrown request error also quotes them bare. */
+function redactText(text: string): string {
+  return redactSecrets(text)
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{16,}={0,2}/g, 'Bearer [REDACTED]')
+    .replace(/\b(?:AIza|sb_secret_|sbp_|hf_|github_pat_)[A-Za-z0-9_-]{10,}/g, '[REDACTED_API_KEY]')
+}
+
 function redact(value: unknown): unknown {
-  if (typeof value === 'string') return redactSecrets(value)
+  if (typeof value === 'string') return redactText(value)
   if (Array.isArray(value)) return value.map(redact)
   if (value === null || typeof value !== 'object') return value
   return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
@@ -30,7 +36,7 @@ function redact(value: unknown): unknown {
 
 function lines(text: string | null | undefined): string[] {
   // Redacted before splitting: a private key block spans lines.
-  return redactSecrets(text ?? '').split('\n').filter((line) => line.trim()).slice(0, MAX_LINES).map((line) => line.trimEnd().slice(0, MAX_LINE))
+  return redactText(text ?? '').split('\n').filter((line) => line.trim()).slice(0, MAX_LINES).map((line) => line.trimEnd().slice(0, MAX_LINE))
 }
 
 function ownFields(error: Error): string[] {
@@ -141,7 +147,7 @@ export async function buildCrashReport(crash: Crash) {
     `Boundary: ${crash.boundary}, time: ${crash.time}`,
   ])
   return {
-    content: redactSecrets(content),
+    content: redactText(content),
     appVersion: versionText,
     diagnostics: redact({ crash: report, ...snapshot }) as Record<string, unknown>,
   }

@@ -11,7 +11,7 @@ const SECRET = 'Zq9x1Lm4Tr7vZq9x1Lm4'
 const componentStack = `\n    at BrokenRow (gugu-app://app/assets/index-abc123.js:1:200)\n    at div\n${'    at Layer (gugu-app://app/assets/index-abc123.js:1:300)\n'.repeat(60)}    at AgentCardMentionScope`
 
 function crash() {
-  const cause = new Error(`upstream refused Authorization: Bearer ${SECRET}`)
+  const cause = new Error(`upstream refused Bearer ${SECRET} and sb_secret_${SECRET}`)
   const error = Object.assign(new TypeError(`Cannot read 'name' of undefined for a@example.invalid in /Users/fixture/x`, { cause }), { code: 'E_FIXTURE', accessToken: SECRET })
   return { error, componentStack, time: '2026-01-01T00:00:00.000Z', boundary: 'shell' as const, attempt: 2 }
 }

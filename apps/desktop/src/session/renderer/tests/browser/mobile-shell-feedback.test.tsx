@@ -63,7 +63,7 @@ async function mount(language: string, theme: string, platform: string, signedIn
   const panel=document.body.appendChild(document.createElement('div'))
   panel.style.cssText='position:fixed;inset:0;display:flex;background:var(--bg)'
   const root=createRoot(panel); clean=()=>{root.unmount();panel.remove()}
-  root.render(<I18nextProvider i18n={i18n}><ShellErrorBoundary feedbackUserId={signedIn ? feedbackOwnerId : undefined}><RenderFailure message={message} /></ShellErrorBoundary></I18nextProvider>)
+  root.render(<I18nextProvider i18n={i18n}><ShellErrorBoundary feedbackUserId={signedIn ? feedbackOwnerId : undefined}><div><RenderFailure message={message} /></div></ShellErrorBoundary></I18nextProvider>)
   await until('real shell boundary renders',()=>!!document.querySelector('[data-testid="shell-error-fallback"]'))
 }
 

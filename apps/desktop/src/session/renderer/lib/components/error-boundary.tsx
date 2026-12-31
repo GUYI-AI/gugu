@@ -2,6 +2,7 @@ import React from 'react';
 import { CrashFeedback, crashFeedbackCopy } from '@/components/CrashFeedback';
 import { i18n } from '@/i18n/runtime';
 import type { Crash } from '@/lib/diagnostics/crashReport';
+import { rendererLogger } from '@/lib/log';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { rpc } from '../ipc';
 import { Button } from '../ui/button';
@@ -47,7 +48,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
-    console.error('[session] render failed', error, info);
+    rendererLogger('session/boundary').error({ err: error.stack ?? String(error), componentStack: info.componentStack ?? null }, 'session page render failed');
     this.setState({ caught: { error, componentStack: info.componentStack ?? '', time: new Date().toISOString(), boundary: 'session', attempt: 0 } });
   }
 
