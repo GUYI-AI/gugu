@@ -718,7 +718,7 @@ describe('App-native presentation lease', () => {
     const appView = {};
     // The page's own tab attached it, the App's page came after, on the same window.
     mainWindow.contentView.addChildView(appView);
-    const lease = leaseBrowserPagePresentation('b1', mainWindow as any);
+    const lease = leaseBrowserPagePresentation('b1', mainWindow as never);
     lease.layout(RECT);
     expect(mainWindow.children).toEqual([appView, view]);
     // Off screen the App's page keeps its order: nothing to show over it.
@@ -734,7 +734,7 @@ describe('App-native presentation lease', () => {
     const borrowed = mount('b1').view; await settled(borrowed);
     const video = mount('b2').view; await settled(video);
     layoutBrowserPage({ browserId: 'b2', windowName: '', rect: RECT, mode: 'shown' });
-    const lease = leaseBrowserPagePresentation('b1', mainWindow as any);
+    const lease = leaseBrowserPagePresentation('b1', mainWindow as never);
     lease.layout(RECT);
     video.webContents.emit('enter-html-full-screen');
     lease.layout({ ...RECT, x: 99 });
