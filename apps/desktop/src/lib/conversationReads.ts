@@ -115,6 +115,25 @@ export async function confirmRejoinedView(viewerId: string, chatId: string, sign
   return true
 }
 
+/** How long a browser keeps a CORS preflight: the API's max-age, which is also Chromium's ceiling. */
+const PREFLIGHT_KEPT_MS = 2 * 60 * 60 * 1000
+
+/** @@@open-preflight - The phone's pages are another origin than the API, so the first open_chat of a process waits a
+ * whole extra round trip for its preflight. Ask once with no arguments at sign-in, and again on a return to the front
+ * after the browser has forgotten it: the API gateway refuses that from its function list, before the database, and the
+ * request a tap sends then goes straight out. */
+export function keepOpenPreflighted(): () => void {
+  let asked = 0
+  const ask = () => {
+    if (document.visibilityState === 'hidden' || Date.now() - asked < PREFLIGHT_KEPT_MS) return
+    asked = Date.now()
+    void chatDb.rpc('open_chat', {}).then(() => undefined, () => undefined)
+  }
+  ask()
+  document.addEventListener('visibilitychange', ask)
+  return () => document.removeEventListener('visibilitychange', ask)
+}
+
 type OpenAnswer = ReturnType<typeof openedBatch> & { sent: PeopleAsk }
 
 async function askFromStore(viewerId: string, chatId: string, coverage: ReturnType<typeof readMessageCoverage>) {
