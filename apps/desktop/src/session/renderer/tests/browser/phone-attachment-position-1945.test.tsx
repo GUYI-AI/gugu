@@ -59,7 +59,7 @@ vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLife
 type Surface = 'single' | 'group' | 'topic' | 'agent' | 'new-task'
 const surfaces: Surface[] = ['single', 'group', 'topic', 'agent', 'new-task']
 // Every phone input (chats, agent sessions and the new-agent page) has the 8px photo inset.
-const textBeyondAttachment = 8
+const photoInset = 8
 const labels: Record<Surface, string> = { single: '普通单聊', group: '群聊', topic: '话题', agent: 'Agent 会话', 'new-task': '新建任务' }
 const cases = surfaces.flatMap(surface => (['light', 'dark'] as const).flatMap(theme =>
   [1, 5, 10].map(count => ({ surface, theme, count, width: 390 }))))
@@ -144,9 +144,12 @@ it.each(cases)('$surface/$theme/$count/$width: pending files align above the edi
   expect(row.getBoundingClientRect().bottom, 'the entire attachment grid must be above the text editor').toBeLessThanOrEqual(input.getBoundingClientRect().top + 1)
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   const chips = [...row.querySelectorAll<HTMLElement>('[data-slot="composer-attachment"]')]
-  const contentLeft = input.getBoundingClientRect().left + parseFloat(getComputedStyle(input).paddingLeft)
+  const card = row.closest('[data-slot="composer-bar"]')!.getBoundingClientRect()
+  const textLeft = input.getBoundingClientRect().left + parseFloat(getComputedStyle(input).paddingLeft)
+  expect(textLeft - card.left).toBe(44)
+  expect(composerHost.querySelector('[data-phone-attachment]')!.getBoundingClientRect().right).toBeLessThanOrEqual(textLeft)
   expect(input.closest('[data-phone-chat-draft]')).not.toBeNull()
-  expect(chips[0]!.getBoundingClientRect().left).toBe(contentLeft - textBeyondAttachment)
+  expect(chips[0]!.getBoundingClientRect().left).toBe(card.left + photoInset)
   expect(chips[0]!.getBoundingClientRect().top).toBeLessThan(input.getBoundingClientRect().top)
   expect(new Set(chips.map(chip => chip.getBoundingClientRect().top)).size, 'one row, however many').toBe(1)
   const permission = harness.container.querySelector<HTMLElement>('[data-slot="composer-permission-mode"]')?.closest('button')
