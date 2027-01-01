@@ -161,12 +161,13 @@ function ListenModeToggle({
 }
 
 /** The organization speaks of people: an Agent asks about its owner, and one without an owner about nobody. */
-function OrganizationMark({ personId }: { personId: string | null | undefined }) {
+function OrganizationMark({ personId, chatId }: { personId: string | null | undefined; chatId: string }) {
   const { MemberMark } = edition.directory
-  return MemberMark && personId ? <MemberMark personId={personId} /> : null
+  return MemberMark && personId ? <MemberMark personId={personId} chatId={chatId} /> : null
 }
 
 function MemberRow({
+  chatId,
   memberId,
   identity,
   isAgent,
@@ -179,6 +180,8 @@ function MemberRow({
   actions,
   bot,
 }: {
+  /** The group or topic whose list this is. */
+  chatId: string
   memberId: string
   identity: Identity | undefined
   isAgent: boolean
@@ -209,7 +212,7 @@ function MemberRow({
       accessory={(
         <>
           {bot ? <Chip appearance="filled" data-member-bot-tag={memberId}>{t('message.botTag')}</Chip> : null}
-          {bot ? null : <OrganizationMark personId={isAgent ? identity?.owner_user_id : memberId} />}
+          {bot ? null : <OrganizationMark chatId={chatId} personId={isAgent ? identity?.owner_user_id : memberId} />}
           <ArchivedAgentLabel status={statusBadge} />
           {!mobileRoleBelow && role}
         </>
@@ -354,7 +357,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const myAgentsOpen = myAgentsExpanded || Boolean(needle)
   const toggleMyAgents = () => setView({ myAgentsExpanded: !myAgentsExpanded })
   const renderAgentRow = (member: UnifiedMember) => memberListAgentRow(member, {
-    identities, currentUserId: user?.id, engineLabel, deviceLabel, agentModels, agentStatuses,
+    chatId, identities, currentUserId: user?.id, engineLabel, deviceLabel, agentModels, agentStatuses,
     roleLabel, resolveEditControls, shownAgent, group, bots, t, phone: mobile,
   })
 
@@ -386,7 +389,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
           {!snapshot ? (error ? null : <AwaitingNetwork><div aria-busy="true" data-testid="member-list-pending" className="flex flex-col gap-2 px-3 py-2">
             {['w-[40%]', 'w-[32%]', 'w-[46%]'].map(width => <Unknown key={width} className={`block h-8 ${width}`} />)}
           </div></AwaitingNetwork>) : <>
-            {memberListPeople(shownPeople, needle, { identities, scroller, roleLabel, group, t, phoneGroup: mobile })}
+            {memberListPeople(shownPeople, needle, { chatId, identities, scroller, roleLabel, group, t, phoneGroup: mobile })}
             {memberListAgents({ myAgents, otherAgents, shownAgents, myAgentsOpen, toggleMyAgents, needle, scroller, renderAgentRow, t })}
           </>}
         </div>
@@ -435,8 +438,9 @@ function visibleMemberRoster(
 }
 
 function memberListAgentRow(member: UnifiedMember, {
-  identities, currentUserId, engineLabel, deviceLabel, agentModels, agentStatuses, roleLabel, resolveEditControls, shownAgent, group, bots, t, phone,
+  chatId, identities, currentUserId, engineLabel, deviceLabel, agentModels, agentStatuses, roleLabel, resolveEditControls, shownAgent, group, bots, t, phone,
 }: MemberRowLabels & {
+  chatId: string
   phone: boolean
   bots: ReadonlyMap<string, GroupBot>
   t: MemberListTranslate
@@ -462,6 +466,7 @@ function memberListAgentRow(member: UnifiedMember, {
   return (
     <MemberRow
       key={agent.id}
+      chatId={chatId}
       memberId={agent.id}
       identity={identity}
       isAgent
@@ -561,8 +566,9 @@ function memberListError(error: MemberListPanelProps['error'], t: MemberListTran
 }
 
 function memberListPeople(shownPeople: UnifiedMember[], needle: string, {
-  identities, scroller, roleLabel, group, t, phoneGroup,
+  chatId, identities, scroller, roleLabel, group, t, phoneGroup,
 }: {
+  chatId: string
   phoneGroup: boolean
   identities: MemberIdentities
   scroller: HTMLDivElement | null
@@ -579,6 +585,7 @@ function memberListPeople(shownPeople: UnifiedMember[], needle: string, {
           const member = shownPeople[index]!
           return (
             <MemberRow
+              chatId={chatId}
               memberId={member.id}
               identity={identities[member.id]}
               isAgent={false}

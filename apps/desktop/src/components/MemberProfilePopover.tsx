@@ -136,7 +136,7 @@ export function MemberProfilePopover({
   const mentionAgent = useAgentCardMention(searchChatId, profile.member.type === 'agent' ? profile.member.id : null, () => { _onClose(); profile.closeForMention?.() })
   const { bot, openBotSettings } = useCardBot(profile.member.profileScope === 'group' ? searchChatId : null, memberId, user?.id, _onClose)
   const card = <MemberProfileCard member={enrichedMember} onOpenChat={onOpenChat} onMentionAgent={mentionAgent} onWhisper={onWhisper} onFindMessages={findMessages} editControls={editControls} aliasControls={aliasControls} fill={mobile}
-    bot={bot} onOpenBotSettings={openBotSettings} />
+    bot={bot} onOpenBotSettings={openBotSettings} chatId={searchChatId} />
   const memberData = { 'data-profile-member-id': profile.member.id, 'data-profile-member-type': profile.member.type, 'data-profile-member-role': profile.member.role }
 
   // 手机是共用的底部面板(#6836):贴着锚点的 284 宽卡片在整行宽的成员页上左右都放不下,会整张落在屏外。

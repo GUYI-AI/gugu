@@ -198,6 +198,8 @@ type MemberProfileCardProps = {
   bot?: GroupBot | null
   /** Its creator's 「设置」 (the bot's settings page in the group info). */
   onOpenBotSettings?: () => void
+  /** The group or topic the card was opened in. */
+  chatId?: string | null
 }
 
 function profileAvatarSize(phone: boolean, isSingle: boolean) {
@@ -246,7 +248,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
     <div data-member-card="" data-phone-member-card={phone || undefined} className={cn('relative', fill ? profileFillClass : profileCardClass, isSingle && profileSingleClass)}>
       <PersonSafetyMenu className="absolute right-2 top-2" person={{ id: member.id, name: member.displayName, ownerUserId: member.ownerUserId }} />
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
-      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }), inGroup: permissions.isGroupProfile })}
+      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }), inGroup: permissions.isGroupProfile, chatId: props.chatId })}
 
       {profileActions(props, permissions, handleOpenChat, t, user?.id)}
       {groupPhone && profileListenMode(props, permissions, listenHeading, t)}
@@ -316,7 +318,7 @@ function useProfileShare(member: MemberProfileCardModel, isAgent: boolean, userI
 
 function profileHeader(
   member: MemberProfileCardModel,
-  { isAgent, shownName, avatarSize, statusLabel, phone, bot, botTag, inGroup }: {
+  { isAgent, shownName, avatarSize, statusLabel, phone, bot, botTag, inGroup, chatId }: {
     isAgent: boolean
     shownName: string
     avatarSize: number
@@ -325,13 +327,14 @@ function profileHeader(
     bot: boolean
     botTag: string
     inGroup: boolean
+    chatId?: string | null
   },
 ) {
   const status = member.agentStatus
   // What the organization says by the name, on a card opened in a group: of the person, or of an Agent's owner.
   const { MemberMark } = edition.directory
   const personId = isAgent ? member.ownerUserId : member.id
-  const mark = MemberMark && inGroup && personId ? <MemberMark personId={personId} /> : null
+  const mark = MemberMark && inGroup && personId ? <MemberMark personId={personId} chatId={chatId ?? undefined} /> : null
   const marked = (name: ReactNode) => mark ? <div className="flex min-w-0 items-center gap-2">{name}{mark}</div> : name
   return (
     <div className={profileHeaderClass}>

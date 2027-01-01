@@ -22,12 +22,13 @@ import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const joinGroupLog = rendererLogger('contacts/join-group-by-id')
 
-// 被拒的三种结局 → 各自的产品文案。RPC 报的是稳定 ASCII 标识,❌ 不把它原样显给用户:
+// 被拒的几种结局 → 各自的产品文案。RPC 报的是稳定 ASCII 标识,❌ 不把它原样显给用户:
 // 那既是内部措辞、又不可翻译,而且服务端一改措辞用户就看到裸报错。
 const REFUSAL_COPY_KEY: Record<JoinGroupByIdRefusal, string> = {
   group_self_serve_closed: 'joinGroup.refusedSelfServeClosed',
   group_invite_only: 'joinGroup.refusedInviteOnly',
   group_not_found: 'joinGroup.refusedNotFound',
+  group_link_internal: 'groupInvite.organizationOnly',
 }
 
 // 几何走类名与 token,❌ 不写 inline style:那是 @@@ui-ruler 棘轮盯的债务,只减不增。

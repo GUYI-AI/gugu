@@ -210,6 +210,7 @@ export default {
     "inviteOnly": "仅邀请加入",
     "inviteOnlyError": "该群仅限邀请加入",
     "inviteLinkClosed": "邀请链接已关闭",
+    "organizationOnly": "这个链接只给群主所在团队的人用，请群里的人邀请你",
     "inviteLinkClosedError": "该群的邀请链接已关闭",
     "inviteLinkClosedHint": "群主未开放链接加入",
     "invalidLink": "邀请链接无效或缺少加入凭证",

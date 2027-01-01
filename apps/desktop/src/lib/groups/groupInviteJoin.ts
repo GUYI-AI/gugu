@@ -15,7 +15,7 @@ interface GroupInviteJoinGroup {
   join_request_status: 'pending' | 'accepted' | 'rejected' | null
   invite_link_enabled?: boolean
 }
-type GroupInviteJoinUnavailableCode = 'already_joined' | 'pending' | 'invite_only' | 'invite_link_closed' | 'missing_token' | 'joining'
+type GroupInviteJoinUnavailableCode = 'already_joined' | 'pending' | 'invite_only' | 'invite_link_closed' | 'organization_only' | 'missing_token' | 'joining'
 class GroupInviteJoinUnavailableError extends Error {
   constructor(public readonly code: GroupInviteJoinUnavailableCode) {
     super(code)
@@ -34,7 +34,7 @@ interface GroupInviteJoinState {
   join: (group: GroupInviteJoinGroup, joinToken: string | null | undefined) => Promise<PublicGroupJoinResult>
   reset: () => void
 }
-const unavailableErrorKeys: Record<GroupInviteJoinUnavailableCode, string> = { already_joined: 'groupInvite.joined', pending: 'groupInvite.pendingApproval', invite_only: 'groupInvite.inviteOnlyError', invite_link_closed: 'groupInvite.inviteLinkClosedError', missing_token: 'groupInvite.invalidLink', joining: 'groupInvite.joining' }
+const unavailableErrorKeys: Record<GroupInviteJoinUnavailableCode, string> = { already_joined: 'groupInvite.joined', pending: 'groupInvite.pendingApproval', invite_only: 'groupInvite.inviteOnlyError', invite_link_closed: 'groupInvite.inviteLinkClosedError', organization_only: 'groupInvite.organizationOnly', missing_token: 'groupInvite.invalidLink', joining: 'groupInvite.joining' }
 async function joinGroupByInvite(group: GroupInviteJoinGroup, rawJoinToken: string | null | undefined): Promise<PublicGroupJoinResult> {
   const joinToken = rawJoinToken?.trim()
   if (group.is_member) throw new GroupInviteJoinUnavailableError('already_joined')
@@ -42,9 +42,9 @@ async function joinGroupByInvite(group: GroupInviteJoinGroup, rawJoinToken: stri
   if (group.invite_link_enabled === false) throw new GroupInviteJoinUnavailableError('invite_link_closed')
   if (group.join_mode === 'invite_only') throw new GroupInviteJoinUnavailableError('invite_only')
   if (!joinToken) throw new GroupInviteJoinUnavailableError('missing_token')
-  if (group.join_mode === 'approval') return contactsService.requestGroupJoin(group.public_id, joinToken)
   try {
-    return await contactsService.joinPublicGroup(group.public_id, joinToken)
+    return group.join_mode === 'approval' ? await contactsService.requestGroupJoin(group.public_id, joinToken)
+      : await contactsService.joinPublicGroup(group.public_id, joinToken)
   } catch (error) {
     // 快照说 open,服务端说这群此刻仅限邀请 / 关了自助入群:与上面的前置拒绝同一种结果。
     if (error instanceof GroupJoinRefusedError) throw new GroupInviteJoinUnavailableError(error.reason)

@@ -144,7 +144,7 @@ function firstRpcRow<T>(data: T | T[] | null): T | null {
 }
 
 // 按群号加群的可穷举结局。RPC 抛的是稳定 ASCII 标识(❌ 不是给人看的话),UI 据此选自己的文案。
-const JOIN_BY_ID_REFUSALS = ['group_self_serve_closed', 'group_invite_only', 'group_not_found'] as const
+const JOIN_BY_ID_REFUSALS = ['group_self_serve_closed', 'group_invite_only', 'group_not_found', 'group_link_internal'] as const
 const joinRpcMessage = (error: { message?: string | null }) => error.message
 export type JoinGroupByIdRefusal = typeof JOIN_BY_ID_REFUSALS[number]
 type JoinGroupByIdOutcome =
@@ -152,11 +152,11 @@ type JoinGroupByIdOutcome =
   | { status: 'refused'; reason: JoinGroupByIdRefusal }
 
 /**
- * 凭邀请链接直接入群被服务端拒(join_public_group 抛的稳定 ASCII 标识):群主关了自助入群 / 该群仅限邀请。
+ * 凭邀请链接直接入群被服务端拒(join_public_group 抛的稳定 ASCII 标识):群主关了自助入群 / 该群仅限邀请 / 链接只给群所在组织的人用。
  * 这是正常结果,不是故障 —— 抛成可穷举的类型,让 UI 翻成产品文案,❌ 把服务端原文贴给用户。
  */
 export class GroupJoinRefusedError extends Error {
-  constructor(public readonly reason: 'invite_only' | 'invite_link_closed') {
+  constructor(public readonly reason: 'invite_only' | 'invite_link_closed' | 'organization_only') {
     super(reason)
     this.name = 'GroupJoinRefusedError'
   }
@@ -205,6 +205,7 @@ export const contactsService = {
       if (message?.includes('group_join_requires_approval')) return this.requestGroupJoin(publicId, token)
       if (message?.includes('group_invite_only')) throw new GroupJoinRefusedError('invite_only')
       if (message?.includes('group_self_serve_closed')) throw new GroupJoinRefusedError('invite_link_closed')
+      if (message?.includes('group_link_internal')) throw new GroupJoinRefusedError('organization_only')
       throw new Error(messageForUser(error), { cause: error })
     }
     const row = firstRpcRow(data)
@@ -232,6 +233,7 @@ export const contactsService = {
       const outcome = await this.requestGroupJoinByPublicId(id, message)
       if (outcome.status !== 'refused') return outcome
     }
+    if (error && joinRpcMessage(error)?.includes('group_link_internal')) throw new GroupJoinRefusedError('organization_only')
     if (error) throw new Error(messageForUser(error), { cause: error })
     const status = data === 'joined' ? 'joined' : 'pending'
     const lookup = await this.lookupPublicGroupInvite(id)

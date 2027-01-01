@@ -210,6 +210,7 @@ export default {
     "inviteOnly": "Invite only",
     "inviteOnlyError": "This group is invite only",
     "inviteLinkClosed": "Invite link closed",
+    "organizationOnly": "This link is only for the group owner's team. Ask someone in the group to invite you",
     "inviteLinkClosedError": "This group's invite link is closed",
     "inviteLinkClosedHint": "The owner has not enabled link joining",
     "invalidLink": "This invite link is invalid or missing its join credential",

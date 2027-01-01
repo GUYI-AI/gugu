@@ -83,6 +83,10 @@ export interface DirectoryMembers {
   notice: ReactNode
 }
 
+/** A choice on a group's management page, drawn as its other choices are. */
+export type RoomChoice = ComponentType<{ title: string; description: string; value: string
+  options: readonly (readonly [value: string, label: string])[]; onChange: (next: string) => void }>
+
 /** One line of a profile: the profile passes its own way of drawing it. */
 export type ProfileLine = ComponentType<{ label: string; value: ReactNode }>
 
@@ -229,9 +233,12 @@ export interface RendererEdition {
     ProfileLines?: ComponentType<{ id: string; Line: ProfileLine }>
     /**
      * What an organization says of a person beside their name, on a group's member list and on the profile card opened
-     * there; an Agent asks about its owner. Draws nothing when there is nothing to say. Absent: no name has any.
+     * there; an Agent asks about its owner. `chatId`: the group or topic it is shown in. Draws nothing when there is
+     * nothing to say. Absent: no name has any.
      */
-    MemberMark?: ComponentType<{ personId: string }>
+    MemberMark?: ComponentType<{ personId: string; chatId?: string }>
+    /** Under a group's invitation link while it is on: whom it lets in. */
+    RoomLink?: ComponentType<{ chatId: string; Choice: RoomChoice }>
   }
   requests: {
     /** The same object until something in it changes. */
