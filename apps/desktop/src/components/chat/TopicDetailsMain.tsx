@@ -17,7 +17,6 @@ import { useHasSeat } from '@/hooks/useHasSeat'
 import { useRoomCollab } from '../../hooks/useRoomCollab'
 import { DetailsGroupTitle, DetailsHero, DetailsPage, DetailsRow } from '../details/DetailsParts'
 import { Button } from '../ui/Button'
-import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { ChatManagementActions, PhoneChatDetails } from './ChatManagementActions'
 import { GroupMembersBlock } from './GroupInfoRows'
 import { TopicNameEdit } from './TopicNameEdit'
@@ -127,7 +126,6 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
     <DetailsPage testId="topic-details">
       {hero}
       <GroupMembersBlock {...members} people={null} agents={null} />
-      <ChatDetailsQuickActions chatId={chat.id} kind={chat.kind} sourceChatId={sourceChatId ?? undefined} sourceKind={source?.kind} />
       <ChatManagementActions {...actions} appearance="details" heading={<DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>} />
       {webhookEntry}
       {exit}

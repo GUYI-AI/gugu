@@ -1,5 +1,4 @@
-// 新建会话页、群页和对话页创建的输入框贴在底部,与会话页聊天的输入框同一个位置、同样宽(owner 2026-10-17:
-// 「和正常 chatui 界面的输入框一样的位置……质感上也统一了」),从首页进到会话里输入框不跳。
+// 新建智能体时输入框随头像和名字居中，创建后贴底。创建页单独收窄，左右最小边距一致。
 // 数值同 packages/session-chat-ui:宽度档 = layout-geometry.ts 的 CHAT_CONTENT_*(48rem,≥80rem 时 56rem),
 // 左右 16px(CHAT_CONTENT_GUTTER_PX)、离底边 8px(chat-root.css.ts 的 composerSlotInner)。
 // 两边一致由 session-composer-styles.test.ts 钉住。

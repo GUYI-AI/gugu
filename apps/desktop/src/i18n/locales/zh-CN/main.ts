@@ -429,7 +429,7 @@ export default {
     },
     "create": {
       "pickMachine": "选择设备",
-      "placeholder": "输入任务内容",
+      "placeholder": "发消息或留空创建",
       "harness": "智能体类型",
       "model": "模型",
       "permission": {
@@ -479,6 +479,7 @@ export default {
         "agent-not-found": "该设备上没有此智能体，请选择其他智能体。",
         "model-unavailable": "所选模型在该设备上不可用，请选择其他模型。",
         "option-rejected": "该设备上的智能体不支持某项设置，请修改后重试。",
+        "first-message-required": "所选设备上的咕咕暂不支持留空创建。请更新电脑端，或输入第一条消息后创建。",
         "folder-unavailable": "无法在该设备上打开文件夹。请确认文件夹存在，或选择其他文件夹。",
         "machine-unreachable": "该设备无响应，请确认设备在线后重试。",
         "start-failed": "智能体启动失败，请重试。"

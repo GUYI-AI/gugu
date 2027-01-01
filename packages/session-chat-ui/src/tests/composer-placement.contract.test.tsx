@@ -10,13 +10,13 @@ afterEach(() => {
   while (teardown.length) teardown.pop()?.();
 });
 
-function mount(composer: 'slot' | 'none') {
+function mount(composer: 'slot' | 'none', composerPlacement: 'center' | 'bottom-with-hero' = 'center') {
   const context = createChatContext({ locale: () => 'en-US' });
   const state = createChatState(context);
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;top:0;left:0;width:640px;height:600px';
   document.body.append(host);
-  const view = createChatView({ context, state, parent: host, composer, composerPlacement: 'center' });
+  const view = createChatView({ context, state, parent: host, composer, composerPlacement });
   teardown.push(() => {
     view.dispose();
     state.dispose();
@@ -27,6 +27,27 @@ function mount(composer: 'slot' | 'none') {
 }
 
 describe('composer placement on a mounted transcript', () => {
+  it('keeps an empty agent docked through history loading and its first turn', async () => {
+    const { view, host } = mount('slot', 'bottom-with-hero');
+    await until('composer mounted', () => !!view.composerSlot && !!view.heroSlot);
+    const slot = view.composerSlot!;
+    const input = document.createElement('input');
+    input.style.cssText = 'display:block;height:110px;width:100%';
+    slot.append(input);
+    const welcome = document.createElement('div');
+    welcome.style.height = '120px';
+    view.heroSlot!.append(welcome);
+    const gap = () => host.getBoundingClientRect().bottom - input.getBoundingClientRect().bottom;
+    expect(gap()).toBe(8);
+    expect(welcome.getBoundingClientRect().bottom).toBeLessThan(input.getBoundingClientRect().top);
+    for (const placement of ['bottom', 'bottom-with-hero', 'bottom'] as const) {
+      view.setComposerPlacement(placement);
+      expect(gap()).toBe(8);
+      await new Promise(requestAnimationFrame);
+      expect(gap()).toBe(8);
+    }
+  });
+
   it('moves the existing slot between placements and reserves height only at the bottom', async () => {
     const { view, host } = mount('slot');
     await until('composer slot mounts', () => view.composerSlot !== null);

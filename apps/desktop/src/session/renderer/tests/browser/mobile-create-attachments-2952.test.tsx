@@ -38,7 +38,7 @@ const fixture = vi.hoisted(() => ({
   owner: 'attachment-page-owner', empty: false, offline: false, onPhone: false, photos: false, photo: vi.fn(), mount: vi.fn(), registerProject: vi.fn(), inspectProject: vi.fn(),
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
   phone: { device_id: 'phone-install-owner', label: 'Pixel', hostname: 'phone', platform: 'android', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['pi'], host_kind: 'phone', host_runtime_capability: 1 } },
-  create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
+  create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), reread: vi.fn(async () => {}), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
 }))
 // A first turn with files on a host whose configuration is already ready: create, then send it, its files going into its DM.
 
@@ -72,6 +72,7 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
 }))
 // A task mount exists in each creation context used by the attachment tests.
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
+  myMounts: { reread: fixture.reread },
   useAgentCreationMounts: (chatId: string | null) => ({ state: 'value', value: fixture.empty ? [] : [
     { chatId: chatId ?? 'task-dm', deviceId: 'attachment-device', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' },
   ], stale: false, error: null }), mountFolder: fixture.mount,
@@ -139,7 +140,7 @@ beforeEach(() => {
   fixture.empty = false; fixture.offline = false; fixture.onPhone = false; fixture.phone.platform = 'android'; Reflect.deleteProperty(fixture.phone.capabilities, 'text_attachments'); fixture.photos = false
   fixture.photo.mockReset().mockImplementation(async () => new File(['recent photo bytes'], 'recent.png', { type: 'image/png' }))
   fixture.mount.mockReset().mockResolvedValue(undefined)
-  for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
+  for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.reread, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
   fixture.inspectProject.mockReset().mockImplementation(async ({ path }) => ({
     isDirectory: true, isGitRepo: false,
     ...(path === '/fixture' ? { existingProject: { id: 'fixture-project' }, existingFolderPath: path } : {}),
@@ -183,12 +184,12 @@ async function mount(theme: 'light' | 'dark', inGroup = false, needsComposer = t
   // The place is read (the memory, the mounts) before the page names it; until then the trigger holds the unknown slot.
   await until('place read', () => !surface()?.querySelector('[data-testid="phone-task-target-place"] [data-unknown]'))
   const mounted = surface()!
-  if (needsComposer) expect(mounted.querySelector('[contenteditable]')?.getAttribute('aria-label')).toBe('输入任务内容')
+  if (needsComposer) expect(mounted.querySelector('[contenteditable]')?.getAttribute('aria-label')).toBe('发消息或留空创建')
   expect(mounted.textContent).not.toContain('agentWatch.')
   return mounted
 }
 async function choose(file: File) {
-  const picker = host!.querySelector<HTMLInputElement>('input[type="file"]')!
+  const picker = host!.querySelector<HTMLInputElement>('input[type="file"]:not([data-avatar-file])')!
   const selection = new DataTransfer(); selection.items.add(file); picker.files = selection.files
   picker.dispatchEvent(new Event('change', { bubbles: true }))
   await until('original file is staged in the real composer', () => !!host?.querySelector('[data-slot="composer-attachment"]'))
@@ -198,24 +199,63 @@ async function send() {
   await page.elementLocator(host!.querySelector<HTMLElement>('[data-phone-send]')!).click()
 }
 
-// Owner 12-05 (work msg:75416940): the phone's New agent page reads as the desktop one — the same title, the same empty
-// state (ink illustration, starters into the composer). Owner 12-24: the folder and its computer on one line, the agent
-// and model on the next, each opening its choice; no key below the input repeats them.
-it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty state and names the computer and folder', async theme => {
+// The task page and group sheet share the desktop form, with touch-sized rows and native sheets.
+it('creates an idle agent with the bio separate from the empty draft', async () => {
+  const surface = await mount('light')
+  await page.elementLocator(surface.querySelector<HTMLInputElement>('.agent-creation-name input')!).fill('山月')
+  await page.getByTestId('creation-bio').fill('帮团队整理资料')
+  await send()
+  await until('created without a first message', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.create.mock.calls[0]![1]).toMatchObject({ title: '山月', resident: true, prompt: '' })
+  expect(fixture.create.mock.calls[0]![1]).not.toHaveProperty('initialMessageId')
+  expect(fixture.chat).toHaveBeenCalledWith(fixture.device.device_id, { projectId: created.projectId, sessionId: created.conversationId })
+  await until('private folders refreshed', () => fixture.reread.mock.calls.length === 1)
+  expect(fixture.created.mock.calls[0]?.[2]).toBeUndefined()
+  expect(fixture.enqueue).not.toHaveBeenCalled()
+})
+
+it('keeps an idle agent when opening its folder fails', async () => {
+  await mount('light')
+  fixture.chat.mockRejectedValueOnce(new Error('unavailable'))
+  await send()
+  await until('created once', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.chat).toHaveBeenCalledTimes(1)
+  expect(fixture.reread).not.toHaveBeenCalled()
+  expect(fixture.create).toHaveBeenCalledTimes(1)
+  expect(fixture.enqueue).not.toHaveBeenCalled()
+})
+
+it('explains an older host refusing an empty draft without sending a substitute prompt', async () => {
+  const surface = await mount('light')
+  fixture.create.mockRejectedValueOnce(Object.assign(new Error('prompt_empty'), { code: 'prompt_empty' }))
+  await send()
+  await expect.element(page.getByTestId('agent-watch-create-error')).toHaveTextContent('暂不支持留空创建')
+  expect(fixture.create).toHaveBeenCalledTimes(1)
+  expect(fixture.enqueue).not.toHaveBeenCalled()
+  expect(surface.querySelector('[contenteditable]')?.textContent).toBe('')
+})
+
+it('submits the edited identity separately from the phone prompt', async () => {
+  const surface = await mount('light')
+  const name = surface.querySelector<HTMLInputElement>('.agent-creation-name input')!
+  await page.elementLocator(name).fill('山月')
+  await page.getByTestId('creation-avatar').click()
+  await expect.element(page.getByTestId('creation-avatar-picker')).toBeVisible()
+  const next = document.querySelector<HTMLButtonElement>('[data-testid="creation-avatar-picker"] button[aria-pressed="false"]')!
+  await page.elementLocator(next).click()
+  await page.elementLocator(surface.querySelector<HTMLElement>('[contenteditable]')!).fill('整理资料')
+  await send()
+  await until('the mock host receives the title', () => fixture.create.mock.calls.length === 1)
+  expect(fixture.create.mock.calls[0]![1]).toMatchObject({ title: '山月', prompt: '整理资料' })
+})
+
+it.each(['light', 'dark'] as const)('%s: the phone omits starter chips and names the computer and folder', async theme => {
   const surface = await mount(theme)
   expect(surface.querySelector('.gg-pane-title')?.textContent).toBe('新建智能体')
   const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
-  expect(hero.querySelector('[data-illustration="new-task"]')).not.toBeNull()
-  // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
-  expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '写进展小结', '总结一个文件'])
+  expect(hero.querySelector('[data-testid="creation-avatar"]')).not.toBeNull()
+  expect(hero.querySelector('[data-slot="composer-empty-starters"]')).toBeNull()
   expect(hero.querySelector('h1')).toBeNull()
-  // Owner 12-24: the three examples sit in one row, down to the common 360 wide phone.
-  for (const width of [390, 360]) {
-    await page.viewport(width, 844)
-    const tops = [...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.getBoundingClientRect().top)
-    expect(new Set(tops).size, `the examples at ${width}px`).toBe(1)
-  }
-  await page.viewport(390, 844)
   // The folder's name comes first, then its computer in the muted voice.
   const place = surface.querySelector<HTMLElement>('[data-testid="phone-task-target-place"]')!
   expect(place.tagName).toBe('BUTTON')
@@ -223,7 +263,27 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   expect(place.querySelector('.gg-phone-target-device')?.textContent).toBe('Test device')
   expect(getComputedStyle(place.querySelector('.truncate')!).textOverflow).toBe('ellipsis')
   const model = surface.querySelector<HTMLElement>('[data-testid="phone-task-target-model"]')!
-  await until('the model is named', () => model.textContent === 'Codex · 默认' && !model.querySelector('[data-unknown]'))
+  await until('the model is named', () => model.textContent === '默认' && !model.querySelector('[data-unknown]'))
+  expect(surface.querySelector('[data-testid="phone-task-target-harness"]')?.textContent).toBe('Codex')
+  expect([...surface.querySelectorAll('.creation-field')].map(row => row.getAttribute('data-field')))
+    .toEqual(['place', 'harness', 'model', 'expert', 'access'])
+  expect(surface.querySelector('[data-field="harness"]')?.getAttribute('aria-label')).toBe('智能体引擎')
+  expect(surface.querySelectorAll('[data-required]')).toHaveLength(3)
+  expect(surface.querySelector('.creation-required')).toBeNull()
+  const bar = surface.querySelector<HTMLElement>('[data-phone-inline-tools] [data-slot="composer-bar"]')!
+  const bounds = bar.getBoundingClientRect()
+  let edge = bounds.left
+  for (const key of ['[data-phone-attachment]', '[contenteditable]', '[data-phone-expressions]', '[data-phone-send]']) {
+    const rect = bar.querySelector(key)!.getBoundingClientRect()
+    expect(rect.left).toBeGreaterThanOrEqual(edge)
+    expect(Math.abs(rect.top + rect.height / 2 - (bounds.top + bounds.height / 2))).toBeLessThan(2)
+    edge = rect.right
+  }
+  expect(edge).toBeLessThanOrEqual(bounds.right)
+  await page.screenshot({ path: `__screenshots__/mobile-create-short/form-${theme}.png` })
+  await page.getByTestId('phone-task-target-harness').click()
+  await expect.element(page.getByRole('radiogroup')).toBeVisible()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
   await page.elementLocator(place).click()
   await expect.element(page.getByTestId('phone-task-folder-card')).toBeVisible()
   // The folder's name stands apart from its computer: the page's ink, the computer muted.
@@ -236,9 +296,6 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   await page.elementLocator(model).click()
   await expect.element(page.getByRole('heading', { name: '智能体和模型', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '关闭', exact: true }).click()
-  const starter = hero.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!
-  await page.elementLocator(starter).click()
-  await until('starter text in the real composer', () => surface.querySelector('[contenteditable]')?.textContent === starter.textContent)
 })
 
 it.each([
@@ -328,7 +385,7 @@ it('opening the new task model list refreshes the directory without re-probing t
 it('New task shares the one tray: expressions and attachments take the keyboard\'s place in turn', async () => {
   await mount('light')
   const box = (testId: string) => { const rect = host!.querySelector(`[data-testid="${testId}"]`)!.getBoundingClientRect(); return [Math.round(rect.width), Math.round(rect.height)] }
-  expect([box('chat-composer-expressions'), box('chat-composer-attach-menu')]).toEqual([[44, 32], [44, 32]])
+  expect([box('chat-composer-expressions'), box('chat-composer-attach-menu')]).toEqual([[36, 32], [36, 32]])
   const panel = () => host!.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
   await page.getByTestId('chat-composer-expressions').click()
   await until('the expressions in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-expression-panel"]'))
@@ -366,30 +423,31 @@ it('C F45–46: new-agent sheets use the measured phone viewport and existing ch
   }
 })
 
-// Send and Expand stay exactly where they are on every frame while the editor expands and collapses again, on the page and on a group's sheet.
-it.each([false, true])('New agent (in a group: %s): Send and Expand do not move while the editor expands or collapses', async inGroup => {
+it.each([false, true])('New agent (in a group: %s): the keys stay aligned while the editor expands or collapses', async inGroup => {
   await mount('light', inGroup)
   const composer = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"] [data-slot="composer"]')!
   await act(async () => writeComposer(composer.querySelector('[contenteditable]'), 'One\nTwo\nThree'))
   await until('Expand is offered', () => !!composer.querySelector('[data-phone-editor-toggle]'))
   await Promise.allSettled(composer.getAnimations({ subtree: true }).map(animation => animation.finished))
-  const keys = () => ['[data-phone-send]', '[data-phone-editor-toggle]'].map(selector => composer.querySelector(selector)!.getBoundingClientRect())
+  const keys = () => ['[data-phone-attachment]', '[data-phone-editor-toggle]', '[data-phone-expressions]', '[data-phone-send]'].map(selector => composer.querySelector(selector)!.getBoundingClientRect())
   const before = keys()
-  expect(before.map(box => [Math.round(box.width), Math.round(box.height)])).toEqual([[36, 32], [36, 32]])
-  let jump = 0
+  expect(before.map(box => [Math.round(box.width), Math.round(box.height)])).toEqual(Array(4).fill([36, 32]))
+  let misalignment = 0
   for (const step of ['expand', 'collapse']) {
     await act(async () => composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!.click())
     const started = performance.now()
     while (performance.now() - started < 600) {
       await new Promise(requestAnimationFrame)
-      for (const [index, box] of keys().entries()) {
-        const was = before[index]!
-        jump = Math.max(jump, Math.abs(box.left - was.left), Math.abs(box.top - was.top), Math.abs(box.right - was.right), Math.abs(box.bottom - was.bottom))
+      const row = keys()
+      for (const [index, box] of row.entries()) {
+        misalignment = Math.max(misalignment, Math.abs(box.top - row[0]!.top))
+        if (index) expect(box.left).toBeGreaterThanOrEqual(row[index - 1]!.right - 1)
       }
     }
     expect(composer.hasAttribute('data-phone-expanded'), step).toBe(step === 'expand')
   }
-  expect(Math.round(jump * 10) / 10).toBe(0)
+  expect(misalignment).toBeLessThan(1)
+  expect(keys().map(box => [box.left, box.top])).toEqual(before.map(box => [box.left, box.top]))
 })
 // A recent photo is ticked exactly while the draft holds the file it became: untick, the chip's ×, an edit (the edited
 // image is still that photo), a fresh pick and the first turn's send all agree with the draft.
@@ -433,7 +491,7 @@ it.each(['light', 'dark'] as const)('%s: New task opens its picker without a dra
   expect(attach.closest('[data-slot="composer"]')).not.toBeNull()
   expect(host!.querySelector('[data-testid="phone-attachment-menu"]')).toBeNull()
   expect(host!.querySelector('[contenteditable]')?.textContent).toBe('')
-  const picker = host!.querySelector<HTMLInputElement>('input[type="file"]')!, click = vi.spyOn(picker, 'click').mockImplementation(() => {})
+  const picker = host!.querySelector<HTMLInputElement>('input[type="file"]:not([data-avatar-file])')!, click = vi.spyOn(picker, 'click').mockImplementation(() => {})
   // The chat's one tray: photos, camera and File, and File is this page's own picker.
   await page.elementLocator(attach).click(); await page.getByTestId('chat-composer-attach-file').click(); expect(click).toHaveBeenCalledTimes(1)
   await page.screenshot({ path: `__screenshots__/owner-phone-regression/A-${theme}-create-empty.png` })
@@ -549,7 +607,7 @@ it('in a group, files with no words: the agent is born in that group, so they go
   const sheet = await mount('dark', true)
   const file = new File(['group bytes'], 'brief.txt', { type: 'text/plain' })
   // The sheet is drawn over the page (a portal), not in the page's host.
-  const picker = sheet.querySelector<HTMLInputElement>('input[type="file"]')!
+  const picker = sheet.querySelector<HTMLInputElement>('input[type="file"]:not([data-avatar-file])')!
   const selection = new DataTransfer(); selection.items.add(file); picker.files = selection.files
   picker.dispatchEvent(new Event('change', { bubbles: true }))
   await until('the sheet staged the file', () => !!sheet.querySelector('[data-slot="composer-attachment"]'))
@@ -644,7 +702,7 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
   }
 })
 
-it.each([false, true])('uses one title, a row each for place and model, and the two draft keys below (group=%s)', async inGroup => {
+it.each([false, true])('uses one title, a row each for place and model, and the two draft keys inline (group=%s)', async inGroup => {
   const surface = await mount('light', inGroup, true, 320)
   // In a group the page is a sheet: measure once it has slid in (mid-slide its offset is fractional).
   const sheet = surface.closest('.gg-sheet-content')
@@ -653,19 +711,23 @@ it.each([false, true])('uses one title, a row each for place and model, and the 
   const place = surface.querySelector('[data-testid="phone-task-target-place"]')!.getBoundingClientRect()
   const model = surface.querySelector('[data-testid="phone-task-target-model"]')!.getBoundingClientRect()
   expect([place.height, model.height]).toEqual([44, 44])
-  expect([model.top, model.left]).toEqual([place.bottom, place.left])
+  const harness = surface.querySelector('[data-testid="phone-task-target-harness"]')!.getBoundingClientRect()
+  expect([harness.top, model.top, model.left]).toEqual([place.bottom, harness.bottom, place.left])
   const smile = surface.querySelector('[data-phone-expressions]')!.getBoundingClientRect()
   const plus = surface.querySelector('[data-phone-attachment]')!.getBoundingClientRect()
   expect(smile.top).toBe(plus.top)
   expect(plus.right).toBeLessThanOrEqual(320)
-  const starter = surface.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!
-  expect(surface.querySelector('[data-illustration="new-task"]')).not.toBeNull()
-  expect(surface.querySelector('[data-slot="composer"]')!.getBoundingClientRect().bottom).toBeGreaterThan(600)
-  await page.elementLocator(starter).click()
-  expect(surface.querySelector('[contenteditable]')?.textContent).toBe(starter.textContent)
+  expect(surface.querySelector('[data-slot="composer-empty-starters"]')).toBeNull()
+  expect(surface.querySelector('[data-testid="creation-avatar"]')).not.toBeNull()
+  const bar = surface.querySelector('[data-slot="composer-bar"]')!.getBoundingClientRect()
+  expect(bar.top).toBeGreaterThan(model.bottom)
+  expect(bar.bottom).toBeLessThanOrEqual(window.innerHeight)
+  expect(plus.left).toBeGreaterThanOrEqual(bar.left)
+  expect(smile.right).toBeLessThanOrEqual(bar.right)
+  await page.elementLocator(surface.querySelector<HTMLElement>('[contenteditable]')!).fill('整理资料')
   expect(fixture.create).not.toHaveBeenCalled()
   const key = mobileCreationDraftKey(fixture.owner, inGroup ? group.chatId : undefined)
-  expect(composerDrafts.get(key)).toBe(starter.textContent)
+  expect(composerDrafts.get(key)).toBe('整理资料')
   if (inGroup) expect(composerDrafts.get(mobileCreationDraftKey(fixture.owner))).toBe('')
 })
 
@@ -771,27 +833,33 @@ it('does not dispatch through a rejected group mount or consume the draft', asyn
   expect(fixture.create).not.toHaveBeenCalled()
 })
 
-it('a short New agent page never draws half the pigeon', async () => {
+it('typing on a short phone keeps the form anchored and the lower rows scrollable', async () => {
   const surface = await mount('light')
   const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
-  const ink = hero.querySelector<HTMLElement>('[data-illustration="new-task"]')!
+  const avatar = hero.querySelector<HTMLElement>('[data-testid="creation-avatar"]')!
   const viewport = hero.parentElement!
   const editor = surface.querySelector<HTMLElement>('[contenteditable]')!
-  await expect.element(page.elementLocator(ink)).toBeVisible()
+  await expect.element(page.elementLocator(avatar)).toBeVisible()
+  await until('model defaults loaded before opening the keyboard', () =>
+    surface.querySelector('[data-testid="phone-task-target-model"]')?.textContent === '默认')
+  const positions = () => [avatar, hero.querySelector('.agent-creation-name input')!, surface.querySelector('.creation-field')!].map(el => el.getBoundingClientRect().top)
+  const before = positions()
   await page.viewport(390, 520)
   await page.elementLocator(editor).fill('帮我整理这些笔记。')
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
   await page.screenshot({ path: '__screenshots__/mobile-create-short/new-agent-390x520.png' })
 
+  expect(positions()).toEqual(before)
+  expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight)
   const visible = viewport.getBoundingClientRect()
-  const picture = ink.getBoundingClientRect()
+  const picture = avatar.getBoundingClientRect()
   expect(picture.height === 0 || (picture.top >= visible.top && picture.bottom <= visible.bottom),
-    `pigeon interval [${picture.top}, ${picture.bottom}], thread viewport [${visible.top}, ${visible.bottom}]`).toBe(true)
+    `avatar interval [${picture.top}, ${picture.bottom}], thread viewport [${visible.top}, ${visible.bottom}]`).toBe(true)
   expect(editor.getBoundingClientRect().bottom).toBeLessThanOrEqual(surface.getBoundingClientRect().bottom)
   expect(editor.textContent).toBe('帮我整理这些笔记。')
   expect(fixture.create).not.toHaveBeenCalled()
   await page.viewport(390, 844)
-  await expect.element(page.elementLocator(ink)).toBeVisible()
+  await expect.element(page.elementLocator(avatar)).toBeVisible()
 })
 
 // shuxue 12-21 (work msg:1e825f19): with the expressions open, the keyboard key changed the top of the page. The tray
@@ -799,10 +867,10 @@ it('a short New agent page never draws half the pigeon', async () => {
 it('the expressions tray and the keyboard in its place leave the New agent page the same hero', async () => {
   const surface = await mount('light', false, true, 390, 680)
   const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
-  const room = hero.parentElement!
+  const room = hero
   const seen = () => ({
-    pigeon: getComputedStyle(hero.querySelector('[data-illustration="new-task"]')!).display !== 'none',
-    starters: getComputedStyle(hero.querySelector('[data-slot="composer-empty-starters"]')!).display !== 'none',
+    avatar: getComputedStyle(hero.querySelector('[data-testid="creation-avatar"]')!).display !== 'none',
+    top: hero.getBoundingClientRect().top,
     fits: room.scrollHeight <= room.clientHeight,
   })
   const panel = () => host!.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')

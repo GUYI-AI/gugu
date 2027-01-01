@@ -4,7 +4,6 @@ import type { ChatItem, GroupChatSettings, NotificationLevel } from '@gugu/core/
 import { BookOpen, FileText, Info, LogOut, Monitor, Shield } from '@/lib/icons'
 import { DetailsGroupTitle, DetailsList, DetailsPage, DetailsRow } from '../details/DetailsParts'
 import { Button } from '../ui/Button'
-import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { ChatManagementActions } from './ChatManagementActions'
 import { GroupHeader } from './GroupHeader'
 import { GroupAliasRow, GroupBotsRow, GroupMembersBlock } from './GroupInfoRows'
@@ -37,7 +36,7 @@ interface GroupDetailsMainProps {
 }
 
 /**
- * 群的「详情」首页,照第 16 版设计稿:群头像(管理员点了换、拖图片换)+ 群名(点了改);群成员块;四格快捷操作;
+ * 群的「详情」首页,照第 16 版设计稿:群头像(管理员点了换、拖图片换)+ 群名(点了改);群成员块;
  * 公告 / 协作规则 / 群描述 / 我的备注 / 群管理;「聊天」一组(通知三档、置顶、清空);最后红色的退出 / 解散。每一项都是原来那一页的同一个
  * 动作(GroupMembersSection 把它们交进来),这里只管画法。手机的群信息页照旧。
  */
@@ -50,7 +49,6 @@ export function GroupDetailsMain(props: GroupDetailsMainProps) {
       <GroupHeader chat={chat} name={name} settings={settings} agents={props.agents} memberIds={memberIds}
         setAvatarUrl={props.setAvatarUrl} onAvatarError={props.onAvatarError} onRename={props.onRename} />
       <GroupMembersBlock chatId={chat.id} settings={settings} memberIds={memberIds} total={total} people={props.people} agents={props.agents} onOpen={() => props.onOpenPage('members')} />
-      <ChatDetailsQuickActions chatId={chat.id} kind={chat.kind} />
       <DetailsList>
         <DetailsRow icon={<FileText />} label={t('header.announcement')} testId="group-settings-announcement" chevron onClick={() => props.onOpenPage('announcement')}
           end={latestAnnouncement} />

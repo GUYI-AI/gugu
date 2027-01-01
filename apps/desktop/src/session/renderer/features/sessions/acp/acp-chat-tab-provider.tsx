@@ -14,7 +14,12 @@ import { acpChatResources } from './acp-chat-resources';
 import { confirmCloseSessionTab } from '../close-session-tab-flow';
 import { AcpChatTabResource } from './acp-chat-tab-resource';
 import { TAB_ICON_PX } from '@/lib/session/tabIcon';
-import { LazySessionConversationCard, LazySessionTabAvatar } from '../session-conversation-card-lazy';
+import { useCallback, useContext } from 'react';
+import { runInAction } from 'mobx';
+import { SessionViewContext } from '../session-view-context';
+import { bindCreationTitle } from '../creation-composer-motion';
+import { openSessionDetails } from '../open-session-details';
+import { LazySessionTabAvatar } from '../session-conversation-card-lazy';
 import { useSessionTabCommands } from '../view/session-actions';
 
 interface AcpChatState {
@@ -40,6 +45,12 @@ const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
   const rawTitle = session?.data.title ?? '';
   const label = useShownAgentName({ name: session?.data.title ?? 'ACP Chat', agentType: session?.data.providerId, createdAt: session?.data.createdAt });
   // 会话的名字在这枚页签上,它的动作(置顶 / 重命名 / 重启 / 换展示 / 归档)就在它的右键里(#7052)。
+  const page = useContext(SessionViewContext);
+  const usageRef = useCapsuleHost(page?.usageHosts, store.sessionId);
+  const summaryRef = useCapsuleHost(page?.summaryHosts, store.sessionId);
+  const capsuleRef = useCallback((node: HTMLDivElement | null) => {
+    if (node) return bindCreationTitle(store.sessionId, node);
+  }, [store.sessionId]);
   const sessionCommands = useSessionTabCommands(store.sessionId, () => host.requestRename(tab.tabId));
 
   return (
@@ -71,7 +82,10 @@ const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
       renameValue={rawTitle}
       renameMaxLength={MAX_SESSION_TITLE_LENGTH}
       conversationMark={<LazySessionTabAvatar sessionId={store.sessionId} size={TAB_ICON_PX} />}
-      card={sessionCommands.length > 0 ? (close) => <LazySessionConversationCard page={ctx as SessionTabContext} surface="acp" live={{ model: store.model, effort: store.effort }} sessionId={store.sessionId} commands={sessionCommands} onClose={close} /> : undefined}
+      capsuleRef={capsuleRef}
+      capsuleHint={page?.summaryHosts && !store.isTransient && <span ref={summaryRef} />}
+      capsuleEnd={page?.usageHosts && !store.isTransient && <span ref={usageRef} className="flex size-[14px] shrink-0 items-center" />}
+      onDetails={sessionCommands.length > 0 ? () => openSessionDetails(ctx as SessionTabContext, store.sessionId) : undefined}
     />
   );
 });
@@ -146,3 +160,13 @@ export const acpChatTabProvider: TabProvider<
   TabBarItemDragPreview: AcpChatTabBarItemDragPreview,
   TabContent: registeredTabView('acp-chat'),
 });
+
+function useCapsuleHost(hosts: Map<string, HTMLElement> | undefined, id: string) {
+  return useCallback((node: HTMLSpanElement | null) => {
+    if (!node || !hosts) return;
+    runInAction(() => hosts.set(id, node));
+    return () => runInAction(() => {
+      if (hosts.get(id) === node) hosts.delete(id);
+    });
+  }, [hosts, id]);
+}

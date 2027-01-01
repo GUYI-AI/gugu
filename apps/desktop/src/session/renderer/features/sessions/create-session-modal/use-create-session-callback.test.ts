@@ -126,6 +126,7 @@ const initialSession = {
 } as unknown as InitialSessionState;
 
 function ProbeBody({
+  agentName, savePicture,
   birthChatId,
   agentCardChatId,
   remoteInstall = false,
@@ -134,6 +135,8 @@ function ProbeBody({
   projectId = 'project-1',
   onConfirmedCreationFailure, onHostLost,
 }: {
+  savePicture?: Parameters<typeof useCreateSessionCallback>[0]['savePicture']
+  agentName?: string
   projectId?: string
   prompt?: string
   onConfirmedCreationFailure?: (retry: () => void) => void
@@ -145,6 +148,7 @@ function ProbeBody({
 }) {
   const { beforeCreate, note } = useRemoteInstallBeforeCreate(remoteInstall ? { deviceId: 'remote-1', label: 'Remote' } : null, initialSession.provider);
   latest = useCreateSessionCallback({
+    agentName, savePicture,
     selectedProjectId: projectId,
     state: sessionState,
     initialSession: prompt === undefined ? initialSession : { ...initialSession, prompt },
@@ -266,6 +270,54 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     machineRegistry.forgetMachine('remote-host');
     vi.unstubAllGlobals();
     dom.window.close();
+  });
+
+  it('requires a first turn in terminal mode even when the agent has a name', async () => {
+    initialSession.sessionView = 'code';
+    await act(async () => root.render(React.createElement(Probe, { prompt: '  ', agentName: '小序' })));
+    expect(latest!.canCreate).toBe(false);
+    await act(async () => latest!.handleCreateSession());
+    expect(mocks.createSession).not.toHaveBeenCalled();
+    await act(async () => root.render(React.createElement(Probe, { prompt: '开始', agentName: '小序' })));
+    expect(latest!.canCreate).toBe(true);
+  });
+
+  it('creates an idle group member without inventing a message or starting a task', async () => {
+    await act(async () => root.render(React.createElement(Probe, { prompt: '  ', agentName: '小序', birthChatId: 'group', agentCardChatId: 'group' })));
+    expect(latest!.canCreate).toBe(true);
+    await act(async () => latest!.handleCreateSession());
+    const input = mocks.createSession.mock.calls[0][0];
+    expect(input.birthGroup.asTask).toBe(false);
+    expect(input.sessionConfig.initialSession).toMatchObject({ title: '小序', origin: { kind: 'resident' } });
+    expect(input.sessionConfig.initialSession.initialQueue).toBeUndefined();
+    expect(input.sessionConfig.initialSession.initialPrompt).toBeUndefined();
+    expect(mocks.localSendMessage).not.toHaveBeenCalled();
+    expect(mocks.start).not.toHaveBeenCalled();
+    expect(mocks.onCreated).toHaveBeenCalledOnce();
+  });
+
+  it('saves the selected picture on the standalone agent that was created without a task', async () => {
+    const savePicture = vi.fn(async () => {});
+    await act(async () => root.render(React.createElement(Probe, { agentName: '小序', prompt: '', savePicture })));
+    await act(async () => latest!.handleCreateSession());
+    const initial = mocks.createSession.mock.calls[0][0].sessionConfig.initialSession;
+    expect(initial.origin).toEqual({ kind: 'resident' });
+    expect(savePicture).toHaveBeenCalledWith({ projectId: 'project-1', sessionId: initial.id });
+    expect(mocks.localSendMessage).not.toHaveBeenCalled();
+    expect(mocks.navigate).toHaveBeenCalledWith('session', { projectId: 'project-1', sessionId: initial.id });
+  });
+
+  it('keeps the chosen name separate from a real first turn', async () => {
+    await act(async () => root.render(React.createElement(Probe, { agentName: '小序', prompt: '整理资料' })));
+    await act(async () => latest!.handleCreateSession());
+    expect(mocks.createSession.mock.calls[0][0].sessionConfig.initialSession).toMatchObject({
+      title: '小序', origin: { kind: 'create', firstUtterance: '整理资料' },
+    });
+  });
+
+  it('still requires content for dispatch without an identity editor', async () => {
+    await act(async () => root.render(React.createElement(Probe, { prompt: '' })));
+    expect(latest!.canCreate).toBe(false);
   });
 
   it('publishes a remote composer install to the other surface on that machine', async () => {
@@ -734,6 +786,28 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.createSession).toHaveBeenCalledTimes(1);
     expect(latest?.deliveryError).toBeNull();
     expect(mocks.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('keeps inline pictures in text order in the first turn (card=%s)', async card => {
+    const links = ['a', 'b'].map((id, i) => ({ itemId: folderFile.itemId.slice(0, -1) + i, name: id + '.png' }));
+    initialSession.attachments = links.map(({ name }) => ({ name, id: name, kind: 'image' }));
+    initialSession.pendingAttachmentFiles = () => links.map(({ name }) => ({ id: name, file: new File(['img'], name, { type: 'image/png' }) }));
+    initialSession.prompt = 'A![image](gugu-attachment:b.png)B![image](gugu-attachment:a.png)C';
+    initialSession.placeAttachments = vi.fn(async () => links);
+    mocks.holdTurnFile.mockResolvedValueOnce(links[0]).mockResolvedValueOnce(links[1]);
+    mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
+    if (card) {
+      initialSession.sessionView = 'code';
+      initialSession.sessionpage = { tui: { identity: 'addressable', messageTransport: 'local-session' } };
+      initialSession.promptCapability = { kind: 'argv', startupDelivery: 'startup-prompt' };
+    }
+    await act(async () => root.render(React.createElement(Probe, card ? { agentCardChatId: 'chat-target' } : {})));
+    await act(async () => latest?.handleCreateSession());
+    const initial = mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession;
+    const text = card ? initial.initialPrompt : mocks.localSendMessage.mock.calls[0]?.[0].text;
+    expect(text).toMatch(/^A!\[(图|Image) 1\]/);
+    expect(text).toContain(`(gugu-file://${links[1]!.itemId})B![`);
+    expect(text.endsWith(` 2](gugu-file://${links[0]!.itemId})C`)).toBe(true);
   });
 
   it('a first turn with files: the session is made with none queued, then the turn is sent linking them, each held to go into the agent\'s DM', async () => {

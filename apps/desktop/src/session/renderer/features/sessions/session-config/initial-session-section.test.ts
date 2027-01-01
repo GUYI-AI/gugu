@@ -127,7 +127,8 @@ const mocks = vi.hoisted(() => ({
   dismissNotice: vi.fn(),
 }));
 
-vi.mock('@gugu/session-ui/react/components', () => ({
+vi.mock('@gugu/session-ui/react/components', async (original) => ({
+  inlineImageParts: (await original<typeof import('@gugu/session-ui/react/components')>()).inlineImageParts,
   // 底排渐进披露:这些用例验的是完整形态,所以这里恒回「还有地方」。
   // 收起形态另有真机取证;❌ 别在这里让它随档位变 —— 那会把两种形态混进同一批断言。
   useToolbarOutOfRoom: () => false,

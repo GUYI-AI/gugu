@@ -57,16 +57,20 @@ export const SidebarIdentityCard = observer(function SidebarIdentityCard({
   /** 取行本体。传取值函数:虚拟列表重渲染会换掉行节点,拿着旧节点定位是对着脱离文档的元素算坐标。 */
   anchor: () => Element | null;
 }) {
+  const place = useSessionIdentityPlace(projectId, sessionId);
+  return <IdentityCard card={sidebarIdentityCard} rowKey={sessionId} anchor={anchor} title={title} displayTitle={displayTitle} place={place} />;
+});
+
+export function useSessionIdentityPlace(projectId: string, sessionId: string) {
   const { translate } = useSessionMessages();
   // 在哪:设备 + 文件夹。别的机器上的会话没挂载时没有工作区,只知道项目目录(会话目录那一行不带 cwd)。
   const machine = machineRegistry.machineOf(projectId);
   // This computer's home (the folder row shortens it to `~`); unread or unreadable, the folder is shown in full.
   const localHome = valueOf(useReplica(homeDirectory, machine ? null : [])) ?? null;
-  const place = identityPlace({
+  return identityPlace({
     deviceLabel: machine ? (remoteHostsStore.device(machine)?.label ?? machine) : translate('session.deviceLocal'),
     workspacePath: getWorkspaceForSession(projectId, sessionId)?.path,
     projectPath: getProjectStore(projectId)?.data?.path,
     home: machine ? remoteHostsStore.homeDir(machine) : localHome,
   });
-  return <IdentityCard card={sidebarIdentityCard} rowKey={sessionId} anchor={anchor} title={title} displayTitle={displayTitle} place={place} />;
-});
+}

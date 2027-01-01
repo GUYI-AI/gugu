@@ -299,6 +299,30 @@ describe('a session this page created, before the host has prepared it', () => {
     return store;
   };
 
+  it('binds an empty desktop agent without flashing a welcome or asking for a follow-up', async () => {
+    const { store } = storeFor({ providerId: 'codex', startupOrigin: 'session-page' });
+    try {
+      host.storedPages = [page()];
+      store.bootstrap();
+      await parked(store);
+      expect(store.isEmpty).toBe(true);
+      expect(store.showWelcome).toBe(false);
+      life.pend(store.sessionId, 'starting', []);
+      expect(store.affordances.canCancel).toBe(true);
+      expect(store.canStopFromComposer).toBe(false);
+      expect(store.awaitingFirstMessage).toBe(true);
+      expect(store.showWelcome).toBe(false);
+      life.pend(store.sessionId, 'ready', []);
+      expect(store.awaitingFirstMessage).toBe(true);
+      expect(store.showWelcome).toBe(false);
+      life.pend(store.sessionId, 'starting', [{ seq: 1, messageId: 'first', text: 'hello', preview: 'hello',
+        kind: 'ordinary', state: 'dispatching', failure: null }]);
+      expect(store.awaitingFirstMessage).toBe(false);
+      expect(store.affordances.isWorking).toBe(true);
+      expect(store.canStopFromComposer).toBe(true);
+    } finally { store.dispose(); }
+  });
+
   it.each(['empty', 'stand-in', 'other-id', 'held', 'finished', 'background', 'before-attach'] as const)(
     'keeps Stop only through this creation dispatch until the live turn takes over (%s)', async (mode) => {
       const store = creating();

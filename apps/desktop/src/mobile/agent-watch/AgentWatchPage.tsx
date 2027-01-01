@@ -213,9 +213,9 @@ function useAgentWatchNavigation({
     // Skipping a View Transition still runs its update callback. A newer external
     // request must reject route writes queued before that destination was accepted.
     const update = () => setNavigation(current => current.request === seenOpenRequest ? { ...current, routes: next } : current)
-    if (active) navigateMobile(update, direction)
+    if (active) navigateMobile(update, direction, direction === 'replace' && route.name === 'create' && next.at(-1)?.name === 'timeline')
     else update()
-  }, [active, seenOpenRequest])
+  }, [active, seenOpenRequest, route.name])
   const setRoute = useCallback((next: AgentWatchRoute) => navigate([...routes, next], 'push'), [navigate, routes])
   const goBack = useCallback(() => {
     if (routes.length > 1) navigate(routes.slice(0, -1), 'pop')

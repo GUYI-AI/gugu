@@ -1,5 +1,5 @@
-import { useRef, useState, type ComponentProps } from 'react';
-import { menuShowsSearch } from '@gugu/session-ui/react/primitives';
+import { useContext, useRef, useState, type ComponentProps } from 'react';
+import { Combobox, menuShowsSearch } from '@gugu/session-ui/react/primitives';
 import { observer } from 'mobx-react-lite';
 import { Cloud, Folder, Monitor, Plus } from '@/lib/icons';
 import { useCloudComputerEntry } from '@/components/cloudComputer/entry';
@@ -139,6 +139,7 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
   onOpenChange?: (open: boolean) => void;
 }) {
   const { translate, locale } = useSessionMessages();
+  const layout = useContext(Combobox.Layout);
   const labelOf = useComposerDeviceLabel();
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
@@ -159,7 +160,8 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
       >
         <AgentPlaceTriggerContent label={label} />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="top" align="start" className={cn(searchableMenuClassName, 'flex flex-col overflow-clip')} finalFocus={finalFocus}>
+      <DropdownMenu.Content side={layout?.side ?? 'top'} align={layout?.align ?? 'start'} sideOffset={layout?.sideOffset}
+        className={cn(searchableMenuClassName, 'flex flex-col overflow-clip', layout?.className)} finalFocus={finalFocus}>
         {menuShowsSearch(folders.length) && <MenuSearch
           className="static shrink-0"
           value={search}

@@ -85,11 +85,12 @@ export function PhoneComposerControl({ label, icon, active, mark, disabled, onCl
   </ButtonPrimitive>
 }
 
-export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, children, footer, testId, anchor, className, taskPicker = false }: {
+export function PhoneComposerSheet({ container, open, onClose, onBack, title, titleCount, children, footer, testId, anchor, className, taskPicker = false }: {
   open: boolean; onClose: () => void; title: string; titleCount?: number; children: ReactNode; footer?: ReactNode; testId: string
   /** Child navigation returns one level; the persistent top-right Close dismisses the whole panel. */
   onBack?: () => void
   /** A short model/device menu grows above its row; long lists use the bottom sheet. */
+  container?: HTMLElement | null
   anchor?: RefObject<HTMLButtonElement | null>; className?: string; taskPicker?: boolean
 }) {
   const { t } = useTranslation('mobileCreateControls')
@@ -154,7 +155,7 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
     if (details.reason === 'escape-key' && onBack) { details.cancel(); onBack(); return }
     onClose()
   }}>
-    {open ? <Dialog.Portal>
+    {open ? <Dialog.Portal container={container ?? undefined}>
       <div ref={setShade} className="gg-phone-composer-shade"
         onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onClose} />
       <Dialog.Popup ref={setPopup} className={['gg-phone-composer-sheet', taskPicker && 'gg-phone-task-picker', className].filter(Boolean).join(' ')} data-testid={testId} data-compact={compact || undefined}

@@ -57,7 +57,7 @@ export function ChatPageHeader({ chat, name, avatar, isAgent, source, sourceName
       // agent 单聊:小鸟比头栏高几像素,允许它探出头栏(见 tokens.css .gg-agent-header)。
       overflow: 'hidden',
     }}
-    leading={mobile && onBack ? <PhoneBackButton conversationId={(chat.kind === 'topic' ? chat.source_chat_id : chat.id) ?? null} label={t('chatArea.backToList')} onBack={onBack} /> : null}
+    leading={mobile && onBack ? <PhoneBackButton conversationId={chat.id} label={t('chatArea.backToList')} onBack={onBack} /> : null}
     title={heading}
     subtitle={!mobile && sourceName ? <span data-phone-header-source="">{sourceName}</span> : undefined}
     actions={actions}

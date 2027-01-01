@@ -135,7 +135,6 @@
   justify-content: space-between;
   min-block-size: 46px;
   padding: 11px 0 4px 16px;
-  border-block-end: .5px solid var(--border);
   touch-action: none;
 }
 .gg-phone-topic-head::before {
@@ -171,7 +170,6 @@
 }
 .gg-phone-topic-head-name > svg { flex: none; inline-size: 13.5px; block-size: 13.5px; color: var(--muted-fg); }
 .gg-phone-topic-head-name > svg * { stroke-width: 2.1; }
-.gg-phone-topic-head-name > svg[data-chevron] { inline-size: 11.5px; block-size: 11.5px; margin-inline-start: -1px; opacity: .76; }
 .gg-phone-topic-source {
   display: flex;
   align-items: center;

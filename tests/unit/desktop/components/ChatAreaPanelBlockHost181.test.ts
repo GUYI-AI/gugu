@@ -128,7 +128,7 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
   })
 
   for (const mobile of [false, true]) {
-    it(`#492 ${mobile ? 'phone' : 'desktop block'}: More (phone) / the card's 详情 (desktop) reaches the root of the existing info tab in one action`, async () => {
+    it(`#492 ${mobile ? 'phone' : 'desktop block'}: the conversation title reaches the root of the existing info tab in one action`, async () => {
       const slot = document.body.appendChild(document.createElement('div'))
       installShellSlots()
       try {
@@ -139,12 +139,9 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
         expect(document.querySelector('[data-group-settings-page="members"]')).not.toBeNull()
         await act(async () => { showChatOnly('group-1') })
         if (mobile) {
-          const more = harness.container.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.chatHeaderMoreButton}"]`)
-          expect(more, 'More stays reachable independently of installed Apps').not.toBeNull()
-          await clickElement(more!)
-          const settings = document.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.groupMenuSettings}"]`)
-          expect(settings, 'settings is offered independently of installed Apps').not.toBeNull()
-          await clickElement(settings!)
+          const heading = harness.container.querySelector<HTMLElement>('[data-chat-area-header] [data-phone-header-capsule]')
+          expect(heading, 'the title opens group details directly').not.toBeNull()
+          await clickElement(heading!)
         } else {
           await openDetailsFromCapsule()
         }

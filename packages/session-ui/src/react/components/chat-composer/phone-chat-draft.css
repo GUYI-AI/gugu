@@ -131,8 +131,13 @@
 /* Fullscreen editing fills the App's visual viewport, never the native status/keyboard area.
    An open keyboard covers the bottom safe area, so the part it covers is no longer padded (@@@phone-keyboard-inset). */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] {
-  --gg-phone-editor-under: calc(var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + 32px);
+  --gg-phone-editor-under: calc(var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + var(--gg-phone-row-below));
 }
+/* The full editor's keys stop where the card's keys were: above the row of controls under the card, where one shows.
+   A direct message has no row; a room puts its row away while the keyboard is up; an agent with nothing to list keeps
+   only the empty, hidden shell. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-row-below: 0px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:has([data-phone-composer-controls]:not([hidden])) { --gg-phone-row-below: 32px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-bar'] {
   top: calc(var(--phone-editor-viewport-top) + env(safe-area-inset-top));
   height: calc(var(--phone-editor-viewport-height) - env(safe-area-inset-top));
@@ -259,4 +264,54 @@
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send], [data-phone-send-leaving]) > svg { animation: none; }
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send-leaving], [data-phone-editor-key-leaving]) { display: none; }
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'][data-kind='image'] { animation: none; }
+}
+
+/* Direct messages and agent creation keep the attachment and expression keys inside the draft. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-inline-tools] {
+  --gg-phone-draft-inline-start: 44px;
+  --gg-phone-draft-inline-end: 116px;
+  --draft-key-bottom: 8px;
+  --draft-key-side: 4px;
+
+  &:is([data-phone-multiline], [data-phone-notice]) { --draft-key-bottom: 4px; }
+  &[data-phone-expanded] {
+    --draft-key-bottom: calc(4px + var(--gg-phone-editor-under));
+    --draft-key-side: 16px;
+  }
+  &:not([data-phone-expanded]) [data-slot='composer-bar'] {
+    background: var(--bg);
+    box-shadow: inset 0 0 0 1px var(--border), 0 3px 12px color-mix(in srgb, var(--fg) 5%, transparent);
+  }
+  &:not([data-phone-multiline], [data-phone-expanded], [data-phone-notice]) [data-slot='composer-input'] {
+    padding-inline-start: var(--gg-phone-draft-inline-start);
+  }
+  & [data-slot='composer-bar'] > :is([data-phone-attachment], [data-phone-expressions]) {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    z-index: 2;
+    bottom: var(--draft-key-bottom);
+    width: 36px;
+    min-width: 36px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted-fg);
+    touch-action: manipulation;
+    isolation: isolate;
+    &::before { content: ''; position: absolute; inset: -6px 0; }
+    & svg { width: 20px; height: 20px; }
+    &[aria-expanded='true'] { color: var(--live); }
+  }
+  & [data-slot='composer-bar'] > [data-phone-attachment] {
+    left: var(--draft-key-side);
+    & svg { width: 23px; height: 23px; }
+  }
+  & [data-slot='composer-bar'] > [data-phone-expressions] { right: calc(var(--draft-key-side) + 72px); }
+  & [data-phone-editor-toggle] { margin-inline-start: 40px; }
+  & [data-slot='composer-phone-chat-tools'] > [data-voice-microphone] > svg { width: 20px; height: 20px; }
+  & [data-composer-action='send'] { color: var(--bg); }
+  & [data-composer-action='send']::before { background: var(--fg); }
 }

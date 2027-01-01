@@ -42,7 +42,7 @@ function Capsule({ kind = 'group', visible = true }: { kind?: 'group' | 'dm' | '
   );
 }
 
-it('a one-letter name: the trigger covers the whole capsule, so its empty sides open the card too', async () => {
+it('a one-letter name: the trigger covers the whole capsule, so its empty sides open details too', async () => {
   harness = createReactHarness();
   await harness.render(<Capsule />);
   const capsule = document.querySelector<HTMLElement>('[data-chat-workspace-title]')!.getBoundingClientRect();
@@ -61,18 +61,16 @@ it.each(['group', 'dm', 'topic'] as const)('entry hints only decorate groups: %s
   const trigger = document.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')!;
   expect(!!document.querySelector('[data-testid="group-details-entry-dot"]')).toBe(kind === 'group');
   await userEvent.click(trigger);
-  const row = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]'));
-  expect(row.classList.contains('group-details-entry-row')).toBe(kind === 'group');
-  expect(!!row.querySelector('.group-details-entry-label')).toBe(kind === 'group');
-  if (kind === 'group') {
-    expect(getComputedStyle(row, '::after').animationIterationCount).toBe('1');
-    // Opening only the title popover does not complete the Details tour.
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() => !document.querySelector('[data-testid="conversation-card"]'));
-    await userEvent.click(trigger);
-    const reopened = await waitFor(() => document.querySelector<HTMLElement>('.group-details-entry-row'));
-    expect(reopened.querySelector('.group-details-entry-label')).not.toBeNull();
+  if (kind === 'dm') {
+    const row = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]'));
+    expect(row.querySelector('.group-details-entry-label')).toBeNull();
+    return;
   }
+  expect(document.querySelector('[data-testid="conversation-card"]')).toBeNull();
+  expect(infoTabOf(chat.id)?.shown).toBe(true);
+  expect(infoTabOf(chat.id)?.info.page).toBe('main');
+  await userEvent.click(trigger);
+  expect(infoTabOf(chat.id)).toBeNull();
 });
 
 it.each(['group', 'dm', 'topic'] as const)('visiting Details completes the device hint only for a group: %s', async kind => {
@@ -82,8 +80,7 @@ it.each(['group', 'dm', 'topic'] as const)('visiting Details completes the devic
   await renderWithAppProviders(harness, <Capsule kind={kind} />);
   await userEvent.click(document.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')!);
   // The actual card action opens the shared Details tab; just opening its popover above leaves the preference on.
-  expect(readDevicePreferences().groupDetailsEntryHint).toBe(true);
-  await userEvent.click(await waitFor(() => document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]')));
+  if (kind === 'dm') await userEvent.click(await waitFor(() => document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]')));
   expect(infoTabOf(chat.id)?.shown).toBe(true);
   await waitFor(() => readDevicePreferences().groupDetailsEntryHint === (kind !== 'group'));
   initializeGroupDetailsEntryHint(); // A later launch must not enable the completed tour again.
@@ -91,8 +88,7 @@ it.each(['group', 'dm', 'topic'] as const)('visiting Details completes the devic
   if (kind === 'group') {
     expect(document.querySelector('[data-testid="group-details-entry-dot"]')).toBeNull();
     await userEvent.click(document.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')!);
-    const row = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]'));
-    expect(row.querySelector('.group-details-entry-label')).toBeNull();
+    expect(infoTabOf(chat.id)).toBeNull();
     writeDevicePreferences({ groupDetailsEntryHint: true });
     await waitFor(() => document.querySelector('[data-testid="group-details-entry-dot"]'));
   }
@@ -122,8 +118,8 @@ it('a restored visible group Details tab completes the tour on mount', async () 
 it('turning the switch off removes both cues from an already open group card, and back on restores them', async () => {
   writeDevicePreferences({ groupDetailsEntryHint: true });
   harness = createReactHarness();
-  await renderWithAppProviders(harness, <Capsule />);
-  await userEvent.click(document.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')!);
+  await renderWithAppProviders(harness, <ConversationTab kind="group" />);
+  await userEvent.click(document.querySelector<HTMLElement>('[data-chat-workspace-conversation-tab]')!, { button: 'right' });
   await waitFor(() => document.querySelector('.group-details-entry-row'));
   writeDevicePreferences({ groupDetailsEntryHint: false });
   await waitFor(() => !document.querySelector('[data-testid="group-details-entry-dot"]') && !document.querySelector('.group-details-entry-label'));
@@ -181,7 +177,7 @@ it.each(['switch-alpha', '群详情入口提示验收：一个超过页签宽度
 function CapsuleWithSearch() {
   const [searching, setSearching] = useState(false);
   useEffect(() => commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.searchPanel', hideFromPalette: true, execute: () => setSearching(true) }] }), []);
-  return <><Capsule />{searching ? <input autoFocus data-probe="search-input" onKeyDown={(event) => { if (event.key === 'Escape') setSearching(false); }} /> : null}</>;
+  return <><Capsule kind="dm" />{searching ? <input autoFocus data-probe="search-input" onKeyDown={(event) => { if (event.key === 'Escape') setSearching(false); }} /> : null}</>;
 }
 
 it('search from the card: the search input keeps focus; Escape still returns it to the name', async () => {

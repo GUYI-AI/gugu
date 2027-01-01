@@ -11,7 +11,7 @@ import { followInnerSidebar, viewAnchor, type InnerSidebarRoomAnchor } from '@re
 import { columnAgents, standaloneAgentAnchor } from '@renderer/features/sidebar/inner-sidebar-column'
 import { chatViewOf } from '@renderer/features/sidebar/inner-sidebar-scope'
 
-export function usePhoneSessionSidebar({ sessionId, entry, directChatId }: { sessionId: string; entry: string | null; directChatId?: string | null }) {
+export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string; entry: string | null }) {
   const { chats: imChats, identitiesById, profilesById, drafts } = useChatStore('chats', 'identitiesById', 'profilesById', 'drafts')
   const chats = useLiveSidebarChats(imChats, identitiesById, profilesById)
   const summaries = useChatSummaries()
@@ -39,7 +39,7 @@ export function usePhoneSessionSidebar({ sessionId, entry, directChatId }: { ses
     (room, id) => columnAgents(room, families, summaries, rows, scope).some(agent => agent.id === id), agentAnchor, () => false)
   const listed = anchor ? columnAgents(anchor, families, summaries, rows, scope) : []
   const source = anchor && anchor.kind !== 'agent' ? anchor.chatId : null
-  const topicSource = source ?? directChatId ?? null
+  const topicSource = source
   const topics = useTopicsOfChat(topicSource)
   return { anchor, listed, directory, devices, identitiesById, families, source, topicSource, topics, sessionId }
 }

@@ -511,7 +511,7 @@ export const editorArea = style({
   selectors: {
     [`${composerRoot}:not([data-mobile]):not([data-phone-shell] *) &`]: {
       // Restore the desktop editor's previous empty height; phones keep one line.
-      minHeight: 'calc(2.875rem + var(--spacing-xl))',
+      minHeight: 'var(--desktop-editor-min-height, calc(2.875rem + var(--spacing-xl)))',
       // Twelve lines on a tall window, seven on a low one, so a long draft can be read over while it is written.
       maxHeight: 'max(200px, min(40dvh, 20rem))',
     },
@@ -778,7 +778,10 @@ export const stopIcon = style({
 export const usageRing = style({ color: vars.foregroundMuted });
 // The track is a gauge's, not a hairline: too faint, the filled part alone reads as a spinner.
 export const usageRingTrack = style({ stroke: 'currentColor', opacity: 0.28 });
-export const usageRingWarn = style({ color: vars.surfaceWarningForeground });
+globalStyle(`${usageRing}[data-level="info"]`, { color: vars.foregroundInfo });
+globalStyle(`${usageRing}[data-level="high"]`, { color: vars.surfaceWarningForeground });
+globalStyle(`${usageRing}[data-level="warning"]`, { color: vars.foregroundConflict });
+globalStyle(`${usageRing}[data-level="critical"]`, { color: vars.foregroundError });
 export const usageHeader = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', paddingInline: 12 });
 export const usageTitle = style({ color: vars.foregroundMuted, fontSize: tokenVars.textTiny });
 export const usageHeaderActions = style({ display: 'flex', alignItems: 'center', gap: '0.25rem', minWidth: 0 });
