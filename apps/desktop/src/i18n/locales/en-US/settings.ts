@@ -1208,7 +1208,7 @@ export default {
       "cloudOffer": "{{label}} includes up to {{amount}}",
       "excluded": "Not included",
       "excludedHint": "Unavailable on this plan",
-      "groupNote": "Groups can have up to {{members}} members, including up to {{agents}} digital employees and {{bots}} bots. ",
+      "groupNote": "Groups can have up to {{members}} members, including up to {{bots}} bots. ",
       "fileNote": "Maximum file size is {{amount}}. ",
       "storageNear": "Storage is almost full. Remove unused files to make room.",
       "storageReached": "Storage is full. You can still view and download files.",

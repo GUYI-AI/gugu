@@ -4,7 +4,6 @@ export default {
   "capacity": {
     "otherPlan": "upgraded plan",
     "team": "Learn about the {{label}}",
-    "groupOffer": ". The {{label}} allows up to {{limit}} members per group. ",
     "or": ", or ",
     "end": ".",
     "remove": "Remove",

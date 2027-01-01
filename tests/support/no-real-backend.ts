@@ -68,7 +68,7 @@ if (!current[guarded]) {
     // test account no ceilings; tests of capacity supply their own results.
     if (url.pathname === '/rest/v1/rpc/resource_usage' && request.method === 'POST') {
       const body = await request.json() as { p_group?: string; p_keys?: string[]; p_scope?: string }
-      const keys = body.p_keys ?? (body.p_group ? ['group_members', 'group_agents', 'group_bots'] : ['agent_total'])
+      const keys = body.p_keys ?? (body.p_group ? ['group_members', 'group_bots'] : ['agent_total'])
       const items = keys.map(key => ({
         key, label: key, unit: key.endsWith('_bytes') ? 'bytes' : 'count', used: 0, reserved: 0, limit: null,
         shared: body.p_scope === 'shared', observe_only: false, overage: 0, resets_at: null, warning: false, message: null,

@@ -124,7 +124,7 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
       {limitInvalid ? <div role="alert" style={limitErrorStyle}>{t('group.settings.memberLimitError')}</div> : null}
       <GroupCapacity chatId={chatId} management />
       <SectionLabel className="gg-room-usage-heading !mt-4 !px-0" trailing={settingsText('usage.resources.columns')}>{settingsText('usage.resources.group')}</SectionLabel>
-      <ResourceUsage groupId={chatId} keys={['group_agents', 'group_bots']} />
+      <ResourceUsage groupId={chatId} keys={['group_bots']} />
     </>
   )
   return mobile ? <div className="gg-room-manage">{content}</div> : content

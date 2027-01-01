@@ -4,7 +4,6 @@ export default {
   "capacity": {
     "otherPlan": "更高版本",
     "team": "了解{{label}}",
-    "groupOffer": "；{{label}}的群最多 {{limit}} 人，",
     "or": "，或",
     "end": "。",
     "remove": "移除",

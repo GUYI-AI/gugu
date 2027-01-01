@@ -30,9 +30,8 @@ export function GroupAddMenu({ chatId, canAddMembers, onNewAgent = () => newAgen
 }) {
   const { t } = useTranslation('messaging')
   const canNewAgent = platform.capabilities.sessionHost
-  const { members, agents } = useGroupLimits(canAddMembers || canNewAgent ? chatId : null, false)
+  const { members } = useGroupLimits(canAddMembers || canNewAgent ? chatId : null, false)
   const full = atCapacity(members)
-  const noAgent = full || atCapacity(agents)
   if (!canAddMembers && !canNewAgent) return null
   return (
     <DropdownMenu.Root modal={false}>
@@ -40,8 +39,8 @@ export function GroupAddMenu({ chatId, canAddMembers, onNewAgent = () => newAgen
       {/* The menu closing ❌ hands focus back to the 「+」: the picker it opened has taken it (and Escape with it). */}
       <DropdownMenu.Content side="bottom" align="end" sideOffset={4} finalFocus={false}>
         {canAddMembers ? <MenuItem icon={<UserPlus size={16} />} data-testid="group-add-members" disabled={full} onClick={() => openGroupMemberPicker(chatId)}>{t('group.memberList.addMembers')}</MenuItem> : null}
-        {canNewAgent ? <MenuItem icon={<SquarePen size={16} />} data-testid="group-add-new-agent" disabled={noAgent} onClick={onNewAgent}>{t('group.memberList.newAgent')}</MenuItem> : null}
-        {(full || noAgent && canNewAgent) && <div role="status" className="max-w-64 px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{full ? members?.message : agents?.message}</div>}
+        {canNewAgent ? <MenuItem icon={<SquarePen size={16} />} data-testid="group-add-new-agent" disabled={full} onClick={onNewAgent}>{t('group.memberList.newAgent')}</MenuItem> : null}
+        {full && <div role="status" className="max-w-64 px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{members?.message}</div>}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   )

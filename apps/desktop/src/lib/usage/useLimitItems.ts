@@ -31,9 +31,9 @@ export function useFriendLimit(enabled: boolean, claim: boolean) {
   return useLimitItems(enabled ? FRIENDS : null, null, claim)?.find(row => row.key === 'friends')
 }
 
-const GROUP = ['group_members', 'group_agents', 'group_bots']
+const GROUP = ['group_members', 'group_bots']
 export function useGroupLimits(groupId: string | null, claim: boolean, keys: readonly string[] = GROUP) {
   const usage = useLimitUsage(groupId ? keys : null, groupId, claim)
   const find = (key: string) => usage?.items.find(row => row.key === key)
-  return { usage, members: find('group_members'), agents: find('group_agents'), bots: find('group_bots') }
+  return { usage, members: find('group_members'), bots: find('group_bots') }
 }

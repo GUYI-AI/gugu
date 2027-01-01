@@ -152,8 +152,8 @@ export function PersonalResources({ data }: { data: ResourceUsageData }) {
         {rows.map((row) => <Cell key={row.key} row={row} upgrade={pricing ? data.upgrade : null} />)}
       </div>
       <p className="gg-resource-foot">
-        {group?.group_members != null && group.group_agents != null && group.group_bots != null &&
-          t('usage.resources.groupNote', { members: group.group_members, agents: group.group_agents, bots: group.group_bots })}
+        {group?.group_members != null && group.group_bots != null &&
+          t('usage.resources.groupNote', { members: group.group_members, bots: group.group_bots })}
         {file && <span data-resource={file.key}>
           {file.limit === null ? t('usage.resources.noFileLimit') : t('usage.resources.fileNote', { amount: usageBytes(file.limit) })}
         </span>}

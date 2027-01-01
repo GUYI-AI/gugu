@@ -30,10 +30,9 @@ const usage = z.object({
   expires_at: timestamp.nullable(),
   plan_label: z.string().nullish(),
   group_limits: z.object({
-    group_members: amount.nullish(), group_agents: amount.nullish(), group_bots: amount.nullish(),
+    group_members: amount.nullish(), group_bots: amount.nullish(),
   }).nullish(),
   upgrade: z.object({
-    team_group_members: amount.nullish(),
     label: z.string().nullish(), groups_per_user: amount.nullish(), cloud_computers: amount.nullish(),
   }).nullish(),
   items: item.array(),

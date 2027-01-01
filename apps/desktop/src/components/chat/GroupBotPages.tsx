@@ -76,7 +76,7 @@ export function GroupBotList({ chatId, bots, viewer, nameOf, head, bodyStyle, on
   const { t } = useTranslation('messaging')
   const [adding, setAdding] = useState(false)
   const limits = useGroupLimits(chatId, false)
-  const full = [limits.bots, limits.agents, limits.members].find(atCapacity)
+  const full = [limits.bots, limits.members].find(atCapacity)
   const list = bots.bots
   const now = Date.now()
   // In the group, or waiting for its managers' approval (「待审批」, as any agent added there); one removed is not listed.

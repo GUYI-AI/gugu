@@ -154,7 +154,7 @@ function GroupResourceRow({ row }: { row: ResourceItem }) {
         <span>{label}</span>
         {row.limit !== null && row.limit > 0 && <progress aria-label={label} value={Math.min(used, row.limit)} max={row.limit} />}
         <span className="gg-resource-value">
-          {amount(used)} <span>/ {row.limit === null ? t('usage.resources.unlimited') : amount(row.limit)}</span>
+          {amount(used)}{row.limit !== null && <span> / {amount(row.limit)}</span>}
         </span>
       </div>
       {details && <div className="gg-resource-note">{details}</div>}

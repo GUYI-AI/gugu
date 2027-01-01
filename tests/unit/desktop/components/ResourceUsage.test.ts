@@ -118,14 +118,14 @@ describe('resource usage', () => {
       row({ key: 'cloud_computers', used: 0, limit: 0 }),
     ])
     rpc.mockResolvedValue({ ...sample, data: { ...sample.data, plan_label: 'Example',
-      group_limits: { group_members: 27, group_agents: 13, group_bots: 6 },
+      group_limits: { group_members: 27, group_bots: 6 },
       upgrade: { label: 'Custom', groups_per_user: 37, cloud_computers: 9 } } })
     await render({ overview: true })
     expect(text()).toContain('已用和上限')
     expect(text()).not.toContain('Example')
     expect(text()?.includes('比较版本')).toBe(!mobile)
     expect(text()).toContain('超出 4 个，已有的照常用')
-    expect(text()).toContain('单个群最多 27 人，其中数字员工 13 个、机器人 6 个。')
+    expect(text()).toContain('单个群最多 27 人，其中机器人 6 个。')
     expect(text()).toContain('单个文件最大 111 B。')
     expect(text()).not.toContain('已存最大文件')
     expect(text()).toContain('未包含')
