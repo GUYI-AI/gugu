@@ -1,5 +1,6 @@
 import { createReadStream } from 'node:fs';
-import type { ReaderState, TokenEntry, TokenLogReader } from './token-readers/types';
+import { stat } from 'node:fs/promises';
+import type { LineReader, ReaderState, TokenEntry, TokenLogReader } from './token-readers/types';
 import { TOKEN_CACHE_VERSION } from './token-cache-version';
 
 /**
@@ -67,7 +68,7 @@ export function unpackParsedLogFile(text: string): ParsedLogFile | null {
 
 const NEWLINE = 0x0a;
 
-function recordCompleteLogLines(complete: Buffer, reader: TokenLogReader, state: ReaderState,
+function recordCompleteLogLines(complete: Buffer, reader: LineReader, state: ReaderState,
   entries: TokenEntry[], context: { refreshSinceMs?: number }): void {
   for (const line of complete.toString('utf8').split('\n')) {
     if (!line || !reader.mayCarryUsage(line)) continue;
@@ -94,7 +95,7 @@ function recordCompleteLogLines(complete: Buffer, reader: TokenLogReader, state:
  */
 export async function parseLogFile(
   path: string,
-  reader: TokenLogReader,
+  reader: LineReader,
   resume?: ParsedLogFile,
   context: { providerSessionId?: string; refreshSinceMs?: number } = {}
 ): Promise<ParsedLogFile> {
@@ -120,4 +121,31 @@ export async function parseLogFile(
     recordCompleteLogLines(complete, reader, state, entries, context);
   }
   return { v: TOKEN_CACHE_VERSION, offset: start + consumed, state, entries };
+}
+
+/** {@link TokenLogReader.read} 的 JSONL 实现:没变用缓存,变长接着读。 */
+export function jsonlRecords(lines: LineReader): TokenLogReader['read'] {
+  return async (path, known, { providerSessionId, refreshSinceMs, stats }) => {
+    const info = await stat(path);
+    const size = info.size;
+    const mtimeMs = Math.floor(info.mtimeMs);
+    const changed = !known || known.size !== size || known.mtimeMs !== mtimeMs;
+    const upgrade = known?.parsed.v !== TOKEN_CACHE_VERSION
+      && !!known && (changed || known.parsed.entries.some((entry) => entry.ts >= refreshSinceMs));
+    if (known && !changed && !upgrade) return known;
+    const resume = !lines.rewrites && !upgrade && known && known.parsed.offset <= size ? known.parsed : undefined;
+    if (resume) stats.resumed += 1;
+    else stats.fullParses += 1;
+    stats.bytesRead += size - (resume?.offset ?? 0);
+    const parsed = await parseLogFile(path, lines, resume, { providerSessionId, refreshSinceMs });
+    const slot = lines.rewrites;
+    if (slot) parsed.entries = [...new Map(parsed.entries.map((entry) => [slot(entry), entry])).values()];
+    if (upgrade) {
+      parsed.entries = [
+        ...known.parsed.entries.filter((entry) => entry.ts < refreshSinceMs),
+        ...parsed.entries.filter((entry) => entry.ts >= refreshSinceMs),
+      ];
+    }
+    return { size, mtimeMs, parsed };
+  };
 }

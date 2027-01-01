@@ -1,15 +1,8 @@
-import { stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
-import {
-  packParsedLogFile,
-  parseLogFile,
-  unpackParsedLogFile,
-  type ParsedLogFile,
-} from './token-log-file';
-import type { TokenEntry, TokenLogReader } from './token-readers/types';
-import { recentTokenRefreshFrom, TOKEN_CACHE_VERSION } from './token-cache-version';
-import { canonicalizeCodexForks } from './token-forks';
+import { homedir } from 'node:os';
+import { packParsedLogFile, unpackParsedLogFile, type ParsedLogFile } from './token-log-file';
+import type { CachedRecord, TokenEntry, TokenLogReader } from './token-readers/types';
+import { recentTokenRefreshFrom } from './token-cache-version';
 import type { NativeHome } from '@gugu/session-core/agents/plugins';
 import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
 import { mapWithConcurrency } from '@gugu/session-plugins/integrations';
@@ -18,6 +11,13 @@ export type CachedLogFileRow = { path: string; size: number; mtimeMs: number; da
 
 /** 一份要写回 `usage_token_file_cache` 的行(解析发生在 worker 里,落库由主进程做)。 */
 export type CachedLogFileSave = CachedLogFileRow & { provider: string; providerSessionId: string };
+
+export type TokenSession = {
+  provider: string;
+  providerSessionId: string;
+  /** A sandboxed session's own config folder, the only place its log is looked for. */
+  root?: string;
+};
 
 export type ProviderTokenEntry = TokenEntry & { provider: string; providerSessionId: string };
 
@@ -57,7 +57,7 @@ export function configRootsFor(
  * ({@link hydrateParsedFileMemory}),之后每次扫描只 stat 文件、命中就直接用已解析的条目。
  */
 type ParsedFileMemory = {
-  files: Map<string, { size: number; mtimeMs: number; parsed: ParsedLogFile }>;
+  files: Map<string, CachedRecord>;
 };
 
 export function createParsedFileMemory(): ParsedFileMemory {
@@ -77,7 +77,7 @@ export function hydrateParsedFileMemory(memory: ParsedFileMemory, rows: readonly
  * 新解析的经 `onSave` 交出去落库。返回的条目**未去重**(去重是全局的,见 token-fold.ts)。
  */
 export async function collectTokenEntries(options: {
-  providerSessions: ReadonlyArray<{ provider: string; providerSessionId: string; root?: string }>;
+  providerSessions: readonly TokenSession[];
   readers: readonly TokenLogReader[];
   rootsByProvider: Readonly<Record<string, readonly string[]>>;
   memory: ParsedFileMemory;
@@ -104,53 +104,27 @@ export async function collectTokenEntries(options: {
     const parsedFiles = new Map<string, ParsedLogFile>();
 
     await mapWithConcurrency(files, 4, async ({ path, providerSessionId }) => {
+      const known = memory.files.get(path);
       try {
-        const info = await stat(path);
-        const size = info.size;
-        const mtimeMs = Math.floor(info.mtimeMs);
-        const known = memory.files.get(path);
-        const changed = !known || known.size !== size || known.mtimeMs !== mtimeMs;
-        const upgrade = known?.parsed.v !== TOKEN_CACHE_VERSION
-          && !!known && (changed || known.parsed.entries.some((entry) => entry.ts >= refreshSinceMs));
-
-        let parsed: ParsedLogFile;
-        if (known && !changed && !upgrade) {
-          stats.cacheHits += 1;
-          parsed = known.parsed;
-        } else {
-          const resume = !upgrade && known && known.parsed.offset <= size ? known.parsed : undefined;
-          if (resume) stats.resumed += 1;
-          else stats.fullParses += 1;
-          stats.bytesRead += size - (resume?.offset ?? 0);
-          parsed = await parseLogFile(path, reader, resume, { providerSessionId, refreshSinceMs });
-          if (upgrade) {
-            parsed.entries = [
-              ...known.parsed.entries.filter((entry) => entry.ts < refreshSinceMs),
-              ...parsed.entries.filter((entry) => entry.ts >= refreshSinceMs),
-            ];
-          }
-          memory.files.set(path, { size, mtimeMs, parsed });
-          options.onSave({
-            path,
-            size,
-            mtimeMs,
-            provider: reader.provider,
-            providerSessionId,
-            data: packParsedLogFile(parsed),
-          });
+        const file = await reader.read(path, known, { providerSessionId, refreshSinceMs, stats });
+        if (file === known) stats.cacheHits += 1;
+        else {
+          memory.files.set(path, file);
+          options.onSave({ path, providerSessionId, provider: reader.provider, size: file.size,
+            mtimeMs: file.mtimeMs, data: packParsedLogFile(file.parsed) });
         }
-        parsedFiles.set(path, parsed);
+        parsedFiles.set(path, file.parsed);
       } catch (error) {
-        // 一份文件读不了(刚被删 / 没权限)不该让整页用量打不开:这一份的 token 缺席,响亮记一笔。
+        // 读不到(被占用 / 没权限 / 正在改写)不等于没有用量:沿用上次读出的,响亮记一笔。
+        if (known) parsedFiles.set(path, known.parsed);
         options.onFileError?.(path, error);
       }
     });
-    const forkEntries = reader.provider === 'codex'
-      ? canonicalizeCodexForks([...parsedFiles].map(([path, parsed]) => ({ path, parsed }))) : undefined;
+    const canonical = reader.canonicalize?.([...parsedFiles].map(([path, parsed]) => ({ path, parsed })));
     for (const { path, providerSessionId } of files) {
       const parsed = parsedFiles.get(path);
       if (!parsed) continue;
-      for (const entry of forkEntries?.get(path) ?? parsed.entries) {
+      for (const entry of canonical?.get(path) ?? parsed.entries) {
         entries.push({ ...entry, provider: reader.provider, providerSessionId });
       }
     }

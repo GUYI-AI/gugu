@@ -13,7 +13,8 @@ import { createTokenScanClient, type TokenCachePager, type TokenScanResult } fro
 import { spawnTokenScanWorker } from './token-scan-worker/spawn';
 import { TOKEN_LOG_READERS } from './token-readers/registry';
 import { sandboxConfigRoot } from '../sessions/sandbox-home';
-import { configRootsFor } from './token-scan';
+import { configRootsFor, type TokenSession } from './token-scan';
+import { locateRecordPlace } from '../session-timeline/locate';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
 
 /** `usage_token_file_cache` 的库实现(分页读,逐行写)。 */
@@ -68,8 +69,8 @@ function getTokenScanClient(): ReturnType<typeof createTokenScanClient> {
  * 本机其他 CLI 会话一律不碰。
  */
 async function scanGuguTokens(): Promise<TokenScanResult> {
-  const providers = TOKEN_LOG_READERS.map((reader) => reader.provider);
-  const providerSessions = db
+  const providers: string[] = TOKEN_LOG_READERS.map((reader) => reader.provider);
+  const providerSessions: TokenSession[] = db
     .select({ id: sessions.id, config: sessions.config, provider: sessions.provider, providerSessionId: sessions.providerSessionId })
     .from(sessions)
     .where(isNotNull(sessions.providerSessionId))
@@ -80,12 +81,15 @@ async function scanGuguTokens(): Promise<TokenScanResult> {
     .map((row) => ({ provider: row.provider, providerSessionId: row.providerSessionId.trim(), ...(row.config?.sandbox ? { root: sandboxConfigRoot(row.id) } : {}) }))
     .filter((row) => row.providerSessionId.length > 0);
   const rootsByProvider: Record<string, string[]> = {};
-  for (const reader of TOKEN_LOG_READERS) {
+  // 只为有会话的引擎解析配置根:解析会顺手备好那一家的托管目录。
+  for (const reader of TOKEN_LOG_READERS.filter((one) => providerSessions.some((s) => s.provider === one.provider))) {
     const [root, env] = await Promise.all([
       resolveAgentHomeRoot(reader.provider),
       resolveAgentHomeEnv(reader.provider),
     ]);
-    rootsByProvider[reader.provider] = configRootsFor(requireNativeHome(reader.provider), { root, env });
+    const place = locateRecordPlace({ provider: reader.provider });
+    rootsByProvider[reader.provider] = reader.roots?.({ root, env, records: place.supported ? place.place.roots : [] })
+      ?? configRootsFor(requireNativeHome(reader.provider), { root, env });
   }
   const startedAt = Date.now();
   const sourcesByProviderSession = Object.fromEntries(readSourceSpansByProviderSession());

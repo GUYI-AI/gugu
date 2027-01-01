@@ -5,9 +5,11 @@ import {
   asRecord,
   nonNegativeInt,
   timestampMs,
+  type LineReader,
   type TokenEntry,
   type TokenLogReader,
 } from './types';
+import { jsonlRecords } from '../token-log-file';
 
 /**
  * Claude Code:`<配置根>/projects/<转义后的 cwd>/<sessionId>.jsonl`,子 agent 的在
@@ -38,34 +40,7 @@ function push(map: Map<string, string[]>, key: string, value: string): void {
   } else map.set(key, [value]);
 }
 
-export const claudeTokenReader: TokenLogReader = {
-  provider: 'claude',
-
-  async locate(configRoots, providerSessionIds) {
-    const found = new Map<string, string[]>();
-    for (const root of configRoots) {
-      const projectsDir = join(root, 'projects');
-      for (const project of await listDir(projectsDir)) {
-        if (!project.isDirectory()) continue;
-        const projectDir = join(projectsDir, project.name);
-        for (const entry of await listDir(projectDir)) {
-          if (entry.isFile() && entry.name.endsWith('.jsonl')) {
-            const providerSessionId = entry.name.slice(0, -'.jsonl'.length);
-            if (providerSessionIds.has(providerSessionId)) push(found, providerSessionId, join(projectDir, entry.name));
-          } else if (entry.isDirectory() && providerSessionIds.has(entry.name)) {
-            const subagentsDir = join(projectDir, entry.name, 'subagents');
-            for (const sub of await listDir(subagentsDir)) {
-              if (sub.isFile() && sub.name.endsWith('.jsonl')) {
-                push(found, entry.name, join(subagentsDir, sub.name));
-              }
-            }
-          }
-        }
-      }
-    }
-    return found;
-  },
-
+const claudeLines: LineReader = {
   initialState() {
     return null;
   },
@@ -75,7 +50,6 @@ export const claudeTokenReader: TokenLogReader = {
     // 于是动辄几 MB 的工具结果行一律不进 JSON.parse。claude 写的是紧凑 JSON(无空格)。
     return line.includes('"type":"assistant"') && line.includes('"usage":{');
   },
-
   readLine(entry): TokenEntry | null {
     if (entry.type !== 'assistant') return null;
     const message = asRecord(entry.message);
@@ -108,5 +82,35 @@ export const claudeTokenReader: TokenLogReader = {
           .filter((field) => typeof usage[field] === 'number' && Number.isFinite(usage[field]) && (usage[field] as number) >= 0).length,
       },
     };
+  },
+};
+
+export const claudeTokenReader: TokenLogReader = {
+  provider: 'claude',
+  read: jsonlRecords(claudeLines),
+
+  async locate(configRoots, providerSessionIds) {
+    const found = new Map<string, string[]>();
+    for (const root of configRoots) {
+      const projectsDir = join(root, 'projects');
+      for (const project of await listDir(projectsDir)) {
+        if (!project.isDirectory()) continue;
+        const projectDir = join(projectsDir, project.name);
+        for (const entry of await listDir(projectDir)) {
+          if (entry.isFile() && entry.name.endsWith('.jsonl')) {
+            const providerSessionId = entry.name.slice(0, -'.jsonl'.length);
+            if (providerSessionIds.has(providerSessionId)) push(found, providerSessionId, join(projectDir, entry.name));
+          } else if (entry.isDirectory() && providerSessionIds.has(entry.name)) {
+            const subagentsDir = join(projectDir, entry.name, 'subagents');
+            for (const sub of await listDir(subagentsDir)) {
+              if (sub.isFile() && sub.name.endsWith('.jsonl')) {
+                push(found, entry.name, join(subagentsDir, sub.name));
+              }
+            }
+          }
+        }
+      }
+    }
+    return found;
   },
 };
