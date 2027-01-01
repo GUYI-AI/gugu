@@ -175,6 +175,9 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const localSessionsOfAgents = createLocalSessionsOfAgents({ localDelivery })
     const remoteCaller = createRemoteCaller({ emdash, crossMachine, senderBinding })
     const resolvePrefixes = createResolvePrefixes({ crossMachine, emdash })
+    const unifiedSessionMessage = createUnifiedSessionMessage({
+      emdash, crossMachine, localSessionPeers, remoteCaller, localSessionsOfAgents, resolvePrefixes,
+    })
     emdash.setAskCardPoster(async (ask, remember) => {
       const auth = await readAuth()
       if (!auth) return
@@ -182,9 +185,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       const { guguAgentUserId: agentUserId } = await senderBinding({ sessionId: ask.sessionId }, auth.userId)
       const caller = { sessionId: ask.sessionId, agentUserId, deviceId: machine.deviceId, deviceLabel: machine.label }
       await postAskCard({ auth, caller, ask, currentSource: emdash.readCurrentActivitySource, remember })
-    })
-    const unifiedSessionMessage = createUnifiedSessionMessage({
-      emdash, crossMachine, localSessionPeers, remoteCaller, localSessionsOfAgents, resolvePrefixes,
     })
     setLocalSessionActionDispatcher(createLocalSessionActionDispatcher({
       emdash, authProvider: () => state.authProvider, senderBinding, remoteCaller, resolvePrefixes, unifiedSessionMessage,
