@@ -189,38 +189,6 @@ export default {
     "uploadAvatar": "点击上传头像",
     "uploadFailed": "上传失败"
   },
-  "channels": {
-    "connected": "已连接",
-    "disconnect": "断开连接",
-    "wechat": "微信",
-    "feishu": "飞书",
-    "dingtalk": "钉钉",
-    "wechatChatWith": "在微信「微信ClawBot」里和「{{name}}」聊天",
-    "wechatNoAgent": "已连接，尚未选择对接的智能体",
-    "connectedSince": "连接于 {{time}}",
-    "agentLabel": "对接的智能体",
-    "agentHint": "微信消息将转给此智能体，其回复将发回微信。",
-    "pickAgent": "选择智能体",
-    "noAgents": "暂无智能体。新建后，请返回此处选择。",
-    "actionFailed": "保存失败，请重试",
-    "defaultChannel": "接收提醒的应用",
-    "defaultChannelHint": "主动消息也会在这里推送给你。",
-    "noDefaultChannel": "不额外推送",
-    "health": {
-      "running": "正常收发",
-      "lastMessage": "正常收发，最近一条消息在 {{time}}。",
-      "starting": "正在连接",
-      "broken": "此连接已失效，请断开",
-      "retrying": "咕咕服务器无法连接微信，正在重试",
-      "paused": "微信已暂停此连接（凭据失效），将于 {{time}} 自动重试",
-    },
-    "disconnectConfirm": {
-      "title": "断开微信？",
-      "body": "断开后，发给 ClawBot 的微信消息不再转给智能体，智能体的消息也不再推送到微信。",
-      "cancel": "取消",
-      "confirm": "断开连接"
-    }
-  },
   "credits": {
     "v2": {
       "not-active": "当前环境尚未启用新版积分计价。",

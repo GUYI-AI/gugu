@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { useOwnedAgents } from '../../../../apps/desktop/src/components/settings/channels/channelAgents'
+import { useOwnedAgents } from '../../../../apps/desktop/src/hooks/useOwnedAgents'
 import { setPresenceBusContext } from '../../../../apps/desktop/src/lib/agentPresenceStore'
 import { freshLink } from '../../../support/freshLink'
 import { contactWithProfile, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
