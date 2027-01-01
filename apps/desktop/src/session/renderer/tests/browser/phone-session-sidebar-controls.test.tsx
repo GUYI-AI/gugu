@@ -28,7 +28,7 @@ import { OPEN_LINK_TARGET, type LinkNavigation } from '@/lib/guguLinks'
 import { setPhoneHostLoader } from '@/lib/phoneHost'
 import type { SessionpageAdvertisedCommand, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { ChatItem, TopicSummary } from '@gugu/core/shared/types/chat'
-import { chat, device, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chat, device, createReactHarness, displayIdentity, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
@@ -89,7 +89,7 @@ const Conversation = observer((props: {sessionId: string; entry: string | null})
   composerControls={(modelControl, model) => <PhoneSessionSidebarControls settingsHost={props.sessionId === 'solo' ? null : undefined} sidebar={sidebar} modelControl={modelControl} model={model} />}
  /></AgentWatchScreen>
 })
-async function mount(sessionId:string,entry:string|null,full=false,width=390,theme:'light'|'dark'='dark', topicMemberships: ChatItem[] = [], isolatedSlashRun = false, height = 844){
+async function mount(sessionId:string,entry:string|null,full=false,width=390,theme:'light'|'dark'='dark', topicMemberships: ChatItem[] = [], isolatedSlashRun = false, height = 844, identitiesById: Record<string, ReturnType<typeof displayIdentity>> = {}){
  const account = isolatedSlashRun ? `q477:${crypto.randomUUID()}` : 'owner'
  followRendererSession('SIGNED_IN', account)
  await page.viewport(width,height);document.documentElement.dataset.theme=theme;document.documentElement.setAttribute('data-phone-shell','');setLocalePreference('zh-CN')
@@ -98,7 +98,7 @@ async function mount(sessionId:string,entry:string|null,full=false,width=390,the
  publishDirectoryDevices([device('qa-device',[],{is_online:!actions.offline})]);updateDeviceSessions('qa-device',{projects:[{id:'workspace',name:'Tasks',path:'',kind:'workspace'}],sessions,cached:false,loading:false,error:null})
  // The production full screen already supplies its body inset; only isolated controls need a fixture inset.
  harness=createReactHarness();Object.assign(harness.container.style,{position:'fixed',inset:'0',display:'flex',flexDirection:'column',justifyContent:'flex-end',padding:full?'0':'16px'})
- await renderWithAppProviders(harness,<LocalizationProvider><SessionUiTheme theme={theme}><>{full ? <Conversation sessionId={sessionId} entry={entry}/> : <><Controls sessionId={sessionId} entry={entry}/><PhoneComposerControlRow><span>输入消息</span></PhoneComposerControlRow></>}</></SessionUiTheme></LocalizationProvider>,{auth:{id:account},chat:{chats,pinChat:actions.pinChat},contacts:{contacts:[]}})
+ await renderWithAppProviders(harness,<LocalizationProvider><SessionUiTheme theme={theme}><>{full ? <Conversation sessionId={sessionId} entry={entry}/> : <><Controls sessionId={sessionId} entry={entry}/><PhoneComposerControlRow><span>输入消息</span></PhoneComposerControlRow></>}</></SessionUiTheme></LocalizationProvider>,{auth:{id:account},chat:{chats,identitiesById,pinChat:actions.pinChat},contacts:{contacts:[]}})
 }
 afterEach(()=>{actions.commandRead.mockClear();actions.scanSkills.mockClear();actions.advertised=undefined;actions.efforts=undefined;actions.offline=false;actions.sourceDraft=undefined;actions.prompts=[];actions.pickModel.mockClear();actions.send.mockClear();actions.reloadTopics.mockClear();actions.pinChat.mockClear();actions.topics=null;actions.topicError=null;harness?.cleanup();dispose?.();removeDeviceSessions('qa-device');publishDirectoryDevices([]);document.documentElement.removeAttribute('data-phone-shell')})
 // Topics and agents open the room's bottom drawer (PhoneRoomMenu), the shared menu: as wide as the page and flush
@@ -422,4 +422,14 @@ it('the session page agent menu has 置顶 and no 提及, and 置顶 writes the 
  expect(document.querySelector('[data-testid="phone-agent-mention"]')).toBeNull()
  await page.getByTestId('phone-agent-pin').click()
  expect(actions.pinChat).toHaveBeenCalledExactlyOnceWith('child-chat', true)
+})
+
+it('the session page agent menu offers 归档 on my own agent', async () => {
+  await mount('solo', null, false, 390, 'dark', [], false, 844,
+    { 'child-agent': displayIdentity('child-agent', { type: 'agent', display_name: '排版子智能体', owner_user_id: 'owner' }) })
+  await page.getByTestId('phone-room-agents').click()
+  await expectRoomDrawer('phone-room-agents')
+  document.querySelector<HTMLElement>('[data-testid="phone-sidebar-agent"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 500 }))
+  await until('the row menu opens', () => !!document.querySelector('[data-testid="phone-agent-archive"]'))
+  expect(document.querySelector('[data-testid="phone-agent-mention"]')).toBeNull()
 })
