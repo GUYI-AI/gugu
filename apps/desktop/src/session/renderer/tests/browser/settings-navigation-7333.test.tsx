@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
+import { queryClient } from '@/lib/replica';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { SettingsNav } from '@/components/settings/SettingsNav';
 import { TourBubble } from '@/components/productTour/TourBubble';
@@ -20,6 +21,7 @@ import '@/components/settings/settings.css';
 import '@/styles/tokens.css';
 import '@/mobile/phone-shell.css';
 import '@/mobile/phone-look.css';
+import '@/mobile/phone-inbox.css';
 
 const tourFixture = vi.hoisted(() => ({ value: null as ProductTourState | null, storage: null as FileStorageOverview | null, phone: false }));
 vi.mock('@/lib/productTour', async original => ({ ...await original<object>(), useProductTourState: () => ({ state: 'value', value: tourFixture.value, stale: false, error: null }), saveProductTourState: vi.fn(async () => {}) }));
@@ -114,17 +116,29 @@ afterEach(() => {
 });
 
 describe('settings navigation hierarchy and interaction (#7333)', () => {
-  it.each([
-    ['消息', <ChatListPanel mobile />, '[data-phone-root-list="chats"]'],
-    ['我的', <SettingsPanel mobile inline />, '[data-testid="phone-settings-me"]'],
-  ] as const)('U10: renders the real %s root title at 15/20/600', async (label, route, rootSelector) => {
+  it('opens the inbox filter from the Messages title', async () => {
     await page.viewport(347, 754);
     harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
     harness.container.setAttribute('data-phone-shell', '');
-    await renderWithAppProviders(harness, <LocalizationProvider>{route}</LocalizationProvider>, { auth: user, contacts: {}, chat: { chats: [], activeChatId: null } });
-    const root = harness.container.querySelector(rootSelector)!;
+    queryClient.setQueryData(['ownedAgents', user.id], []);
+    await renderWithAppProviders(harness, <LocalizationProvider><ChatListPanel mobile /></LocalizationProvider>, { auth: user, contacts: {}, chat: { chats: [], activeChatId: null } });
+    const trigger = harness.container.querySelector<HTMLButtonElement>('[data-phone-root-list="chats"] [data-phone-filter-trigger]')!;
+    expect(trigger.textContent?.trim()).toBe('消息');
+    expect(tier(trigger)).toEqual([12, 16, '500']);
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+    await userEvent.click(trigger);
+    await expect.element(page.getByRole('menu')).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+  });
+
+  it('U10: renders the real Me root title at 15/20/600', async () => {
+    await page.viewport(347, 754);
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    harness.container.setAttribute('data-phone-shell', '');
+    await renderWithAppProviders(harness, <LocalizationProvider><SettingsPanel mobile inline /></LocalizationProvider>, { auth: user, contacts: {}, chat: { chats: [], activeChatId: null } });
+    const root = harness.container.querySelector('[data-testid="phone-settings-me"]')!;
     const title = root.querySelector('.gg-pane-header h2')!;
-    await expect.element(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: '我的', exact: true })).toBeVisible();
     expect(tier(title)).toEqual([15, 20, '600']);
   });
 
