@@ -8,13 +8,12 @@ import { purchasePlans, subscriptionQuote } from '@/lib/billing/payment'
 import { refreshFailure, retryOf, useReplica, valueOf } from '@/lib/replica'
 import { useAuth } from '@/store/auth'
 import type { Order } from './Checkout'
-import { yuan } from './money'
+import { tierName, yuan } from './money'
 import { PayFoot } from './parts'
 
 const PERIODS = [[1, 'monthly'], [3, 'quarterly'], [12, 'annual']] as const
 const TIERS = ['plus', 'pro', 'max'] as const
 type Tier = (typeof TIERS)[number]
-const tierName = (tier: Tier) => tier[0].toUpperCase() + tier.slice(1)
 
 export function PlanPicker({ onOrder }: { onOrder: (order: Order) => void }) {
   const { t } = useTranslation('purchase')
@@ -31,12 +30,13 @@ export function PlanPicker({ onOrder }: { onOrder: (order: Order) => void }) {
   })
   const selected = offered.find(plan => plan.tier === chosen) ?? offered.find(plan => plan.tier === current?.tier) ?? offered[0]
   const quoteReading = useReplica(subscriptionQuote, selected ? [selected.tier, months] : null)
-  const quote = valueOf(quoteReading)
+  // Only a quote read just now can be agreed to: one kept from before a failed read may miss the upgrade credit.
+  const quoteFailed = refreshFailure(quoteReading)
+  const quote = quoteFailed ? undefined : valueOf(quoteReading)
 
   const failed = refreshFailure(plans)
   if (failed) return <ReadFailed kind="page" message={t('pricesFailed')} onRetry={retryOf(plans) ?? (() => {})} />
   if (!selected) return <Unknown className="h-40 w-full" />
-  const total = quote?.payableCny ?? Number(selected.monthlyPriceCny) * months
   return (
     <>
       <div role="radiogroup" aria-label={t('membership')} className="grid gap-3 min-[720px]:grid-cols-3">
@@ -60,13 +60,13 @@ export function PlanPicker({ onOrder }: { onOrder: (order: Order) => void }) {
       </div>
       {quote?.isUpgrade && quote.creditCny > 0 && current && <p className="text-[var(--text-secondary)]">
         {t('upgradeLine', { from: tierName(current.tier as Tier), list: yuan(quote.listCny), credit: yuan(quote.creditCny), payable: yuan(quote.payableCny) })}</p>}
+      {quoteFailed && <ReadFailed kind="block" message={t('quoteFailed')} onRetry={retryOf(quoteReading) ?? (() => {})} />}
       {/* Until the server has said what this costs, there is nothing to agree to. */}
-      <PayFoot label={t('account')} action={t('pay', { amount: yuan(total) })} disabled={quoteReading.state === 'unknown'}
+      <PayFoot label={t('account')} action={t('pay', { amount: quote ? yuan(quote.payableCny) : '' })} disabled={!quote}
         onPay={() => onOrder({
           item: { kind: 'subscription', planId: selected.tier, months },
           rows: [[t('item'), t('planItem', { tier: tierName(selected.tier) })], [t('period'), t('months', { count: months })],
             ...(quote?.isUpgrade && quote.creditCny > 0 ? [[t('upgradeCredit'), `−${yuan(quote.creditCny)}`] as const] : [])],
-          paid: t('paidPlan', { tier: tierName(selected.tier) }),
           accountLabel: t('account'),
         })} />
     </>

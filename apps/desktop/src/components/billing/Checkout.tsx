@@ -5,10 +5,10 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Unknown } from '@/components/ui/Unknown'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { refreshSpendingPower } from '@/lib/billing'
+import { formatCredits, refreshSpendingPower } from '@/lib/billing'
 import {
   createPaymentOrder, hasUsdPrice, paidOrder, paypalPrices, PaymentRefused,
-  type PaymentOrder, type PaymentRefusal, type PayType, type PurchaseItem,
+  type PaidOrder, type PaymentOrder, type PaymentRefusal, type PayType, type PurchaseItem,
 } from '@/lib/billing/payment'
 import { useCapability } from '@/lib/installationCapabilities'
 import { Check } from '@/lib/icons'
@@ -17,9 +17,9 @@ import { copyTextWithFeedback } from '@/lib/messages/copyTextWithFeedback'
 import { useQrCode } from '@/lib/qrCode'
 import { useReplica, valueOf } from '@/lib/replica'
 import { useAuth } from '@/store/auth'
-import { yuan } from './money'
+import { tierName, yuan } from './money'
 
-export type Order = { item: PurchaseItem; rows: readonly (readonly [string, string])[]; paid: string; accountLabel: string }
+export type Order = { item: PurchaseItem; rows: readonly (readonly [string, string])[]; accountLabel: string }
 
 const WATCH_MS = 10 * 60_000
 const QR_WIDTH = 392
@@ -53,8 +53,10 @@ function useOrders(item: PurchaseItem, payType: PayType, onPaid?: () => void) {
 
   const ids = issued.map(order => order.id).join(',')
   const found = valueOf(useReplica(paidOrder, ids && !expired ? [ids] : null))
-  const paid = issued.find(order => order.id === found) ?? null
+  const order = issued.find(one => one.id === found?.id)
+  const paid = found && order ? { ...found, order } : null
   const done = paid !== null
+  const delivers = paid?.kind === 'cloud_computer'
 
   const entry = entries[payType]
   useEffect(() => {
@@ -71,8 +73,8 @@ function useOrders(item: PurchaseItem, payType: PayType, onPaid?: () => void) {
   useEffect(() => {
     if (!done) return
     refreshSpendingPower()
-    latest.current.onPaid?.()
-  }, [done])
+    if (delivers) latest.current.onPaid?.()
+  }, [done, delivers])
 
   return {
     entry, issued, paid, expired,
@@ -124,7 +126,25 @@ function Pay({ order, payType, amount }: { order: PaymentOrder; payType: PayType
   </>
 }
 
-export function Checkout({ order: { item, rows, paid: paidText, accountLabel }, onPaid, onDone }: {
+/** What the payment bought, as the server settled it: an upgrade discount that stopped applying leaves only credits. */
+function Paid({ paid, boughtCredits, onDone }: { paid: PaidOrder; boughtCredits: boolean; onDone: () => void }) {
+  const { t } = useTranslation('purchase')
+  const result = () => {
+    if (paid.kind === 'cloud_computer') return t('paidComputer')
+    if (paid.kind === 'subscription') return t('paidPlan', { tier: tierName(paid.planId ?? '') })
+    return boughtCredits ? t('paidTopup') : t('paidAsCredits', { credits: formatCredits(paid.credits) })
+  }
+  return (
+    <div className="flex flex-col items-center gap-2 py-8 text-center" role="status">
+      <Check className="size-10 text-[var(--ok)]" aria-hidden />
+      <b className="text-[length:var(--font-title)]">{t('paid')}</b>
+      <span className="text-[var(--text-secondary)]">{result()}</span>
+      <Button variant="primary" size="xl" className="mt-4 self-stretch" onClick={onDone}>{t('done')}</Button>
+    </div>
+  )
+}
+
+export function Checkout({ order: { item, rows, accountLabel }, onPaid, onDone }: {
   order: Order; onPaid?: () => void; onDone: () => void
 }) {
   const { t } = useTranslation('purchase')
@@ -136,19 +156,10 @@ export function Checkout({ order: { item, rows, paid: paidText, accountLabel }, 
   const { entry, issued, paid, expired, retry, renew } = useOrders(item, payType, onPaid)
   const order = entry?.step === 'ready' ? entry.order : null
   // The amount is the server's: this method's order, or before it is made the last one in CNY.
-  const shown = paid ?? order ?? [...issued].reverse().find(one => payType !== 'paypal' && one.amountUsd === null)
+  const shown = paid?.order ?? order ?? [...issued].reverse().find(one => payType !== 'paypal' && one.amountUsd === null)
   const amount = !shown ? null : shown.amountUsd !== null ? `US$${shown.amountUsd}` : yuan(shown.amountCny)
 
-  if (paid) {
-    return (
-      <div className="flex flex-col items-center gap-2 py-8 text-center" role="status">
-        <Check className="size-10 text-[var(--ok)]" aria-hidden />
-        <b className="text-[length:var(--font-title)]">{t('paid')}</b>
-        <span className="text-[var(--text-secondary)]">{paidText}</span>
-        <Button variant="primary" size="xl" className="mt-4 self-stretch" onClick={onDone}>{t('done')}</Button>
-      </div>
-    )
-  }
+  if (paid) return <Paid paid={paid} boughtCredits={item.kind === 'topup'} onDone={onDone} />
   return (
     <div className="grid gap-5 min-[720px]:grid-cols-[minmax(0,1fr)_280px]">
       <section className="self-start rounded-[var(--radius-document)] bg-foreground/[0.04] p-4">

@@ -51,6 +51,7 @@ export default {
   "paid": "Payment received",
   "paidPlan": "Your Gugu {{tier}} plan is active",
   "paidTopup": "Your credits have arrived",
+  "paidAsCredits": "The upgrade discount no longer applied, so no plan was started. Your payment was added to your balance. Credits added: {{credits}}",
   "paidComputer": "Payment received. Your cloud computer is being set up",
   "done": "Done",
   "expired": "The code has been removed. If you paid, check Billing on the web dashboard.",
@@ -59,6 +60,7 @@ export default {
   "close": "Close",
   "back": "Back",
   "pricesFailed": "Could not read the prices",
+  "quoteFailed": "Could not read the amount to pay",
   "errors": {
     "gateway_unavailable": "The payment service didn’t respond. You haven’t been charged. Please try again.",
     "not_on_sale": "This is not on sale right now",

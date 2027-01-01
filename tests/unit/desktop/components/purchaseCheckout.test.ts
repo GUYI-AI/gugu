@@ -6,20 +6,20 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 
-const { invoke, paidRows, usdPrices } = vi.hoisted(() => ({
-  invoke: vi.fn(), paidRows: { value: [] as { out_trade_no: string }[] }, usdPrices: { value: {} as object },
+const { invoke, orders, usdPrices } = vi.hoisted(() => ({
+  invoke: vi.fn(), orders: { value: [] as object[] }, usdPrices: { value: {} as object },
 }))
 vi.mock('@/lib/supabase', async original => ({ ...await original<object>(), dataClient: { functions: { invoke } } }))
 vi.mock('@gugu/core/cloud/billingSchema', () => ({
-  billingSchema: async () => {
-    const answer = (data: unknown) => {
-      const query = { select: () => query, in: () => query, eq: () => query, limit: () => query, setHeader: async () => ({ data, error: null }) }
-      return query
-    }
-    return { from: () => answer(paidRows.value), rpc: () => answer(usdPrices.value) }
-  },
+  billingSchema: async () => ({
+    rpc: (name: string) => ({ setHeader: async () => ({
+      data: name === 'my_orders_v2' ? orders.value : name === 'paypal_prices' ? usdPrices.value : [], error: null,
+    }) }),
+  }),
 }))
-vi.mock('@/lib/billing', () => ({ refreshSpendingPower: vi.fn() }))
+vi.mock('@/lib/billing', async () => ({
+  formatCredits: (await import('@gugu/core/billing/creditAmount')).requireCreditAmount, refreshSpendingPower: vi.fn(),
+}))
 
 import { Checkout, type Order } from '@/components/billing/Checkout'
 import '@/i18n/registerPurchaseCatalog'
@@ -28,7 +28,16 @@ import { publishRendererSession } from '@/lib/sessionPublication'
 
 const answered = (id: string, extra: object = {}) =>
   ({ data: { out_trade_no: id, amount_cny: 29.9, checkout: { pay_type: 'qrcode', pay_info: `https://pay.example.com/${id}` }, ...extra }, error: null })
-const order: Order = { item: { kind: 'topup', amountCny: 29.9 }, rows: [], paid: 'credits added', accountLabel: 'Account' }
+const order: Order = { item: { kind: 'topup', amountCny: 29.9 }, rows: [], accountLabel: 'Account' }
+const upgrade: Order = { item: { kind: 'subscription', planId: 'pro', months: 1 }, rows: [], accountLabel: 'Account' }
+/** A row of my_orders_v2 as the server answers it. */
+const settled = (id: string, extra: object = {}) => ({
+  credit_unit_version: 2, active_credit_unit_version: 2, gateway_price_version: 2, gateway_currency: 'CNY',
+  fx_cny_per_usd: null, fx_source_url: null, fx_asof_date: null, fx_published_at_utc: null,
+  out_trade_no: id, order_kind: 'topup', plan_id: null, status: 'paid', period_months: null, amount_cny: '29.90000000',
+  credited_credits: '29.90000000', paid_at: '2027-01-01T00:00:00Z', created_at: '2027-01-01T00:00:00Z',
+  refund_status: null, refund_reason_code: null, original_credit_unit_version: 2, original_credited_credits: '29.90000000', ...extra,
+})
 
 describe('a payment order', () => {
   beforeEach(() => invoke.mockReset())
@@ -70,19 +79,22 @@ describe('the checkout', () => {
     [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(button => button.textContent === name)!.click()
   })
 
+  const show = async (what: Order) => {
+    await act(async () => root.render(createElement(Checkout, { order: what, onPaid, onDone: () => {} })))
+    await pass(0)
+  }
+
   beforeEach(async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     vi.useFakeTimers()
     invoke.mockReset()
     invoke.mockResolvedValueOnce(answered('first')).mockResolvedValueOnce(answered('second'))
-    paidRows.value = []
+    orders.value = []
     onPaid.mockReset()
     resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(['billing']) })
     publishRendererSession('SIGNED_IN', { user: { id: `buyer-${Math.random()}` }, access_token: 'fixture' } as Session)
     document.body.append(host)
     root = createRoot(host)
-    await act(async () => root.render(createElement(Checkout, { order, onPaid, onDone: () => {} })))
-    await pass(0)
   })
   afterEach(async () => {
     await act(async () => root.unmount())
@@ -93,20 +105,40 @@ describe('the checkout', () => {
   })
 
   it('makes one order per method and is paid by whichever code was paid', async () => {
+    await show(order)
     await method('微信支付')
     await pass(0)
     await method('支付宝')
     await method('微信支付')
     await pass(0)
     expect(invoke).toHaveBeenCalledTimes(2)
-    paidRows.value = [{ out_trade_no: 'first' }]
+    orders.value = [settled('second', { status: 'pending' }), settled('first')]
     await pass(3100)
     await pass(0)
-    expect(host.textContent).toContain('credits added')
-    expect(onPaid).toHaveBeenCalledOnce()
+    expect(host.textContent).toContain('积分已到账')
+    // Only a cloud computer has something to deliver.
+    expect(onPaid).not.toHaveBeenCalled()
+  })
+
+  // The server settles an upgrade that stopped being one as a top-up (cloud upgradeCreditRecheck.test.ts).
+  it('says credits, not a membership, when a discounted upgrade was settled into the balance', async () => {
+    await show(upgrade)
+    orders.value = [settled('first', { amount_cny: '69.10000000', credited_credits: '69.10000000' })]
+    await pass(3100)
+    expect(host.textContent).toContain('没有开通会员')
+    expect(host.textContent).toContain('69.1')
+    expect(host.textContent).not.toContain('会员已开通')
+  })
+
+  it('names the plan the order bought', async () => {
+    await show(upgrade)
+    orders.value = [settled('first', { order_kind: 'subscription', plan_id: 'pro', period_months: 1, credited_credits: '0.00000000' })]
+    await pass(3100)
+    expect(host.textContent).toContain('Gugu Pro 会员已开通')
   })
 
   it('puts the code away after ten minutes and makes a new one only when asked', async () => {
+    await show(order)
     await pass(10 * 60_000)
     expect(host.querySelector('[data-testid="purchase-qr"]')).toBeNull()
     expect(invoke).toHaveBeenCalledTimes(1)

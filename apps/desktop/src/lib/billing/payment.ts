@@ -1,6 +1,7 @@
 // Orders and prices of a personal account's purchases. Every price and amount comes from the server: pay-create prices
-// the order and answers with the link to pay at, and the order is paid once its own row says so.
+// the order and answers with the link to pay at, and what it bought is what the account's order list says.
 import { billingSchema } from '@gugu/core/cloud/billingSchema'
+import type { CreditDecimal } from './v2/decimal'
 import { dataClient } from '../supabase'
 import { replica } from '../replica'
 import { creditV2, creditV2Read } from './v2/runtime'
@@ -33,6 +34,8 @@ export class PaymentRefused extends Error {
 }
 
 const ORDER_TIMEOUT_MS = 30_000
+const PAID_POLL_MS = 3000
+const RECENT_ORDERS = 20
 const VERSION_HEADER = 'x-gugu-credit-unit-version'
 
 async function refusalOf(error: unknown): Promise<PaymentRefusal> {
@@ -65,17 +68,19 @@ export async function createPaymentOrder(item: PurchaseItem, payType: PayType): 
   return parsePaymentOrder(data)
 }
 
-const PAID_POLL_MS = 3000
+/** What a paid order bought. Not always what was ordered: an upgrade that no longer holds is settled as a top-up. */
+export type PaidOrder = { id: string; kind: string; planId: string | null; credits: CreditDecimal }
 
 /** The first of these orders (ids joined by commas) that has been paid, asked again while a surface waits for one. */
 export const paidOrder = replica({
   name: 'paidOrder',
   scope: 'account',
-  read: async (_owner: string, ids: string): Promise<string | null> => {
-    const { data, error } = await (await billingSchema(dataClient)).from('payment_orders')
-      .select('out_trade_no').in('out_trade_no', ids.split(',')).eq('status', 'paid').limit(1).setHeader(VERSION_HEADER, '2')
-    if (error) throw new Error(error.message)
-    return data?.[0] ? String(data[0].out_trade_no) : null
+  read: async (_owner: string, ids: string): Promise<PaidOrder | null> => {
+    const issued = new Set(ids.split(','))
+    // Newest first, so the orders just made are at the top.
+    const { rows } = await creditV2Read(() => creditV2.orders(RECENT_ORDERS))
+    const row = rows.find(one => issued.has(one.tradeNumber) && one.status === 'paid')
+    return row ? { id: row.tradeNumber, kind: row.kind, planId: row.planId, credits: row.creditedCredits } : null
   },
   refreshEvery: paid => (paid ? false : PAID_POLL_MS),
   keep: 0,

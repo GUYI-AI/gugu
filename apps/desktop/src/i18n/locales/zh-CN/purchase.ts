@@ -51,6 +51,7 @@ export default {
   "paid": "支付成功",
   "paidPlan": "Gugu {{tier}} 会员已开通",
   "paidTopup": "积分已到账",
+  "paidAsCredits": "这笔升级折抵已经失效，没有开通会员。付款已按 {{credits}} 积分充入余额。",
   "paidComputer": "已到账，开始交付云电脑",
   "done": "完成",
   "expired": "二维码已收起。付过了请到网页面板的「账单」查看。",
@@ -59,6 +60,7 @@ export default {
   "close": "关闭",
   "back": "返回",
   "pricesFailed": "读不到价格",
+  "quoteFailed": "读不到这次要付的金额",
   "errors": {
     "gateway_unavailable": "支付服务暂时没有响应，没有扣款，请再试一次。",
     "not_on_sale": "现在不能买",

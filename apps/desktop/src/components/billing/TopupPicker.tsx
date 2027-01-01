@@ -39,7 +39,6 @@ export function TopupPicker({ onOrder }: { onOrder: (order: Order) => void }) {
         onPay={() => onOrder({
           item: { kind: 'topup', amountCny: amount! },
           rows: [[t('item'), t('topupItem')], ...(credits === null ? [] : [[t('receive'), t('creditsAmount', { credits })] as const])],
-          paid: t('paidTopup'),
           accountLabel: t('topupAccount'),
         })} />
     </>

@@ -27,7 +27,6 @@ export function ComputerCheckout({ planId, onPaid, onDone }: { planId: string; o
       item: { kind: 'cloud_computer', planId },
       rows: [[t('item'), t('computerItem', { name: words.name(planId) })],
         ...(offer ? [[t('period'), t('days', { count: offer.periodDays })] as const] : [])],
-      paid: t('paidComputer'),
       accountLabel: t('account'),
     }} />
   )
