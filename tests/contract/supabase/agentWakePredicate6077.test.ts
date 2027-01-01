@@ -228,20 +228,32 @@ describe('#6077 push 与 pull 对同一条消息给出同一个收件集', () =>
     expect(await pulled(room, whisper)).toEqual([room.b])
   }))
 
-  // 判据的存在 ≠ 能判假。变异 = 把谓词换成恒真(事务内,随回滚消失):
-  //  · push 与 pull **同时**漏给旁观者 ⇒ 两边真的都走这一个谓词(可达性),不是各自另有一份规则在兜;
-  //  · 上面那些 toEqual([room.a]) 看得见泄漏 ⇒ 它们的绿不是「这个装置永远读不到 B」。
-  it('必失败对照(变异 = 谓词恒真):@A 同时从 push 和 pull 漏给 B 与 passive 的 P', async () => rollback(async () => {
+  // 判据的存在 ≠ 能判假。变异 = 把谓词换成恒真 / 恒假(事务内,随回滚消失):
+  //  · 恒假时点了名的 A 在 push 和 pull 上都收不到 ⇒ 两边真的都走这一个谓词(可达性),不是各自另有一份规则在兜;
+  //  · 恒真时 pull 漏给旁观者 ⇒ 上面那些 toEqual([room.a]) 看得见泄漏,绿不是「这个装置永远读不到 B」。
+  //    push 侧先按点名缩小候选再问谓词(gugu-backend 20261226188100),点名消息在这一侧漏不到旁观者身上。
+  const mutate = (answer: boolean) => db.query(`CREATE OR REPLACE FUNCTION chat.message_wakes_agent(
+      p_agent_user_id TEXT, p_listen_mode TEXT, p_notification_level TEXT, p_chat_kind TEXT,
+      p_sender_user_id TEXT, p_sender_is_agent BOOLEAN, p_sender_is_creator BOOLEAN,
+      p_to_user_ids TEXT[], p_is_whisper BOOLEAN, p_reply_target TEXT, p_client_message_id TEXT)
+    RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS 'SELECT ${answer}'`)
+
+  it('必失败对照(变异 = 谓词恒真):@A 从 pull 漏给 B 与 passive 的 P', async () => rollback(async () => {
     const room = await seed()
     await joinAll(room, room.group)
-    await db.query(`CREATE OR REPLACE FUNCTION chat.message_wakes_agent(
-        p_agent_user_id TEXT, p_listen_mode TEXT, p_notification_level TEXT, p_chat_kind TEXT,
-        p_sender_user_id TEXT, p_sender_is_agent BOOLEAN, p_sender_is_creator BOOLEAN,
-        p_to_user_ids TEXT[], p_is_whisper BOOLEAN, p_reply_target TEXT, p_client_message_id TEXT)
-      RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS 'SELECT true'`)
+    await mutate(true)
     const toA = await post(room.group, room.peer, { to: [room.a] })
-    expect(await pushed(toA)).toEqual(sorted(room.a, room.b, room.p))
+    expect(await pushed(toA)).toEqual([room.a])
     expect(await pulled(room, toA)).toEqual(sorted(room.a, room.b, room.p))
+  }))
+
+  it('必失败对照(变异 = 谓词恒假):点了名的 A 在 push 和 pull 上都收不到', async () => rollback(async () => {
+    const room = await seed()
+    await joinAll(room, room.group)
+    await mutate(false)
+    const toA = await post(room.group, room.peer, { to: [room.a] })
+    expect(await pushed(toA)).toEqual([])
+    expect(await pulled(room, toA)).toEqual([])
   }))
 
   // 拉收件箱不比墙钟:`ahead` 的入库时钟比 pull 读到的时钟快(= 两次读之间时钟往回跳了,mac1/colima 实测最多 459 ms),
