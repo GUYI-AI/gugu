@@ -1,6 +1,7 @@
 // 「云电脑」这一栏(市场里,电脑与手机同一份):首页、购买、我的那一台(交付中 / 可重开 / 管理)。
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useAuth } from '@/store/auth'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { Unknown } from '@/components/ui/Unknown'
 import { cloudComputerUsage, useCloudComputerUsage, useMyCloudComputer, usePayingCloudComputer } from '@/lib/billing/myCloudComputer'
@@ -38,7 +39,7 @@ function Mine({ data, onBack, onBuy, onNewAgent, onOpenAgent }: {
   const justReady = watched && view.kind === 'computer' && !view.trouble
   if (delivering || view.kind === 'refunding' || justReady) return <DeliveryPage data={data} onBack={onBack} onBuy={onBuy} onNewAgent={onNewAgent} />
   if (view.kind === 'spare') return <SparePage data={data} onBack={onBack} />
-  return <ManagePage data={data} onBack={onBack} onNewAgent={onNewAgent} onOpenAgent={onOpenAgent} />
+  return <ManagePage onRenew={onBuy} data={data} onBack={onBack} onNewAgent={onNewAgent} onOpenAgent={onOpenAgent} />
 }
 
 function LoadFailure({ reading }: { reading: ReturnType<typeof useMyCloudComputer> | ReturnType<typeof useCloudComputer> | null }) {
@@ -52,10 +53,16 @@ function LoadFailure({ reading }: { reading: ReturnType<typeof useMyCloudCompute
   )
 }
 
-export function CloudComputerPane({ onNewAgent, onOpenAgent }: Props) {
+export function CloudComputerPane(props: Props) {
+  const { user } = useAuth()
+  return <AccountPane key={user?.id} {...props} />
+}
+
+function AccountPane({ onNewAgent, onOpenAgent }: Props) {
   const billingReading = useMyCloudComputer()
   const cloudReading = useCloudComputer()
   const paying = usePayingCloudComputer()
+  const [renewOwn, setRenewOwn] = useState(false)
   const [page, setPage] = useState<'list' | 'buy' | 'mine'>('list')
   const billing = valueOf(billingReading)
   const cloud = valueOf(cloudReading)
@@ -75,9 +82,11 @@ export function CloudComputerPane({ onNewAgent, onOpenAgent }: Props) {
   const list = () => setPage('list')
   const newAgent = onNewAgent && snapshot.deviceId ? (prompt?: string) => onNewAgent(snapshot.deviceId!, prompt) : undefined
 
-  if (page === 'buy' && billing.onSale.length > 0) return <BuyPage billing={billing} onBack={list} onPaying={() => setPage('mine')} />
+  const buy = (own: boolean) => { setRenewOwn(own); setPage('buy') }
+  if (page === 'buy') return <BuyPage billing={billing} renewOwn={renewOwn} onBack={list}
+    onPurchased={() => setPage(billing.ownerKind === 'shared' ? 'list' : 'mine')} />
   if (page === 'mine' && view.kind !== 'none') {
-    return <Mine data={data} onBack={list} onBuy={() => setPage('buy')} onNewAgent={newAgent} onOpenAgent={onOpenAgent} />
+    return <Mine data={data} onBack={list} onBuy={() => buy(true)} onNewAgent={newAgent} onOpenAgent={onOpenAgent} />
   }
-  return <ListPage data={data} onBuy={() => setPage('buy')} onOpen={() => setPage('mine')} />
+  return <ListPage data={data} onBuy={() => buy(false)} onOpen={() => setPage('mine')} />
 }

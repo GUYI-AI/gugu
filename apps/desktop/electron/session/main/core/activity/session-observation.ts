@@ -1,12 +1,16 @@
+import { activityCaptureAllowed, capturePeriod } from './capture';
 import { randomUUID } from 'node:crypto';
 import type { SessionSummary } from '@gugu/session-core/acp';
 import { activitySignal } from './signals';
 
 /** Uses the runtime's existing metadata stream; it never opens a transcript or polls a session. */
 export class SessionActivityObserver {
+  private period = capturePeriod;
   private readonly models = new Map<string, string>();
 
   observe(previous: SessionSummary | undefined, next: SessionSummary): void {
+    if (this.period !== capturePeriod) { this.models.clear(); this.period = capturePeriod; }
+    if (!activityCaptureAllowed()) return;
     const base = { session_id: next.sessionId, occurred_at: null };
     // Foreground working/ready transitions already belong to the canonical agent status writer.
     const runtimeBoundary = ['starting', 'replaying', 'closed', 'lost'].includes(next.lifecycle)

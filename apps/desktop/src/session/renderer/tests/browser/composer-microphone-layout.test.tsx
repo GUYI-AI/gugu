@@ -45,10 +45,11 @@ function expectMeasuredLayout(m: LayoutMeasurement, agent: boolean) {
   expect.soft(m.stroke).toBe('1.5')
   expect.soft(m.path).toBe('M12 19v3m7-12v2a7 7 0 0 1-14 0v-2')
   expect.soft(m.radius).toBe('3')
-  expect.soft(m.gaps).toEqual(m.gaps.map(() => 2))
+  const gap = agent ? 2 : 8
+  expect.soft(m.gaps).toEqual(agent ? [2, 2, 2, 2, 2] : [8, 8])
   expect.soft(m.startGap).toBe('2px')
-  expect.soft(m.endGap).toBe('2px')
-  expect.soft(m.horizontalGap).toBe(2)
+  expect.soft(m.endGap).toBe(gap + 'px')
+  expect.soft(m.horizontalGap).toBe(gap)
   expect.soft([m.mic.width, m.mic.height]).toEqual(agent ? [44, 44] : [32, 32])
 }
 
@@ -103,7 +104,8 @@ it.each([
     await page.screenshot({ element: query('[data-slot="composer"]'), path: `__screenshots__/microphone/${import.meta.env.VITE_MICROPHONE_CAPTURE}/${name}-1.png` })
   }
   const emoji = query('[data-testid="chat-composer-expressions"]')
-  expect(!!emoji).toBe(!agent)
-  await expectDesktopMicrophoneLower(query('[data-slot="composer-toolbar"]'), name, { paperclip: attach, emoji, mic })
+  expect(emoji).not.toBeNull()
+  // The inline toolbar uses display: contents. Capture the enclosing painted box.
+  await expectDesktopMicrophoneLower(query('[data-slot="composer"]'), name, { paperclip: attach, emoji, mic })
   expectMeasuredLayout(measured, agent)
 })

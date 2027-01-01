@@ -1,3 +1,4 @@
+import { resourceLimitMessage } from './resourceLimit'
 import { egress } from '../shared/egress'
 import type { AgentType } from '../agentTypes'
 
@@ -49,7 +50,7 @@ export async function provisionOwnedAgent(
   })
   if (!response.ok) {
     const detail = await response.text().catch(() => '')
-    throw new Error(`create_owned_agent failed (${response.status}): ${detail}`)
+    throw new Error(resourceLimitMessage(provisionFailure(detail)) ?? `create_owned_agent failed (${response.status}): ${detail}`)
   }
   const rows = (await response.json()) as
     | Array<{ id: string; display_name: string; avatar: string | null; created_at: string | null }>
@@ -107,6 +108,10 @@ export class ProvisionRefusedError extends Error {
   }
 }
 
+function provisionFailure(detail: string): { code?: string; message?: string } | null {
+  try { return JSON.parse(detail) } catch { return null }
+}
+
 /** SQLSTATEs of a transaction the database rolled back because of a concurrent one: worth running again. */
 const ROLLED_BACK_CODES = new Set(['40P01', '40001'])
 
@@ -138,8 +143,8 @@ export async function provisionSessionpageAgentOneTrip(
   })
   if (!response.ok) {
     const detail = await response.text().catch(() => '')
-    const body = (() => { try { return JSON.parse(detail) as { code?: string; message?: string } } catch { return null } })()
-    const message = `provision_agent_in_chat failed (${response.status}): ${body?.message ?? detail}`
+    const body = provisionFailure(detail)
+    const message = resourceLimitMessage(body) ?? `provision_agent_in_chat failed (${response.status}): ${body?.message ?? detail}`
     if (response.status >= 400 && response.status < 500 && !(body?.code && ROLLED_BACK_CODES.has(body.code))) {
       throw new ProvisionRefusedError(response.status, body?.code, message)
     }

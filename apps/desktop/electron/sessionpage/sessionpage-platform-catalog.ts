@@ -142,7 +142,7 @@ export async function sessionpagePlatformCatalog(input: {
   authProvider: RuntimeAuthProvider | null
   providerId: string
   surface: SessionpageSessionSurface
-  /** 已存在的会话(改选/复查时)。新建会话时没有,预选自然为空。 */
+  /** 已存在的会话(改选/复查时)。新建时可采用目录的预选项。 */
   sessionId?: string | null
   /** Host-owned persistence read; omitted by pure catalog callers and legacy test harnesses. */
   sessionSelectionResolver?: SessionSelectionResolver
@@ -159,10 +159,12 @@ export async function sessionpagePlatformCatalog(input: {
   // The gate passed: the engine has a wire protocol and there is an auth provider.
   const protocol = platformProtocolForEngine(providerId)!
 
+  let suggested: { modelId: string } | null = null
   let models: PlatformModelOption[] = []
   let catalogError: string | null = null
   try {
-    models = (await listPlatformModels(input.authProvider!))
+    const catalog = await listPlatformModels(input.authProvider!)
+    models = catalog
       // ❌ 这里曾经还有一道 `model.engineIds.includes(providerId)`。它是一张**人工准入名单**,
       // 而准入与否已经被上面的 `protocol`(引擎说哪条协议,编译期完备的代码事实)和这里的
       // `protocols`(模型支持哪条协议,运营数据)完整决定 —— 名单只能让结果比事实更严,
@@ -184,6 +186,12 @@ export async function sessionpagePlatformCatalog(input: {
         requiresMembership: model.requiresMembership,
         hidden: model.hidden,
       }))
+    if (!sessionId) {
+      const preferred = catalog.find(model => model.suggestedForNew)
+      if (preferred && models.some(model => model.id === preferred.id && offeredInModelPicker(model))) {
+        suggested = { modelId: preferred.id }
+      }
+    }
   } catch (error) {
     catalogError = platformCatalogFailureReason(error)
     log.warn({ providerId, surface: input.surface, reason: catalogError, err: error }, 'platform model catalog unavailable')
@@ -191,7 +199,7 @@ export async function sessionpagePlatformCatalog(input: {
 
   return {
     models,
-    agentDefault: await agentDefault(input, models),
+    agentDefault: suggested ?? await agentDefault(input, models),
     ...(includeSessionSelection ? { sessionSelection } : {}),
     catalogError,
   }

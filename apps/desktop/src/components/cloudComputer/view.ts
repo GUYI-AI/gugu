@@ -20,14 +20,15 @@ export function wakeTrouble(code: string | null): CloudComputerTrouble | null {
   if (!code) return null
   if (code === 'computer_lost') return 'lost'
   if (code === 'expired') return 'gone'
-  if (code === 'credits_exhausted') return 'out'
+  if (code === 'credits_exhausted' || code === 'shared_balance_low') return 'out'
   return cloudComputerRetryHelps(cloudComputerFailureKindOf({ code })) ? null : 'blocked'
 }
 
-export function cloudComputerView(mine: CloudComputerPeriod | null, snapshot: CloudComputerSnapshot, paying: string | null): CloudComputerView {
+export function cloudComputerView(mine: CloudComputerPeriod | null, snapshot: CloudComputerSnapshot, paying: string | null = null): CloudComputerView {
   // 退掉的、到期而什么都没留下的,都当没有。
   const gone = !mine || mine.state === 'refunded' || (mine.state === 'expired' && !mine.filesUntil && snapshot.state === 'none')
-  if (paying && (gone || mine.state === 'not_delivered')) return { kind: 'paying', planId: paying }
+  // 账到了那一期才变成 active / being_delivered(myCloudComputer 据此收掉 paying);在那之前都是在等。
+  if (paying && mine?.state !== 'active' && mine?.state !== 'being_delivered') return { kind: 'paying', planId: paying }
   if (gone) return { kind: 'none' }
   const { planId } = mine
   if (mine.state === 'not_delivered') return { kind: 'refunding', planId }

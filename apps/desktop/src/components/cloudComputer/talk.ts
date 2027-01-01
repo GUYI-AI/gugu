@@ -3,6 +3,7 @@
 import type { TFunction } from 'i18next'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { payComputerOnWeb } from '@/lib/billing/cloudComputerCheckout'
 import { myCloudComputer } from '@/lib/billing/myCloudComputer'
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/devices/cloudComputer'
 import { useCapability } from '@/lib/installationCapabilities'
@@ -28,20 +29,18 @@ function useBought(deviceId: string | null) {
   const bought = billable && !!deviceId && !!snapshot?.plan && snapshot.deviceId === deviceId
   const billing = valueOf(useReplica(myCloudComputer, bought ? [] : null))
   if (!bought || !billing?.mine) return null
-  const view = cloudComputerView(billing.mine, snapshot, null)
-  return view.kind === 'computer' ? { mine: billing.mine, view } : null
+  const view = cloudComputerView(billing.mine, snapshot)
+  if (view.kind !== 'computer') return null
+  const offer = billing.onSale.find(item => item.planId === billing.mine?.planId)
+  const shared = billing.ownerKind === 'shared'
+  return { mine: billing.mine, view, shared, price: shared ? undefined : offer?.price, renewable: !billing.purchaseBlocked && !!offer }
 }
 
 type Bought = NonNullable<ReturnType<typeof useBought>>
 type Words = TFunction<'cloudComputers'>
 type Ways = { wake: () => void; manage?: () => void }
 
-function renewal(t: Words, { mine }: Bought): CloudComputerTalk['action'] {
-  return billingLinksAvailable() ? { label: t(mine.trial ? 'buy' : 'manage.renew'), run: () => openDashboard({ computer: mine.planId }) } : undefined
-}
-
-function goneText(t: Words, { mine }: Bought): string {
-  const links = billingLinksAvailable()
+function goneText(t: Words, { mine }: Bought, links: boolean): string {
   if (mine.trial) {
     if (!mine.filesUntil) return t('talk.trialEnded')
     return t(links ? 'talk.trialEndedKept' : 'talk.trialEndedKeptNoBuy', { date: day(mine.filesUntil) })
@@ -52,18 +51,24 @@ function goneText(t: Words, { mine }: Bought): string {
 
 /** 挡着它的那件事;账号的事(blocked)照设备那句原因原样说,这里不另说。 */
 function troubleTalk(t: Words, trouble: CloudComputerTrouble, held: Bought, { wake, manage }: Ways): CloudComputerTalk | null {
-  const links = billingLinksAvailable()
+  const links = !held.shared && billingLinksAvailable()
+  const handle = manage && { label: t('talk.handle'), run: manage }
   const said = (text: string, action?: CloudComputerTalk['action']): CloudComputerTalk => ({ text, action })
   switch (trouble) {
-    case 'gone': return said(goneText(t, held), renewal(t, held))
-    case 'lost': return said(t('talk.lost'), manage && { label: t('talk.handle'), run: manage })
-    case 'out': return said(t(links ? 'talk.out' : 'talk.outNoBuy'), links ? { label: t('manage.topup'), run: () => openDashboard('topup') } : undefined)
+    // 个人账号直接去扫码付;团队账号进它那一页。
+    case 'gone': {
+      const label = held.price === undefined ? t(held.mine.trial ? 'buy' : 'manage.renew') : t('manage.renewPrice', { price: held.price })
+      const renew = links ? { label, run: () => payComputerOnWeb(held.mine.planId) } : handle
+      return said(goneText(t, held, !!renew && (links || held.renewable)), renew)
+    }
+    case 'lost': return said(t('talk.lost'), handle)
+    case 'out': return said(t(held.shared ? 'checkout.sharedOut' : links ? 'talk.out' : 'talk.outNoBuy'), links ? { label: t('manage.topup'), run: () => openDashboard('topup') } : handle)
     case 'wakefail': return said(t('talk.wakefail'), { label: t('retry'), run: wake })
     case 'blocked': return null
   }
 }
 
-/** 在网页上续费 / 充值回来,管家不再拦了:叫醒它。 */
+/** 续费或充值后,管家不再拦了:叫醒它。 */
 function useWakeWhenPaid(deviceId: string | null, told: CloudComputerTrouble | null, wake: () => void): void {
   const before = useRef({ deviceId, told })
   useEffect(() => {

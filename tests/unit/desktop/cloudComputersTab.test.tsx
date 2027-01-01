@@ -11,8 +11,9 @@ import { myCloudComputer, parseMyCloudComputer, useCloudComputersTab } from '../
 import { followRendererSession, queryClient } from '../../../apps/desktop/src/lib/replica'
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 
-const offer = { plan_id: 'standard', price_cny: 69, period_days: 30, included_hours: 60, overage_credits_per_hour: 1, cpu_cores: 2, memory_gb: 4, disk_gb: 12 }
-const bought = { plan_id: 'standard', state: 'expired', cpu_cores: 2, memory_gb: 4, disk_gb: 12 }
+const personal = { owner_kind: 'personal', payer_id: null, members: [], purchase_blocked: null }
+const offer = { plan_id: 'standard', price_cny: 17, price_credits: 17, period_days: 11, included_hours: 13, overage_credits_per_hour: 1, cpu_cores: 2, memory_gb: 4, disk_gb: 12 }
+const bought = { plan_id: 'standard', state: 'expired', machine_id: 'old', ends_at: '2026-09-30T00:00:00Z', can_reopen: false, files_until: null, cpu_cores: 2, memory_gb: 4, disk_gb: 12 }
 
 async function tabFor(answer: unknown): Promise<boolean> {
   rpc.mockResolvedValue(answer)
@@ -34,20 +35,31 @@ describe('the cloud computer tab of the market', () => {
   })
 
   it('is there when something is on sale', async () => {
-    expect(await tabFor({ data: { on_sale: [offer], mine: null }, error: null })).toBe(true)
+    expect(await tabFor({ data: { ...personal, on_sale: [offer], mine: null }, error: null })).toBe(true)
   })
 
   it('stays for a computer bought before, whatever is on sale', async () => {
-    expect(await tabFor({ data: { on_sale: [], mine: bought }, error: null })).toBe(true)
+    expect(await tabFor({ data: { ...personal, on_sale: [], mine: bought }, error: null })).toBe(true)
   })
 
   it('is not there with nothing on sale and nothing bought', async () => {
-    expect(await tabFor({ data: { on_sale: [], mine: null }, error: null })).toBe(false)
+    expect(await tabFor({ data: { ...personal, on_sale: [], mine: null }, error: null })).toBe(false)
+  })
+
+  it('does not persist team members or current quotes with a period', () => {
+    const value = parseMyCloudComputer({ owner_kind: 'shared', payer_id: 'group', purchase_blocked: null, mine: bought,
+      on_sale: [offer], members: [{ member_id: 'other', display_name: 'sample-colleague', mine: bought }] })
+    myCloudComputer.at().set(value)
+    const saved = localStorage.getItem('gugu.readModel.v1:owner')!
+    expect(saved).not.toContain('sample-colleague')
+    expect(saved).not.toContain('price_credits')
+    expect(saved).not.toContain('price_cny')
+    expect(saved).toContain('expired')
   })
 
   it('never paints a previously saved price while a delayed empty answer is pending', async () => {
     const key = ['myCloudComputer', 'owner']
-    const value = parseMyCloudComputer({ on_sale: [offer], mine: null })
+    const value = parseMyCloudComputer({ ...personal, on_sale: [offer], mine: null })
     followRendererSession('SIGNED_OUT', null)
     localStorage.setItem('gugu.readModel.v1:owner', JSON.stringify({ [JSON.stringify(key)]: { key, value, at: Date.now() } }))
     followRendererSession('SIGNED_IN', 'owner')
@@ -59,14 +71,14 @@ describe('the cloud computer tab of the market', () => {
       await harness.render(createElement(() => { frames.push(useCloudComputersTab()); return null }))
       await vi.waitFor(() => expect(rpc).toHaveBeenCalled())
       expect(frames[0]).toBe(false)
-      await act(async () => answer.resolve({ data: { on_sale: [], mine: null }, error: null }))
+      await act(async () => answer.resolve({ data: { ...personal, on_sale: [], mine: null }, error: null }))
       await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0))
       expect(frames).not.toContain(true)
     } finally { harness.cleanup() }
   })
 
   it('drops the last offer after leaving Market in the same session', async () => {
-    rpc.mockResolvedValue({ data: { on_sale: [offer], mine: null }, error: null })
+    rpc.mockResolvedValue({ data: { ...personal, on_sale: [offer], mine: null }, error: null })
     const harness = createReactHarness()
     let shown = false
     try {
@@ -77,7 +89,7 @@ describe('the cloud computer tab of the market', () => {
   })
 
   it('restores the previous purchase without its offers and retains it if the next read fails', async () => {
-    myCloudComputer.at().set(parseMyCloudComputer({ on_sale: [offer], mine: bought }))
+    myCloudComputer.at().set(parseMyCloudComputer({ ...personal, on_sale: [offer], mine: bought }))
     const saved = localStorage.getItem('gugu.readModel.v1:owner')!
     followRendererSession('SIGNED_OUT', null)
     localStorage.setItem('gugu.readModel.v1:owner', saved)
@@ -87,7 +99,7 @@ describe('the cloud computer tab of the market', () => {
   })
 
   it('withdraws an unowned offer on a failed refresh and shows it again only after a good answer', async () => {
-    const available = { data: { on_sale: [offer], mine: null }, error: null }
+    const available = { data: { ...personal, on_sale: [offer], mine: null }, error: null }
     rpc.mockResolvedValue(available)
     const harness = createReactHarness()
     let shown = false

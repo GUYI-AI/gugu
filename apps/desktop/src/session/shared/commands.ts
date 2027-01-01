@@ -72,7 +72,7 @@ export const COMMANDS = defineCommands({
   },
   'app.newSession': {
     whenSessionPageHidden: 'reveal',
-    label: 'New Agent',
+    label: 'New member',
     labelKey: 'sidebar.newTask',
     description: 'Create a new agent in this group',
     iconKey: 'bolt',

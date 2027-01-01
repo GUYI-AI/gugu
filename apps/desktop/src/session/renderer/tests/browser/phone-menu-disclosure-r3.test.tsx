@@ -43,13 +43,19 @@ it('switching from a text draft to an empty chat reveals only the available cont
   expect(row().querySelectorAll('button')).toHaveLength(1)
 })
 
-it('human direct messages show expressions and plus below the editor without a collapse arrow', async () => {
+it('human direct messages show expressions and plus inside the card without a collapse arrow', async () => {
   await page.viewport(390, 844)
   document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
   await renderWithAppProviders(harness, <LocalizationProvider><ChatMessageComposer chatId="human-direct-collapse" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} /></LocalizationProvider>)
   await until('human direct editor', () => !!harness!.container.querySelector('[contenteditable]'))
-  expect(harness.container.querySelectorAll('[data-phone-composer-controls] button')).toHaveLength(2)
+  const bar = harness.container.querySelector('[data-slot="composer-bar"]')!
+  expect(harness.container.querySelector('[data-phone-composer-controls]')).toBeNull()
+  for (const key of ['[data-phone-expressions]', '[data-phone-attachment]']) {
+    const button = bar.querySelector(key)!
+    const box = button.getBoundingClientRect()
+    expect(button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))).toBe(true)
+  }
   expect(harness.container.querySelector('[data-testid="phone-composer-menu-toggle"]')).toBeNull()
   expect(harness.container.querySelector('[data-testid="chat-composer-attach-menu"]')).not.toBeNull()
 })

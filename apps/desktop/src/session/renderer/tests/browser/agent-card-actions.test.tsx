@@ -80,17 +80,9 @@ async function showProfile(id: string) {
   await until('the real profile opens', () => !!document.querySelector('.gg-pop'))
 }
 
-async function showPreview(mobile: boolean, id: string) {
+async function showPreview(id: string) {
   await until('the running pill is shown', () => Boolean(pill(id)?.getBoundingClientRect().width))
-  if (mobile) {
-    await act(async () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-      pill(id).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))
-      vi.advanceTimersByTime(1000)
-      vi.useRealTimers()
-      pill(id).dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }))
-    })
-  } else await userEvent.hover(pill(id))
+  await userEvent.hover(pill(id))
   await until('the real running preview opens', () => preview() !== null)
 }
 
@@ -116,23 +108,35 @@ for (const mobile of [false, true]) {
     expect(open).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(draft().element())
   })
-  it(`${form} running preview has no action row: its top line opens the session, and the pill itself is the @`, async () => {
-    await mount(mobile)
-    await showPreview(mobile, 'swift')
-    await page.screenshot({ animations: 'disabled', path: `__screenshots__/agent-card/${form}-preview.png` })
-    expect(mentionTile() ?? sessionTile()).toBeNull()
-    await userEvent.click(preview()!.querySelector('[data-preview-open]')!)
-    expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'swift', session: { projectId: 'p1', sessionId: 'session-swift' } }))
-    await showPreview(mobile, 'tern')
-    expect(mentionTile() ?? sessionTile()).toBeNull()
-    expect(preview()!.querySelector('[data-preview-open]')).toBeNull()
-    await userEvent.keyboard('{Escape}')
-    await userEvent.click(pill('tern'))
-    await until('the pill put the mention in the draft', () => !!draft().element().querySelector('[data-mention-id="tern"]'))
-    expect(open).toHaveBeenCalledTimes(1)
-    expect(send).not.toHaveBeenCalled()
-  })
 }
+
+it('desktop running preview has no action row: its top line opens the session, and the pill itself is the @', async () => {
+  await mount(false)
+  await showPreview('swift')
+  await page.screenshot({ animations: 'disabled', path: '__screenshots__/agent-card/desktop-preview.png' })
+  expect(mentionTile() ?? sessionTile()).toBeNull()
+  await userEvent.click(preview()!.querySelector('[data-preview-open]')!)
+  expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'swift', session: { projectId: 'p1', sessionId: 'session-swift' } }))
+  await showPreview('tern')
+  expect(mentionTile() ?? sessionTile()).toBeNull()
+  expect(preview()!.querySelector('[data-preview-open]')).toBeNull()
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(pill('tern'))
+  await until('the pill put the mention in the draft', () => !!draft().element().querySelector('[data-mention-id="tern"]'))
+  expect(open).toHaveBeenCalledTimes(1)
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('phone opens the owned session from the header roster without sending or mentioning', async () => {
+  await mount(true)
+  expect(pill('swift')).toBeNull()
+  await page.getByTestId('phone-room-agents').click()
+  await userEvent.click(page.getByTestId('phone-room-agent').elements().find(row => row.getAttribute('data-agent-id') === 'swift')!)
+  await page.getByTestId('agent-card-open-session').click()
+  expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'swift', session: { projectId: 'p1', sessionId: 'session-swift' } }))
+  expect(draft().element().querySelector('[data-mention-id]')).toBeNull()
+  expect(send).not.toHaveBeenCalled()
+})
 
 it('an owned agent in a private chat offers only its existing session', async () => {
   await mount(false, 'dm')
@@ -154,6 +158,7 @@ it('a phone room roster profile mentions in the room draft and dismisses both sh
   await page.getByTestId('phone-room-agents').click()
   await userEvent.click(page.getByTestId('phone-room-agent').elements().find(row => row.getAttribute('data-agent-id') === 'tern')!)
   await until('the roster opens Tern’s profile', () => !!document.querySelector('.gg-pop'))
+  expect(sessionTile()).toBeNull()
   await page.getByRole('button', { name: 'Mention', exact: true }).click()
   await until('both sheets are closed and the same draft has the mention', () => !document.querySelector('.gg-pop')
     && page.getByTestId('phone-room-controls-sheet').elements().length === 0

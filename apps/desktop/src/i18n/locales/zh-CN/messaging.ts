@@ -1,6 +1,14 @@
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "capacity": {
+    "otherPlan": "更高版本",
+    "team": "了解{{label}}",
+    "or": "，或",
+    "end": "。",
+    "remove": "移除",
+    "addDevice": "添加一台设备"
+  },
   "save": {
     "running": "正在下载…",
     "done": "已保存",
@@ -262,11 +270,11 @@ export default {
     "batchFailed": "{{count}} 个没有改成",
     "unpinFromSidebar": "取消固定到左侧栏",
     "hide": "从列表隐藏",
-    "createAgent": "新建智能体",
+    "createAgent": "新建成员",
     "addContact": "添加联系人",
     "clearSearch": "清除搜索",
     "create": "新建",
-    "createTask": "新建智能体",
+    "createTask": "新建成员",
     "createGroup": "新建群聊",
     "createGroupMobile": "新建群聊",
     "disableNotifications": "关闭通知",
@@ -283,8 +291,8 @@ export default {
     "moreTopics_one": "更多话题（{{count}}）",
     "moreTopics_other": "更多话题（{{count}}）",
     "empty": "暂无对话",
-    "emptyHint": "点击上方“新建智能体”开始对话",
-    "emptyHintMobile": "点右上角的铅笔图标，新建智能体开始对话",
+    "emptyHint": "点击上方“新建成员”开始对话",
+    "emptyHintMobile": "点右上角的铅笔图标，选择“新建成员”开始对话",
     "enableNotifications": "开启通知",
     "markUnread": "设为未读",
     "markedUnread": "已设为未读",
@@ -344,6 +352,11 @@ export default {
     "selectOriginal": "选择原文件",
     "storageWarning": "群文件存储空间即将用尽（{{used}} / {{limit}}）。",
     "manageFiles": "管理文件",
+    "notSent": "「{{name}}」没有发送：{{usage}}",
+    "notDownloaded": "「{{name}}」没有下载：{{usage}}",
+    "myStorageNear": "你的文件存储快满了（{{amount}}）。",
+    "myStorageFull": "你的文件存储已满（{{amount}}），暂时传不了新文件。",
+    "myStorageOver": "你的文件存储已超出（{{amount}}），暂时传不了新文件。",
     "storageUnreadable": "读不到群文件的存储用量",
     "storageFull": "群文件存储空间已满（{{used}} / {{limit}}），暂时无法上传新文件。",
 
@@ -429,7 +442,7 @@ export default {
     },
     "phoneTask": {
       "failed": {
-        "host_outdated": "{{machine}} 上的{{brand}}版本过旧，请更新后再新建智能体。"
+        "host_outdated": "{{machine}} 上的{{brand}}版本过旧，请更新后再新建成员。"
       }
     },
     "notInGroup": "不在本群",
@@ -443,6 +456,9 @@ export default {
     "disabled": "当前对话不可发送",
     "exitWhisper": "改为公开发送",
     "replyUnavailable": "原消息不可用，取消回复后可发送新消息。",
+    "storageChecking": "正在确认群文件的保存方式…",
+    "storageUnknown": "无法确认群文件的保存方式，请重试。",
+    "storedForGroup": "文件会保存在团队中，占用团队存储空间。",
     "imageOnlyTo": "框里有一张只能发给 {{name}} 的图：移除它，或改回发给 TA",
     "file": "文件",
     "photos": "相册",
@@ -533,7 +549,7 @@ export default {
       "none": "未添加文件夹",
       "privateNames": "{{first}} 等 {{count}} 个",
       "empty": "还没有添加文件夹",
-      "emptyHint": "添加后，在群里新建智能体时可以选择这些文件夹。",
+      "emptyHint": "添加后，在群里新建成员时可以选择这些文件夹。",
       "readFailed": "无法读取文件夹",
       "summary": "{{devices}}，{{folders}}",
       "deviceCount_one": "{{count}} 台设备",
@@ -594,7 +610,7 @@ export default {
       "clearSearch": "清除搜索",
       "add": "添加",
       "addMembers": "添加成员",
-      "newAgent": "新建智能体",
+      "newAgent": "新建成员",
       "makeAdmin": "设为管理员",
       "manage": "管理 {{name}}",
       "noMatches": "没有匹配「{{query}}」的成员",
@@ -691,7 +707,6 @@ export default {
       "count": "{{count}} 个",
       "add": "新建",
       "ownedBy": "{{name}}的",
-      "full": "本群已有 {{count}} 个",
       "emptyTitle": "还没有机器人",
       "emptyBody": "把别处运行的智能体接进群，比如 Muse。它能被 @，用自己的名字回复。",
       "createTitle": "新建机器人",
@@ -983,6 +998,7 @@ export default {
       "comment": "评论",
       "quoteToComposer": "引用",
       "openFile": "打开",
+      "attribution": "代发详情",
       "editMessage": "编辑重发",
       "forkTask": "复制这个智能体",
       "select": "多选",
@@ -1037,7 +1053,7 @@ export default {
       "tooLarge": "这段 SVG 无法显示：超过 64 KB"
     },
     "agentCard": {
-      "title": "新建智能体",
+      "title": "新建成员",
       "schedule": "已安排",
       "handedTo": "交给",
       "onMachine": "在 {{machine}} 上",
@@ -1045,7 +1061,7 @@ export default {
       "awaitingApproval": "等待群主同意其入群",
       "rejected": "群主未同意其入群，结果见该智能体",
       "open": "打开这个智能体",
-      "line": "新建智能体：{{text}}",
+      "line": "新建成员：{{text}}",
       "scheduleLine": "已安排：{{text}}",
       "question": "需要你确认",
       "appInstall": "申请安装 App",

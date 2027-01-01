@@ -49,17 +49,17 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
   expect(editor.getAttribute('data-placeholder')).toBe(i18n.t('composer.mobilePlaceholder', { ns: 'messaging' }))
   expect(editor.innerText.trim()).toBe('')
   expect(scroller.scrollHeight).toBeLessThanOrEqual(scroller.clientHeight)
-  // The signed compact composer keeps the keys below the empty input.
-  const keys = [...host.querySelectorAll<HTMLElement>('[data-phone-composer-controls] [data-phone-attachment], [data-phone-composer-controls] [data-testid="chat-composer-expressions"]')]
-  expect(scroller.getBoundingClientRect().height).toBeLessThanOrEqual(60)
+  // Both keys must survive the hidden mount without covering the empty editor.
+  const bar = host.querySelector('[data-slot="composer-bar"]')!
+  const keys = ['[data-phone-attachment]', '[data-phone-expressions]'].map(selector => bar.querySelector<HTMLElement>(selector)!)
+  expect(scroller.getBoundingClientRect().height).toBe(48)
   const keyBoxes = keys.map(key => key.getBoundingClientRect())
-  expect(keyBoxes.map(key => [Math.round(key.width), Math.round(key.height)])).toEqual([[44, 32], [44, 32]])
-  expect(Math.min(...keyBoxes.map(key => key.top))).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().bottom)
-  const ordered = keys.toSorted((left, right) => left.getBoundingClientRect().left - right.getBoundingClientRect().left)
-  expect(ordered[0]!.getBoundingClientRect().right).toBeLessThanOrEqual(ordered[1]!.getBoundingClientRect().left)
+  expect(keyBoxes.map(key => [key.width, key.height])).toEqual([[36, 32], [36, 32]])
+  expect(keyBoxes[0]!.right).toBeLessThanOrEqual(editor.getBoundingClientRect().left)
+  expect(keyBoxes[1]!.left).toBeGreaterThanOrEqual(editor.getBoundingClientRect().right)
   for (const key of keys) {
     const box = key.getBoundingClientRect()
-    for (const y of [box.top + 1.5, box.top + box.height / 2, box.bottom - 1.5]) {
+    for (const y of [box.top - 5, box.top + box.height / 2, box.bottom + 5]) {
       expect(key.contains(document.elementFromPoint(box.left + box.width / 2, y))).toBe(true)
     }
   }
@@ -95,6 +95,11 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
   await page.viewport(1280, 900)
   await until('wide web uses the desktop composer', () => !host!.querySelector('[data-phone-capsule]'))
   expect(editor.getAttribute('data-placeholder')).toBe(i18n.t('composer.placeholder', { ns: 'messaging' }))
-  const send = host.querySelector<HTMLElement>('[data-slot="composer-actions-end"] button')!
-  expect(send.getBoundingClientRect().top).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().bottom)
+  const actions = host.querySelector<HTMLElement>('[data-slot="composer-actions-end"]')!
+  const bounds = actions.getBoundingClientRect()
+  const text = scroller.getBoundingClientRect()
+  expect(bounds.left).toBeGreaterThanOrEqual(text.right)
+  expect(bounds.top + bounds.height / 2).toBeCloseTo(text.top + text.height / 2, 0)
+  await input.fill('First line\nSecond line')
+  await until('desktop multiline actions stack under the text', () => actions.getBoundingClientRect().top >= scroller.getBoundingClientRect().bottom)
 })

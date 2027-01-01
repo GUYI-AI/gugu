@@ -1,4 +1,4 @@
-import type { RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival';
+import type { RemovedSessionIdentity, SessionArchivalState } from '@gugu/core/shared/sessionArchival';
 import type { SessionKey } from './types';
 
 /** Identity belongs to the host; the session backend owns archive/restore ordering. */
@@ -15,6 +15,8 @@ export interface SessionIdentityHost {
   archive(sessionId: string, confirmedRemoval?: RemovedSessionIdentity): Promise<RemovedSessionIdentity | null>;
   release(identity: RemovedSessionIdentity): Promise<void>;
   restore(target: SessionKey, identity: RemovedSessionIdentity): Promise<void>;
+  /** The host's archival outbox orders a retained restore with its earlier archive. */
+  restoreRetained?(next: SessionArchivalState, commit: () => Promise<void>): Promise<void>;
   /**
    * 永久删除(已归档 → 永久删除)要删的身份:这条会话名下**每一个**被移除过的(当前的 + 每次「移出身份归档 →
    * 恢复」在墓碑里按会话记下的)。没有就是 []。
@@ -31,6 +33,10 @@ let host: SessionIdentityHost | null = null;
 
 export function setSessionIdentityHost(next: SessionIdentityHost | null): void {
   host = next;
+}
+
+export function restoreRetainedSession(next: SessionArchivalState, commit: () => Promise<void>): Promise<void> {
+  return host?.restoreRetained ? host.restoreRetained(next, commit) : commit();
 }
 
 export function sessionIdentityHost(): SessionIdentityHost {

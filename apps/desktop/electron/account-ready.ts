@@ -1,4 +1,5 @@
 import type { ConfirmedSleep } from './session/main/core/activity/confirmed-sleep'
+import type { Contribution, ContributionResult } from '../shared/asset-handoff'
 
 /**
  * @@@account-ready - When an account process is serving: its attach socket is open (sessionpage-boot-continuation.ts),
@@ -26,6 +27,7 @@ export type AccountWindowCalls = {
   hostResumed(): void
   /** The working sessions leaving this account would interrupt. */
   busySessions(): Promise<string[]>
+  handoff(request: Contribution): Promise<ContributionResult>
   /** Before the account is left: its Claude terminals stop; the name of one that would not, or null. */
   stopTerminals(): Promise<string | null>
 }

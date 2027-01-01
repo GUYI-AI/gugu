@@ -14,6 +14,7 @@ import { openDashboard } from '@/lib/session/openDashboard';
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages';
 import { Button } from '@/components/ui/Button';
 import type { ReactNode } from 'react';
+import { ResourceUsage } from '@/components/usage/ResourceUsage';
 import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives';
 import './subscriptions.css';
 import { messageForUser } from '@/lib/userFacingError';
@@ -128,6 +129,7 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
             {t('usage.na.openWebBilling')}<ArrowUpRight className="ml-1 size-3" />
           </Button>}</>} />}
       </SettingsGroup>
+      <ResourceUsage overview />
     </div>
   );
 }

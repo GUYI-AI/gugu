@@ -33,6 +33,11 @@ const HOST_CATALOG = {
         key: '已按键', navigate: '已打开网页', reload: '已刷新网页', view: '已查看网页',
       },
     },
+    assetHandoff: {
+      title: '将所选内容交给当前组织？',
+      detail: '确认后会上传以下智能体的工作对话或补交下列群文件。请先确认其中没有不应交出的个人信息或密钥。',
+      records: '工作对话　{name}', file: '群文件　{name}', cancel: '取消', confirm: '同意并上传',
+    },
     /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
     accountProcess: {
       title: '这个账号的任务没能启动',
@@ -146,6 +151,7 @@ const HOST_CATALOG = {
      * 用设备的语言)。
      */
     sessionHost: {
+      commandNotice: { requested: '智能体请求执行 Bash 命令。', finished: 'Bash 调用已完成。', failed: 'Bash 调用失败。' },
       finderFailed: '无法在访达中显示文件，请确认访达可以正常打开。',
       /** 给 agent 的话里点到一档权限时,用界面上的叫法(和渲染层 sessionSettings.permission* 一字不差;`own` 只剩老会话记着,界面上没有这一项)。 */
       permissionTier: {
@@ -518,6 +524,7 @@ const HOST_CATALOG = {
       permissions: { calendar: '日历', reminders: '提醒事项', contacts: '通讯录' },
       permissionPending: 'macOS 尚未响应：请在这台电脑的系统弹窗中允许咕咕使用「{permission}」，然后再次点击「连接」',
       permissionDenied: 'macOS 未允许咕咕使用「{permission}」：请在 系统设置 → 隐私与安全性 → {permission} 中开启咕咕，然后再次点击「连接」',
+      locationTeamOff: '团队没有开放获取设备位置，或者现在查不到团队的设置，这次没有取位置。要用的话请团队管理员打开。',
       locationOff: '这台 Mac 的「定位服务」总开关是关的：去 系统设置 → 隐私与安全性 → 定位服务 把它打开、并允许咕咕，再点一次「连接」',
       locationPending: 'macOS 没有给出答复（可能根本没弹出定位授权框）。如果这台电脑上弹了窗，点「允许」后再点一次「连接」；没看到弹窗的话，去 系统设置 → 隐私与安全性 → 定位服务，找到咕咕并打开，再点一次「连接」',
       locationDenied: 'macOS 没允许咕咕使用定位：去 系统设置 → 隐私与安全性 → 定位服务 里打开咕咕，再点一次「连接」',
@@ -623,6 +630,11 @@ const HOST_CATALOG = {
         key: 'Pressed a key', navigate: 'Opened the page', reload: 'Reloaded the page', view: 'Read the page',
       },
     },
+    assetHandoff: {
+      title: 'Share the selected items with this organization?',
+      detail: 'This uploads the listed agents’ work conversations or the selected group files. Check for personal data or credentials before continuing.',
+      records: 'Work conversations  {name}', file: 'Group file  {name}', cancel: 'Cancel', confirm: 'Agree and upload',
+    },
     accountProcess: {
       title: "This account's tasks could not start",
       olderSessions: {
@@ -722,6 +734,7 @@ const HOST_CATALOG = {
       unsureOther: 'New messages in {count} conversations',
     },
     sessionHost: {
+      commandNotice: { requested: 'The agent requested a Bash command.', finished: 'Bash call completed.', failed: 'Bash call failed.' },
       finderFailed: 'Could not reveal the file. Check that Finder can open.',
       permissionTier: {
         plan: 'Plan', 'read-only': 'Ask for approval', edit: 'Accept edits', 'ai-review': 'Approve for me', 'full-access': 'Full access',
@@ -1069,6 +1082,7 @@ const HOST_CATALOG = {
       permissions: { calendar: 'Calendars', reminders: 'Reminders', contacts: 'Contacts' },
       permissionPending: 'macOS is still waiting for an answer. Allow 咕咕 to use {permission} in the dialog on this computer, then click Connect again.',
       permissionDenied: 'macOS has not allowed Gugu to use {permission}. Turn on 咕咕 in System Settings → Privacy & Security → {permission}, then click Connect again.',
+      locationTeamOff: 'Your team does not allow reading device location, or its setting could not be checked, so no location was read. A team administrator can turn it on.',
       locationOff: 'Location Services is off on this Mac. Turn it on in System Settings → Privacy & Security → Location Services, allow 咕咕, then click Connect again.',
       locationPending: 'macOS gave no answer, and may not have asked at all. If a dialog is open on this computer, click Allow, then click Connect again. Otherwise turn on 咕咕 in System Settings → Privacy & Security → Location Services, then click Connect again.',
       locationDenied: 'macOS has not allowed Gugu to use your location. Turn on 咕咕 in System Settings → Privacy & Security → Location Services, then click Connect again.',

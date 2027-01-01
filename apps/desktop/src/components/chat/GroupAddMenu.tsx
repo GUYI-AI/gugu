@@ -1,3 +1,4 @@
+import { atCapacity, useGroupLimits } from '@/lib/usage/useLimitItems'
 import { useTranslation } from 'react-i18next'
 import { Plus, SquarePen, UserPlus } from '@/lib/icons'
 import { openGroupMemberPicker, UI_EVENTS } from '../../lib/uiEvents'
@@ -29,14 +30,17 @@ export function GroupAddMenu({ chatId, canAddMembers, onNewAgent = () => newAgen
 }) {
   const { t } = useTranslation('messaging')
   const canNewAgent = platform.capabilities.sessionHost
+  const { members } = useGroupLimits(canAddMembers || canNewAgent ? chatId : null, false)
+  const full = atCapacity(members)
   if (!canAddMembers && !canNewAgent) return null
   return (
     <DropdownMenu.Root modal={false}>
       <AddTrigger render={(trigger) => <DropdownMenu.Trigger render={trigger} />} size={size} className={className} labeled={labeled} />
       {/* The menu closing ❌ hands focus back to the 「+」: the picker it opened has taken it (and Escape with it). */}
       <DropdownMenu.Content side="bottom" align="end" sideOffset={4} finalFocus={false}>
-        {canAddMembers ? <MenuItem icon={<UserPlus size={16} />} data-testid="group-add-members" onClick={() => openGroupMemberPicker(chatId)}>{t('group.memberList.addMembers')}</MenuItem> : null}
-        {canNewAgent ? <MenuItem icon={<SquarePen size={16} />} data-testid="group-add-new-agent" onClick={onNewAgent}>{t('group.memberList.newAgent')}</MenuItem> : null}
+        {canAddMembers ? <MenuItem icon={<UserPlus size={16} />} data-testid="group-add-members" disabled={full} onClick={() => openGroupMemberPicker(chatId)}>{t('group.memberList.addMembers')}</MenuItem> : null}
+        {canNewAgent ? <MenuItem icon={<SquarePen size={16} />} data-testid="group-add-new-agent" disabled={full} onClick={onNewAgent}>{t('group.memberList.newAgent')}</MenuItem> : null}
+        {full && <div role="status" className="max-w-64 px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{members?.message}</div>}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   )

@@ -75,6 +75,7 @@ interface PlatformModelCatalogItem {
   /** 目录给的默认档(`default_reasoning_effort`,gugu-dev#1556),一定在 `reasoningEfforts` 里;没定默认档就不带。 */
   defaultReasoningEffort?: string
   /** 这一档用不了、要开会员(目录 `requires_membership`,#7056)。 */
+  suggestedForNew?: true
   requiresMembership: boolean
   /** 他在设置「模型」页关掉了这一条 —— 不进他的模型下拉(目录 `hidden`,#7056)。 */
   hidden: boolean
@@ -324,6 +325,7 @@ export async function listPlatformModels(authProvider: RuntimeAuthProvider): Pro
         ...modelContextLengths(row.context_lengths, row.default_context_length, positiveIntOrNull(row.context_window)),
         reasoningEfforts: parsePlatformReasoningEfforts(row.reasoning_efforts),
         ...platformDefaultReasoningEffort(row.default_reasoning_effort, parsePlatformReasoningEfforts(row.reasoning_efforts)),
+        ...(row.suggested_for_new === true ? { suggestedForNew: true as const } : {}),
         requiresMembership: row.requires_membership === true,
         hidden: row.hidden === true,
       }]

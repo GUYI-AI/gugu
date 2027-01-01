@@ -1,3 +1,4 @@
+import { IdentityDetail } from '@/components/IdentityDetail'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
@@ -50,7 +51,7 @@ export function GroupSessionRow({ agent, selection, status, focused, focus, navi
       data-popup-open={menu.menuPos ? '' : undefined}
       onKeyDown={event => navigate(event, id, activate)} onContextMenu={selection.active ? undefined : menu.onContextMenu}
       leading={selection.active ? <span className="gg-batch-row-leading"><SelectionCheckbox checked={picked} />{face}</span> : face}
-      title={agent.title} emphasis={agent.unread} accessory={<OtherGroups agent={agent} />} subtitle={<GroupAgentDetail agent={agent} />} />
+      title={<>{agent.title}<IdentityDetail id={agent.agentId} placement="list" /></>} emphasis={agent.unread} accessory={<OtherGroups agent={agent} />} subtitle={<GroupAgentDetail agent={agent} />} />
     {menu.menuPos && <Menu {...menu.menuPos} onClose={menu.closeMenu}>
       <MenuItem icon={<ListChecks size={15} />} onClick={() => { menu.closeMenu(); selection.enter(id) }}>{t('chatList.selectMany')}</MenuItem>
       {agent.openWindow && <MenuItem icon={<ExternalLink size={15} />} data-testid="group-agent-open-window"

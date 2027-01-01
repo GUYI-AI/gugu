@@ -96,12 +96,6 @@ import { SessionLocalizationProvider } from './localization/localization-provide
 import { publishSessionPageEntry } from '@renderer/lib/lib/session-page-entry';
 import { wireSharedPreviewViews } from '@/components/wire-shared-preview-views';
 
-declare global {
-  interface Window {
-    __EMDASH_MOUNT__?: HTMLElement;
-  }
-}
-
 const OPTIONAL_BOOTSTRAP_TIMEOUT_MS = 5_000;
 
 async function settleOptional<T>(promise: Promise<T> | null): Promise<T | null> {

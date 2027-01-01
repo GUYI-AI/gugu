@@ -4,6 +4,7 @@ import { observer } from 'mobx-react-lite';
 import { Archive, ArrowLeft, Trash2 } from '@/lib/icons';
 import { SessionAvatar } from '@/components/session-watch/StatusGlyph';
 import { replica, useReplica } from '@/lib/replica';
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit';
 import { messageForUser } from '@/lib/userFacingError';
 import { rpcOn } from '@renderer/lib/ipc';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -100,6 +101,7 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
   const [query, setQuery] = useState('');
   const [selected, select] = useState<string | null>(null);
   const [removing, remove] = useState<ArchivedAgent | null>(null);
+  const [denial, setDenial] = useState<{ key: string; message: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const search = useDebounce(query.trim(), 180);
   const model = useArchivedAgents(translate('session.deviceLocal'), search);
@@ -107,6 +109,7 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
   const shown = model.agents.filter(agent => !hidden.has(agent.key));
   const current = shown.find(agent => agent.key === selected);
   const restore = async (agent: ArchivedAgent) => {
+    setDenial(null);
     setBusy(agent.key);
     try {
       const device = machineArg(agent.machine);
@@ -117,7 +120,9 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
       toast({ title: translate('sessionHistory.restoredToast') });
       await model.afterRestore(agent);
     } catch (error) {
-      toast({ title: messageForUser(error) });
+      const message = resourceLimitMessage(error);
+      if (message) setDenial({ key: agent.key, message });
+      else toast({ title: messageForUser(error) });
     } finally {
       setBusy(null);
     }
@@ -143,6 +148,8 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
       </div>
     </HistoryPicker>
     {current && <><Preview agent={current} /><div className="flex justify-end border-t border-border px-6 py-4">{restoreButton(current)}</div></>}
+    {denial && (current ? current.key === denial.key : shown.some(agent => agent.key === denial.key)) &&
+      <div role="alert" className="px-6 py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{denial.message}</div>}
     {removing && <Dialog open onOpenChange={open => { if (!open) remove(null); }}>
       <DialogContent className="sm:max-w-[400px]">
         <PermanentDeleteDialog title={translate('archive.delete', { name: removing.title })}

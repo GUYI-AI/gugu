@@ -4,6 +4,7 @@ declare module 'react-syntax-highlighter/dist/esm/styles/prism';
 
 declare global {
   interface Window {
+    __EMDASH_MOUNT__?: HTMLElement;
     electronAPI: AttachmentUploadIpc & {
       invoke: (channel: string, ...args: unknown[]) => Promise<unknown>;
       eventSend: (channel: string, data: unknown) => void;

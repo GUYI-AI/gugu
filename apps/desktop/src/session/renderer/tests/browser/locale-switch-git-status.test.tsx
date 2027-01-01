@@ -11,7 +11,8 @@ import { registerSessionLocaleResources } from '@renderer/localization/locale-st
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
-vi.mock('@renderer/features/sessions/session-view-context', () => ({
+vi.mock('@renderer/features/sessions/session-view-context', async original => ({
+  ...await original<object>(),
   useWorkspace: () => ({ gitWorktree: { headDisplay: 'a1b2c3d', headKind: 'detached' }, gitRepository: null }),
   useSessionViewContext: () => ({ projectId: 'p', sessionId: 's' }),
 }))

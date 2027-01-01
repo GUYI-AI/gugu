@@ -125,7 +125,7 @@ export const enUSSessionWorkflowMessages = {
   'sessionHistory.restoredToast': 'Restored to the agent list',
   'sessionHistory.localUnavailable': 'Agent sessions on this computer cannot be read',
 
-  'session.newTask': 'New agent',
+  'session.newTask': 'New member',
   'firstScreen.resumeTitle': 'Pick up where you left off?',
   'firstScreen.exampleTitle': 'Start with an example',
   'firstScreen.failed': 'Could not open it',
@@ -854,7 +854,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionHistory.restoredToast': '已恢复到智能体列表',
   'sessionHistory.localUnavailable': '无法读取这台电脑上各类智能体的会话',
 
-  'session.newTask': '新建智能体',
+  'session.newTask': '新建成员',
   'firstScreen.resumeTitle': '接着上次做？',
   'firstScreen.exampleTitle': '从一个例子开始',
   'firstScreen.failed': '没打开成',

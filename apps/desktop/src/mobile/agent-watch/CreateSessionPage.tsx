@@ -68,6 +68,10 @@ import { Sheet } from '@/components/ui/Sheet'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
 import { useCreationIdentity } from '@renderer/features/sessions/creation-identity'
 import { AgentCreationBody, CreationRoleSetting, CreationSetting } from '@renderer/features/sessions/agent-creation-body'
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
+import { AgentCapacity } from '@/components/usage/AgentCapacity'
+import { useAgentLimit } from '@/lib/usage/useLimitItems'
+import { resourceUsage } from '@/lib/usage/resources'
 import { MemoryReadFailed, agentPlaceTriggerClassName } from '@renderer/features/sessions/agent-place'
 import { Folder, Shield, Sparkles } from '@/lib/icons'
 import { PhoneAgentsGlyph } from '../composer/PhoneSessionGlyphs'
@@ -371,10 +375,12 @@ const CreateOnMachine = observer(function CreateOnMachine({
       }))
     : null
   const creating = pendingText !== null
+  // Finishing an admitted session or reconciling a phone request needs no new slot.
+  const limit = useAgentLimit(!creating && !submittedAttempt && !!ownerId, !agentCardGroup)
   // The native retry journal is device-wide. A different group must never resume that request.
   const otherGroupAttempt = agentCardGroup !== null && phoneAttempt !== null && phoneAttempt.chatId !== agentCardGroup.chatId
   // No machine yet asks too: the folder decides it. Still reading the place, or no place at all: nothing to ask.
-  const canAskForFolder = !folder.placeReady && !folder.waiting && !folder.unavailable && (online || !device) && !phone && !creating && !otherGroupAttempt
+  const canAskForFolder = !limit.full && !folder.placeReady && !folder.waiting && !folder.unavailable && (online || !device) && !phone && !creating && !otherGroupAttempt
   // The market choice may still be installing. Resolve it against this account's actual
   // copy. An old computer or a phone host must never silently create a plain agent.
   const expert = draftKey ? expertChoices.get(draftKey) : null
@@ -387,7 +393,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
     : !installed && account.state === 'value' && isInstalled(expert) ? t('phoneMarket.expertRemoved')
     : !installed ? translateSessionMessage(account.state === 'error' || refreshFailure(account) ? 'apps.expertsUnavailable' : 'apps.loading')
     : null
-  const canSubmit = !expertNotice && folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !readingPickedModel && !modelNeedsSignIn
+  const canSubmit = !limit.full && !expertNotice && folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !readingPickedModel && !modelNeedsSignIn
   const reloadOptions = () => {
     if (!deviceId) return
     setChosen(null)
@@ -418,6 +424,11 @@ const CreateOnMachine = observer(function CreateOnMachine({
     const creationDraft = draftKey ? composerDrafts.forKey(draftKey) : null
     const picks = creationDraft?.picks
     submittedDraft?.hold(originalText, files)
+    if (limit.full) {
+      runtime.thread.composer.setText(originalText)
+      await submittedDraft?.restore(originalText, files)
+      return
+    }
     // Said before a session is made, ❌ a turn spent on a file its agent cannot open.
     const opened = device ? agentOpensFiles(device) : 'all'
     const unreadFiles = files.some(({ name, file, contentType }) => !opensFile(opened, { name, type: contentType, size: file?.size }))
@@ -501,6 +512,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
         firstPrompt = { id: sent.id, text, sentAt }
       }
       submittedDraft?.accepted(originalText, files)
+      void resourceUsage.refresh(null)
       if (draftKey && expert && expertChoices.get(draftKey) === expert) expertChoices.set(draftKey, null)
       if (picks) creationDraft?.completeHandoff(picks)
       // An idle private session has no first turn to open its DM and register the folder.
@@ -534,7 +546,9 @@ const CreateOnMachine = observer(function CreateOnMachine({
         : code === 'harness_runtime_missing' ? t('agentWatch.create.failure.agent-runtime-missing')
         : gugu ? guguReasonText(gugu, translateSessionMessage, null, guguReasonDetailInText(code))
         : files.length ? t('agentWatch.composer.sendFailed') : t(`agentWatch.create.failure.${remoteFailureKind(code)}`)
-      setCreateError(messageForUser(err, { fallback }))
+      const denied = resourceLimitMessage(err)
+      if (denied) void resourceUsage.refresh(null)
+      setCreateError(denied ?? messageForUser(err, { fallback }))
       // 把那句话还回去。assistant-ui 发送时已经清空了输入框,这一步不做就等于吞掉用户输入。
       await submittedDraft?.restore(phoneAttempt?.prompt ?? originalText, files)
       if (!submittedDraft && !runtime.thread.composer.getState().text) runtime.thread.composer.setText(phoneAttempt?.prompt ?? originalText)
@@ -592,7 +606,8 @@ const CreateOnMachine = observer(function CreateOnMachine({
     return false
   }
 
-  const errorNotice = createError ? (
+  const shownRefusal = limit.full && createError === limit.item?.message ? createError : null
+  const errorNotice = createError && !shownRefusal ? (
     <div
       className="gg-aw-action-error"
       data-testid="agent-watch-create-error"
@@ -695,6 +710,9 @@ const CreateOnMachine = observer(function CreateOnMachine({
   const missingModel = !selection.model && (missingEngine || !models || readingModelDefault)
   const canSetPermission = !phone && engine && createPermissionModes(engine, models, modelsState, selection).length > 0
   const controls = <>
+    <AgentCapacity limit={limit} refusal={shownRefusal} onArchived={() => {
+      if (shownRefusal) setCreateError(current => current === shownRefusal ? null : current)
+    }} />
     {errorNotice}
     {optionsNotice}
     {online && harness && listReading.state === 'value'

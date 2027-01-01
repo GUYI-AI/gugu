@@ -29,6 +29,7 @@ export type DesktopControlAnswers = {
   'host-resumed': () => Promise<object>
   /** The account is about to be left (account-ready.ts AccountWindowCalls). */
   'busy-sessions': () => Promise<{ sessions: string[] }>
+  'asset-handoff'?: (command: object) => Promise<{ handoff: string }>
   'stop-terminals': () => Promise<{ running: string | null }>
 }
 
@@ -47,7 +48,9 @@ export async function followDesktopControl(lines: AsyncIterator<string>, stop: (
     const op = command.op
     if (typeof op !== 'string' || !Object.hasOwn(answers, op) || typeof command.id !== 'string') throw new Error(`desktop-account: unknown command ${String(op)}`)
     const id = command.id
-    void answers[op as keyof DesktopControlAnswers](command).then(
+    const answer = answers[op as keyof DesktopControlAnswers]
+    if (!answer) throw new Error('desktop-account: unsupported command')
+    void answer(command).then(
       (answer) => write(`${JSON.stringify({ event: op, id, ...answer })}\n`),
       (error: unknown) => write(`${JSON.stringify({ event: op, id, error: error instanceof Error ? error.message : String(error) })}\n`))
   }

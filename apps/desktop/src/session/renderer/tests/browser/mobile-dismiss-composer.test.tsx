@@ -296,7 +296,13 @@ it.each([
   const pageColor = document.createElement('span')
   pageColor.style.color = 'var(--bg)'
   dock.appendChild(pageColor)
-  expect(getComputedStyle(dock, '::before').backgroundImage).toContain(`${getComputedStyle(pageColor).color} `)
+  const cover = getComputedStyle(dock, '::before')
+  expect(cover.backgroundImage).toBe('none')
+  expect(cover.backgroundColor).toBe(getComputedStyle(pageColor).color)
+  expect([cover.left, cover.right, cover.bottom]).toEqual(['0px', '0px', '0px'])
+  expect(cover.pointerEvents).toBe('auto')
+  const card = dock.querySelector('[data-slot="composer-bar"]')!.getBoundingClientRect()
+  expect(dock.getBoundingClientRect().top + parseFloat(cover.top)).toBeCloseTo(card.top, 0)
   pageColor.remove()
   const bottom = viewport.scrollTop
   viewport.scrollTop -= 56
@@ -367,9 +373,9 @@ it.each([
     await traySettled(root)
     expectEdgeToEdgePanel(root, sharedPanel(root)!)
     expect(trigger.hasAttribute('data-phone-keyboard')).toBe(true)
-    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual([44, 32])
+    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual([36, 32])
     const hit = trigger.getBoundingClientRect()
-    for (const y of [hit.top + 1.5, hit.top + hit.height / 2, hit.bottom - 1.5]) {
+    for (const y of [hit.top - 5, hit.top + hit.height / 2, hit.bottom + 5]) {
       expect(trigger.contains(document.elementFromPoint(hit.left + hit.width / 2, y)), 'keyboard hit span').toBe(true)
     }
     await page.elementLocator(trigger).hover()

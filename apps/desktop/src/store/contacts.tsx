@@ -1,3 +1,4 @@
+import { resourceUsage } from '@/lib/usage/resources'
 import { useContactVisibility } from '@/lib/messages/conversationPeer'
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react'
 import type { GroupInvitation } from '../lib/groupInvitations'
@@ -168,6 +169,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const acceptRequest = useCallback(
     async (requestId: string) => {
       const result = await contactsService.acceptRequest(requestId)
+      void resourceUsage.refresh(null)
       await Promise.all([
         loadFriends(),
         loadRequests(),
@@ -237,6 +239,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     async (contactId: string) => {
       const held = [friendIds.at(), friends.at()]
       await contactsService.removeContact(contactId)
+      void resourceUsage.refresh(null)
       for (const entry of held) entry.set((current) => current?.filter((id) => id !== contactId))
       await Promise.all([
         loadFriends(),

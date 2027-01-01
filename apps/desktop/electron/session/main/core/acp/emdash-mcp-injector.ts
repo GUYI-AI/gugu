@@ -141,6 +141,8 @@ export type SessionPromptDelivery = {
 /** The bound gugu identity of a session, as the capability injector consumes it. null = a runtime fork (private). */
 export interface EmdashSessionIdentity {
   guguAgentUserId: string;
+  /** Wait for a pending mint's resource decision before launching either transport. */
+  confirmStart?: () => Promise<void>;
   chatId: string;
   chatContext?: SessionpageChatContext;
   /** A creation in a chat: the chat's answer (ProvisionedSessionpageAgent `admission`). */

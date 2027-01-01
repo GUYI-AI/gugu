@@ -1,3 +1,4 @@
+import { IdentityDetailSlot } from '@/components/IdentityDetailSlot';
 import { observer } from 'mobx-react-lite';
 import { useShownAgentName } from '@/hooks/useShownAgentName';
 import { useRowContextMenu } from '@/hooks/useRowContextMenu';
@@ -43,7 +44,7 @@ export const OneListSessionRow = observer(function OneListSessionRow({ projectId
     <div onContextMenu={menu.onContextMenu}>
       <OneListRow
         leading={<SessionAvatar agentId={agentId} sessionId={sessionId} presentation={entry.presentation ?? null} size={ONE_LIST_AVATAR_PX} />}
-        name={name}
+        name={<>{name}<IdentityDetailSlot id={agentId} placement="list" /></>}
         preview=""
         selected={oneListSessionLit(sessionId)}
         onOpen={(beside) => openSidebarSession(projectId, sessionId, beside)}

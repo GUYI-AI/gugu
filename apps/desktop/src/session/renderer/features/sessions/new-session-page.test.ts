@@ -10,6 +10,8 @@ import { resolveSessionProviderSelection } from '@shared/core/sessions/provider-
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation';
 import { followRendererSession, queryClient } from '@/lib/replica';
+import { resourceUsage } from '@/lib/usage/resources';
+import '@/i18n/registerContactsCatalog';
 import { setLocalePreference } from '@/i18n';
 import type { SessionFailure } from '@renderer/features/sessions/stores/session-failure';
 import { homeView } from '@renderer/app/home-view';
@@ -33,6 +35,7 @@ import { cancelComposerVerb } from './composer-verb-tag';
 import { readComposerVerb, setComposerVerb, takeComposerCarry } from '@/lib/composerVerbBridge';
 
 const mocks = vi.hoisted(() => ({
+  agentLimit: null as number | null,
   realMenus: false,
   tourInstalled: null as null | string[],
   registered: vi.fn(),
@@ -103,6 +106,7 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
 
 // 提示走全 app 唯一的出口(#137);这里只看「发了什么」,不挂提示条。
 vi.mock('@/lib/notices', () => ({ notify: mocks.notify, dismissNotice: mocks.dismissNotice }));
+vi.mock('@/lib/usage/useResourcePricing', () => ({ useResourcePricing: () => null }));
 
 vi.mock('@renderer/features/sessions/create-session-modal/use-create-session-callback', () => ({
   useCreateSessionCallback: ({ selectedProjectId, onCreated, initialSession, savePicture }: {
@@ -251,7 +255,10 @@ vi.mock('@renderer/lib/ipc', async (original) => {
 // The creation block reads my mounts in the group (groupMounts.ts): none unless a case mounts some, or the block mounts
 // one (identity.mount_group_folder, recorded here); no cloud is here.
 const myMountRows = vi.hoisted(() => ({ rows: [] as Record<string, string>[] }));
+vi.mock('@/components/usage/AgentArchiveList', () => ({ AgentArchiveList: () => null }));
 vi.mock('@/lib/supabase', () => ({
+  dataClient: {},
+  getCurrentAuthUserId: () => null,
   identityDb: {
     rpc: async (fn: string, args?: { p_device_id: string; p_chat_id: string; p_path: string }) => {
       if (fn === 'mount_group_folder' && args) {
@@ -261,7 +268,11 @@ vi.mock('@/lib/supabase', () => ({
       return { data: fn === 'list_my_mounts' ? myMountRows.rows : [], error: null };
     },
   },
-  chatDb: { rpc: async () => ({ data: [], error: null }) },
+  chatDb: { rpc: async (fn: string) => ({ data: fn === 'resource_usage' ? {
+    group_id: null, evaluated_at: '2033-02-03T12:00:00Z', expires_at: null,
+    items: [{ key: 'agent_total', label: 'Agents', unit: 'count', used: 17, limit: mocks.agentLimit,
+      reserved: 0, warning: false, shared: false, observe_only: false, overage: 0, resets_at: null, message: null }],
+  } : [], error: null }) },
 }));
 vi.mock('./group-agent-folder', () => ({
   useGroupFolderMemory: () => ({ userId: 'tester', memory: folderMemory.error ? { state: 'error', error: folderMemory.error } : { state: 'value', value: folderMemory.value, error: null } }),
@@ -328,6 +339,7 @@ describe('NewSessionPage', () => {
     mocks.sessionFieldProps = null;
     mocks.realMenus = false;
     mocks.prompt = null;
+    mocks.agentLimit = null;
     mocks.sessionView = 'general';
     mocks.initialPrompt = undefined;
     mocks.onCreated = undefined;
@@ -820,7 +832,7 @@ describe('NewSessionPage', () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
     // One session is one Agent in the UI (2026-11-29), replacing the task naming of #563.
-    expect(container.textContent).toContain('新建智能体');
+    expect(container.textContent).toContain('新建成员');
     expect(container.textContent).not.toContain('新建任务');
     expect(container.textContent).not.toContain('新建会话');
     expect(folderDialog.open).not.toHaveBeenCalled();
@@ -1025,6 +1037,26 @@ describe('NewSessionPage', () => {
     expect(container.textContent).not.toContain('还没有文件夹');
     expect(container.textContent).not.toContain('无法打开');
     expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+  });
+
+  it('blocks an agent at capacity above the composer, keeping the words for an explicit send after refresh', async () => {
+    mocks.agentLimit = 17;
+    composerDrafts.set(NEW_SESSION_DRAFT_KEY, 'Keep the draft');
+    await renderPage();
+    expect(container.querySelector('[data-testid="new-agent-creation-composer"] [data-testid="agent-capacity"]')?.textContent).toContain('17/17');
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+    await act(async () => { mocks.sessionFieldProps?.onSubmit?.(); });
+    expect(mocks.handleCreateSession).not.toHaveBeenCalled();
+    mocks.agentLimit = 19;
+    await act(async () => {
+      await resourceUsage.refresh(null);
+      // Query observers notify React on the following turn.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(container.querySelector('[data-testid="agent-capacity"]')).toBeNull();
+    expect(composerDrafts.get(NEW_SESSION_DRAFT_KEY)).toBe('Keep the draft');
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+    expect(mocks.handleCreateSession).not.toHaveBeenCalled();
   });
 
   it('no folder, words written: browsing from the send-opened menu sends the turn, once', async () => {

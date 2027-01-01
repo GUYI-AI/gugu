@@ -1,3 +1,4 @@
+import { activityCaptureAllowed } from './capture';
 import { subscribeSet } from '@gugu/core/shared/subscribeSet';
 import type { ActivityObservation } from '../../../../foundation/activity-contract';
 
@@ -5,7 +6,9 @@ import type { ActivityObservation } from '../../../../foundation/activity-contra
 type ActivitySignal = Omit<ActivityObservation, 'observed_at'>;
 const listeners = new Set<(event: ActivitySignal) => void>();
 /** Producers send only typed metadata, after their original fact is committed. */
-export function activitySignal(event: ActivitySignal): void { for (const listener of listeners) listener(event); }
+export function activitySignal(event: ActivitySignal): void {
+  if (activityCaptureAllowed()) for (const listener of listeners) listener(event);
+}
 export function onActivitySignal(listener: (event: ActivitySignal) => void): () => void {
   return subscribeSet(listeners, listener);
 }

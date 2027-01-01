@@ -48,3 +48,15 @@ export function swatch(color: string): CSSProperties {
   return { background: color }
 }
 export const HEAT_SCALE = [0, 1, 2, 3, 4].map((level) => `var(--usage-heat-${level})`)
+
+/** Keep a non-empty file visible, even when it is much smaller than the account's limit. */
+export function usageBytes(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let index = 0
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024
+    index++
+  }
+  return `${plain(value, 1)} ${units[index]}`
+}

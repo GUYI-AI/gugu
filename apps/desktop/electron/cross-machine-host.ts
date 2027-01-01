@@ -206,8 +206,9 @@ export function installOtherMachines({ emdash, readAuth, crossMachine }: Pick<Cr
     devices: () => crossMachine().devices(),
     deviceRows: () => crossMachine().deviceRows(),
     isThisDevice: (deviceId) => crossMachine().isThisDevice(deviceId),
-    groupFolders: async (chatId) => {
+    groupFolders: async (chatId, expectedOwner) => {
       const auth = await readAuth()
+      if (expectedOwner && auth?.userId !== expectedOwner) return []
       if (!auth?.accessToken) throw new Error('this machine is not signed in to 咕咕, so it cannot read the group\'s folders')
       const [mounts, here] = await Promise.all([
         listMyMounts(makeIdentityClient(auth.accessToken) as unknown as GroupMountsRpcClient),

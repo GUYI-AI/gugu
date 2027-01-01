@@ -65,6 +65,15 @@ const TEST_CONTEXT = {
   guguHome: fixtureRoot,
   getAccessToken: async () => process.env.GUGU_ACCESS_TOKEN || '',
 }
+test('an agent receives the same resource refusal without SQL metadata on RPC and insert', async () => {
+  const message = '群内智能体已到上限（17/17）。请移出不用的智能体。'
+  const body = JSON.stringify({ code: '23514', hint: 'resource_limit', details: 'private', message })
+  const fetch = async () => new Response(body, { status: 400 })
+  await expect(restRpcImpl(TEST_CONTEXT, 'add_group_agent', {}, 'chat', fetch))
+    .rejects.toMatchObject({ status: 400, message, detail: message })
+  expect(restWriteError('INSERT', 400, body).message).toBe(message)
+})
+
 function splitTestDeps(deps: Record<string, unknown> = {}) {
   const { callSessionHost, transcribeAudio, generateVideo, stickerTestContext, ...injected } = deps
   const context = {
