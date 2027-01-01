@@ -1,7 +1,7 @@
 // Orders and prices of a personal account's purchases. Every price and amount comes from the server: pay-create prices
-// the order and answers with the link to pay at, and what it bought is what the account's order list says.
+// the order and answers with the link to pay at, and what it bought is what the account's own order row says.
 import { billingSchema } from '@gugu/core/cloud/billingSchema'
-import type { CreditDecimal } from './v2/decimal'
+import { creditDecimal, type CreditDecimal } from './v2/decimal'
 import { dataClient } from '../supabase'
 import { replica } from '../replica'
 import { creditV2, creditV2Read } from './v2/runtime'
@@ -35,7 +35,6 @@ export class PaymentRefused extends Error {
 
 const ORDER_TIMEOUT_MS = 30_000
 const PAID_POLL_MS = 3000
-const RECENT_ORDERS = 20
 const VERSION_HEADER = 'x-gugu-credit-unit-version'
 
 async function refusalOf(error: unknown): Promise<PaymentRefusal> {
@@ -76,11 +75,13 @@ export const paidOrder = replica({
   name: 'paidOrder',
   scope: 'account',
   read: async (_owner: string, ids: string): Promise<PaidOrder | null> => {
-    const issued = new Set(ids.split(','))
-    // Newest first, so the orders just made are at the top.
-    const { rows } = await creditV2Read(() => creditV2.orders(RECENT_ORDERS))
-    const row = rows.find(one => issued.has(one.tradeNumber) && one.status === 'paid')
-    return row ? { id: row.tradeNumber, kind: row.kind, planId: row.planId, credits: row.creditedCredits } : null
+    const { data, error } = await (await billingSchema(dataClient)).from('payment_orders')
+      .select('out_trade_no,order_kind,plan_id,credited_credits::text').in('out_trade_no', ids.split(',')).eq('status', 'paid')
+      .limit(1).setHeader(VERSION_HEADER, '2')
+    if (error) throw new Error(error.message)
+    const row = data?.[0] as Record<string, unknown> | undefined
+    return row ? { id: String(row.out_trade_no), kind: String(row.order_kind),
+      planId: row.plan_id === null ? null : String(row.plan_id), credits: creditDecimal(row.credited_credits) } : null
   },
   refreshEvery: paid => (paid ? false : PAID_POLL_MS),
   keep: 0,

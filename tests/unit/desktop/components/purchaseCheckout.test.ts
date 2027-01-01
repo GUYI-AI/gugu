@@ -10,11 +10,23 @@ const { invoke, orders, usdPrices } = vi.hoisted(() => ({
   invoke: vi.fn(), orders: { value: [] as object[] }, usdPrices: { value: {} as object },
 }))
 vi.mock('@/lib/supabase', async original => ({ ...await original<object>(), dataClient: { functions: { invoke } } }))
+// The account's order rows, newest first; the fake keeps the filters and limits a query asks for.
 vi.mock('@gugu/core/cloud/billingSchema', () => ({
   billingSchema: async () => ({
-    rpc: (name: string) => ({ setHeader: async () => ({
-      data: name === 'my_orders_v2' ? orders.value : name === 'paypal_prices' ? usdPrices.value : [], error: null,
+    rpc: (name: string, args?: { p_limit?: number }) => ({ setHeader: async () => ({
+      data: name === 'my_orders_v2' ? orders.value.slice(0, args?.p_limit) : name === 'paypal_prices' ? usdPrices.value : [], error: null,
     }) }),
+    from: () => {
+      let rows = orders.value as Record<string, unknown>[]
+      const query = {
+        select: () => query,
+        in: (column: string, values: unknown[]) => { rows = rows.filter(row => values.includes(row[column])); return query },
+        eq: (column: string, value: unknown) => { rows = rows.filter(row => row[column] === value); return query },
+        limit: (count: number) => { rows = rows.slice(0, count); return query },
+        setHeader: async () => ({ data: rows, error: null }),
+      }
+      return query
+    },
   }),
 }))
 vi.mock('@/lib/billing', async () => ({
@@ -30,14 +42,8 @@ const answered = (id: string, extra: object = {}) =>
   ({ data: { out_trade_no: id, amount_cny: 29.9, checkout: { pay_type: 'qrcode', pay_info: `https://pay.example.com/${id}` }, ...extra }, error: null })
 const order: Order = { item: { kind: 'topup', amountCny: 29.9 }, rows: [], accountLabel: 'Account' }
 const upgrade: Order = { item: { kind: 'subscription', planId: 'pro', months: 1 }, rows: [], accountLabel: 'Account' }
-/** A row of my_orders_v2 as the server answers it. */
-const settled = (id: string, extra: object = {}) => ({
-  credit_unit_version: 2, active_credit_unit_version: 2, gateway_price_version: 2, gateway_currency: 'CNY',
-  fx_cny_per_usd: null, fx_source_url: null, fx_asof_date: null, fx_published_at_utc: null,
-  out_trade_no: id, order_kind: 'topup', plan_id: null, status: 'paid', period_months: null, amount_cny: '29.90000000',
-  credited_credits: '29.90000000', paid_at: '2027-01-01T00:00:00Z', created_at: '2027-01-01T00:00:00Z',
-  refund_status: null, refund_reason_code: null, original_credit_unit_version: 2, original_credited_credits: '29.90000000', ...extra,
-})
+const settled = (id: string, extra: object = {}) =>
+  ({ out_trade_no: id, order_kind: 'topup', plan_id: null, status: 'paid', credited_credits: '29.90000000', ...extra })
 
 describe('a payment order', () => {
   beforeEach(() => invoke.mockReset())
@@ -123,16 +129,24 @@ describe('the checkout', () => {
   // The server settles an upgrade that stopped being one as a top-up (cloud upgradeCreditRecheck.test.ts).
   it('says credits, not a membership, when a discounted upgrade was settled into the balance', async () => {
     await show(upgrade)
-    orders.value = [settled('first', { amount_cny: '69.10000000', credited_credits: '69.10000000' })]
+    orders.value = [settled('first', { credited_credits: '69.10000000' })]
     await pass(3100)
     expect(host.textContent).toContain('没有开通会员')
     expect(host.textContent).toContain('69.1')
     expect(host.textContent).not.toContain('会员已开通')
   })
 
+  it('sees its order paid however many newer orders the account has made elsewhere', async () => {
+    await show(order)
+    const newer = Array.from({ length: 20 }, (_, index) => settled(`elsewhere-${index}`, { status: 'pending' }))
+    orders.value = [...newer, settled('first')]
+    await pass(3100)
+    expect(host.textContent).toContain('积分已到账')
+  })
+
   it('names the plan the order bought', async () => {
     await show(upgrade)
-    orders.value = [settled('first', { order_kind: 'subscription', plan_id: 'pro', period_months: 1, credited_credits: '0.00000000' })]
+    orders.value = [settled('first', { order_kind: 'subscription', plan_id: 'pro', credited_credits: '0.00000000' })]
     await pass(3100)
     expect(host.textContent).toContain('Gugu Pro 会员已开通')
   })
