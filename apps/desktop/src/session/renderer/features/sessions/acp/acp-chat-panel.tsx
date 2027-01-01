@@ -719,7 +719,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       onChangePermission: () => setPermissionMenuRequest((value) => value + 1),
       // #7103 咕咕拒了这一轮的票:「回合失败」那一行按原因表说那一句、给那个按钮(与起会话失败同一张表)。
       // 这一行没有「重来」:要再发就是「取回指令」那一颗。
-      describeRefusal: (guguReason) => {
+      describeRefusal: (guguReason, guguDetail) => {
         const reason = guguReasonOf(guguReason);
         const [action] = reasonActions(reason, {
           switchModel: () => setModelMenuRequest((value) => value + 1),
@@ -727,7 +727,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           openModelSettings: () => openShellSettings('model', undefined, machine),
         }, translate);
         const modelName = guguReasonCopy(reason).action === 'join-membership' ? membershipLock?.modelName : null;
-        return { text: guguReasonText(reason, translate, modelName), ...(action ? { action } : {}) };
+        return { text: guguReasonText(reason, translate, modelName, guguDetail), ...(action ? { action } : {}) };
       },
       // 文件走的是与从前那枚正文 pill **一模一样**的打开路径 —— 它已经会先问一句「这条路径有没有副本」(见
       // `openExternalFilePath`),❌ 别在这儿另写一套解析。图片由会话视图统一打开(`openTranscriptImage`)。
