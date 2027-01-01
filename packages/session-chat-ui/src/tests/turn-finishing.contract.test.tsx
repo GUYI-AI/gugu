@@ -39,9 +39,11 @@ describe('the page at the end of a reply', () => {
     const running = below();
     v.state.transcript.activeTurn.set(null);
     v.state.transcript.history.append([turn('live', 1)]);
+    // The row takes its new height over several frames, and the room holds in each of them, from the first.
+    const seen = [below()];
     await until('the reply gets its actions', () => !!row()?.querySelector('[data-user-message-actions]'));
-    await v.layout();
-    expect(below()).toBeCloseTo(running, 0);
+    await untilStable('the reply comes to rest', () => { seen.push(below()); return row()!.getBoundingClientRect().height; });
+    for (const room of seen) expect(room).toBeCloseTo(running, 0);
   });
 
   it('stands the composer on the message column, scrollbar or not', async () => {
