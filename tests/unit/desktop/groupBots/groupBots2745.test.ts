@@ -35,23 +35,23 @@ describe('what a bot receives is the group managers\' to change', () => {
   })
 })
 
-describe('adding members lists only this group\'s removed bots, under 外部接入', () => {
+describe('the viewer’s bots go into any group, and are picked for no private chat', () => {
   const mine = (id: string) => contactWithProfile({ id, type: 'agent', display_name: id, owner_user_id: 'me' })
-  const model = (returning: string[]) => pickerModel({
-    contacts: [mine('agent-1'), mine('bot-here'), mine('bot-elsewhere')], currentUserId: 'me', devices: [], live: {},
-    recentChats: new Map(), now: NOW, bots: { mine: new Set(['bot-here', 'bot-elsewhere']), returning: new Set(returning) },
+  const model = (offered: boolean) => pickerModel({
+    contacts: [mine('agent-1'), mine('bot-1')], currentUserId: 'me', devices: [], live: {},
+    recentChats: new Map(), now: NOW, bots: { ids: new Set(['bot-1']), offered },
   })
-  it('a removed bot of this group is its own source; a bot of another group is no candidate', () => {
-    const removed = model(['bot-here'])
-    expect(removed.agents.map((entry) => entry.contact.id)).toEqual(['agent-1', 'bot-here'])
-    expect(removed.sources.find((source) => source.kind === 'external')?.entries.map((entry) => entry.contact.id)).toEqual(['bot-here'])
-    expect(removed.sourcesOf('bot-here')).toEqual(['external'])
-    expect(removed.sources.flatMap((source) => source.kind === 'device' ? source.entries : []).map((entry) => entry.contact.id)).toEqual(['agent-1'])
+  it('filling a group: under 外部接入, not under a device', () => {
+    const filling = model(true)
+    expect(filling.agents.map((entry) => entry.contact.id)).toEqual(['agent-1', 'bot-1'])
+    expect(filling.sources.find((source) => source.kind === 'external')?.entries.map((entry) => entry.contact.id)).toEqual(['bot-1'])
+    expect(filling.sourcesOf('bot-1')).toEqual(['external'])
+    expect(filling.sources.flatMap((source) => source.kind === 'device' ? source.entries : []).map((entry) => entry.contact.id)).toEqual(['agent-1'])
   })
-  it('no removed bot: no 外部接入 source', () => {
-    const none = model([])
-    expect(none.agents.map((entry) => entry.contact.id)).toEqual(['agent-1'])
-    expect(none.sources.some((source) => source.kind === 'external')).toBe(false)
+  it('picking someone to chat with: not offered', () => {
+    const picking = model(false)
+    expect(picking.agents.map((entry) => entry.contact.id)).toEqual(['agent-1'])
+    expect(picking.sources.some((source) => source.kind === 'external')).toBe(false)
   })
 })
 

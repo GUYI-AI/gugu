@@ -26,7 +26,7 @@ const EMPTY_TABLES = new Set([
 ])
 /** Read-only functions that answer rows, answered with none. */
 const EMPTY_RPCS = new Set(['message_search_as', 'my_app_agent', 'list_my_mounts', 'get_agent_presence_batch', 'list_topics_of_chat',
-  'group_bots', 'my_bots', 'my_blocks', 'my_report_results'])
+  'group_bots', 'my_bots_v2', 'my_blocks', 'my_report_results'])
 /** Read-only functions that answer one value, answered with none. */
 const NULL_RPCS = new Set(['ip_region_of'])
 
@@ -46,7 +46,7 @@ function noRows(request: Request, path: string): Response | null {
     }
     return json(200, [])
   }
-  const rpc = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(path)?.[1]
+  const rpc = /^\/rest\/v1\/rpc\/([a-z0-9_]+)$/.exec(path)?.[1]
   if (rpc && EMPTY_RPCS.has(rpc) && request.method === 'POST') return json(200, [])
   if (rpc && NULL_RPCS.has(rpc) && request.method === 'POST') return json(200, null)
   // The account's uploads still on their way: none.
