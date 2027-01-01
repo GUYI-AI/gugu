@@ -3,7 +3,7 @@ import { openPhoneSidebarSession } from './phone-sidebar-navigation'
 import { useId, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import type { TopicSummary } from '@gugu/core/shared/types/chat'
+import type { ChatItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import type { MemberProfileCardModel, MemberProfileChatTarget } from '@/components/MemberProfileCard'
 import type { MemberProfileOpener } from '@/components/memberProfileModels'
 import { useAgentCardMention } from '@/components/chat/agentCardMention'
@@ -19,9 +19,8 @@ import { useAgentWaitLabel } from '@/hooks/useAgentDisplayStatus'
 import { useAgentSessionRow } from '../../components/session-watch/useAgentSessionRow'
 import { PhoneComposerControl, PhoneComposerControlRow } from '../composer/PhoneComposerControls'
 import { phoneTopicRows, roomAgentEntry, roomAgentsByRecentActivity, roomLineMark, roomTopicsMark } from './room-composer-models'
-import { PhoneAgentRow } from './PhoneAgentRow'
-import { pinnedAgentsFirst } from './phone-agent-pins'
-import { PhoneMenuList, PhoneMenuRows, PhoneMenuState, PhoneRoomMenu } from './PhoneRoomMenu'
+import { PhoneAgentRow, PhoneAgentRows } from './PhoneAgentRow'
+import { PhoneMenuList, PhoneMenuState, PhoneRoomMenu } from './PhoneRoomMenu'
 import '@/i18n/registerContactsCatalog'
 import '../../components/session-watch/create-controls-catalog'
 import './room-composer-catalog'
@@ -57,7 +56,7 @@ function RoomComposerControls({ inHeader, chatId, topics, topicsReady, topicRead
   const main = roomLineMark(source)
   const roomAgents = members.filter(member => member.type === 'agent' && member.membership !== 'former')
   const activityMs = useAgentActivityMs(roomAgents.map(agent => agent.id), identitiesById)
-  const agents = pinnedAgentsFirst(roomAgentsByRecentActivity(roomAgents, activityMs), agent => agent.id, chats)
+  const agents = roomAgentsByRecentActivity(roomAgents, activityMs)
   const menu = phoneMenuBar('room', { topics: !(inHeader && current), agents: true })
   // The profile card is the host's one card; its Trigger here outlives the menu row that asked for it.
   const profileTrigger = useId()
@@ -86,10 +85,10 @@ function RoomComposerControls({ inHeader, chatId, topics, topicsReady, topicRead
         {roster.failed ? <PhoneMenuState kind="failed" title={t('failed')} onRetry={roster.retry} />
           : !roster.ready ? <PhoneMenuState kind="loading" title={t('loading')} />
           : agents.length === 0 ? <PhoneMenuState kind="empty" title={t('noAgents')} />
-          : <PhoneMenuRows items={agents} nameOf={memberShownName}>
-          {agent => <RoomAgentRow key={agent.id} profile={agent} userId={userId} openProfile={openProfile} draftChatId={current?.chatId ?? chatId} close={() => setView(null)} reopen={() => setView('agents')}
+          : <PhoneAgentRows items={agents} agentUserIdOf={agent => agent.id} nameOf={memberShownName}>
+          {(agent, chat) => <RoomAgentRow key={agent.id} profile={agent} chat={chat} userId={userId} openProfile={openProfile} draftChatId={current?.chatId ?? chatId} close={() => setView(null)} reopen={() => setView('agents')}
             onOpen={onOpenAgent ? target => { if (!target.session || !openPhoneSidebarSession(target.session.sessionId, `chat:${chatId}`)) onOpenAgent(target) } : undefined} />}
-        </PhoneMenuRows>}
+        </PhoneAgentRows>}
       </PhoneRoomMenu>}
   </>
   return <div className="gg-phone-room-controls" data-testid="phone-room-composer-controls">
@@ -101,8 +100,8 @@ function RoomComposerControls({ inHeader, chatId, topics, topicsReady, topicRead
 
 /** An agent of the room. A press: your own with a session you can open goes to that session, any other shows its profile
  * card. A long press: its menu (PhoneAgentRow); 提及 puts the @ into the draft of the chat on screen and closes the drawer. */
-function RoomAgentRow({ profile, userId, openProfile, onOpen, draftChatId, close, reopen }: {
-  profile: MemberProfileCardModel; userId: string | null
+function RoomAgentRow({ profile, chat, userId, openProfile, onOpen, draftChatId, close, reopen }: {
+  profile: MemberProfileCardModel; chat: ChatItem | undefined; userId: string | null
   draftChatId: string; close: () => void; reopen: () => void
   openProfile: (profile: MemberProfileCardModel) => void
   onOpen?: (target: MemberProfileChatTarget) => void
@@ -111,7 +110,7 @@ function RoomAgentRow({ profile, userId, openProfile, onOpen, draftChatId, close
   const entry = roomAgentEntry(profile, userId, !!session && !!onOpen)
   const mention = useAgentCardMention(draftChatId, profile.id, close)
   const waitsFor = useAgentWaitLabel(profile.id)
-  return <PhoneAgentRow agentUserId={profile.id} mine={!!userId && profile.ownerUserId === userId} mention={mention}
+  return <PhoneAgentRow agentUserId={profile.id} chat={chat} mine={!!userId && profile.ownerUserId === userId} mention={mention}
     onArchive={archive => { close(); void archive().finally(reopen) }} name={memberShownName(profile)} seed={profile.id} avatar={profile.avatar} status={profile.agentStatus} waitsFor={waitsFor}
     row={{ 'data-testid': 'phone-room-agent', 'data-agent-id': profile.id, 'data-entry': entry }}
     onClick={() => {
