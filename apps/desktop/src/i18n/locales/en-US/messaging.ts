@@ -837,7 +837,6 @@ export default {
       "sectionAgents": "Agent collaboration",
       "sectionChat": "Chat",
       "sectionDanger": "Danger zone",
-      "sectionInvite": "Invitations",
       "sectionJoin": "Joining",
       "sectionMembers": "Members",
       "sectionExternal": "External notifications",
@@ -874,13 +873,10 @@ export default {
       "imageRequired": "Choose an image file",
       "imageTooLarge": "The file must be 5 MB or smaller",
       "inviteCopied": "Invite link copied",
-      "inviteLink": "Invite link",
-      "inviteLinkAria": "Enable the group invite link",
-      "inviteLinkDescription": "Let people join this group through a link",
       "joinMode": "How to join",
       "joinModeDescriptions": {
         "approval": "An admin must approve each request",
-        "inviteOnly": "Only admin invitations can add members",
+        "inviteOnly": "People can only join by invitation",
         "open": "Anyone with the link or QR code can join"
       },
       "joinModeOptions": {

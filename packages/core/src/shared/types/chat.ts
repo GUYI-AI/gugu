@@ -246,8 +246,6 @@ export interface GroupChatSettings {
   description: string | null
   max_members: number
   allow_member_invite: boolean
-  // @@@invite-link-toggle (#851) — when false, token-bearing invite links/QR cannot join this group.
-  invite_link_enabled: boolean
   agent_join_approval: boolean
   // @@@group-join-mode (#1018 step3 #858) — open(直接加入) / approval(需审批) / invite_only(仅邀请)
   join_mode: GroupJoinMode
@@ -287,7 +285,6 @@ export interface UpdateGroupChatSettingsInput {
   description?: string | null
   max_members?: number
   allow_member_invite?: boolean
-  invite_link_enabled?: boolean
   agent_join_approval?: boolean
   join_mode?: GroupJoinMode
   // @@@1175 — 切换「公开到广场」（Explore 公开群发现 opt-in）

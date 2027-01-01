@@ -156,7 +156,7 @@ export function killTreeNow(pid: number): void {
   try { process.kill(-pid, 'SIGKILL'); } catch { /* nothing left to end */ }
 }
 
-function taskkillTree(pid: number): Promise<void> {
+export function taskkillTree(pid: number): Promise<void> {
   const taskkill = windowsSystemProgram('taskkill.exe');
   return new Promise((resolve, reject) => {
     execFile(taskkill, ['/PID', String(pid), '/T', '/F'], { timeout: 5_000 }, (error, stdout, stderr) => {

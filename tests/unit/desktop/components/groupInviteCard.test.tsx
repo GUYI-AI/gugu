@@ -32,14 +32,12 @@ describe('GroupInviteCard (#3303)', () => {
     ['joined', { is_member: true }, true],
     ['pending', { join_request_status: 'pending' }, true],
     ['invite_only', { join_mode: 'invite_only' }, true],
-    ['invite_link_closed', { inviteLinkEnabled: false }, true],
     ['failed', { joinError: '群已满员' }, false],
   ])('呈现 %s 状态，只有可动作状态保留按钮', async (state, overrides, disabled) => {
-    const cardOverrides = overrides as Partial<GroupInviteCardGroup> & { inviteLinkEnabled?: boolean; joinError?: string }
+    const cardOverrides = overrides as Partial<GroupInviteCardGroup> & { joinError?: string }
     await act(async () => {
       root.render(createElement(GroupInviteCard, {
         group: { ...baseGroup(), ...cardOverrides },
-        inviteLinkEnabled: cardOverrides.inviteLinkEnabled ?? true,
         joinError: cardOverrides.joinError ?? null,
         onJoin: vi.fn(),
         density: 'list',
