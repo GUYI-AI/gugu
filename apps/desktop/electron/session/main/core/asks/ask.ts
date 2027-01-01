@@ -9,8 +9,16 @@ import type { SessionTimelineResult } from '../session-timeline/timeline-entries
 import { log } from '@main/lib/logger';
 import { ASK_SOURCE_SPEC, type AskSourceSpec } from './sources';
 import { registerHumanToolAsk } from './human-tool-wait';
+import { askEnded, askStarted, optionOutcome, type AskOutcome } from './ask-cards';
 import { hostAsks, type AskAnswer, type AskEntry } from './host-asks';
 const fail = (code: string, message: string) => ({ ok: false as const, error: { code, message } });
+
+/** How a host Ask ended, for its group card. */
+function outcomeOf(request: AskEntry['request'], answer: AskResult): AskOutcome {
+  if (typeof answer === 'string' || answer.optionId === 'withdrawn') return { state: 'withdrawn' };
+  if (answer.optionId === 'discuss') return { state: 'discuss' };
+  return answer.answers ? { state: 'answered', answers: answer.answers } : optionOutcome(request.options, answer.optionId);
+}
 
 /**
  * D-31 (owner 10-06「怎么符合用户思维和操作路径怎么来」; L11 复核 67): the approvals the host asks on an agent's behalf — an
@@ -72,7 +80,8 @@ export function ask(
   request: AskEntry['request'],
   options: { signal?: AbortSignal; timeoutMs?: number; onOpened?: () => void; refuse?: AskEntry['refuse'] }
 ): Promise<AskResult> {
-  if (!readSessionRow(conversationId)) return Promise.resolve('unavailable');
+  const row = readSessionRow(conversationId);
+  if (!row) return Promise.resolve('unavailable');
   if (options.signal?.aborted) return Promise.resolve('withdrawn');
   if (request.origin.source === 'agent-question') rememberAgentQuestion(conversationId, request);
   const sessionGone = (sessionId: string) => { withdrawAll(sessionId, 'agent-question'); withdrawAll(sessionId, 'password'); };
@@ -94,7 +103,10 @@ export function ask(
       options.signal?.removeEventListener('abort', onAbort);
       if (asks.size === 0) hostAsks.delete(conversationId);
       reportHostWait(conversationId, wait, false, request.origin.source);
-      if (publish) syncAsked(conversationId);
+      if (publish) {
+        syncAsked(conversationId);
+        askEnded(conversationId, request.itemId, outcomeOf(request, answer));
+      }
       resolve(answer);
     };
     const spec: AskSourceSpec = ASK_SOURCE_SPEC[request.origin.source];
@@ -108,6 +120,10 @@ export function ask(
     options.signal?.addEventListener('abort', onAbort, { once: true });
     reportHostWait(conversationId, wait, true, request.origin.source);
     syncAsked(conversationId);
+    const { sourceLink } = (request.origin.payload ?? {}) as { sourceLink?: unknown };
+    askStarted({ sessionId: conversationId, projectId: row.projectId, itemId: request.itemId,
+      ...(request.questions ? { questions: request.questions } : {}), ...(typeof sourceLink === 'string' ? { sourceLink } : {}),
+      ...(spec.outlivesProcess ? { outlivesProcess: spec.outlivesProcess } : {}) });
     options.onOpened?.();
   });
 }

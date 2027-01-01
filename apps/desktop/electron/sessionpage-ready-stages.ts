@@ -5,6 +5,7 @@ import { createLogger } from './lib/logger'
 import { agentStatusFeedEvent, SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
+import { postAskCard } from './sessionpage/question-card'
 import { installCrossMachineSessionHost, installOtherMachines } from './cross-machine-host'
 import { installDirectMachines } from './server/direct-machine-host'
 import { installLocalSessionLiveHooks, subscribeToLocalSessionStatus } from './sessionpage/desktop-delivery-lifecycle'
@@ -174,6 +175,14 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const localSessionsOfAgents = createLocalSessionsOfAgents({ localDelivery })
     const remoteCaller = createRemoteCaller({ emdash, crossMachine, senderBinding })
     const resolvePrefixes = createResolvePrefixes({ crossMachine, emdash })
+    emdash.setAskCardPoster(async (ask, remember) => {
+      const auth = await readAuth()
+      if (!auth) return
+      const machine = await crossMachine().thisDevice()
+      const { guguAgentUserId: agentUserId } = await senderBinding({ sessionId: ask.sessionId }, auth.userId)
+      const caller = { sessionId: ask.sessionId, agentUserId, deviceId: machine.deviceId, deviceLabel: machine.label }
+      await postAskCard({ auth, caller, ask, currentSource: emdash.readCurrentActivitySource, remember })
+    })
     const unifiedSessionMessage = createUnifiedSessionMessage({
       emdash, crossMachine, localSessionPeers, remoteCaller, localSessionsOfAgents, resolvePrefixes,
     })

@@ -6,6 +6,7 @@ import { agentHookService } from '@main/core/agent-hooks/agent-hook-service';
 import { learnHarnessConfigRoot } from '@main/core/agent-hooks/harness-config-roots';
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { log } from '@main/lib/logger';
+import { askEnded, askStarted } from '../asks/ask-cards';
 import { applyHarnessTitle } from '../sessions/renameSession';
 import { announceSessionModelChanged } from '../sessions/session-model-events';
 import { recordReportedSessionModel } from '../sessions/session-reported-model';
@@ -162,6 +163,7 @@ class AcpAgentStatusBridge {
       const previous = this.summaries.get(summary.sessionId);
       this.activity.observe(previous, summary);
       this.applyActions(this.derive(previous, summary));
+      tellAskCards(previous, summary);
       if (summary.title && summary.title !== previous?.title) this.applyTitle(summary);
       // harness 报来的会话记录路径:与终端腿的 hook 走同一个入口,认出它实际用的配置目录(见 harness-config-roots)。
       if (summary.transcriptPath && summary.transcriptPath !== previous?.transcriptPath) {
@@ -185,6 +187,7 @@ class AcpAgentStatusBridge {
     for (const [sessionId, summary] of [...this.summaries]) {
       if (seen.has(sessionId)) continue;
       this.applyActions(this.derive(summary, undefined));
+      tellAskCards(summary, undefined);
       this.summaries.delete(sessionId);
       this.activity.forget(sessionId);
       this.recordedUsage.delete(sessionId);
@@ -262,8 +265,17 @@ class AcpAgentStatusBridge {
     const summaries = [...this.summaries.values()];
     this.summaries.clear();
     this.recordedUsage.clear();
+    for (const summary of summaries) tellAskCards(summary, undefined);
     await Promise.all(summaries.map(({ sessionId, projectId }) => agentStatusWriter.interrupt({ sessionId, projectId })));
   }
+}
+
+/** The runtime's permission requests are Asks too: each is told to its group card when it appears and when it is gone. */
+function tellAskCards(previous: SessionSummary | undefined, next: SessionSummary | undefined): void {
+  const before = new Set(previous?.pendingPermissionWaits.map((wait) => wait.requestId));
+  const now = new Set(next?.pendingPermissionWaits.map((wait) => wait.requestId));
+  for (const itemId of before) if (!now.has(itemId)) askEnded(previous!.sessionId, itemId);
+  for (const itemId of now) if (!before.has(itemId)) askStarted({ sessionId: next!.sessionId, projectId: next!.projectId, itemId });
 }
 
 export const acpAgentStatusBridge = new AcpAgentStatusBridge();

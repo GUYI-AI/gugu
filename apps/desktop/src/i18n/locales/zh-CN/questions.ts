@@ -30,5 +30,15 @@ export default {
   "waiting": "待你回答",
   "noLongerWaiting": "已在其他位置回答，或已不再等待这次回答",
   "failed": "回答未送达，请重试",
-  "unavailable": "无法连接执行设备，回答草稿已保留"
+  "unavailable": "无法连接执行设备，回答草稿已保留",
+  "ask": {
+    "head": "需要主人处理",
+    "waiting": "等 {{name}} 处理",
+    "allowed": "已批准",
+    "rejected": "已拒绝",
+    "answered": "已处理",
+    "ended": "已结束",
+    "open": "打开智能体",
+    "unavailable": "连不上执行设备，暂时不能在这里处理"
+  }
 } as const;

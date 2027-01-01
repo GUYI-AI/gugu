@@ -1,11 +1,11 @@
 import type { AskSource } from '@gugu/session-core/session-record/contract';
 import type { AgentWaitKind } from '@gugu/core/shared/agentStatus';
 import { INSTALL_CONSENT_HUMAN_WINDOW_MS } from '@shared/extensions/host-actions';
-export type AskSourceSpec = { waitKind: AgentWaitKind; raisedBy: 'runtime' | 'host'; timeoutMs?: number };
+export type AskSourceSpec = { waitKind: AgentWaitKind; raisedBy: 'runtime' | 'host'; timeoutMs?: number; outlivesProcess?: true };
 export const ASK_SOURCE_SPEC = {
   'harness-permission': { waitKind: 'approval', raisedBy: 'runtime' },
   'harness-question': { waitKind: 'question', raisedBy: 'runtime' },
-  'agent-question': { waitKind: 'question', raisedBy: 'host' },
+  'agent-question': { waitKind: 'question', raisedBy: 'host', outlivesProcess: true },
   'app-install': { waitKind: 'approval', raisedBy: 'host', timeoutMs: INSTALL_CONSENT_HUMAN_WINDOW_MS },
   // Asked inside the agent's device_call: the same human window, inside the harness's tool-call limit.
   'device-capability': { waitKind: 'approval', raisedBy: 'host', timeoutMs: INSTALL_CONSENT_HUMAN_WINDOW_MS },

@@ -60,7 +60,9 @@ export {
   startNativeConversationInboxHost,
   connectionLocal,
   readCurrentActivityInput,
+  readCurrentActivitySource,
   readCurrentOwnerPanelInput,
+  setAskCardPoster,
   disposeEmdashModule,
   emdashRpcRouter,
   // @@@sessionpage TASKPAGE-FUSION — control-channel entries: the host injects a new ACP turn into a

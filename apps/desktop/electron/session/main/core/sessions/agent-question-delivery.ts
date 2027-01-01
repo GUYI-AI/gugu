@@ -4,7 +4,6 @@ import { questionReplyText, type QuestionReply } from '@gugu/session-core/sessio
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { log } from '@main/lib/logger';
 import type { AskAnswer, AskResult } from '../asks/ask';
-import { publicQuestionCard, type PublicQuestionCard } from './agent-question-model';
 
 type Question = PendingRequest & { origin: NonNullable<PendingRequest['origin']> };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -13,10 +12,8 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type HarnessQuestion = { reply?: QuestionReply };
 
 /** The archive owns the question and stable outbox id, rather than a process-local callback. */
-export function questionDeliveryPayload(sourceLink: string | undefined, answerMessageId: string, publicCard?: PublicQuestionCard,
-  harness?: HarnessQuestion) {
-  return { sourceLink: sourceLink ?? null, answerMessageId, deliveryVersion: 1, ...(publicCard ? { publicCard } : {}),
-    ...(harness ? { harness } : {}) };
+export function questionDeliveryPayload(sourceLink: string | undefined, answerMessageId: string, harness?: HarnessQuestion) {
+  return { sourceLink: sourceLink ?? null, answerMessageId, deliveryVersion: 1, ...(harness ? { harness } : {}) };
 }
 
 export function harnessQuestion(settlement: Pick<Settlement, 'origin'>): HarnessQuestion | undefined {
@@ -58,7 +55,7 @@ export function restoredAgentQuestion(settlement: Settlement): { request: Questi
     questions: settlement.questions, options: settlement.options ?? settlement.questions[0].options,
     ...(settlement.askedAt !== undefined ? { askedAt: settlement.askedAt } : {}),
     origin: { source: 'agent-question', payload: questionDeliveryPayload(typeof data.sourceLink === 'string' ? data.sourceLink : undefined, answerMessageId,
-      publicQuestionCard(payload), harnessQuestion(settlement)) } };
+      harnessQuestion(settlement)) } };
   if (settlement.state === 'pending') return { request, answerMessageId };
   const answer = restoredQuestionAnswer(settlement, settlement.questions);
   return answer ? { request, answerMessageId, answer } : null;

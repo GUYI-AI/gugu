@@ -5,6 +5,7 @@ import { turnAnnotationSchema, promptAttachmentSchema } from '@gugu/session-core
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
 import { priorInputAdmission, sameInput, type InputAdmissionPayload } from './input-admission';
 import { resetAsks, respond as respondAsk, respondQuestion as respondAskQuestion, withdrawAll } from '../asks/ask';
+import { noteAskDecision, optionOutcome } from '../asks/ask-cards';
 import { askSourceSpec } from '../asks/sources';
 import { ownerNotificationFile } from '../sessions/owner-notifications';
 import { indexFoldedRecord } from '../session-index/session-index';
@@ -933,10 +934,12 @@ async function respondOn(
     if (!settled.ok) {
       return { ok: true, value: { accepted: false, settlement: settled.existing } };
     }
+    noteAskDecision(input.conversationId, input.itemId, optionOutcome(settled.settlement.options, input.optionId));
     try {
       await deliverPermissionDecision(target, { itemId: input.itemId, optionId: input.optionId, note: settled.settlement.note });
     } catch (error) {
       timeline.releaseSettlement(input.itemId);
+      noteAskDecision(input.conversationId, input.itemId, undefined);
       if (error instanceof SessionWriteError) return fail(error.code, error.message);
       return fail('respond_failed', caughtMessage(error));
     }

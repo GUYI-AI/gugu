@@ -31,5 +31,15 @@ export default {
   "waiting": "Waiting for your answer",
   "noLongerWaiting": "This was answered elsewhere or is no longer waiting",
   "failed": "Answer was not delivered. Please retry",
-  "unavailable": "The execution device cannot be reached. Your draft is retained"
+  "unavailable": "The execution device cannot be reached. Your draft is retained",
+  "ask": {
+    "head": "Needs its owner",
+    "waiting": "Waiting for {{name}}",
+    "allowed": "Approved",
+    "rejected": "Declined",
+    "answered": "Handled",
+    "ended": "Closed",
+    "open": "Open agent",
+    "unavailable": "The execution device cannot be reached, so this cannot be answered here"
+  }
 } as const;

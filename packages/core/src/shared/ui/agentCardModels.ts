@@ -68,6 +68,11 @@ export interface QuestionCard {
   ownerUserId: string
   /** The settlement's item id in that session. */
   questionId: string
+  /**
+   * The settlement's item id when it is not `questionId`: an Ask whose content stays with its owner. Such a card has no
+   * question words, and its result says only how it ended (`allowed`, `rejected`, `answered` or withdrawn).
+   */
+  itemId?: string
   sessionId: string
   /** The session's project on that machine (it opens the session there). */
   projectId: string
@@ -126,7 +131,8 @@ function parseTaskCard(card: Record<string, unknown>): AgentCard | null {
 
 function parseQuestionCard(card: Record<string, unknown>): QuestionCard | null {
   if (!Array.isArray(card.options) || !card.options.every(isText) || !isText(card.ownerUserId)
-    || !isText(card.questionId) || !isText(card.sessionId) || !isText(card.projectId)) return null
+    || !isText(card.questionId) || !isText(card.sessionId) || !isText(card.projectId)
+    || (card.itemId !== undefined && !isText(card.itemId))) return null
 
   const clean = { ...card }
   if (card.questions !== undefined && !isQuestions(card.questions)) {

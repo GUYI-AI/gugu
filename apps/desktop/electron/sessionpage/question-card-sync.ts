@@ -1,26 +1,14 @@
-import type { Settlement } from '@gugu/session-core/session-record/contract';
-import { parseQuestionAnswers } from '@gugu/session-core/session-record/question-answer';
 import { isQuestionCardSettlement, type QuestionCardResult } from '@gugu/core/shared/ui/agentCardModels';
-import { publicQuestionCard } from '../session/main/core/sessions/agent-question-model';
+import type { AskCardRecord } from '../session/main/core/asks/ask-cards';
 
 type Auth = { userId: string; accessToken: string };
-type Record = { sessionId: string; item: Settlement };
-
-function publicQuestionResult(item: Settlement): QuestionCardResult | null {
-  if (item.state === 'cancelled') return { state: 'withdrawn' };
-  if (item.state !== 'resolved') return null;
-  if (item.optionId === 'discuss') return { state: 'discuss' };
-  const answers = parseQuestionAnswers(item.optionId ? JSON.parse(item.optionId) : null);
-  if (!answers) throw new Error('Settled question answers are unreadable');
-  return { state: 'answered',answers };
-}
 
 /** The host's durable records are the outbox: a restart or failed RPC cannot lose a terminal card update. */
 export function createQuestionCardSync(deps: {
   auth: () => Promise<Auth | null>;
-  records: () => Record[];
+  records: () => AskCardRecord[];
   publish: (auth: Auth, messageId: string, result: QuestionCardResult) => Promise<unknown>;
-  committed: (record: Record) => void;
+  committed: (record: AskCardRecord) => void;
   failed: (error: unknown) => void;
 }) {
   let flight: Promise<void> | null = null, again = false, waiting = false, stopped = false;
@@ -35,14 +23,12 @@ export function createQuestionCardSync(deps: {
         const auth = await deps.auth();
         if (!auth || stopped) return;
         for (const record of deps.records()) {
-          const card = publicQuestionCard(record.item.origin?.payload);
-          if (!card || card.synced || card.ownerUserId !== auth.userId || record.item.state === 'pending') continue;
+          const { result } = record;
+          if (!result || record.synced || record.ownerUserId !== auth.userId) continue;
           try {
-            const result = publicQuestionResult(record.item);
-            if (!result) continue;
             const current = await deps.auth();
             if (!current || current.userId !== auth.userId || stopped) return;
-            const confirmed = await deps.publish(current,card.messageId,result);
+            const confirmed = await deps.publish(current,record.messageId,result);
             if (!isQuestionCardSettlement(confirmed) || confirmed.state !== result.state) throw new Error('Question card settlement was not confirmed');
             if (result.state === 'answered' && (confirmed.state !== 'answered' || confirmed.answers.length !== result.answers.length
               || confirmed.answers.some((answer,index) => JSON.stringify([answer.selected,answer.other ?? '',answer.skipped === true])

@@ -57,6 +57,8 @@ export interface ApprovalCardProps {
   agentName?: string;
   /** The card replaced a composer holding an unsent draft: focus the card, not an answer. */
   draftHeld?: boolean;
+  /** False where the card is one line of a list being read (a chat): it never takes focus by itself. */
+  takesFocus?: boolean;
   /** `note`: words sent with the refusal. A returned promise keeps the card busy until it settles. */
   onResolve: (optionId: string, note?: string) => void | Promise<unknown>;
   /** Stops the turn (the head's stop key, Esc). */
@@ -81,7 +83,7 @@ function arrange(options: readonly ComposerPermissionOption[]) {
 }
 
 export function ApprovalCard({
-  request, queueCount = 1, mobile = false, agentName, draftHeld = false, onResolve, onStop, className,
+  request, queueCount = 1, mobile = false, agentName, draftHeld = false, takesFocus = true, onResolve, onStop, className,
 }: ApprovalCardProps) {
   const { translate } = useMessages();
   const cardRef = React.useRef<HTMLDivElement>(null);
@@ -101,6 +103,7 @@ export function ApprovalCard({
   React.useEffect(() => {
     setNote('');
     setBusy(false);
+    if (!takesFocus) return;
     const active = document.activeElement;
     // Never take focus from another part of the window (a find bar, another pane); only from the composer it replaced.
     if (active && active !== document.body && !cardRef.current?.closest('[data-slot="composer"]')?.contains(active)) return;

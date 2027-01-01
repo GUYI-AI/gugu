@@ -19,7 +19,8 @@ import { sessionBootTasks } from './core/boot-tasks'
 import '../../foundation/lib/exit-reason' // load order only: used by ./boot-recovery
 import './core/mcp-library/gugu-tools-off' // load order only: used by ./boot-services
 import { resumeHostUpdate } from './core/agent-status/resume-host-update'
-export { readCurrentActivityInput, readCurrentOwnerPanelInput } from './core/sessions/session-activity-source'
+export { readCurrentActivityInput, readCurrentActivitySource, readCurrentOwnerPanelInput } from './core/sessions/session-activity-source'
+export { setAskCardPoster } from './core/asks/ask-cards'
 import '@main/core/activity/collector' // load order only: used by ./boot-services
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
 import { openLink, setSessionOpening } from './core/apps/gugu-links'

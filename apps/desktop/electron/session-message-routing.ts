@@ -86,7 +86,7 @@ export function createSessionMessageRouter(deps: SessionMessageRouterDeps) {
 }
 
 export function createSenderBinding() {
-  return async (context: LocalSessionBridgeContext, ownerUserId: string | null) => {
+  return async (context: Pick<LocalSessionBridgeContext, 'sessionId'>, ownerUserId: string | null) => {
     return resolveSessionpageSenderBinding(context.sessionId, {
       listRoster: () => listAgents(process.env, { includeGuests: true }),
       ownerUserId,

@@ -17,6 +17,7 @@ import { AgentHarnessIcon } from '../AgentHarnessIdentity'
 import { openAgentCardSession } from './openAgentCardSession'
 import { AgentQuestionCard } from './AgentQuestionCard'
 import { AgentQuestionAnswers } from './AgentQuestionAnswers'
+import { AskCardView } from './AskCardView'
 import { Markdown } from '../markdown/Markdown'
 import '../../i18n/registerQuestionsCatalog'
 
@@ -43,14 +44,20 @@ export function QuestionCardView({ card, agentUserId, time, mobile = false }: {
   const mine = addressedToMe && Boolean(device)
   const head = addressedToMe ? t(composerCardCopy.question.head, { ns: 'messaging' }) : t('needsOwner', { name: ownerName })
   const read = useTimelineSession(sessionTimelineClient(device?.is_current_device === true), mobile ? 'mobile' : 'desktop', card.deviceId, card.sessionId, mine && !card.settled)
-  const hosted = read.timeline.settlements[card.questionId] ?? null
+  const itemId = card.itemId ?? card.questionId
+  const hosted = read.timeline.settlements[itemId] ?? null
   const settlement = hosted && !hosted.questions?.length && optionQuestion(card) ? { ...hosted, questions: optionQuestion(card)! } : hosted
   const label = { agentUserId, time, t }
+  // A question whose words stay private is still answered with the question controls below.
+  if (card.itemId && !(mine && hosted?.questions?.length && !card.settled)) {
+    return <AskCardView card={card} agentUserId={agentUserId} time={time} mobile={mobile} mine={mine}
+      openable={mine && device?.is_current_device === true} ownerName={ownerName} settlement={hosted} read={read} />
+  }
   if (card.settled) return renderPublishedReceipt({ ...label, head, settled: card.settled, questions: card.questions })
   // The authoritative timeline carries every question. Only the addressee reads that private timeline.
   // Everyone else reads the public question snapshot.
   if (canShowHostQuestion(mine, settlement, read)) {
-    return renderHostQuestion({ ...label, card, mobile, settlement, questions: settlement.questions, read })
+    return renderHostQuestion({ ...label, card, itemId, mobile, settlement, questions: settlement.questions, read })
   }
   const shown = card.questions?.length ? card.questions : optionQuestion(card)
   if (shown) return renderPublicQuestion({ ...label, head, questions: shown, mobile, ownerName })
@@ -98,8 +105,9 @@ function readConfirmedQuestionAnswers(settlement: Settlement, questions: readonl
   return answers && !questionAnswerError(questions, answers) ? answers : null
 }
 
-function renderHostQuestion({ agentUserId, time, t, card, mobile, settlement, questions, read }: QuestionCardLabel & {
+function renderHostQuestion({ agentUserId, time, t, card, itemId, mobile, settlement, questions, read }: QuestionCardLabel & {
   card: QuestionCard
+  itemId: string
   mobile: boolean
   settlement: Settlement
   questions: readonly SettlementQuestion[]
@@ -110,8 +118,8 @@ function renderHostQuestion({ agentUserId, time, t, card, mobile, settlement, qu
     <div className="question-message-card__head"><AgentHarnessIcon agentId={agentUserId} size={16} /><span>{t(composerCardCopy.question.head, { ns: 'messaging' })}</span><span>{time}</span></div>
     {settlement.state === 'pending'
       ? <AgentQuestionCard scope={`${card.deviceId}:${card.sessionId}`} settlement={settlement} mobile={mobile} embedded unavailable={read.link !== 'ok'}
-          onDiscuss={() => read.respond({ itemId: card.questionId, kind: 'question', discuss: true })}
-          respond={answers => read.respond({ itemId: card.questionId, kind: 'question', answers })} />
+          onDiscuss={() => read.respond({ itemId, kind: 'question', discuss: true })}
+          respond={answers => read.respond({ itemId, kind: 'question', answers })} />
       : <div className="question-message-card__receipt" data-testid="agent-question-receipt">
           {settlement.optionId === 'discuss' && <p className="question-message-card__state">{t('count', { count: questions.length })}</p>}
           <p className="question-message-card__state">{t(settlement.optionId === 'discuss' ? 'discuss' : settlement.state === 'resolved' ? 'answered' : 'withdrawn')}</p>

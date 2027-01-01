@@ -7,7 +7,9 @@ import type { PendingRequest, Settlement } from '@gugu/session-core/session-reco
 import { restoredAgentQuestion } from './agent-question-delivery';
 import { log } from '@main/lib/logger';
 import { activitySignal } from '../activity/signals';
-import type { PublicQuestionCard } from './agent-question-model';
+import { parseQuestionAnswers } from '@gugu/session-core/session-record/question-answer';
+import { askEnded, cardResult, type AskCardRecord, type AskOutcome } from '../asks/ask-cards';
+import { publicQuestionCard } from './agent-question-model';
 import { homePath } from '@gugu/core/local/state/localData';
 
 const changes = new Set<() => void>();
@@ -61,18 +63,26 @@ export function allAgentQuestionRecords(): Array<{ sessionId: string; item: Sett
   });
 }
 
-/** The posted message is durable before its result is synchronized. Handles answer-before-post races too. */
-export function rememberPublicQuestionCard(sessionId: string, itemId: string, card: PublicQuestionCard): void {
-  const items = readAgentQuestionRecords(sessionId);
-  const item = items.find(row => row.itemId === itemId);
-  if (!item?.origin) throw new Error('Posted question has no durable host record');
-  writeRecords(sessionId,items.map(row => row.itemId === itemId ? { ...row,origin: { ...row.origin!,payload: { ...(row.origin!.payload as object),publicCard: card } } } : row));
+/** How a settled question ended; null while it is asked. */
+function questionOutcome(state: Settlement['state'], optionId: string | null): AskOutcome | null {
+  if (state === 'pending') return null;
+  if (state === 'cancelled') return { state: 'withdrawn' };
+  if (optionId === 'discuss') return { state: 'discuss' };
+  const answers = parseQuestionAnswers(optionId ? JSON.parse(optionId) : null);
+  if (!answers) throw new Error('Settled question answers are unreadable');
+  return { state: 'answered', answers };
 }
-export function markPublicQuestionCardSynced(sessionId: string, itemId: string): void {
-  const items = readAgentQuestionRecords(sessionId);
-  writeRecords(sessionId,items.map(row => row.itemId === itemId ? { ...row,origin: { ...row.origin!,payload: {
-    ...(row.origin!.payload as object),publicCard: { ...(row.origin!.payload as { publicCard: PublicQuestionCard }).publicCard,synced: true },
-  } } } : row));
+
+// @@@legacy-shim - see `takeOverQuestionCards`: the unpublished cards still on question records.
+export function unpublishedQuestionCards(): AskCardRecord[] {
+  return allAgentQuestionRecords().flatMap(({ sessionId, item }) => {
+    const card = publicQuestionCard(item.origin?.payload);
+    if (!card || card.synced) return [];
+    const outcome = questionOutcome(item.state, item.optionId);
+    return [{ sessionId, itemId: item.itemId, chatId: card.chatId, messageId: card.messageId, ownerUserId: card.ownerUserId,
+      words: true as const, outlivesProcess: true as const,
+      ...(outcome ? { result: cardResult(outcome, true) } : {}) }];
+  });
 }
 export function rememberAgentQuestion(sessionId: string, question: PendingRequest | Settlement): void {
   const pending = 'state' in question ? question : { ...question, state: 'pending' as const, optionId: null, resolvedBy: null, resolvedAt: null };
@@ -92,6 +102,8 @@ export function settleAgentQuestionRecord(sessionId: string, itemId: string, res
   if (current.state !== 'pending') throw new Error('This question is already settled');
   writeRecords(sessionId, items.map(item => item.itemId === itemId
     ? { ...item, state: result.state, optionId: result.optionId, resolvedBy: result.by, resolvedAt: Date.now() } : item));
+  const outcome = questionOutcome(result.state, result.optionId);
+  if (outcome) askEnded(sessionId, itemId, outcome);
   activitySignal({ event_id: `question.${result.state}:${itemId}`, kind: `question.${result.state}`,
     session_id: sessionId, object_id: itemId, occurred_at: Date.now() });
 }

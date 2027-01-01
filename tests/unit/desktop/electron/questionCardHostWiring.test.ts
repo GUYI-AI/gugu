@@ -18,13 +18,14 @@ function setup() {
     .mockResolvedValue({ data: true, error: null })
   const makeChatClient = vi.fn((_token: string) => ({ rpc }))
   const sync = { cloudAnswered: vi.fn(), wake: vi.fn(), stop: vi.fn() }
-  const startQuestionCardSync = vi.fn((_deps: SyncDeps) => sync)
+  const createQuestionCardSync = vi.fn((_deps: SyncDeps) => sync)
+  const onAskCardsChanged = vi.fn()
   const onElectronCloudAnswer = vi.fn()
   const warn = vi.fn()
   const createLogger = vi.fn(() => ({ warn }))
   const ready = Promise.withResolvers<void>()
   const app = { whenReady: () => ready.promise, once: vi.fn() }
-  const globals = { startQuestionCardSync, onElectronCloudAnswer, readAuth: getAuth, makeChatClient, createLogger, app }
+  const globals = { createQuestionCardSync, onAskCardsChanged, onElectronCloudAnswer, readAuth: getAuth, makeChatClient, createLogger, app }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const questionCardSync = startDesktopQuestionCardSync(')
   const end = source.indexOf('const stableMcpPersistence =', start)
@@ -41,7 +42,7 @@ function setup() {
   })
   runInNewContext(outputText, { ...globals, startDesktopQuestionCardSync })
   return {
-    ...globals, sync, auth, getAuth, rpc, warn, ready, deps: startQuestionCardSync.mock.calls[0][0],
+    ...globals, sync, auth, getAuth, rpc, warn, ready, deps: createQuestionCardSync.mock.calls[0][0],
   }
 }
 

@@ -17,7 +17,7 @@ async function raiseQuestion(input: {
   if (!questions.length || questions.some((q) => new Set(q.options.map((o) => o.optionId)).size !== q.options.length)) throw new Error('Questions require distinct options');
   const request = {
     itemId, kind: 'question', title: questions[0].question, questions, options: questions[0].options, askedAt: Date.now(), skippable: true, canDiscuss: true,
-    origin: { source: 'agent-question', payload: questionDeliveryPayload(input.sourceLink, answerMessageId, undefined, input.harness) },
+    origin: { source: 'agent-question', payload: questionDeliveryPayload(input.sourceLink, answerMessageId, input.harness) },
   } as const;
   const answer = ask(input.sessionId, request, { signal: new AbortController().signal });
   const immediate = await Promise.race([answer, Promise.resolve(undefined)]);

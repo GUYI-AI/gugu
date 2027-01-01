@@ -1,69 +1,60 @@
-// gugu-dev#181 ⑨「需要你」: a question an agent asks while working on a group's message goes into that group too, as a
-// question card the agent posts quoting that message. Its owner answers through the host, which updates this same card.
-//   · Only a group or its topic: in a direct chat the agent's chat page already shows the question under the conversation.
-//   · The message id is the question's own uuid, so a retried ask converges on the same message.
+// gugu-dev#181 ⑨「需要你」: what waits on a person while an agent works on a group's message goes into that group too, as a
+// card the agent posts quoting that message: a question it asks, and every other Ask (an approval) without its content
+// (@@@ask-cards). Its owner answers through the host, which updates this same card.
+//   · Only a group or its topic: in a direct chat the agent's chat page already shows the Ask under the conversation.
+//   · The message id is the question's own uuid when it has one, and is committed before the write either way.
+import { randomUUID } from 'node:crypto'
 import type { RemoteSessionCaller } from '@gugu/session-core/session-record/contract'
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink'
 import { serializeComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { makeChatClient } from '../supabase'
-import { agentSettlementQuestions, type AgentQuestionInput } from '../session/main/core/sessions/agent-question-model'
+import type { AskCardDestination, AskStarted } from '../session/main/core/asks/ask-cards'
+import { sessionHostCopy } from '../session/main/core/host-copy'
 
-interface QuestionCardInput {
+const OWN_MESSAGE_ID = /^agent-question:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+
+export async function postAskCard({ auth, caller, ask, currentSource, remember }: {
   auth: { accessToken: string; userId: string }
   /** The asking session, as the host knows it (its agent, this machine). */
   caller: Pick<RemoteSessionCaller, 'agentUserId' | 'deviceId' | 'deviceLabel' | 'sessionId'>
-  projectId: string
-  /** What `session_ask_user` returned: `question_id` and the `source_link` it was asked from. */
-  asked: unknown
-  /** The tool call's `questions`, as the agent passed them (already checked by the ask). */
-  questions: unknown
-  onPosting?: (questionId: string, card: { chatId: string; messageId: string; ownerUserId: string }) => void
-}
-
-/**
- * `asked` once the card is in its group (or it needs none). A card that could not be posted leaves the question waiting
- * in the session all the same, so the ask still succeeds and says so in `group_card`.
- */
-export async function withQuestionCard(input: QuestionCardInput): Promise<unknown> {
-  try {
-    await postQuestionCard(input)
-    return input.asked
-  } catch (error) {
-    return { ...(input.asked as object), group_card: { status: 'unavailable', error: error instanceof Error ? error.message : String(error) } }
-  }
-}
-
-async function postQuestionCard({ auth, caller, projectId, asked, questions, onPosting }: QuestionCardInput): Promise<void> {
-  const result = asked as { question_id?: unknown; source_link?: unknown } | null
-  const questionId = typeof result?.question_id === 'string' ? result.question_id : null
-  const source = typeof result?.source_link === 'string' ? parseConversationLink(result.source_link) : null
-  const all = questions as readonly AgentQuestionInput[]
-  const first = all[0]
-  if (!questionId || !source?.messageId || !first) return
+  ask: AskStarted
+  /** The message the session's running turn answers, for an Ask that does not name one. */
+  currentSource: (sessionId: string) => Promise<string | undefined>
+  remember: (card: AskCardDestination) => boolean
+}): Promise<void> {
+  const link = ask.sourceLink ?? await currentSource(ask.sessionId)
+  const source = link ? parseConversationLink(link) : null
+  if (!source?.messageId) return
   const chat = makeChatClient(auth.accessToken)
   const { data: room, error: roomError } = await chat.from('chats').select('kind').eq('id', source.chatId).maybeSingle()
   if (roomError) throw new Error(`read chat ${source.chatId}: ${roomError.message}`)
   const kind = (room as { kind?: string } | null)?.kind
   if (kind !== 'group' && kind !== 'topic') return
   if (!caller.agentUserId) throw new Error('the agent has no 咕咕 identity yet')
-  const onePick = all.length === 1 && first.multi_select !== true
+  const messageId = OWN_MESSAGE_ID.exec(ask.itemId)?.[1] ?? randomUUID()
+  const questionId = `agent-question:${messageId}`
+  // The words go out only when the agent chose the message they were asked from (@@@ask-cards).
+  const questions = ask.sourceLink ? ask.questions : undefined
+  const first = questions?.[0]
+  const onePick = questions?.length === 1 && first?.multiSelect !== true
   // Persist the public destination before the network write: a crash after posting must not lose settlement replay.
-  onPosting?.(questionId, { chatId: source.chatId, messageId: questionId.replace(/^agent-question:/, ''), ownerUserId: auth.userId })
+  if (!remember({ chatId: source.chatId, messageId, ownerUserId: auth.userId })) return
   const { error } = await chat.rpc('send_message_idempotent', {
-    p_message_id: questionId.replace(/^agent-question:/, ''),
+    p_message_id: messageId,
     p_chat_id: source.chatId,
     p_sender_user_id: caller.agentUserId,
     p_to_user_ids: [],
     p_content: serializeComposerCard({
       v: 1,
       type: 'question',
-      text: first.question,
-      options: onePick ? first.options.map((option) => option.label) : [],
-      questions: agentSettlementQuestions(all),
+      text: first?.question ?? sessionHostCopy().askCard,
+      options: onePick ? first!.options.map((option) => option.name) : [],
+      ...(questions ? { questions } : {}),
       ownerUserId: auth.userId,
       questionId,
+      ...(ask.itemId === questionId ? {} : { itemId: ask.itemId }),
       sessionId: caller.sessionId,
-      projectId,
+      projectId: ask.projectId,
       deviceId: caller.deviceId,
       machineLabel: caller.deviceLabel ?? '',
     }),
