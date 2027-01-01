@@ -10,6 +10,7 @@ import {
   streamFileRange, WorkspaceTransferError,
 } from '../session-extension-services';
 import type { WorkspaceWriteChunk } from '../files/workspace-transfer';
+import { forgetMarkdownPictures } from './markdown-pictures';
 import { workingCopyEntry, workingCopyFolder } from './local-files';
 import { canonicalPath, inWorkingCopy, placeUnder, type CanonicalPath } from '@gugu/session-core/files';
 
@@ -142,6 +143,7 @@ export const readVersions = new Map<number, Map<string, string>>();
 /** A page gone: its subscriptions to the tree and the versions it read go with it. */
 export function releaseWorkingCopies(pageId: number): void {
   readVersions.delete(pageId);
+  forgetMarkdownPictures(pageId);
   for (const [key, view] of views) {
     if (!key.startsWith(`${pageId}/`)) continue;
     views.delete(key);
