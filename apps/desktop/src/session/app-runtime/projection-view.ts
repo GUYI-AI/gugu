@@ -4,9 +4,12 @@ import { projectionClient, ProjectionInputNotSent } from './projection-client';
 import type { ProjectionHost } from './projection-source';
 import { installPictureTouch, type ProjectionZoom } from './projection-touch';
 import { installProjectionAsk } from './projection-ask-view';
+import { pictureDecoder } from './projection-picture';
 import { installProjectionPresentation, type ProjectionPageCaption } from './projection-presentation-view';
 type PendingProjectionText = { id: number; text: string; state: 'not-sent' | 'unconfirmed'; reason?: string };
 export type ProjectionViewState = 'connecting' | 'live' | 'input-paused' | 'closed';
+/** Heard on the element a projection is mounted in, each time its canvas shows another picture. */
+export const PROJECTION_PAINTED = 'projection-painted';
 
 /** The shared picture/input surface. Its App owns surrounding chrome, target selection, and driver code. */
 export async function mountProjection(host: ProjectionHost, root: HTMLElement, id: string, options: {
@@ -30,9 +33,8 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   const surface = document.createElement('div');
   surface.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;touch-action:none';
   // A session on another computer is watched the same way: its machine sends the pictures (projection-remote-host.ts).
-  const image = document.createElement('img');
-  image.alt = '';
-  image.draggable = false;
+  const image = document.createElement('canvas');
+  image.setAttribute('role', 'img');
   image.style.cssText = 'display:block;width:100%;height:100%;object-fit:contain;user-select:none';
   /**
    * @@@picture-keeps-keyboard - A focus proxy lets the platform IME commit text normally, with no second input form. It is
@@ -78,6 +80,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
    * at ~50). A window that is not displayed gets no display frames, so it stops asking for pictures.
    */
   let displayFrame: Promise<void> = Promise.resolve();
+  const pictures = pictureDecoder();
   const lifetime = new AbortController();
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   const tellOnPicture = (words: string | null) => {
@@ -95,8 +98,8 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     pressed: () => pressed,
     copyPicture: () => {
       const canvas = document.createElement('canvas');
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
+      canvas.width = image.width;
+      canvas.height = image.height;
       canvas.getContext('2d')!.drawImage(image, 0, 0);
       const png = new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('No picture')), 'image/png'));
       void navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).catch(options.error);
@@ -280,13 +283,18 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     };
     client = await projectionClient(host, id, {
       paint: async (next, current) => {
-        const decoded = new Image();
-        decoded.src = `data:${next.mime};base64,${next.data}`;
-        await decoded.decode();
+        const picture = await pictures.decode(next);
         await displayFrame;
-        if (!current()) return;
-        image.src = decoded.src;
-        displayFrame = new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        if (current()) {
+          const width = picture instanceof HTMLImageElement ? picture.naturalWidth : picture.displayWidth;
+          const height = picture instanceof HTMLImageElement ? picture.naturalHeight : picture.displayHeight;
+          // Setting a canvas's size clears it: only when the picture's does change.
+          if (image.width !== width || image.height !== height) { image.width = width; image.height = height; }
+          image.getContext('2d')!.drawImage(picture, 0, 0);
+          image.dispatchEvent(new Event(PROJECTION_PAINTED, { bubbles: true }));
+          displayFrame = new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        }
+        if (!(picture instanceof HTMLImageElement)) picture.close();
       },
       painted,
       presentation: value => presentation?.update(value),
@@ -294,12 +302,13 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
       state: changed,
       error: pause,
     });
-  } catch (error) { lifetime.abort(); presentation?.close(); surface.remove(); throw error; }
+  } catch (error) { lifetime.abort(); pictures.close(); presentation?.close(); surface.remove(); throw error; }
   const freeze = () => {
     if (freezing) return freezing;
     // The last picture stays, with the keyboard if it had it; nothing typed there goes anywhere from now on.
     frozen = true; ready = false;
     lifetime.abort();
+    pictures.close();
     // Closing the watch releases held input. Keep its last decoded picture until the presentation is closed.
     freezing = Promise.resolve(client.close());
     return freezing;

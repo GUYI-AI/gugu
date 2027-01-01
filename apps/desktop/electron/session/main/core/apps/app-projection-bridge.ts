@@ -3,6 +3,7 @@ import { log, projectEvents, sessionEvents } from '../session-extension-services
 import { randomUUID } from 'node:crypto';
 import { projectionInputOutcome, type ProjectionInputOutcome, type ProjectionHostPacket, type ProjectionSourceEvent } from '@shared/extensions/projection-protocol';
 import { AppProjections } from '../app-pages/projection-resources';
+import { pictureStream } from '../app-pages/picture-stream';
 import { failedProjectionInput } from '../app-pages/projection-input';
 import { appsService } from './apps-root';
 import type { BridgeCaller } from './app-bridge';
@@ -37,9 +38,10 @@ export class AppProjectionBridge {
   /** Trusted presentation metadata only. The usual resource access check still runs on watch and every input. */
   describeSession(sessionId: string) { return this.resources.describeSession(sessionId); }
 
-  /** A viewer on another of the person's computers, admitted by projection-remote-admit.ts (this machine's install and task). */
-  deviceViewer(appId: string, sessionId: string, source: string, send: (packet: ProjectionHostPacket) => void, presentation = false) {
-    const viewer = this.resources.connect({ extensionId: appId, sessionId }, source, { transport: 'device', presentation, send, onClose: () => () => {} });
+  /** A viewer the host admitted (projection-remote-admit.ts): `elsewhere`, on another of the person's computers. */
+  hostViewer(appId: string, sessionId: string, source: string, send: (packet: ProjectionHostPacket) => void, presentation: boolean, elsewhere: boolean) {
+    const viewer = this.resources.connect({ extensionId: appId, sessionId }, source, {
+      ...(elsewhere ? { transport: 'device', video: pictureStream() } : { transport: 'local' }), presentation, send, onClose: () => () => {} });
     return { receive: viewer.receive, close: viewer.close };
   }
 

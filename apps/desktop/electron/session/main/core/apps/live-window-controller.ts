@@ -52,7 +52,7 @@ export const liveWindowController = {
       const source = descriptors.find(source => source.id === args.sourceId);
       if (!source || entry.closed) throw new Error('This live picture is not in the current session');
       if (source.type === 'app-projection') {
-        return admitRemoteProjection({ app: source.appId, version: source.appVersion, session: source.sessionId, source: source.id, presentation: 1 }, packet);
+        return admitRemoteProjection({ app: source.appId, version: source.appVersion, session: source.sessionId, source: source.id, presentation: 1 }, packet, false);
       }
       const lease = sessionTaskPage(args.sessionId);
       if (lease?.id !== source.id) throw new Error('The task page lease ended');

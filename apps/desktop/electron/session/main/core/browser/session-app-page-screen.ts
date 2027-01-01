@@ -3,6 +3,7 @@ import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPage
 import { PROJECTION_COPY_LENGTH } from '@shared/extensions/projection-ask';
 import { randomUUID } from 'node:crypto';
 import { AppProjections } from '../app-pages/projection-resources';
+import { pictureStream } from '../app-pages/picture-stream';
 import { observeLiveWindowSources } from '../app-pages/live-window-source-changes';
 import { log } from '@main/lib/logger';
 import { pageCopyScript } from '@shared/browser-page-copy';
@@ -177,6 +178,8 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
 }
 
 type Watched = { send(packet: ProjectionHostPacket): void; state(state: SessionAppPageState): void; presentation: boolean;
+  /** Watched from another of the person's computers, which is sent video. */
+  elsewhere: boolean;
   /** The size this watch gave its page: the next page it shows takes it too. */
   size?: Resize };
 
@@ -196,7 +199,8 @@ async function show(sessionId: string, target: SessionAppPageScreenTarget, watch
   try {
     screen.connecting();
     viewer = screens.connect({ extensionId: SESSION_APP_PAGE, sessionId: screen.sessionId }, screen.id,
-      { transport: 'device', presentation: watch.presentation, send: packet => { if (!moved) watch.send(packet); }, onClose: () => () => {} });
+      { ...(watch.elsewhere ? { transport: 'device' as const, video: pictureStream() } : { transport: 'local' as const }),
+        presentation: watch.presentation, send: packet => { if (!moved) watch.send(packet); }, onClose: () => () => {} });
   } catch (error) {
     // The page went away since: the next watch opens it afresh.
     if (open.get(surface) === entry) open.delete(surface);
@@ -244,8 +248,9 @@ const noPage = () => Object.assign(new Error(NO_PAGE), { code: 'not-found' });
 export async function connectSessionAppPageScreen(sessionId: string,
   page: (shown?: object) => Promise<SessionAppPageScreenTarget | null>,
   send: (packet: ProjectionHostPacket) => void, state: (state: SessionAppPageState) => void = () => {}, presentation = false,
+  elsewhere = false,
 ): Promise<{ receive(packet: unknown): Promise<void>; control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void | Promise<void> }> {
-  const watch: Watched = { send, state, presentation };
+  const watch: Watched = { send, state, presentation, elsewhere };
   let shown: Shown | null = null, closed = false;
   // A connection that ends at once: the viewer says there is no page, and hears from this watch when there is one.
   const sayNone = () => {

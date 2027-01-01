@@ -1,4 +1,4 @@
-import { projectionInput, PROJECTION_UNCONFIRMED, type ProjectionFrame, type ProjectionHostPacket, type ProjectionInput, type ProjectionInputOutcome, type ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
+import { projectionInput, PROJECTION_UNCONFIRMED, type ProjectionFrame, type ProjectionHostPacket, type ProjectionVideoFrame, type ProjectionInput, type ProjectionInputOutcome, type ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
 import type { ProjectionHost } from './projection-source';
 import { projectionAsk, type ProjectionAsk } from '@shared/extensions/projection-ask';
 import { ProjectionPresentationState, type ProjectionPresentation, type ProjectionPicture } from '@shared/extensions/projection-presentation';
@@ -7,7 +7,7 @@ export class ProjectionInputNotSent extends Error {}
 
 /** Renderers ACK once a picture is decoded and in place, not after receiving bytes. Input goes out at once, in order. */
 export async function projectionClient(host: ProjectionHost, id: string, options: {
-  paint(frame: ProjectionFrame, current: () => boolean): Promise<void>;
+  paint(frame: ProjectionFrame | ProjectionVideoFrame, current: () => boolean): Promise<void>;
   state?(state: 'connecting' | 'live' | 'closed', reason?: string): void;
   error?(error: unknown): void;
   painted?(frame: Pick<ProjectionFrame, 'sequence' | 'width' | 'height'> | null): void;

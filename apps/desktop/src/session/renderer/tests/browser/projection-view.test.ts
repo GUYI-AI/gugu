@@ -117,7 +117,7 @@ describe('shared projection surface in Chromium', () => {
     } finally { view.close(); }
   });
   it('keeps the same picture/input nodes while displaying only matched, passive App feedback', async () => {
-    const s = await setup(false, undefined, true), image = s.root.querySelector('img'), input = s.input;
+    const s = await setup(false, undefined, true), image = s.root.querySelector('canvas'), input = s.input;
     const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
     const target = { id: 'window-7', revision: 1 };
     s.emit({ type: 'state', generation: 'a', sourceId: 'canonical-source', state: 'connecting' });
@@ -130,7 +130,7 @@ describe('shared projection surface in Chromium', () => {
     const layer = s.root.querySelector('[data-projection-presentation]') as HTMLElement;
     expect(getComputedStyle(layer).pointerEvents).toBe('none');
     expect(s.root.querySelector('[data-projection-action]')?.textContent).toBe('正在点击');
-    expect(s.root.querySelector('img')).toBe(image); expect(s.root.querySelector('textarea')).toBe(input);
+    expect(s.root.querySelector('canvas')).toBe(image); expect(s.root.querySelector('textarea')).toBe(input);
     expect(s.watches()).toBe(1);
     s.emit({ type: 'presentation', sourceId: 'canonical-source', generation: 'a', revision: 2,
       presentation: { ...value, frame: { ...value.frame, target: { id: 'another-window', revision: 1 } } } });
@@ -189,7 +189,7 @@ describe('shared projection surface in Chromium', () => {
     const s = await setup(true, 'page'); await s.paint();
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: Array<{ x: number; y: number; id: number }>) => cdp().send('Input.dispatchTouchEvent', { type, touchPoints });
     const sent = () => s.packets.flatMap(packet => packet.type === 'input' ? [packet.input] : []);
-    const image = s.root.querySelector('img')!;
+    const image = s.root.querySelector('canvas')!;
     // A swipe up over the picture (400 wide, 640 page pixels across) scrolls the page down, pressing nothing.
     await touch('touchStart', [{ x: 200, y: 250, id: 1 }]);
     await touch('touchMove', [{ x: 200, y: 200, id: 1 }]);
@@ -257,7 +257,7 @@ describe('shared projection surface in Chromium', () => {
     const s = await setup(true, undefined, false, 'en-US', { shortcut: event => event.key === 'F5' ? own : null });
     await s.paint();
     const sent = () => s.packets.flatMap(packet => packet.type === 'input' ? [packet.input] : []);
-    const at = page.elementLocator(s.root.querySelector('img')!);
+    const at = page.elementLocator(s.root.querySelector('canvas')!);
     await userEvent.dblClick(at);
     await vi.waitFor(() => expect(sent().filter(input => input.kind === 'pointer' && input.action === 'up')).toHaveLength(2));
     expect(sent().flatMap(input => input.kind === 'pointer' && input.action !== 'move' ? [input.clicks ?? 1] : [])).toEqual([1, 1, 2, 2]);
@@ -271,7 +271,7 @@ describe('shared projection surface in Chromium', () => {
     expect(s.root.querySelector('[data-projection-ask]')).toBeNull();
   });
   it('asks for the next picture once one is in place, and shows at most one per display frame', async () => {
-    const s = await setup(), image = s.root.querySelector('img')!;
+    const s = await setup(), image = s.root.querySelector('canvas')!;
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback));
     const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
@@ -284,18 +284,18 @@ describe('shared projection surface in Chromium', () => {
     send(1, first);
     // No display frame has passed yet: the next picture can already travel and decode.
     await vi.waitFor(() => expect(acks()).toEqual([1]));
-    expect(image.src).toContain(first);
+    expect(image.toDataURL()).toContain(first);
     send(2, second);
     await new Promise(resolve => setTimeout(resolve, 100));
-    expect(image.src).toContain(first); expect(acks()).toEqual([1]);
+    expect(image.toDataURL()).toContain(first); expect(acks()).toEqual([1]);
     for (const callback of frames.splice(0)) callback(performance.now());
     await vi.waitFor(() => expect(acks()).toEqual([1, 2]));
-    expect(image.src).toContain(second);
+    expect(image.toDataURL()).toContain(second);
   });
   it('keeps a thumbnail read-only, admits enlarged input, then freezes the last picture without receiving new frames', async () => {
     const s = await setup(false); await s.paint();
-    const image = s.root.querySelector('img')!;
-    const before = image.src;
+    const image = s.root.querySelector('canvas')!;
+    const before = image.toDataURL();
     expect(s.input.disabled).toBe(true);
     image.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100 }));
     expect(s.packets.filter(packet => packet.type === 'input')).toEqual([]);
@@ -305,12 +305,12 @@ describe('shared projection surface in Chromium', () => {
     s.input.focus();
     await s.view.freeze();
     expect(s.input.disabled).toBe(false); expect(document.activeElement).toBe(s.input);
-    expect(image.isConnected).toBe(true); expect(image.src).toBe(before);
+    expect(image.isConnected).toBe(true); expect(image.toDataURL()).toBe(before);
     const count = s.packets.length;
     s.emit({ type: 'frame', generation: 'a', frame: { sequence: 2, width: 1, height: 1, mime: 'image/png', data: 'YQ==' } });
     s.view.setInteractive(true);
     s.input.dispatchEvent(new InputEvent('input', { data: 'late' }));
-    expect(s.packets).toHaveLength(count); expect(image.src).toBe(before);
+    expect(s.packets).toHaveLength(count); expect(image.toDataURL()).toBe(before);
     await s.view.close(); expect(image.isConnected).toBe(false);
   });
 
@@ -320,14 +320,14 @@ describe('shared projection surface in Chromium', () => {
     await s.paint();
     expect(s.packets[0]).toMatchObject({ type: 'ack', frame: 1 });
     expect(s.painted.at(-1)).toEqual({ sequence: 1, width: 640, height: 480 });
-    await page.elementLocator(s.root.querySelector('img')!).click({ position: { x: 200, y: 200 } });
+    await page.elementLocator(s.root.querySelector('canvas')!).click({ position: { x: 200, y: 200 } });
     for (const action of ['down', 'up']) {
       const pointer = s.packets.find(p => p.type === 'input' && p.input.kind === 'pointer' && p.input.action === action);
       if (pointer?.type !== 'input' || pointer.input.kind !== 'pointer') throw new Error(`No ${action}`);
       expect(pointer.input.x).toBeCloseTo(0.5, 4);
       expect(pointer.input.y).toBeCloseTo(0.5, 4);
     }
-    await page.elementLocator(s.root.querySelector('img')!).click({ position: { x: 100, y: 100 } });
+    await page.elementLocator(s.root.querySelector('canvas')!).click({ position: { x: 100, y: 100 } });
     const offCenter = s.packets.findLast(p => p.type === 'input' && p.input.kind === 'pointer' && p.input.action === 'down');
     if (offCenter?.type !== 'input' || offCenter.input.kind !== 'pointer') throw new Error('No off-center click');
     expect(offCenter.input.x).toBeCloseTo(0.25, 4);
@@ -432,7 +432,7 @@ describe('shared projection surface in Chromium', () => {
     const elsewhere = document.createElement('button'); document.body.prepend(elsewhere);
     await arrange(s);
     elsewhere.focus();
-    await page.elementLocator(s.root.querySelector('img')!).click({ position: { x: 200, y: 200 }, force: true });
+    await page.elementLocator(s.root.querySelector('canvas')!).click({ position: { x: 200, y: 200 }, force: true });
     expect(document.activeElement).toBe(s.input);
     await userEvent.keyboard('a');
     const notice = s.root.querySelector<HTMLElement>('[data-projection-notice]')!;

@@ -21,6 +21,7 @@ import type { WindowReadings, WindowReadingsAsk } from '@main/core/resource-moni
 import type { DeviceActionAsk } from '../device-actions/window-actions'
 import type { MarkedByWindow, MarkRequest, ScaledByWindow, ScaleRequest } from '../imagePreview'
 import type { PagePictureAsk } from '../page-picture-window'
+import type { PictureEncoderAsk } from '@main/core/app-pages/picture-encoder-window'
 
 export type WindowCapabilities = {
   /** Something a link or a notice opens: an App, a chat's file, a session. */
@@ -57,6 +58,8 @@ export type WindowCapabilities = {
   deviceActions: { ask: DeviceActionAsk; answer: unknown }
   /** What Gugu's own processes and pages use, for the resource monitor. */
   resourceReadings: { ask: WindowReadingsAsk; answer: WindowReadings | null }
+  /** A watched page's stills made into video for a viewer on another computer. */
+  pictureEncoder: { ask: PictureEncoderAsk; answer: unknown }
   /** A page drawn in a hidden window, as a picture. */
   pagePicture: { ask: PagePictureAsk; answer: unknown }
 }

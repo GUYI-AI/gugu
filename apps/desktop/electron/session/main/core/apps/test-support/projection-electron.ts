@@ -160,7 +160,7 @@ void app.whenReady().then(async () => {
     }
     assert.ok(captures >= 1);
     assert.ok(packets.some(packet => packet.type === 'frame' && packet.frame.data.length > 100));
-    assert.equal(await viewer.webContents.executeJavaScript('document.querySelector("img").naturalWidth > 0 && !document.querySelector("textarea").disabled'), true);
+    assert.equal(await viewer.webContents.executeJavaScript('document.querySelector("canvas[role=img]").width > 0 && !document.querySelector("textarea").disabled'), true);
   });
   await check('native-painted-feedback-and-resize', async () => {
     await decorate({ targetLabel: 'Fixture window', cursor: { x: 64, y: 48, click: 'fixture-click' },

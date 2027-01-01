@@ -5,7 +5,9 @@ import { type ChildProcess } from 'node:child_process';
 import { spawn, execFile } from '@gugu/core/local/childProcess';
 import { EventEmitter } from 'node:events';
 import { onErrorEvents } from '@gugu/session-shared';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { Readable, Writable } from 'node:stream';
 import { promisify } from 'node:util';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
@@ -583,6 +585,8 @@ export interface ServerSessionBrowser {
   closeSession(sessionId: string): Promise<void>;
   /** A password login in a private context (server-private-login.ts); on success the task's page opens the site. */
   privateLogin(sessionId: string, input: Omit<PrivateLoginInput, 'website'>): Promise<PrivateLoginOutcome>;
+  /** A page of this host's own, no task's: `html`, opened from a file of the browser's profile. */
+  documentPage(name: string, html: string): Promise<{ evaluate(expression: string): Promise<unknown>; close(): void }>;
   dispose(): Promise<void>;
 }
 
@@ -698,6 +702,30 @@ export function createServerSessionBrowser(options: {
       const running = await starting?.catch(() => null);
       await running?.connection.send('Target.closeTarget', { targetId: target.targetId }).catch(() => {});
       target.destroy();
+    },
+    async documentPage(name, html) {
+      const { connection } = await browser();
+      const file = path.join(options.profile, name);
+      await writeFile(file, html);
+      // A window of its own, as a task's page has: no task knows of it.
+      const { targetId } = await connection.send('Target.createTarget', { url: 'about:blank', newWindow: true }) as { targetId: string };
+      const { sessionId } = await connection.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId: string };
+      const close = () => { void connection.send('Target.closeTarget', { targetId }).catch(() => {}); };
+      const evaluate = async (expression: string) => {
+        const reply = await connection.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId) as {
+          result: { value?: unknown }; exceptionDetails?: { text: string; exception?: { description?: string } } };
+        if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
+        return reply.result.value;
+      };
+      try {
+        await connection.send('Page.navigate', { url: pathToFileURL(file).href }, sessionId);
+        // The navigation's answer comes before the document has run its script.
+        for (let tries = 0; await evaluate('location.protocol === "file:" && document.readyState === "complete"') !== true; tries++) {
+          if (tries === 200) throw new Error(`The task browser did not load ${name}`);
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+      } catch (error) { close(); throw error; }
+      return { evaluate, close };
     },
     async privateLogin(sessionId, input) {
       const { connection } = await browser();

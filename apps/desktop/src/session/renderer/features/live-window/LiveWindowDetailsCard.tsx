@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef } from 'react';
 import { observer } from 'mobx-react-lite';
 import { Maximize2 } from '@/lib/icons';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
@@ -9,6 +9,7 @@ import { desktopLiveWindowTransport } from './desktop-transport';
 import { useLiveWindowConversation } from './use-live-window-conversation';
 import { useLiveWindowLabels } from './desktop-labels';
 import type { LiveWindowConversation } from './conversation';
+import { PROJECTION_PAINTED } from '@/session/app-runtime/projection-view';
 import { DetailsGroupTitle } from '@/components/details/DetailsParts';
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 
@@ -53,23 +54,24 @@ const BoundCard = observer(function BoundCard({ projectId, sessionId, agentId }:
 });
 
 /**
- * The source's real picture, as the chat's small live window shows it (img55): the projection paints each frame into one
- * <img> inside the conversation's picture element; this reads that <img>'s current frame — ❌ moving the element (the
- * small window would go blank) or opening a second projection of the same source.
+ * The source's real picture, as the chat's small live window shows it (img55): the projection paints each picture into one
+ * canvas inside the conversation's picture element; this copies that canvas — ❌ moving the element (the small window
+ * would go blank) or opening a second projection of the same source.
  */
 function LiveFrameMirror({ conversation, sourceId }: { conversation: LiveWindowConversation; sourceId: string }) {
-  const [frame, setFrame] = useState<string | null>(null);
+  const mirror = useRef<HTMLCanvasElement>(null);
   const picture = conversation.picture(sourceId);
   useEffect(() => {
     if (!picture) return;
-    const read = () => {
-      const images = picture.querySelectorAll('img');
-      setFrame(images[images.length - 1]?.getAttribute('src') || null);
+    const copy = () => {
+      const shown = picture.querySelector('canvas'), own = mirror.current;
+      if (!shown?.width || !own) return;
+      if (own.width !== shown.width || own.height !== shown.height) { own.width = shown.width; own.height = shown.height; }
+      own.getContext('2d')!.drawImage(shown, 0, 0);
     };
-    read();
-    const observer = new MutationObserver(read);
-    observer.observe(picture, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
-    return () => observer.disconnect();
+    copy();
+    picture.addEventListener(PROJECTION_PAINTED, copy);
+    return () => picture.removeEventListener(PROJECTION_PAINTED, copy);
   }, [picture]);
-  return frame ? <img alt="" draggable={false} src={frame} className="block h-full w-full object-cover object-top" /> : null;
+  return <canvas ref={mirror} width={0} height={0} className="block h-full w-full object-cover object-top" />;
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { DeviceRpcHandlerContext, DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder';
 import { LIVE_WINDOW_SOURCES_CHANGED, type LiveWindowResourceDescriptor } from '@shared/extensions/live-window-protocol';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
@@ -11,8 +12,8 @@ import { log } from '@main/lib/logger';
  * the session is on ("页面跟着人，程序跟着数据"). The person's computer asks this machine over the device connection both
  * already share (Gugu cloud or SSH; the trust boundary is the account, as for `agentSession.app_call`): watch a projection,
  * send it the viewer's packets (frame acknowledgements and input), stop watching. Pictures come back as events to that
- * asker only. The projection's own one-picture-in-flight acknowledgement paces them: a slow link lowers the frame rate,
- * it never builds a backlog. Nothing here knows what the picture shows or how the App made it.
+ * asker only, as video (picture-encoder-page.ts). The projection's own one-picture-in-flight acknowledgement paces them: a
+ * slow link lowers the frame rate, it never builds a backlog. Nothing here knows what the picture shows or how the App made it.
  */
 import { PROJECTION_REMOTE_RPC, PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE } from '@shared/extensions/projection-remote-rpc';
 /** Viewers held for other computers at once (each is one page watching one projection). */
@@ -40,6 +41,7 @@ export interface ProjectionRemoteSources {
  * envelope. Base64 is ASCII, so the frame's data length is its size there.
  */
 export const REALTIME_FRAME_CHARS = 3000 * 1000 - 64 * 1024;
+const UPDATE_THE_VIEWER = 'Update Gugu on this device to watch. 请把这台设备上的咕咕更新到最新版。';
 const ID = /^[A-Za-z0-9_-]{8,128}$/;
 const text = (value: unknown, max = 256): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 const refuse = (code: string, message: string) => ({ error: { code, message } });
@@ -97,8 +99,8 @@ export function createProjectionRemoteHost(sources: ProjectionRemoteSources) {
     [PROJECTION_REMOTE_RPC.watch]: async (payload, ctx: DeviceRpcHandlerContext) => {
       const body = (payload ?? {}) as Partial<Record<'watch' | 'session' | 'page' | keyof ProjectionRemoteAppWatch, unknown>>;
       const page = body.page === true;
-      const keys = page ? ['watch', 'session', 'page', 'presentation'] : ['watch', 'app', 'version', 'session', 'source', 'presentation'];
-      if (Object.keys(body).some(key => !keys.includes(key)) || body.presentation !== undefined && body.presentation !== 1
+      const keys = page ? ['watch', 'session', 'page', 'presentation', 'video'] : ['watch', 'app', 'version', 'session', 'source', 'presentation', 'video'];
+      if (Object.keys(body).some(key => !keys.includes(key)) || body.presentation !== undefined && body.presentation !== 1 || body.video !== undefined && body.video !== 1
         || !text(body.watch) || !ID.test(body.watch) || !text(body.session)
         || !page && (!text(body.app) || !text(body.version, 64) || !text(body.source))) {
         return refuse('invalid_payload', 'watch and session are required, with page, or with app, version and source');
@@ -106,6 +108,16 @@ export function createProjectionRemoteHost(sources: ProjectionRemoteSources) {
       const watch = body.watch;
       const session = body.session;
       end(watch);
+      // A Gugu from before pictures were video: told what to do in the one place it shows, the end of its watch.
+      if (body.video !== 1) {
+        const generation = randomUUID();
+        for (const packet of [{ type: 'state', generation, state: 'connecting' },
+          { type: 'state', generation, state: 'closed', reason: UPDATE_THE_VIEWER }] as const) {
+          void Promise.resolve(ctx.publishEvent({ type: PROJECTION_REMOTE_PACKET, watch, packet } satisfies ProjectionRemotePacketEvent))
+            .catch((error: unknown) => log.warn('[projection-remote] push failed', { error: String(error) }));
+        }
+        return { result: { watching: true } };
+      }
       if (viewers.size >= PROJECTION_REMOTE_VIEWERS) return refuse('busy', 'Too many projections are watched from other computers');
       let viewer: Viewer;
       try {

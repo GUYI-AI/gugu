@@ -1,23 +1,30 @@
-import type { ProjectionFrame, ProjectionHostPacket, ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
+import type { ProjectionFrame, ProjectionHostPacket, ProjectionVideoFrame, ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
 import type { ProjectionPresentation } from '@shared/extensions/projection-presentation';
 import type { ProjectionAsk } from '@shared/extensions/projection-ask';
+import type { PictureStream } from './picture-stream';
+import { log } from '@main/lib/logger';
 
 /** A host-owned connection. App arguments must never choose its scope or transport. */
-export interface ProjectionConnection {
-  /** local: a page on this computer; device: a page on another of the person's computers (projection-remote-host.ts). */
-  transport: 'local' | 'device';
+export type ProjectionConnection = {
   /** Opt in before any new packet type is sent to an older viewer. */
   presentation?: boolean;
   /** Internal canonical resource identity, supplied by the source registry. */
   sourceId?: string;
   send(packet: ProjectionHostPacket): void;
   onClose(close: () => void): () => void;
-}
+} & (
+  /** A page on this computer: it is sent the source's pictures as they are. */
+  | { transport: 'local' }
+  /** A page on another of the person's computers (projection-remote-host.ts): it is sent them as video. */
+  | { transport: 'device'; video: PictureStream }
+);
 
 /** What one viewer is sent: one outstanding picture and its newest replacement. */
 export class ProjectionViewer {
   readonly abort = new AbortController();
   private sent: ProjectionFrame | null = null;
+  /** `sent` is still being encoded. */
+  private encoding = false;
   private pending: ProjectionFrame | null = null;
   private visible: ProjectionFrame | null = null;
   /** The decoration of the picture still waiting here: it goes out after that picture, never ahead of it. */
@@ -60,13 +67,27 @@ export class ProjectionViewer {
 
   publish(frame: ProjectionFrame): void {
     if (this.abort.signal.aborted || frame.sequence <= this.baseline) return;
+    // Paced before encoding: an encoded picture is never dropped, the next one builds on it.
     if (this.sent) { this.pending = frame; return; }
     this.sent = frame;
-    this.post({ type: 'frame', generation: this.generation, frame });
-    const held = this.decoration;
+    if (this.connection.transport === 'local') return this.deliver(frame, frame);
+    this.encoding = true;
+    void this.connection.video.encode(frame).then(encoded => {
+      this.encoding = false;
+      if (!this.abort.signal.aborted) this.deliver(frame, { ...frame, mime: 'video/h264', ...encoded });
+    }).catch((error: unknown) => {
+      log.warn('A watched picture was not encoded', { error: String(error) });
+      this.close('The computer being watched could not encode its picture');
+    });
+  }
+
+  private deliver(frame: ProjectionFrame, picture: ProjectionFrame | ProjectionVideoFrame): void {
+    this.post({ type: 'frame', generation: this.generation, frame: picture });
+    const held = this.decoration, of = held?.presentation?.frame.sequence;
+    // One for a picture still waiting stays; one for a picture that was replaced before its turn goes with it.
+    if (of === undefined || of > frame.sequence) return;
     this.decoration = null;
-    // One for a picture that was replaced before its turn goes with it.
-    if (held?.presentation?.frame.sequence === frame.sequence) this.post(held);
+    if (of === frame.sequence) this.post(held!);
   }
 
   /**
@@ -76,7 +97,9 @@ export class ProjectionViewer {
   present(sourceId: string, revision: number, presentation: ProjectionPresentation | null): void {
     if (!this.connection.presentation) return;
     const packet = { type: 'presentation' as const, sourceId, generation: this.generation, revision, presentation };
-    const waits = !!presentation && presentation.frame.sequence === this.pending?.sequence;
+    const of = presentation?.frame.sequence;
+    // A decoration goes after its picture: the one waiting, or the one still being encoded.
+    const waits = of !== undefined && (of === this.pending?.sequence || this.encoding && of === this.sent?.sequence);
     this.decoration = waits ? packet : null;
     if (!waits) this.post(packet);
   }
@@ -115,6 +138,7 @@ export class ProjectionViewer {
     this.abort.abort(new Error(reason));
     this.off();
     this.sent = this.pending = this.visible = null;
+    if (this.connection.transport === 'device') this.connection.video.close();
     this.gone(this);
     try { this.connection.send({ type: 'state', generation: this.generation, state: 'closed', reason }); }
     catch { /* A lost connection has no recipient for its final state. */ }

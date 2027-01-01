@@ -6,7 +6,7 @@ import { nativeSessionScreenModule } from '../session-extension-services';
 export const appProjectionSources: ProjectionRemoteSources = {
   list: async sessionId => (await import('./live-window-sources')).readLiveWindowSources(sessionId),
   observe: observeLiveWindowSources,
-  connect: async (input, send) => (await import('./projection-remote-admit')).admitRemoteProjection(input, send),
+  connect: async (input, send) => (await import('./projection-remote-admit')).admitRemoteProjection(input, send, true),
   // Watched from a phone or another computer.
   page: async (session, send, state, presentation = false) => {
     // A page the window of this computer holds is drawn there (task-page-window.ts).
@@ -15,6 +15,6 @@ export const appProjectionSources: ProjectionRemoteSources = {
     if (inWindow) return inWindow;
     const [{ connectSessionAppPageScreen }, { sessionAppPageForScreen }] = await Promise.all([
       nativeSessionScreenModule(), import('./session-app-page-host')]);
-    return connectSessionAppPageScreen(session, shown => sessionAppPageForScreen(session, shown), send, state, presentation);
+    return connectSessionAppPageScreen(session, shown => sessionAppPageForScreen(session, shown), send, state, presentation, true);
   },
 };

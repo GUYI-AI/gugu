@@ -75,11 +75,11 @@ describe('live conversation picture lifetime', () => {
     const s = setup(); s.current.setOperating(true); s.current.setVisible('chat', true);
     await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
     const picture = s.current.picture('page')!; document.body.append(picture); await s.paint(1);
-    const last = picture.querySelector('img')!.src;
+    const last = picture.querySelector('canvas')!.toDataURL();
     s.current.setConnected(false);
     await vi.waitFor(() => expect(s.unwatch).toHaveBeenCalledTimes(1));
     expect(s.current.model.getSnapshot()).toMatchObject({ connected: false, operating: false, visible: true, headerSource: { id: 'page' } });
-    expect(picture.querySelector('img')!.src).toBe(last);
+    expect(picture.querySelector('canvas')!.toDataURL()).toBe(last);
     vi.mocked(s.transport.list).mockResolvedValue([]);
     await s.current.refresh();
     expect(s.current.picture('page')).toBe(picture);
@@ -122,7 +122,7 @@ describe('live conversation picture lifetime', () => {
   });
   it('keeps the desktop window, its live picture and its input after the agent turn ends', async () => {
     const s = setup(); s.current.setOperating(true); s.current.setVisible('chat', true);
-    await vi.waitFor(() => expect(s.current.picture('page')?.querySelector('img') ?? null).not.toBeNull());
+    await vi.waitFor(() => expect(s.current.picture('page')?.querySelector('canvas') ?? null).not.toBeNull());
     document.body.append(s.current.picture('page')!); await s.paint(1);
     s.current.setOperating(false);
     await s.current.refresh();
@@ -140,15 +140,15 @@ describe('live conversation picture lifetime', () => {
     s.current.setOperating(true); s.current.setVisible('chat', true);
     await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
     const picture = s.current.picture('page')!; document.body.append(picture);
-    await s.paint(1); const last = picture.querySelector('img')!.src;
+    await s.paint(1); const last = picture.querySelector('canvas')!.toDataURL();
     s.current.setVisible('chat', false);
     await vi.waitFor(() => expect(s.unwatch).toHaveBeenCalledTimes(1));
     s.current.setVisible('chat', true);
     await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(2));
-    expect(picture.querySelector('img')!.src === last).toBe(true);
+    expect(picture.querySelector('canvas')!.toDataURL() === last).toBe(true);
     await s.paint(2);
-    expect(picture.querySelectorAll('img')).toHaveLength(1);
-    expect(picture.querySelector('img')!.src === last).toBe(false);
+    expect(picture.querySelectorAll('canvas')).toHaveLength(1);
+    expect(picture.querySelector('canvas')!.toDataURL() === last).toBe(false);
     expect(s.report).not.toHaveBeenCalled();
   });
   it('streams no picture while a page tab is on screen, and resumes once it leaves', async () => {
@@ -211,13 +211,13 @@ describe('live conversation picture lifetime', () => {
       await vi.waitFor(() => expect(s.report).toHaveBeenCalledTimes(1));
       const picture = s.current.picture('page')!;
       document.body.append(picture);
-      expect(picture.querySelector('img')).toBeNull();
+      expect(picture.querySelector('canvas')).toBeNull();
       expect(s.current.model.getSnapshot()).toMatchObject({ visible: true, source: { id: 'page' } });
       s.current.model.dispatch(action);
       s.current.model.dispatch(action);
       expect(s.watched).toHaveBeenCalledTimes(2);
       await s.paint(1);
-      expect(picture.querySelector('img')?.naturalWidth).toBe(640);
+      expect(picture.querySelector('canvas')?.width).toBe(640);
       s.current.model.dispatch(action);
       expect(s.watched).toHaveBeenCalledTimes(2);
       expect(s.transport.list).toHaveBeenCalledTimes(1);
@@ -228,7 +228,7 @@ describe('live conversation picture lifetime', () => {
       await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
       const picture = s.current.picture('page')!; document.body.append(picture);
       await s.paint(1);
-      const old = picture.querySelector('img')!;
+      const old = picture.querySelector('canvas')!;
       s.end();
       await vi.waitFor(() => expect(s.transport.list).toHaveBeenCalledTimes(2));
       await s.current.refresh();
@@ -242,7 +242,7 @@ describe('live conversation picture lifetime', () => {
       expect(old.isConnected).toBe(true);
       await s.paint(2);
       expect(old.isConnected).toBe(false);
-      expect(picture.querySelector('img')?.naturalWidth).toBe(640);
+      expect(picture.querySelector('canvas')?.width).toBe(640);
       s.current.model.dispatch(action);
       expect(s.watched).toHaveBeenCalledTimes(2);
     });

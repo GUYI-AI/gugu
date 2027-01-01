@@ -5,7 +5,7 @@ import type { ProjectionHostPacket, ProjectionInputOutcome } from '@shared/exten
 import { ProjectionInputFailure } from './projection-input';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import type { ProjectionRemotePacketEvent, ProjectionRemotePageStateEvent } from './projection-remote-host';
-import { PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE, PROJECTION_REMOTE_RPC } from '@shared/extensions/projection-remote-rpc';
+import { PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE, PROJECTION_REMOTE_RPC, remoteWatchRefusal } from '@shared/extensions/projection-remote-rpc';
 import { SESSION_HOST_READY_EVENT } from '@shared/lib/ipc/session-host-device-frames';
 import { log } from '@main/lib/logger';
 
@@ -65,21 +65,15 @@ export async function watchRemoteProjection(
   let closed = false;
   // Registered before asking: the first picture can arrive before the answer.
   watches.set(watch, { deviceId, deliver: (packet) => { if (!closed) deliver(packet); }, state: (next) => { if (!closed) state?.(next); } });
-  try {
-    try { await ask(deviceId, PROJECTION_REMOTE_RPC.watch, { watch, ...input }, 30_000); }
-    catch (error) {
-      // API54 hosts reject the unknown opt-in before opening a watch. Keep their original pixel contract.
-      if (input.presentation !== 1 || (error as { code?: string }).code !== 'invalid_payload') throw error;
-      const { presentation: _presentation, ...legacy } = input;
-      await ask(deviceId, PROJECTION_REMOTE_RPC.watch, { watch, ...legacy }, 30_000);
-    }
-  } catch (error) {
+  const asked = { watch, ...input, video: 1 };
+  try { await ask(deviceId, PROJECTION_REMOTE_RPC.watch, asked, 30_000); }
+  catch (error) {
     watches.delete(watch);
-    throw error;
+    throw remoteWatchRefusal(error as Error & { code?: string });
   }
   // A task page is watched by its task, which that computer still knows; an App's projection there is gone for good.
   if ('page' in input) watches.get(watch)!.again = () => {
-    void ask(deviceId, PROJECTION_REMOTE_RPC.watch, { watch, ...input }, 30_000)
+    void ask(deviceId, PROJECTION_REMOTE_RPC.watch, asked, 30_000)
       .catch((error: unknown) => log.warn('A task page watch was not taken up again', { error: String(error) }));
   };
   return {

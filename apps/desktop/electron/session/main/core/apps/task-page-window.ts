@@ -82,7 +82,7 @@ const pictures = windowResources<Watch, Sent>('This live picture is not watched'
   const viewer = await (await nativeSessionScreen())(sessionId, shown => sessionAppPageForScreen(sessionId, shown),
     packet => { if (signal.aborted) return; if (elsewhere) say({ packet }); else events.emit(liveWindowPacketChannel, { watchId, packet }); },
     state => { if (signal.aborted) return; if (elsewhere) say({ state }); else events.emit(liveWindowPageStateChannel, { watchId, state }); },
-    elsewhere?.presentation ?? true);
+    elsewhere?.presentation ?? true, !!elsewhere);
   return {
     methods: {
       control: (control: SessionAppPageControl) => viewer.control(control),

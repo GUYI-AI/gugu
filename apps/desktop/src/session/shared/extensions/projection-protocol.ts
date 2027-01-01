@@ -1,7 +1,10 @@
 import { projectionTarget, type ProjectionTarget, type ProjectionPresentationPacket } from './projection-presentation';
 import type { ProjectionAsk } from './projection-ask';
 
-/** The preview feed of still frames, for a page on this computer or another, and shared input semantics. */
+/**
+ * The preview feed of a page's picture, and shared input semantics. A source publishes still pictures. A viewer on this
+ * computer is sent those; a viewer on another computer is sent them as one video stream (picture-encoder.ts).
+ */
 const PROJECTION_TEXT_LENGTH = 64 * 1024;
 export const PROJECTION_NOT_SENT = 'Input was not sent. Refresh the view and try again.';
 export const PROJECTION_UNCONFIRMED = 'Input may have been applied. Check the target before trying again.';
@@ -17,6 +20,12 @@ export type ProjectionFrame = {
   /** App-owned identity of the actual captured target. Absent on legacy producers. */
   target?: ProjectionTarget;
 };
+
+/** Constrained Baseline, level 5.2: every Chrome encodes it, and it decodes picture for picture, on iOS 16.4 up. */
+export const PROJECTION_VIDEO_CODEC = 'avc1.42E034';
+
+/** One picture of the stream another computer is sent: an Annex B H.264 access unit, which the one before it leads to. */
+export type ProjectionVideoFrame = Omit<ProjectionFrame, 'mime' | 'data'> & { mime: 'video/h264'; key: boolean; data: string };
 
 /** Rejected means the driver did not apply it; unknown must never be automatically replayed. */
 export type ProjectionInputOutcome = { status: 'applied' } | { status: 'rejected' | 'unknown'; reason: string };
@@ -46,7 +55,7 @@ export type ProjectionViewerPacket =
 
 export type ProjectionHostPacket =
   | { type: 'state'; generation: string; state: 'connecting' | 'live' | 'closed'; reason?: string; sourceId?: string }
-  | { type: 'frame'; generation: string; frame: ProjectionFrame }
+  | { type: 'frame'; generation: string; frame: ProjectionFrame | ProjectionVideoFrame }
   | ProjectionPresentationPacket
   /** What the page asks of this viewer now; `null` once it asks nothing. */
   | { type: 'ask'; generation: string; ask: ProjectionAsk | null };
