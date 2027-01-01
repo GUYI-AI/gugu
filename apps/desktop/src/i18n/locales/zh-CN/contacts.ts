@@ -95,7 +95,7 @@ export default {
     "today": "今天用过",
     "groupsNear": "自己建的群 {{used}}/{{limit}}，还能建 {{left}} 个。",
     "upgrade": "升级 {{label}}",
-    "capacity": "可建 {{amount}} 个，或先",
+    "capacity": " 可建 {{amount}} 个，或先",
     "cleanup": "解散不用的群",
     "first": "先",
     "again": "再新建。",

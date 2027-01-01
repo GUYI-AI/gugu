@@ -1155,7 +1155,7 @@ export default {
       "groupsNear": "解散不用的群就能腾出来",
       "groupOffer": "{{label}} 可建 {{amount}} 个",
       "upgrade": "升级 {{label}}",
-      "groupCapacity": "可建 {{amount}} 个",
+      "groupCapacity": " 可建 {{amount}} 个",
       "friendsHint": "只算真人",
       "friendsFull": "已满，删除不常联系的再添加",
       "friendsOver": "超出 {{amount}} 个，已有的照常联系",
