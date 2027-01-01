@@ -97,7 +97,7 @@ export function createProjectionRemoteHost(sources: ProjectionRemoteSources) {
     },
 
     [PROJECTION_REMOTE_RPC.watch]: async (payload, ctx: DeviceRpcHandlerContext) => {
-      const body = (payload ?? {}) as Partial<Record<'watch' | 'session' | 'page' | keyof ProjectionRemoteAppWatch, unknown>>;
+      const body = (payload ?? {}) as Partial<Record<'watch' | 'session' | 'page' | 'video' | keyof ProjectionRemoteAppWatch, unknown>>;
       const page = body.page === true;
       const keys = page ? ['watch', 'session', 'page', 'presentation', 'video'] : ['watch', 'app', 'version', 'session', 'source', 'presentation', 'video'];
       if (Object.keys(body).some(key => !keys.includes(key)) || body.presentation !== undefined && body.presentation !== 1 || body.video !== undefined && body.video !== 1

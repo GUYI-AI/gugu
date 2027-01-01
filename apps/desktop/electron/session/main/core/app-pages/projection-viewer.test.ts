@@ -12,7 +12,7 @@ async function watched() {
   const source = { input: vi.fn(async () => {}), disconnect: vi.fn(async () => {}), refresh: vi.fn(), close: vi.fn() } satisfies ProjectionSource;
   const resource = resources.open(owner, source);
   const packets: ProjectionHostPacket[] = [];
-  const connection = resources.connect(owner, resource.id, { transport: 'device', presentation: true, send: packet => packets.push(packet), onClose: () => () => {} });
+  const connection = resources.connect(owner, resource.id, { transport: 'local', presentation: true, send: packet => packets.push(packet), onClose: () => () => {} });
   // The viewer's side, as projection-client runs it.
   let drawn: ProjectionPresentation | null = null, read = 0;
   const state = new ProjectionPresentationState(resource.id, value => { drawn = value; });
@@ -65,5 +65,41 @@ describe('the decoration of pictures that wait their turn', () => {
     expect(s.drawn()).toBeNull();
     expect(s.packets.flatMap(packet => packet.type === 'presentation' ? [packet.presentation && packet.presentation.frame.sequence] : []))
       .toEqual([1, null]);
+  });
+});
+
+describe('a viewer on another computer', () => {
+  it('is sent video: only what is about to travel is encoded, and its decoration follows it', async () => {
+    const resources = new AppProjections(() => {});
+    const resource = resources.open(owner, { input: async () => {}, disconnect: async () => {}, refresh() {}, close() {} });
+    const packets: ProjectionHostPacket[] = [];
+    const encodes: Array<{ data: string; done(): void }> = [];
+    const video = {
+      encode: vi.fn((frame: { data: string }) => new Promise<{ key: boolean; data: string }>(resolve => {
+        encodes.push({ data: frame.data, done: () => resolve({ key: encodes.length === 1, data: 'dmlkZW8=' }) });
+      })),
+      close: vi.fn(),
+    };
+    const connection = resources.connect(owner, resource.id, { transport: 'device', video, presentation: true,
+      send: packet => packets.push(packet), onClose: () => () => {} });
+    const paint = (sequence: number) => {
+      resource.publish({ sequence, width: 640, height: 480, mime: 'image/jpeg', data: btoa(`picture ${sequence}`), target });
+      resource.present({ frame: { sequence, width: 640, height: 480, target }, cursor: { x: sequence, y: 1 } });
+    };
+    const sent = () => packets.flatMap(packet => packet.type === 'frame' ? [`frame ${packet.frame.sequence} ${packet.frame.mime}`]
+      : packet.type === 'presentation' ? [`presentation ${packet.presentation?.frame.sequence}`] : []);
+    paint(1); paint(2); paint(3);
+    expect(sent()).toEqual([]);
+    expect(video.encode).toHaveBeenCalledTimes(1);
+    encodes[0]!.done();
+    await vi.waitFor(() => expect(sent()).toEqual(['frame 1 video/h264', 'presentation 1']));
+    const generation = packets.find(packet => packet.type === 'state')!.generation;
+    await connection.receive({ type: 'ack', generation, frame: 1 });
+    // The picture painted in between is never encoded, so the stream has no hole.
+    expect(video.encode.mock.calls.map(([frame]) => atob(frame.data))).toEqual(['picture 1', 'picture 3']);
+    encodes[1]!.done();
+    await vi.waitFor(() => expect(sent().slice(2)).toEqual(['frame 3 video/h264', 'presentation 3']));
+    connection.close();
+    expect(video.close).toHaveBeenCalledOnce();
   });
 });

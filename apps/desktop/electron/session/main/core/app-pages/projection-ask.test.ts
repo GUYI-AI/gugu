@@ -13,7 +13,7 @@ function watched() {
   let sequence = 0;
   const viewer = async (presentation = true) => {
     const packets: ProjectionHostPacket[] = [];
-    const connection = resources.connect(owner, resource.id, { transport: 'device', presentation, send: packet => packets.push(packet), onClose: () => () => {} });
+    const connection = resources.connect(owner, resource.id, { transport: 'local', presentation, send: packet => packets.push(packet), onClose: () => () => {} });
     resource.publish({ sequence: ++sequence, width: 640, height: 480, mime: 'image/png', data: 'aGVsbG8=' });
     const generation = packets.find(packet => packet.type === 'state')!.generation;
     const shown = packets.find(packet => packet.type === 'frame')!.frame.sequence;

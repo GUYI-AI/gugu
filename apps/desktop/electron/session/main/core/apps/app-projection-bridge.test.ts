@@ -144,7 +144,7 @@ describe('App program → dedicated host resource → bound App page', () => {
     try {
       await bridge.call(page(11, 'remote-task'), 'projectionWatch', { id: 'source-there', watchId: 'w' });
       expect(asked).toEqual([{ deviceId: 'remote', type: 'appProjection.watch',
-        payload: { watch: expect.any(String), app: expect.any(String), version: '1.2.3', session: 'remote-task', source: 'source-there' } }]);
+        payload: { watch: expect.any(String), app: expect.any(String), version: '1.2.3', session: 'remote-task', source: 'source-there', video: 1 } }]);
     } finally { setProjectionRemoteCaller(null); }
   });
 
