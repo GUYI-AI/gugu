@@ -1,6 +1,6 @@
-import { stat } from 'node:fs/promises';
 import Database from 'better-sqlite3';
 import { OPENCODE_TABLES } from '@gugu/session-core/session-record/opencode-store';
+import { isRecordFile } from '../token-log-file';
 import { TOKEN_CACHE_VERSION } from '../token-cache-version';
 import type { TokenEntry, TokenLogReader } from './types';
 
@@ -59,7 +59,7 @@ export const opencodeTokenReader: TokenLogReader = {
   async locate(roots, providerSessionIds) {
     const databases: string[] = [];
     for (const path of new Set(roots)) {
-      if (await stat(path).then((info) => info.isFile(), () => false)) databases.push(path);
+      if (await isRecordFile(path)) databases.push(path);
     }
     return new Map([...providerSessionIds].map((id) => [id, databases]));
   },

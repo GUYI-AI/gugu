@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -69,3 +69,18 @@ it('without a request id, takes only an identical step as a copy', async () => {
   await transcript(child, [step, { ...step, step_index: 2 }]);
   expect(await total([session(parent), session(child)])).toBe(30);
 });
+
+it('tells apart same-second steps that differ only in cache writes', async () => {
+  await transcript(parent, [step]);
+  await transcript(child, [{ ...step, cache_write_tokens: 7 }]);
+  expect(await total([session(parent), session(child)])).toBe(37);
+});
+
+it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'fails the scan, not counts zero, when a record cannot even be looked for', async () => {
+    const path = await transcript(parent, [step]);
+    const dir = join(path, '..');
+    await chmod(dir, 0o000);
+    try { await expect(total([session(parent)])).rejects.toThrow(/EACCES/); }
+    finally { await chmod(dir, 0o700); }
+  });

@@ -1,6 +1,5 @@
-import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { jsonlRecords } from '../token-log-file';
+import { isRecordFile, jsonlRecords } from '../token-log-file';
 import { timestampMs, type LineReader, type TokenLogReader } from './types';
 
 /**
@@ -29,7 +28,7 @@ const antigravityLines: LineReader = {
     // 少任何一个计数就整步不记:没报缓存读和缓存读为 0,在用量页上分不开。
     if (!count(input) || !count(output) || !count(cacheRead) || !count(cacheWrite)) return null;
     if (input + output + cacheRead + cacheWrite === 0) return null;
-    const request = typeof response === 'string' && response ? response : `${ts}:${input}:${output}:${cacheRead}`;
+    const request = typeof response === 'string' && response ? response : `${ts}:${input}:${output}:${cacheRead}:${cacheWrite}`;
     return { key: `${step}:${request}`, ts, model: typeof model === 'string' && model ? model : 'unknown', input, output, cacheRead, cacheWrite };
   },
 };
@@ -45,7 +44,7 @@ export const antigravityTokenReader: TokenLogReader = {
       for (const root of roots) {
         for (const product of ['antigravity-cli', 'antigravity-acp']) {
           const path = join(root, product, 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl');
-          if (await stat(path).then((info) => info.isFile(), () => false)) found.set(id, [...found.get(id) ?? [], path]);
+          if (await isRecordFile(path)) found.set(id, [...found.get(id) ?? [], path]);
         }
       }
     }

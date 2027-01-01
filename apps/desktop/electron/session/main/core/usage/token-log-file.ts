@@ -124,6 +124,17 @@ export async function parseLogFile(
   return { v: TOKEN_CACHE_VERSION, offset: start + consumed, state, entries };
 }
 
+/** 这条路径上有没有记录文件。只有「不存在」算没有;没权限之类照实抛出,❌ 当成没有记录(那会把上次读出的用量当零报上去)。 */
+export async function isRecordFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile();
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
 /** {@link TokenLogReader.read} 的 JSONL 实现:没变用缓存,变长接着读。 */
 export function jsonlRecords(lines: LineReader): TokenLogReader['read'] {
   return async (path, known, { providerSessionIds: [providerSessionId], refreshSinceMs, stats }) => {
