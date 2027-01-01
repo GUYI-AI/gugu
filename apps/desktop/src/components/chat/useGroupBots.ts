@@ -225,9 +225,12 @@ export function useMyBots() {
   // A last poll moves with no seat change: read as the page opens.
   useEffect(() => { void myBotList.refresh() }, [])
   // The groups whose lists are held are read again too: a change here may be what they draw.
-  const reread = useCallback(() => Promise.all([myBotList.refresh(),
-    ...(valueOf(myBotList.entries()[0]?.reading) ?? []).flatMap((bot) => bot.groups)
-      .filter(({ chatId }) => groupBotList.entries(chatId).length).map(({ chatId }) => groupBotList.refresh(chatId))]), [])
+  const reread = useCallback(() => {
+    const [held] = myBotList.entries()
+    const groups = (held && valueOf(held.reading))?.flatMap((bot) => bot.groups) ?? []
+    return Promise.all([myBotList.refresh(),
+      ...groups.filter(({ chatId }) => groupBotList.entries(chatId).length).map(({ chatId }) => groupBotList.refresh(chatId))])
+  }, [])
   const { changeError, change, createWith, actions } = useBotChanges(reread)
   const readError = refreshFailure(reading)
 
