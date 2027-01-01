@@ -2,19 +2,14 @@
 import { currentDirectory } from './server-boot.cjs'
 import fs from 'node:fs'
 import path from 'node:path'
-import { builtBackend } from '../../../../packages/core/src/cloud/backend.ts'
+import { backendIdentity, builtBackend } from '../../../../packages/core/src/cloud/backend.ts'
+
+export { backendIdentity }
 
 type ServerPackageIdentity = { schema: 1; backendUrl: string; channel: string }
 type ServerInstallation = ServerPackageIdentity & { updateOwner: 'controller' | 'server' }
 export const SERVER_PACKAGE_IDENTITY = 'server-build.json'
 export const SERVER_INSTALLATION = 'installation.json'
-
-/** The form a package and an installation record a backend in: origin and path, no trailing slash. */
-export function backendIdentity(value: string): string {
-  const url = new URL(value)
-  if (url.username || url.password || url.search || url.hash || !['https:', 'http:'].includes(url.protocol)) throw new Error('Invalid server backend identity')
-  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`
-}
 
 export function packageIdentity(value: unknown): ServerPackageIdentity {
   const identity = value as Partial<ServerPackageIdentity> | null

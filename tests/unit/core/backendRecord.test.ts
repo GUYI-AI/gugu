@@ -40,6 +40,14 @@ describe('the backend the app is on, once an address is typed', () => {
     expect(desktopServerChannel()).toBe('stable')
   })
 
+  it('is another one when the built backend sits under a path of the typed address', () => {
+    typed('https://db.own.example')
+    vi.stubGlobal('__GUGU_BACKEND__', { ...built, url: 'https://db.own.example/tenant-a' })
+    expect(backend()).toEqual({ url: 'https://db.own.example', anonKey: 'typed' })
+    vi.stubGlobal('__GUGU_BACKEND__', { ...built, url: 'https://db.own.example/' })
+    expect(backend().serverDownload).toBe(built.serverDownload)
+  })
+
   it('has its own downloads and the beta channel when it is another backend', () => {
     typed('https://self.example')
     expect(backend()).toEqual({ url: 'https://self.example', anonKey: 'typed' })

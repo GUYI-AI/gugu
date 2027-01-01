@@ -24,11 +24,18 @@ export function builtBackend(): BackendRecord {
   return typeof __GUGU_BACKEND__ === 'object' ? __GUGU_BACKEND__ : UNBUILT
 }
 
+/** The form a package, an installation and the app record a backend in: origin and path, no trailing slash. */
+export function backendIdentity(value: string): string {
+  const url = new URL(value)
+  if (url.username || url.password || url.search || url.hash || !['https:', 'http:'].includes(url.protocol)) throw new Error('Invalid server backend identity')
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`
+}
+
 /** The typed server, when it is another backend than the built one. Typing the built address changes no backend. */
 export function otherBackend(): OwnServer | null {
   const own = ownServer()
   const built = builtBackend().url
-  return own && !(built && new URL(built).origin === own.url) ? own : null
+  return own && !(built && backendIdentity(built) === backendIdentity(own.url)) ? own : null
 }
 
 export function backend(): BackendRecord {
