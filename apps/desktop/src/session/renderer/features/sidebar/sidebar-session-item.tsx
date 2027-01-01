@@ -49,6 +49,7 @@ import { mountedSessionPresentation, type RemoteSidebarSession } from './sidebar
 import { sessionPresentation, sessionReading } from '@/lib/agent-wait/watch-status';
 import { useShownAgentStatus } from '@/components/chat/useAgentsOnCloudComputer';
 import { withMountedSession } from './with-mounted-session';
+import { archiveListedSession } from '@renderer/features/sessions/listed-session-actions';
 import { useSessionSchedules } from '@renderer/features/automations/use-session-schedules';
 import type { SessionpageScheduleDigest } from '@gugu/session-core/session-record/contract';
 import { sessionScheduleDigest } from '@shared/core/automations/session-schedule';
@@ -230,7 +231,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
 
   // 行尾 hover 那个按钮与右键那一格是同一个动作、同一条确认、同一条主进程链路(archive-session-flow)。
   const archiveLabel = translate('session.archiveTaskTitle');
-  const requestArchive = () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ sessionId }));
+  const requestArchive = () => archiveListedSession(projectId, sessionId, () => requestArchiveSession({ sessionId }));
   // 「其他群加入」:去它的群 = 打开那个群(同点左边那一行);移出本群 = 群成员面板里主人请自己的 agent 离开的那一下(同一条确认)。
   const home = joined?.home ?? null;
   const goToHome = home ? () => navigateToGroupRoot(home.chatId) : undefined;

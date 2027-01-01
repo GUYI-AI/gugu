@@ -1,12 +1,10 @@
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { archiveIdentity } from '@gugu/core/cloud/agentIdentityRemoval'
 import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
-import { agentSessionArchivalRpcArgs } from '@gugu/core/cloud/sessionArchival'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
 import { isRetiredAssistantAgent, pickAssistant } from '@gugu/core/shared/retiredAssistant'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { archiveTimestamp } from '@gugu/core/shared/sessionArchival'
 import { rpcOn } from '@renderer/lib/ipc'
 import { confirmArchive } from '@renderer/features/sessions/archive-session-flow'
 import { machineRpc } from '../../components/session-watch/sessionpage-rpc'
@@ -14,6 +12,8 @@ import { platform } from '../../platform'
 import { chatService } from '../chat'
 import { readCloudSnapshotNow, wakeAndWaitOnline, withCloudComputerPresence } from '../cloudComputer'
 import { assistantBindingQuery } from '../assistantBindingQuery'
+import { remoteHostReachable } from '@/session/shared/remote-hosts'
+import { archiveAgentInCloud } from './cloudArchival'
 import { getCurrentAuthUserId, identityDb } from '../supabase'
 import { i18n } from '../../i18n'
 import { messageForUser } from '../userFacingError'
@@ -46,23 +46,20 @@ async function agentHostDevice(agentUserId: string): Promise<Device | null> {
   return device
 }
 
-/** The host as archiving sees it: a computer that reads offline may be the cloud computer asleep, which wakes on use. */
+/** The host as archiving sees it, a sleeping cloud computer said as one. */
 async function archiveHostDevice(agentUserId: string): Promise<Device | null> {
   const device = await agentHostDevice(agentUserId)
-  if (!device || device.is_online || device.is_current_device || isPhoneDevice(device)) return device
-  const snapshot = await readCloudSnapshotNow()
-  const host = withCloudComputerPresence([device], snapshot)[0]!
-  // The cloud computer, but neither asleep, waking nor awake (an error, still opening, no heartbeat yet): not known to be gone.
-  if (snapshot?.deviceId === host.device_id && !host.cloud_computer) throw new Error(i18n.t('toast.archiveAgentUnconfirmed', { ns: 'contacts' }))
-  return host
+  if (!device || device.is_current_device || isPhoneDevice(device)) return device
+  return withCloudComputerPresence([device], await readCloudSnapshotNow())[0]!
 }
 
-/** A computer that cannot be asked to archive. Removing the identity in the cloud ends its task when it reconnects. */
-function isOfflineComputer(device: Device): boolean {
-  return !isPhoneDevice(device) && !device.is_current_device && !deviceAcceptsWork(device)
+/** A computer that cannot be asked to archive now: the archive is written to the cloud for it to adopt. */
+function isAwayComputer(device: Device): boolean {
+  return !isPhoneDevice(device) && !device.is_current_device
+    && !remoteHostReachable({ isOnline: device.is_online, directTerminal: false, sshLink: undefined, cloudComputer: device.cloud_computer })
 }
 
-/** Before the host is asked anything: a sleeping cloud computer wakes first. */
+/** Uninstalling a server's task needs its host: a sleeping cloud computer wakes first. */
 async function wakeHost(device: Device): Promise<void> {
   if (!device.cloud_computer || device.is_online) return
   await wakeAndWaitOnline(device.device_id, {
@@ -81,41 +78,6 @@ async function ownsRetiredAssistant(agentUserId: string): Promise<boolean> {
   return isRetiredAssistantAgent(agentUserId, pickAssistant(data)?.agentId)
 }
 
-/** The retired runtime cannot publish its archive. Use the same revisioned cloud lifecycle, retaining its identity. */
-async function archiveRetiredAssistantInCloud(agentUserId: string): Promise<void> {
-  const owner = await getCurrentAuthUserId()
-  const { data: agent, error }: PostgrestSingleResponse<{ device_id: string | null; removed_at: string | null; session_archived_at: string | null; session_lifecycle_revision: number }> = await identityDb.from('users')
-    .select('device_id,removed_at,session_archived_at,session_lifecycle_revision')
-    .eq('id', agentUserId).eq('owner_user_id', owner).eq('type', 'agent').single()
-  if (error) throw error
-  if (agent.removed_at !== null) throw new Error('This identity has already been removed; it cannot be archived with its identity retained.')
-  if (agent.session_archived_at !== null) {
-    archiveTimestamp(agent.session_archived_at)
-    return
-  }
-  if (!agent.device_id || !Number.isSafeInteger(agent.session_lifecycle_revision)
-    || agent.session_lifecycle_revision < 0 || agent.session_lifecycle_revision >= Number.MAX_SAFE_INTEGER) {
-    throw new Error('The retired assistant archival state could not be verified.')
-  }
-  const intervalId = crypto.randomUUID()
-  const archivedAt = new Date().toISOString()
-  // The RPC appends this live interval; historical intervals remain in the cloud unchanged.
-  const operation = { operationId: crypto.randomUUID(), revision: agent.session_lifecycle_revision + 1, archivedAt,
-    intervals: [{ id: intervalId, archivedAt, restoredAt: null }] }
-  const args = agentSessionArchivalRpcArgs(agentUserId, agent.device_id, operation, { id: intervalId, edge: 'archived_at' })
-  // Literal keys keep this caller visible to the release backend-contract reader.
-  const { data: receipt, error: archiveError } = await identityDb.rpc('set_agent_session_archival', {
-    p_agent_user_id: args.p_agent_user_id, p_device_id: args.p_device_id, p_operation_id: args.p_operation_id,
-    p_revision: args.p_revision, p_archived_at: args.p_archived_at, p_intervals: args.p_intervals,
-  })
-  if (archiveError) throw archiveError
-  if (receipt?.agent_user_id !== agentUserId || receipt.operation_id !== operation.operationId
-    || receipt.revision !== operation.revision || typeof receipt.archived_at !== 'string') {
-    throw new Error('The retired assistant archival receipt does not match the requested operation.')
-  }
-  archiveTimestamp(receipt.archived_at)
-}
-
 function archiveUnconfirmed(cause: unknown): never {
   throw new Error(i18n.t('toast.archiveAgentUnconfirmed', { ns: 'contacts' }), { cause })
 }
@@ -130,6 +92,7 @@ async function archiveAgentOnDevice(agentUserId: string, device: Device, removeS
   return true
 }
 
+/** A phone does not adopt a cloud archive: it is asked itself, and one that does not answer says so. */
 function isHostTimeout(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code
   return error instanceof DeviceRpcTimeoutError
@@ -140,7 +103,7 @@ function isHostTimeout(error: unknown): boolean {
 async function archiveKeepingIdentity(agentUserId: string): Promise<void> {
   const device = await archiveHostDevice(agentUserId)
   if (device) {
-    await wakeHost(device)
+    if (isAwayComputer(device)) return archiveAgentInCloud(agentUserId, { leaveGroups: false })
     try {
       if (await archiveAgentOnDevice(agentUserId, device, false)) return
     } catch (cause) {
@@ -159,20 +122,21 @@ export async function archiveOwnedAgent(agentUserId: string, options: AgentArchi
   const retirement = ownsRetiredAssistant(agentUserId)
   if (await (removeSocialIdentity ? retirement.catch(archiveUnconfirmed) : retirement)) {
     if (options.removeSocialIdentity === true) throw new Error('Archiving the retired assistant must keep its identity.')
-    await archiveRetiredAssistantInCloud(agentUserId)
+    // The retired runtime cannot publish its archive.
+    await archiveAgentInCloud(agentUserId, { leaveGroups: false })
     return
   }
   if (!removeSocialIdentity) return archiveKeepingIdentity(agentUserId)
   const device = await archiveHostDevice(agentUserId)
-  if (!device || isOfflineComputer(device)) {
+  if (!device) {
     // requireSession = confirmed as reversible, which removal is not.
-    if (options.requireSession) throw new Error(i18n.t(device ? 'toast.archiveAgentDeviceOffline' : 'toast.archiveAgentUnconfirmed', { ns: 'contacts' }))
+    if (options.requireSession) throw new Error(i18n.t('toast.archiveAgentUnconfirmed', { ns: 'contacts' }))
     // No task can be restored from here. The confirmation explicitly says so.
     await archiveIdentity(identityDb, agentUserId, true).catch(archiveUnconfirmed)
     return
   }
+  if (isAwayComputer(device)) return archiveAgentInCloud(agentUserId, { leaveGroups: true })
   if (!device.is_current_device && !deviceAcceptsWork(device)) throw new Error(i18n.t('toast.archiveAgentDeviceOffline', { ns: 'contacts' }))
-  await wakeHost(device)
   const session = await sessionOnDevice(device, agentUserId)
   if (!session) throw new Error(i18n.t('toast.archiveAgentUnconfirmed', { ns: 'contacts' }))
   const outcome = await host(device).sessions.archiveRetainingIdentity(session.projectId, session.sessionId, { withChildren: false })
@@ -190,12 +154,11 @@ export async function archiveServerBoundAgent(agentUserId: string): Promise<void
   await archiveIdentity(identityDb, agentUserId, true)
 }
 
-async function archiveConfirmationMode(agentUserId: string): Promise<'keep' | 'phone' | 'choice' | 'only' | 'offline'> {
+async function archiveConfirmationMode(agentUserId: string): Promise<'keep' | 'phone' | 'choice' | 'only'> {
   if (await ownsRetiredAssistant(agentUserId)) return 'keep'
   const device = await archiveHostDevice(agentUserId)
   if (!device) return 'only'
-  if (isPhoneDevice(device)) return 'phone'
-  return isOfflineComputer(device) ? 'offline' : 'choice'
+  return isPhoneDevice(device) ? 'phone' : 'choice'
 }
 
 type ArchiveMode = Awaited<ReturnType<typeof archiveConfirmationMode>>
@@ -204,7 +167,7 @@ type ArchivePlan = { agent: ArchiveAgent; mode: ArchiveMode; removeSocialIdentit
 
 /** Nothing can be kept or restored: every word about it says removal, never archive. */
 function isRemoval(mode: ArchiveMode): boolean {
-  return mode === 'offline' || mode === 'only'
+  return mode === 'only'
 }
 
 /** One agent's sentence, or for several the count, their names and a line for each that cannot take the identity choice. */
@@ -213,11 +176,11 @@ function archiveDescription(planned: { agent: ArchiveAgent; mode: ArchiveMode }[
   if (planned.length === 1) {
     const [{ agent, mode }] = planned as [typeof planned[number]]
     if (mode === 'phone') return t('confirmations.archivePhoneAgents', { names: agent.name })
-    const key = mode === 'offline' ? 'confirmations.archiveOfflineAgent' : mode === 'keep' ? 'confirmations.archiveRetiredAssistant' : mode === 'choice' ? 'confirmations.archiveAgent' : 'confirmations.archiveAgentNoTask'
+    const key = mode === 'keep' ? 'confirmations.archiveRetiredAssistant' : mode === 'choice' ? 'confirmations.archiveAgent' : 'confirmations.archiveAgentNoTask'
     return t(key, { name: agent.name })
   }
   const names = (mode: ArchiveMode) => planned.filter((plan) => plan.mode === mode).map((plan) => plan.agent.name)
-  const notes = ([['phone', 'confirmations.archivePhoneAgents'], ['only', 'confirmations.archiveAgentsNoTask'], ['offline', 'confirmations.archiveOfflineAgents'], ['keep', 'confirmations.archiveAgentsRetired']] as const)
+  const notes = ([['phone', 'confirmations.archivePhoneAgents'], ['only', 'confirmations.archiveAgentsNoTask'], ['keep', 'confirmations.archiveAgentsRetired']] as const)
     .filter(([mode]) => names(mode).length > 0)
     .map(([mode, key]) => t(key, { names: shortNameList(names(mode)).join(', ') }))
   // The "keeps history" list names only what is archived; removals appear in their note alone.

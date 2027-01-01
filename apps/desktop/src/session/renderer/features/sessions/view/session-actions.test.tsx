@@ -17,6 +17,8 @@ vi.mock('@renderer/features/sessions/copy-session-id', () => ({ copySessionId: v
 vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ data: [] }) }));
 vi.mock('@renderer/lib/layout/navigation-actions', () => ({ useNavigate: () => ({ navigate: vi.fn() }) }));
 vi.mock('@renderer/features/sidebar/sidebar-pin-actions', () => ({ setPinnedToSidebar: vi.fn() }));
+vi.mock('@renderer/features/sidebar/with-mounted-session', () => ({ withMountedSession: vi.fn() }));
+vi.mock('@renderer/features/sessions/listed-session-actions', () => ({ archiveListedSession: vi.fn(), renameListedSession: vi.fn() }));
 vi.mock('@renderer/features/sidebar/row-pin', () => ({ rowPinOf: (_s: string, session: unknown) => session }));
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => h.showError }));
 vi.mock('@renderer/localization/use-session-messages', () => ({

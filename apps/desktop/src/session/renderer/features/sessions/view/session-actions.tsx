@@ -1,6 +1,8 @@
 import { observer } from 'mobx-react-lite';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow';
+import { withMountedSession } from '@renderer/features/sidebar/with-mounted-session';
+import { archiveListedSession, renameListedSession } from '@renderer/features/sessions/listed-session-actions';
 import { copySessionId } from '@renderer/features/sessions/copy-session-id';
 import { startSessionFork } from '@renderer/features/sessions/fork-session';
 import { sidebarPinMenuAction } from '@renderer/features/sidebar/sidebar-pin';
@@ -93,15 +95,15 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
         if (!session) return [];
         const pin = rowPinOf(sessionId, {
           pinned: session.data.isPinned === true,
-          setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
+          setPinned: (pinned) => withMountedSession(projectId, sessionId, (_session, manager) => void manager.setSessionPinned(sessionId, pinned)),
         });
         const sidebarPin = sidebarPinMenuAction({ isPinnedToSidebar: session.data.isPinnedToSidebar });
         const harness = agents?.find((agent) => agent.id === session.data.providerId);
         const run: Partial<Record<SessionMenuAction, () => void>> = {
           pin: () => pin.setPinned(!pin.pinned),
           'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin'),
-          rename,
-          archive: () => requestArchiveSession({ sessionId }),
+          rename: () => renameListedSession(projectId, sessionId, rename),
+          archive: () => archiveListedSession(projectId, sessionId, () => requestArchiveSession({ sessionId })),
           fork: () => startSessionFork({ projectId, sessionId, navigate, translate }),
           'copy-id': () => void copySessionId(sessionId),
           reload: () => setPendingReload({ sessionId }),

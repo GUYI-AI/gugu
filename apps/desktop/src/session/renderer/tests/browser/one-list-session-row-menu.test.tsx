@@ -26,7 +26,7 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => {
   const actual = await import('@renderer/lib/stores/app-state')
   return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} }
 })
-vi.mock('@renderer/features/sessions/archive-session-flow', () => ({ requestArchiveSession }))
+vi.mock('@renderer/features/sessions/archive-session-flow', () => ({ requestArchiveSession, archiveSessionNow: () => {}, confirmArchive: () => {} }))
 vi.mock('@renderer/features/sidebar/with-mounted-session', () => ({ withMountedSession }))
 vi.mock('@renderer/features/sidebar/sidebar-session-item', () => ({ openSidebarSession: () => undefined }))
 vi.mock('@/components/session-watch/StatusGlyph', () => ({ SessionAvatar: () => <span /> }))

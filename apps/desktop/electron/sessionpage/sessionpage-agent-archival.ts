@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { archiveAgents, listAgents, restoreArchivedAgents, type LocalAgentRecord } from '@gugu/core'
 import { atomicWriteText, oneWriterAtATime, resolveGuguHome } from '@gugu/core/local/state/paths'
-import { agentSessionArchivalRevision, syncAgentSessionArchival, type AgentSessionArchivalOperation } from '@gugu/core/cloud/sessionArchival'
+import { agentSessionArchivalRevision, agentSessionArchiveIntervals, syncAgentSessionArchival, type AgentSessionArchivalOperation } from '@gugu/core/cloud/sessionArchival'
 import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
-import type { SessionArchivalState } from '@gugu/core/shared/sessionArchival'
+import type { SessionArchivalState, SessionArchiveInterval } from '@gugu/core/shared/sessionArchival'
 import { OWNER_CACHE_KEY, SESSION_CACHE_KEY } from './emdash-agent-provisioning'
 import { cacheString } from './roster-cache'
 import { createLogger } from '../lib/logger'
@@ -40,6 +40,9 @@ export interface SessionpageArchivalSyncDeps {
   readRevision?: typeof agentSessionArchivalRevision
   synchronize?: typeof syncAgentSessionArchival
   projectRoster?: typeof projectArchivalOntoRoster
+  /** Archive or restore a session here as the cloud says it was elsewhere; the cloud is not written back. */
+  adoptCloud: (sessionId: string, interval: SessionArchiveInterval) => Promise<void>
+  readIntervals?: typeof agentSessionArchiveIntervals
 }
 
 function boundSessionId(agent: LocalAgentRecord): string {
@@ -69,6 +72,8 @@ export class SessionpageAgentArchivalSync {
   private store: SyncStore | undefined
   private running: Promise<void> | undefined
   private again = false
+  // Set at start: what was archived elsewhere while this host was off is not announced again.
+  private adopting = true
   private readonly clicks = new Set<SessionArchivalState>()
 
   constructor(private readonly deps: SessionpageArchivalSyncDeps) {
@@ -101,6 +106,12 @@ export class SessionpageAgentArchivalSync {
       // An archive click waiting for the queue must not reopen the interval this restore just closed.
       for (const click of this.clicks) if (click.sessionId === next.sessionId && click.revision < next.revision) this.clicks.delete(click)
     })
+  }
+
+  /** One of my agents changed in the cloud (the same news that brings a rename): take what was done to it elsewhere. */
+  async adopt(): Promise<void> {
+    this.adopting = true
+    await this.run()
   }
 
   private run(): Promise<void> {
@@ -139,10 +150,67 @@ export class SessionpageAgentArchivalSync {
     await atomicWriteText(this.path, JSON.stringify(this.store) + '\n')
   }
 
+  /**
+   * Intervals are the shared facts, compared by id. An open one this journal has never seen was archived elsewhere; one
+   * this journal holds open that the cloud has closed was restored elsewhere. Anything only this journal knows is still
+   * to be pushed. Runs before the push: the RPC refuses a state that leaves out another device's open interval.
+   * Runs outside the outbox lock, because adopting takes the session's lock; only the acknowledgement is written under it.
+   */
+  private async adoptFromCloud(): Promise<unknown[]> {
+    const auth = await this.deps.getAuth()
+    if (!auth) return []
+    // Cleared first: news arriving during the read asks again.
+    this.adopting = false
+    const failures: unknown[] = []
+    try {
+      const states = new Map((await this.deps.inventory()).archival.map((state) => [state.sessionId, state]))
+      const held = (await this.bindings()).filter((b) => b.ownerUserId === auth.userId && b.agentUserId && states.has(b.sessionId))
+      const open = held.flatMap(({ sessionId }) => states.get(sessionId)!.intervals.filter((i) => i.restoredAt === null).map((i) => i.id))
+      const cloud = await (this.deps.readIntervals ?? agentSessionArchiveIntervals)(held.map((b) => b.agentUserId), open, auth.accessToken)
+      for (const { agentUserId, sessionId } of held) {
+        const local = states.get(sessionId)!
+        if (local.removedIdentity?.userId === agentUserId) continue
+        const known = new Map(local.intervals.map((i) => [i.id, i]))
+        const news = cloud.filter((i) => i.agentUserId === agentUserId
+          && (i.restoredAt === null ? !known.has(i.id) : known.get(i.id)?.restoredAt === null))
+        // A restore first: a later archive of the same session opens after it.
+        for (const { id, archivedAt, restoredAt } of news.sort((a, b) => Number(a.restoredAt === null) - Number(b.restoredAt === null))) {
+          try {
+            await this.deps.adoptCloud(sessionId, { id, archivedAt, restoredAt })
+            await oneWriterAtATime(this.path, async () => {
+              const store = await this.load()
+              const state = store.agents[agentUserId] ?? (store.agents[agentUserId] = { ownerUserId: auth.userId, intervals: {} })
+              // A restore made here since may have been pushed already: a closed interval is never recorded open again.
+              if (restoredAt === null && Object.hasOwn(state.intervals, id)) return
+              state.intervals[id] = restoredAt
+              state.archivedAt = restoredAt === null ? archivedAt : null
+              delete state.pending
+              await this.persist()
+            })
+          } catch (error) {
+            failures.push(error)
+          }
+        }
+      }
+    } catch (error) {
+      failures.push(error)
+    }
+    if (failures.length) this.adopting = true
+    return failures
+  }
+
+  private async bindings(): Promise<Array<{ agentUserId: string; ownerUserId: string | null | undefined; sessionId: string }>> {
+    if (this.deps.bindings) return this.deps.bindings()
+    return (await listAgents(this.deps.env ?? process.env, { includeGuests: true })).map((agent) => ({
+      agentUserId: agent.gugu_user_id!, ownerUserId: cacheString(agent.cache, OWNER_CACHE_KEY), sessionId: boundSessionId(agent),
+    }))
+  }
+
   private async synchronize(): Promise<void> {
     // Recover the durable detach requests before sending ordinary lifecycle updates.
     // Inventory itself remains a read and cannot initiate membership changes.
     if (this.deps.retryDetachedArchives && await this.deps.getAuth()) await this.deps.retryDetachedArchives()
+    const failures = this.adopting ? await this.adoptFromCloud() : []
     const refused: Refusal[] = []
     try {
       await oneWriterAtATime(this.path, () => this.pushStates(refused))
@@ -150,6 +218,7 @@ export class SessionpageAgentArchivalSync {
       // A restore holds the session lock before it enters the outbox. Never acquire it in reverse order.
       for (const { state, message } of refused) await this.deps.rejectOfflineRestore?.(state, message)
     }
+    if (failures.length) throw new AggregateError(failures, 'Cloud archive state will be read again')
   }
 
   private async pushStates(refused: Refusal[], restore?: SessionArchivalState): Promise<void> {
@@ -161,9 +230,7 @@ export class SessionpageAgentArchivalSync {
     if (!deviceId) return
     const store = await this.load()
     const states = new Map(inventory.archival.map((state) => [state.sessionId, state]))
-    const bindings = this.deps.bindings ? await this.deps.bindings() : (await listAgents(this.deps.env ?? process.env, { includeGuests: true })).map((agent) => ({
-      agentUserId: agent.gugu_user_id, ownerUserId: cacheString(agent.cache, OWNER_CACHE_KEY), sessionId: boundSessionId(agent),
-    }))
+    const bindings = await this.bindings()
     const failures: unknown[] = []
     for (const binding of bindings) {
       if (binding.ownerUserId !== auth.userId || !binding.agentUserId) continue
@@ -248,8 +315,9 @@ export function startSessionpageAgentArchivalSync(deps: SessionpageArchivalSyncD
     const click = id && deps.liveState?.(id)
     kick(click && !click.removedIdentity ? click : undefined)
   })
+  const adopt = () => { void sync.adopt().catch((error: unknown) => log.warn({ err: error }, 'cloud archive state will be read again')) }
   const timer = setInterval(kick, 15_000)
   timer.unref()
   kick()
-  return { sync, stop: () => { clearInterval(timer); off() } }
+  return { sync, adopt, stop: () => { clearInterval(timer); off() } }
 }

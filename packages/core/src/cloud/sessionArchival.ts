@@ -27,6 +27,25 @@ export async function agentSessionArchivalRevision(agentUserId: string, token: s
   return revision
 }
 
+export interface CloudArchiveInterval extends SessionArchiveInterval { agentUserId: string }
+
+/** These agents' open archive intervals, and the named ones however they stand now (closed = restored elsewhere). */
+export async function agentSessionArchiveIntervals(agentUserIds: readonly string[], intervalIds: readonly string[], token: string): Promise<CloudArchiveInterval[]> {
+  const rows: CloudArchiveInterval[] = []
+  const read = async (column: string, values: readonly string[], filter: string) => {
+    // Chunked so a long id list does not outgrow one URL.
+    for (let at = 0; at < values.length; at += 100) {
+      const list = values.slice(at, at + 100).map(encodeURIComponent).join(',')
+      const page = await request(`agent_session_archive_intervals?${column}=in.(${list})${filter}&select=agent_user_id,id,archived_at,restored_at`, token) as
+        Array<{ agent_user_id: string; id: string; archived_at: string; restored_at: string | null }>
+      rows.push(...page.map((row) => ({ agentUserId: row.agent_user_id, id: row.id, archivedAt: row.archived_at, restoredAt: row.restored_at })))
+    }
+  }
+  await read('agent_user_id', agentUserIds, '&restored_at=is.null')
+  await read('id', intervalIds, '')
+  return rows
+}
+
 type LiveArchiveEndpoint = { id: string; edge: 'archived_at' | 'restored_at' }
 
 export function agentSessionArchivalRpcArgs(agentUserId: string, deviceId: string, operation: AgentSessionArchivalOperation, live?: LiveArchiveEndpoint) {

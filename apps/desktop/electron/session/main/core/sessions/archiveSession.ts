@@ -7,10 +7,10 @@ import { sessionEvents } from './session-events';
 import { projectManager } from '@main/core/projects/project-manager';
 import { cleanupDetachedSessions, sessionWorkspaceManager } from './session-workspace-manager';
 import { log } from '@main/lib/logger';
-import { restoredArchivalState, setSessionArchival, sessionArchivalState, serializeSessionArchival, writeSessionArchival } from './session-archival';
+import { adoptOpenInterval, restoredArchivalState, setSessionArchival, sessionArchivalState, serializeSessionArchival, writeSessionArchival } from './session-archival';
 import { clearDetachment, detachBeforeArchive, pendingArchiveSessions, pendingDetachment } from './detached-archive';
 import { restoreRetainedSession, sessionIdentityHost } from './session-identity-host';
-import { archiveTimestamp, type RemovedSessionIdentity, type SessionArchivalState } from '@gugu/core/shared/sessionArchival';
+import { archiveTimestamp, type RemovedSessionIdentity, type SessionArchivalState, type SessionArchiveInterval } from '@gugu/core/shared/sessionArchival';
 import { archiveOnOtherMachine, familyOf } from './session-family';
 import { mapSessionRowToSession } from './utils';
 import { publishProjectVisibility } from '../projects/operations/project-visibility';
@@ -156,16 +156,46 @@ export async function archiveOneLocked(projectId: string, sessionId: string, ski
       return at;
     });
 
+  await settleArchived(projectId, sessionId, row.runtime, archivedAt, skipTransportStop, restoreRefusal);
+  if (removedIdentity) await sessionIdentityHost().release(removedIdentity);
+  return row.archivedAt && previous.removedIdentity ? [] : [{ projectId, sessionId }];
+}
+
+/** What follows the archive flag landing, whoever asked for it. */
+async function settleArchived(projectId: string, sessionId: string, runtime: string | null, archivedAt: string | null, skipTransportStop = false, restoreRefusal?: string): Promise<void> {
   events.emit(sessionChangedChannel, {
     sessionId,
     projectId,
     changes: { archivedAt, ...(restoreRefusal && { restoreRefusal }) },
   });
   sessionEvents._emit('session:archived', sessionId);
-  await stopSessionRuntime(projectId, sessionId, row.runtime, skipTransportStop);
+  await stopSessionRuntime(projectId, sessionId, runtime, skipTransportStop);
   await publishProjectVisibility(projectId);
-  if (removedIdentity) await sessionIdentityHost().release(removedIdentity);
-  return row.archivedAt && previous.removedIdentity ? [] : [{ projectId, sessionId }];
+}
+
+/**
+ * Another device archived (open interval) or restored (closed) this session in the cloud while this host could not be
+ * asked. Take it over with the cloud's own interval; groups and contacts were already settled there.
+ */
+export async function adoptCloudArchival(sessionId: string, interval: SessionArchiveInterval): Promise<void> {
+  await serializeSessionArchival(sessionId, async () => {
+    const [row] = await db
+      .select({ projectId: sessions.projectId, runtime: sessions.runtime, archivedAt: sessions.archivedAt })
+      .from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+    if (!row) return;
+    // Read again under the lock: a click made since the cloud was read is newer than what it said.
+    const known = sessionArchivalState(sessionId)!.intervals.find((i) => i.id === interval.id);
+    if (known && (interval.restoredAt === null || known.restoredAt !== null)) return;
+    if (interval.restoredAt !== null) {
+      if (row.archivedAt) await restoreSessionLocked(row.projectId, sessionId, interval.restoredAt);
+      return;
+    }
+    if (row.archivedAt) return adoptOpenInterval(sessionId, interval.id, interval.archivedAt);
+    await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'archive' });
+    const archivedAt = setSessionArchival(sessionId, true, interval.archivedAt, undefined, interval.id, false);
+    clearDetachment(sessionId);
+    await settleArchived(row.projectId, sessionId, row.runtime, archivedAt);
+  });
 }
 
 /**
@@ -189,7 +219,7 @@ export async function restoreSession(
   return serializeSessionArchival(sessionId, () => restoreSessionLocked(projectId, sessionId));
 }
 
-async function restoreSessionLocked(projectId: string, sessionId: string): Promise<Session> {
+async function restoreSessionLocked(projectId: string, sessionId: string, restoredAt?: string): Promise<Session> {
   const [row] = await db
     .select({ runtime: sessions.runtime, archivedAt: sessions.archivedAt })
     .from(sessions)
@@ -198,7 +228,7 @@ async function restoreSessionLocked(projectId: string, sessionId: string): Promi
   if (!row) throw new Error(`Session not found: ${sessionId}`);
   const prior = sessionArchivalState(sessionId)!;
   const { removedIdentity } = prior;
-  const next = prior.archivedAt ? restoredArchivalState(prior) : null;
+  const next = prior.archivedAt ? restoredArchivalState(prior, restoredAt) : null;
   if (removedIdentity) await sessionIdentityHost().restore({ projectId, sessionId }, removedIdentity);
   // Hydrate/validate the lifecycle while the row is still archived. Commit its
   // receipts, archival interval and project visibility together before publishing.
@@ -209,7 +239,8 @@ async function restoreSessionLocked(projectId: string, sessionId: string): Promi
     tx.update(projects).set({ archivedAt: null }).where(eq(projects.id, projectId)).run();
     commitLife();
   });
-  if (next && !removedIdentity) await restoreRetainedSession(next, () => sessionLife().restore(sessionId, commit));
+  // A restore adopted from the cloud was already accepted there: nothing to submit first.
+  if (next && !removedIdentity && !restoredAt) await restoreRetainedSession(next, () => sessionLife().restore(sessionId, commit));
   else if (next) await sessionLife().restore(sessionId, commit);
   else commit();
   const restored = db.select().from(sessions).where(eq(sessions.id, sessionId)).get()!;

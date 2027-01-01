@@ -8,6 +8,7 @@ import { openOneListNeighbour } from '@/lib/sidebarChatsBridge';
 import type { SidebarNavNode } from './sidebar-store';
 import { keyboardSidebarRow } from '@renderer/app/keyboard-regions';
 import { withMountedSession } from './with-mounted-session';
+import { archiveListedSession, renameListedSession } from '@renderer/features/sessions/listed-session-actions';
 import {
   COMPOSER_INPUT_SELECTOR,
   isComposerLayerElement,
@@ -131,11 +132,13 @@ class SessionKeyboardNavStore {
     if (node?.kind !== 'conversation') return;
     this.clearPendingArchive();
     // 别的机器上还没挂的那一行:先挂上(没连上 / 挂完找不到都当场说),键已经接住。
-    withMountedSession(node.projectId, node.sessionId, (session) =>
-      showModal('renameSessionModal', {
-        sessionId: node.sessionId,
-        currentTitle: session.data.title,
-      })
+    renameListedSession(node.projectId, node.sessionId, () =>
+      withMountedSession(node.projectId, node.sessionId, (session) =>
+        showModal('renameSessionModal', {
+          sessionId: node.sessionId,
+          currentTitle: session.data.title,
+        })
+      )
     );
   }
 
@@ -194,7 +197,10 @@ class SessionKeyboardNavStore {
   }
 
   private _archiveCursorSession(node: SidebarNavNode & { kind: 'conversation' }): void {
-    withMountedSession(node.projectId, node.sessionId, () => {
+    // Then on to the next item of the list the user sees, as the old sidebar did. #2548 that is the one list's next row
+    // (the one before it at the end). With no neighbour, the archive completion leaves the current view;
+    // a failed archive must not send the person to the empty workspace.
+    archiveListedSession(node.projectId, node.sessionId, () => {
       // The second press asks the one archive confirmation (archive-session-flow `confirmArchive`), like every other
       // archive entry: it is the dialog that says whether the agent also leaves its groups and contacts. Scope stays
       // this one session.
@@ -202,13 +208,10 @@ class SessionKeyboardNavStore {
         childCount: 0,
         proceed: (_withChildren, removeSocialIdentity) => {
           archiveSessionNow({ sessionId: node.sessionId, withChildren: false, removeSocialIdentity });
-          // Then on to the next item of the list the user sees, as the old sidebar did. #2548 that is the one list's next row
-          // (the one before it at the end). With no neighbour, the archive completion leaves the current view;
-          // a failed archive must not send the person to the empty workspace.
           openOneListNeighbour();
         },
       });
-    });
+    }, { withChildrenChoice: false, then: openOneListNeighbour });
   }
 }
 

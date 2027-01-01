@@ -28,7 +28,7 @@ export function useArchiveDelete(refresh: () => Promise<void>) {
   const pendingDelete = useRef<PermanentDeleteRun | null>(null);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const deleteOne = (agent: ArchivedAgent, retry = false) => {
-    if (agent.offline) return;
+    if (agent.offline || !agent.sessionId) return;
     pendingDelete.current?.commitNow();
     setHidden(old => new Set(old).add(agent.key));
     const unhide = () => setHidden(old => {
