@@ -14,6 +14,9 @@ import { nativeAppSurfaceMetrics } from './native-app-surface';
 import { AppPageView } from './app-page-view';
 import { mayBeCovered, watchPageOcclusion } from '../browser/browser-page-occlusion';
 import { bindAppPageZoom } from '@/components/preview/file-content-zoom';
+import { useNoteAppOpened } from '@/components/appSlot/useNoteAppOpened';
+import { useTranslation } from 'react-i18next';
+import { LOCAL_HOST, useInstalledApps } from './installed-apps';
 
 /**
  * Renders one extension's surface: a <webview> on the extension's own
@@ -78,6 +81,7 @@ export function AppTabPane({
   resourceChatRef.current = resourceChat ?? taskFolderChat ?? undefined;
   const workspace = appTabWorkspace(sessionId, fileWorkspace, filePath);
   const { surface, failed } = useAppActivation(appId, tabKind);
+  useNoteShownApp(appId);
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Not looked at while its retained session page is hidden (@@@retained-session-pages).
   const shown = useContext(SurfaceShownContext);
@@ -130,6 +134,13 @@ export function AppTabPane({
       )}
     </div>
   );
+}
+
+/** A chat's tab in a window of its own draws the App here, not in the resident layer: it is opening the App too. */
+function useNoteShownApp(appId: string): void {
+  const installed = useInstalledApps(LOCAL_HOST);
+  const { i18n } = useTranslation();
+  useNoteAppOpened(installed.state === 'value' ? installed.value.manifestFor(appId) : undefined, i18n.language);
 }
 
 function appTabWorkspace(sessionId: string | null, fileWorkspace: string | undefined, filePath: string | undefined) {
