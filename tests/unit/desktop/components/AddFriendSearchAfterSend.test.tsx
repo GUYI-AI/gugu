@@ -162,6 +162,25 @@ describe('AddFriendSearch after a request is sent', () => {
     await waitForCondition(() => add().length === 3 && add().every(button => !button.disabled), 'still blocked after removal')
   })
 
+  it('marks only the person whose friend list is full', async () => {
+    const message = '对方好友已到上限，暂时无法添加。'
+    const sendRequest = vi.fn(async () => { throw new Error(message) })
+    vi.spyOn(contactsService, 'searchUsers').mockResolvedValue(['Lin', 'Lina', 'Linda'].map(name => contact({ id: name, display_name: name })))
+    await renderWithAppProviders(harness, <AddFriendSearch />, { contacts: { contacts: [], sentRequests: [], sendRequest } })
+    const input = harness.container.querySelector('input')!
+    const add = () => [...harness.container.querySelectorAll<HTMLButtonElement>('[data-testid="friend-search-add"]')]
+    await typeInto(input, 'Lin')
+    await submit(input)
+    await waitForCondition(() => add().length === 3, 'missing search results')
+    await clickElement(add()[0]!)
+    await clickElement(harness.container.querySelector('[data-testid="friend-request-send"]')!)
+    await waitForCondition(() => !!harness.container.querySelector('[data-testid="friend-request-refused"]'), 'missing refusal')
+    expect(harness.container.querySelector('[data-testid="friend-search-result"][data-user-id="Lin"]')?.textContent).toContain(message)
+    expect(add().map(button => button.disabled)).toEqual([true, false, false])
+    expect(harness.container.querySelector('[data-testid="friend-capacity"]')).toBeNull()
+    expect(harness.container.querySelector('[data-testid="friend-request-note"]')).toBeNull()
+  })
+
   it('says a failed send in the row and keeps the note for a retry', async () => {
     const sendRequest = vi.fn(async () => { throw new Error('network down') })
     vi.spyOn(contactsService, 'searchUsers').mockResolvedValue([contact({ id: 'bob', display_name: 'Bob' })])

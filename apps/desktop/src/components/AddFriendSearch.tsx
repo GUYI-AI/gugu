@@ -10,7 +10,7 @@ import { openLinkTarget, OpenSuperseded } from '../lib/guguLinks'
 import { chatService } from '../lib/chat'
 import { edition } from '@gugu/edition/renderer'
 import { notify } from '../lib/notices'
-import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
+import { isPeerRefusal, resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { atCapacity, useLimitUsage } from '@/lib/usage/useLimitItems'
 import { messageForUser } from '../lib/userFacingError'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
@@ -101,7 +101,7 @@ type Status = 'colleague' | 'friend' | 'sent' | 'unread' | null
 
 const FRIENDS = ['friends']
 
-/** A refusal while sending applies across searches, even after cancelling the note.
+/** My own refusal while sending applies across searches, even after cancelling the note.
  * A fresh usage reading (including after removing a friend) supersedes it. */
 function useSearchCapacity(enabled: boolean) {
   const usage = useLimitUsage(enabled ? FRIENDS : null)
@@ -142,13 +142,15 @@ function ResultAction({ status, active, open, full, onMessage, onOpen }: {
 }
 
 function ResultRow({
-  user, text, status, active, open, note, sending, error, full,
+  user, text, status, active, open, note, sending, error, full, refused,
   onPick, onOpen, onMessage, onNote, onCancel, onSend, onAgain,
 }: {
   user: ContactUser
   text: string
   status: Status
   full: boolean
+  /** Why this person cannot be added, when the reason is theirs. */
+  refused?: string
   active: boolean
   open: boolean
   note: string
@@ -203,6 +205,7 @@ function ResultRow({
           </div>
         </div>
       ) : null}
+      {refused ? <div role="alert" data-testid="friend-request-refused" className={cn(captionClass, 'pb-1 pl-14')}>{refused}</div> : null}
       {status === 'sent' ? (
         <div className={cn(captionClass, 'flex flex-wrap items-center gap-x-3 pb-1 pl-14')}>
           {t('friendSearch.sentHint', { name: user.display_name })}
@@ -291,7 +294,8 @@ export function AddFriendSearch({
   const visible = useContactVisibility()
   const results = (answer ?? previous ?? []).filter(person => visible(person.id))
   const { full, capacityLine, refuse } = useSearchCapacity(mode === 'contact')
-  const blocked = (u: ContactUser) => full && u.type === 'human'
+  const [refusedRows, setRefusedRows] = useState<Record<string, string>>({})
+  const blocked = (u: ContactUser) => !!refusedRows[u.id] || (full && u.type === 'human')
   const current = Math.min(active, Math.max(0, results.length - 1))
   // 框里的字和画着的结果对得上,Enter 才是「加这一行」;否则 Enter 是「现在就搜」。
   const showingTyped = !!answer && !fetching && submitted!.text === query.trim()
@@ -355,7 +359,10 @@ export function AddFriendSearch({
     } catch (err) {
       // @@@1505 反 fake success：发送失败（网络 / 重复申请约束等）就地说清，附言保留，按钮变「重试」。
       const refusal = resourceLimitMessage(err)
-      if (refusal && target.type === 'human') refuse(refusal)
+      if (refusal && isPeerRefusal(refusal)) {
+        setRefusedRows(rows => ({ ...rows, [target.id]: refusal }))
+        setOpenId(null)
+      } else if (refusal && target.type === 'human') refuse(refusal)
       else setSendError(refusal ?? messageOf(err))
     } finally {
       setSending(false)
@@ -384,6 +391,7 @@ export function AddFriendSearch({
       text={submitted?.text ?? ''}
       status={statusOf(u)}
       full={blocked(u)}
+      refused={refusedRows[u.id]}
       active={results[current]?.id === u.id}
       open={openId === u.id}
       note={note}
