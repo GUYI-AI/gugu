@@ -586,8 +586,8 @@ const HOST_CATALOG = {
         membershipUnbuyable: '咕咕:当前账号无法使用这个咕咕模型。请切换模型后重新发送。如有需要，请联系管理员',
         unreachable: '咕咕:无法连接咕咕服务。请稍后重新发送',
         serviceUnavailable: '咕咕服务出错。请稍后重新发送',
-        refused: '咕咕拒绝了这次请求（{detail}）',
-        refusedUncoded: '咕咕拒绝了这次请求（{detail}），原因未知',
+        refused: '咕咕拒绝了这次请求（{code}）',
+        refusedUncoded: '咕咕拒绝了这次请求（{code}），原因未知',
         localFailure: '智能体所在的机器没拿到模型凭证，请重新发送',
       },
       /**
@@ -1127,8 +1127,8 @@ const HOST_CATALOG = {
         membershipUnbuyable: 'Gugu: the current account cannot use this Gugu model. Switch models and send again. Contact your administrator if you need it.',
         unreachable: 'Gugu: cannot reach the Gugu service. Resend later',
         serviceUnavailable: 'The Gugu service returned an error. Resend later',
-        refused: 'Gugu refused this request ({detail})',
-        refusedUncoded: 'Gugu refused this request ({detail}), cause unknown',
+        refused: 'Gugu refused this request ({code})',
+        refusedUncoded: 'Gugu refused this request ({code}), cause unknown',
         localFailure: 'The agent\'s computer could not get a model credential. Send again',
       },
       startHeld: {

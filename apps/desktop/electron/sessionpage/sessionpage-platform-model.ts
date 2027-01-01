@@ -833,7 +833,7 @@ function credentialUnavailableMessage(error: unknown): string | null {
   if (stop) return stop.message()
   return error instanceof PlatformCredentialUnavailableError
     ? hostText(hostCopy().sessionPlatform.credentialUnavailable[error.kind === 'refused' && !error.detail?.includes('/') ? 'refusedUncoded' : error.kind],
-      { detail: error.detail?.replace('/', ' / ') ?? '' }) : null
+      { code: error.detail?.replace('/', ' / ') ?? '' }) : null
 }
 
 /**

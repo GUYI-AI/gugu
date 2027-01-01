@@ -69,7 +69,7 @@ type Translate = (key: SessionMessageKey, values?: Record<string, string>) => st
 export function guguReasonText(kind: GuguCatalogReason, translate: Translate, modelName?: string | null, detail?: string | null): string {
   if (kind === 'refused') {
     const shown = detail?.replace('/', ' / ') ?? '';
-    return translate(detail?.includes('/') ? 'guguCatalog.reason.refused' : 'guguCatalog.reason.refused-uncoded', { detail: shown });
+    return translate(detail?.includes('/') ? 'guguCatalog.reason.refused' : 'guguCatalog.reason.refused-uncoded', { code: shown });
   }
   if (kind === 'membership-required' && !billingLinksAvailable()) {
     return modelName

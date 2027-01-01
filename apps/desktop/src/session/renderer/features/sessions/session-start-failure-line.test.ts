@@ -72,7 +72,7 @@ describe('a failure nobody can explain', () => {
   });
 
   it('a refusal shows the status and reason code it carried', () => {
-    expect(failureText('gugu-models:refused:403/agent_not_owned', translate)).toBe('guguCatalog.reason.refused{"detail":"403 / agent_not_owned"}');
-    expect(failureText('gugu-models:refused:429', translate)).toBe('guguCatalog.reason.refused-uncoded{"detail":"429"}');
+    expect(failureText('gugu-models:refused:403/agent_not_owned', translate)).toBe('guguCatalog.reason.refused{"code":"403 / agent_not_owned"}');
+    expect(failureText('gugu-models:refused:429', translate)).toBe('guguCatalog.reason.refused-uncoded{"code":"429"}');
   });
 });
