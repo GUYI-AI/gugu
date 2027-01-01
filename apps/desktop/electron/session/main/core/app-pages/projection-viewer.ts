@@ -29,6 +29,8 @@ export class ProjectionViewer {
   private visible: ProjectionFrame | null = null;
   /** The decoration of the picture still waiting here: it goes out after that picture, never ahead of it. */
   private decoration: Extract<ProjectionHostPacket, { type: 'presentation' }> | null = null;
+  /** The decoration of `sent` while that is still being encoded: it goes out right after it. */
+  private following: Extract<ProjectionHostPacket, { type: 'presentation' }> | null = null;
   private inputSequence = 0;
   private turn = 0;
   private off: () => void = () => {};
@@ -70,24 +72,25 @@ export class ProjectionViewer {
     // Paced before encoding: an encoded picture is never dropped, the next one builds on it.
     if (this.sent) { this.pending = frame; return; }
     this.sent = frame;
-    if (this.connection.transport === 'local') return this.deliver(frame, frame);
+    // One for a picture that was replaced before its turn goes with it.
+    this.following = this.decoration?.presentation?.frame.sequence === frame.sequence ? this.decoration : null;
+    this.decoration = null;
+    if (this.connection.transport === 'local') return this.deliver(frame);
     this.encoding = true;
     void this.connection.video.encode(frame).then(encoded => {
       this.encoding = false;
-      if (!this.abort.signal.aborted) this.deliver(frame, { ...frame, mime: 'video/h264', ...encoded });
+      if (!this.abort.signal.aborted) this.deliver({ ...frame, mime: 'video/h264', ...encoded });
     }).catch((error: unknown) => {
       log.warn('A watched picture was not encoded', { error: String(error) });
       this.close('The computer being watched could not encode its picture');
     });
   }
 
-  private deliver(frame: ProjectionFrame, picture: ProjectionFrame | ProjectionVideoFrame): void {
-    this.post({ type: 'frame', generation: this.generation, frame: picture });
-    const held = this.decoration, of = held?.presentation?.frame.sequence;
-    // One for a picture still waiting stays; one for a picture that was replaced before its turn goes with it.
-    if (of === undefined || of > frame.sequence) return;
-    this.decoration = null;
-    if (of === frame.sequence) this.post(held!);
+  private deliver(frame: ProjectionFrame | ProjectionVideoFrame): void {
+    this.post({ type: 'frame', generation: this.generation, frame });
+    const held = this.following;
+    this.following = null;
+    if (held) this.post(held);
   }
 
   /**
@@ -98,9 +101,11 @@ export class ProjectionViewer {
     if (!this.connection.presentation) return;
     const packet = { type: 'presentation' as const, sourceId, generation: this.generation, revision, presentation };
     const of = presentation?.frame.sequence;
-    // A decoration goes after its picture: the one waiting, or the one still being encoded.
-    const waits = of !== undefined && (of === this.pending?.sequence || this.encoding && of === this.sent?.sequence);
+    // A decoration goes after its picture: the one still being encoded, or the one waiting its turn.
+    if (of !== undefined && this.encoding && of === this.sent?.sequence) { this.following = packet; return; }
+    const waits = of !== undefined && of === this.pending?.sequence;
     this.decoration = waits ? packet : null;
+    if (!presentation) this.following = null;
     if (!waits) this.post(packet);
   }
 
