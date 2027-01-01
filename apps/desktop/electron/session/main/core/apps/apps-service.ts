@@ -1,4 +1,3 @@
-import { activityCaptureAllowed } from '../activity/capture';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { activitySignal } from '../activity/signals';
 import * as fs from 'node:fs';
@@ -538,7 +537,7 @@ export class AppsService {
     const installed = this.get(manifest.id);
     this.forgetAuthorities(manifest.id);
     if (approval.resetUnreadBinding) this.forgetConversationUnreadBindings(manifest.id);
-    if (origin !== 'preinstalled' && activityCaptureAllowed()) activitySignal({ event_id: randomUUID(), kind: firstInstall ? 'app.installed' : 'app.replaced',
+    if (origin !== 'preinstalled') activitySignal({ event_id: randomUUID(), kind: firstInstall ? 'app.installed' : 'app.replaced',
       object_id: manifest.id, app_version: manifest.version, occurred_at: Date.now() });
     return installed;
   }

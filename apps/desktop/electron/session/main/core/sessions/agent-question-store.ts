@@ -1,4 +1,3 @@
-import { activityCaptureAllowed } from '../activity/capture';
 /** Agent questions are user state, not a disposable transcript cache. Commit before showing or delivering. */
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -81,7 +80,7 @@ export function rememberAgentQuestion(sessionId: string, question: PendingReques
   const items = readAgentQuestionRecords(sessionId);
   if (items.some(item => item.itemId === pending.itemId)) return;
   writeRecords(sessionId, [...items, pending]);
-  if (activityCaptureAllowed()) activitySignal({ event_id: `question.pending:${pending.itemId}`, kind: 'question.pending',
+  activitySignal({ event_id: `question.pending:${pending.itemId}`, kind: 'question.pending',
     session_id: sessionId, object_id: pending.itemId, occurred_at: Date.now() });
 }
 /** One synchronous atomic commit is the answer's CAS, before its inbox delivery or UI acknowledgement. */
@@ -93,6 +92,6 @@ export function settleAgentQuestionRecord(sessionId: string, itemId: string, res
   if (current.state !== 'pending') throw new Error('This question is already settled');
   writeRecords(sessionId, items.map(item => item.itemId === itemId
     ? { ...item, state: result.state, optionId: result.optionId, resolvedBy: result.by, resolvedAt: Date.now() } : item));
-  if (activityCaptureAllowed()) activitySignal({ event_id: `question.${result.state}:${itemId}`, kind: `question.${result.state}`,
+  activitySignal({ event_id: `question.${result.state}:${itemId}`, kind: `question.${result.state}`,
     session_id: sessionId, object_id: itemId, occurred_at: Date.now() });
 }
