@@ -22,10 +22,9 @@ import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const joinGroupLog = rendererLogger('contacts/join-group-by-id')
 
-// 被拒的三种结局 → 各自的产品文案。RPC 报的是稳定 ASCII 标识,❌ 不把它原样显给用户:
+// 被拒的两种结局 → 各自的产品文案。RPC 报的是稳定 ASCII 标识,❌ 不把它原样显给用户:
 // 那既是内部措辞、又不可翻译,而且服务端一改措辞用户就看到裸报错。
 const REFUSAL_COPY_KEY: Record<JoinGroupByIdRefusal, string> = {
-  group_self_serve_closed: 'joinGroup.refusedSelfServeClosed',
   group_invite_only: 'joinGroup.refusedInviteOnly',
   group_not_found: 'joinGroup.refusedNotFound',
 }
@@ -60,9 +59,8 @@ const idOf = (text: string): number | null => {
  * ❌ 别照抄 GroupInviteCard:那张卡是给邀请链接那条路做的,对 open 群显示「加入」——
  *    在这条路上就是一句假话(点下去得到的是 pending)。
  *
- * 「群主没开自助加入」/「仅限邀请加入」这两种拒绝**不在客户端预判**:
- * lookup_public_group 根本不返回 invite_link_enabled,预判就得靠猜。让服务端判、
- * 客户端按它回的稳定标识选自己的文案 —— 宁可点一下才知道,也不画一个理由不明的灰按钮。
+ * 「仅限邀请加入」这种拒绝**不在这里预判**:让服务端判、客户端按它回的稳定标识选自己的文案
+ * —— 宁可点一下才知道,也不画一个理由不明的灰按钮。
  * 拒绝是一条规则不是用户的错:用中性色说明下一步,不用红字。
  */
 // headless:弹窗形态(AddFriendSearch 不渲头部)时,搜索框上面得自己补一段间距,

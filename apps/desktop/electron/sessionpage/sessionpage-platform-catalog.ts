@@ -20,7 +20,7 @@ import {
 } from '../../src/session/shared/core/agents/platform-model'
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract'
 import { platformProtocolForEngine } from '../engine-injection-contract'
-import { listPlatformModels, modelAccessFailureReason } from '../model-access'
+import { listPlatformModels, modelAccessFailureReason, modelAccessRefusalDetail } from '../model-access'
 import { createLogger } from '../lib/logger'
 import { canProvisionSessionpageAgent } from './emdash-agent-provisioning'
 import type { SessionpageSessionSurface } from '@gugu/session-core/agents/plugins'
@@ -99,7 +99,7 @@ function noSessionpageIdentity(surface: SessionpageSessionSurface): string {
  * 测试库没配网关时服务端回 503 `model access server is not configured`,它曾原样铺进新建任务的工具栏。
  */
 function platformCatalogFailureReason(error: unknown): string {
-  return guguCatalogReasonCode(modelAccessFailureReason(error))
+  return guguCatalogReasonCode(modelAccessFailureReason(error), modelAccessRefusalDetail(error))
 }
 
 /**

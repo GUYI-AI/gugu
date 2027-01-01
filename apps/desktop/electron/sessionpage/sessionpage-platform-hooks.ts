@@ -100,10 +100,10 @@ function requirePlatformAccessSessionId(platform: SessionpagePlatformModel): str
   return platform.accessSessionId
 }
 
-/** 宿主自己的注入不变量坏了:界面只说「咕咕这边出错了」(#7103),写给开发者的那句只进日志。 */
+/** 宿主自己的注入不变量坏了:界面说是智能体所在的机器出的错(#7103),写给开发者的那句只进日志。 */
 function platformInjectionFault(detail: string, providerId: string): Error {
   createLogger('sessionpage/platform').error({ providerId }, detail)
-  return new Error(guguCatalogReasonCode('service-unavailable'))
+  return new Error(guguCatalogReasonCode('host-failure'))
 }
 
 interface SessionpagePlatformHooksDeps {

@@ -62,12 +62,17 @@ function creditsRefusalSaid(body: string): string | null {
   }
 }
 
+/** The ticket did not arrive in time: the control plane may be the slow side, so this says nothing about this machine. */
+export class CredentialDeadlineError extends Error {
+  constructor() { super('Platform credential refresh timed out') }
+}
+
 /** The deadline bounds the caller, not the shared rotation: a late successful issue remains usable. */
 export async function withinCredentialDeadline<T>(pending: Promise<T>, timeoutMs = 2_000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([pending, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Platform credential refresh timed out')), timeoutMs)
+      timer = setTimeout(() => reject(new CredentialDeadlineError()), timeoutMs)
     })])
   } finally {
     clearTimeout(timer)

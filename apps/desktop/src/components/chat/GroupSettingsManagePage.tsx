@@ -83,16 +83,6 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
         onChange={(next) => { void onUpdate({ agent_join_approval: next }) }}
       />
 
-      <div className="gg-room-manage-section" style={settingsSectionLabelStyle}>{t('group.settings.sectionInvite')}</div>
-      <SettingsToggleRow
-        title={t('group.settings.inviteLink')}
-        description={t('group.settings.inviteLinkDescription')}
-        ariaLabel={t('group.settings.inviteLinkAria')}
-        checked={settings.invite_link_enabled}
-        onChange={(next) => { void onUpdate({ invite_link_enabled: next }) }}
-      />
-
-
       <div className="gg-room-manage-section" style={settingsSectionLabelStyle}>{t('group.settings.sectionAgents')}</div>
       {/* @@@5856 / #5999 agent 数量线(含话题阈值)统一在群设置里管,❌ 回到成员面板。 */}
       <GroupAgentFloodSettings key={chatId} chatId={chatId} scope="group" />

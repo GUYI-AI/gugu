@@ -584,23 +584,28 @@ const HOST_CATALOG = {
       /**
        * 会话跑到一半、咕咕额度的凭据签不出来时,agent 自己界面上显示的那一句(claude 显示为
        * `apiKeyHelper failed: exited 1: <这一句>`,codex / opencode 显示为请求被拒的原因)。
-       * 句首带「咕咕」:这一行夹在 agent 自己的报错里,得让人认得出是谁说的。
+       * 这一行夹在 agent 自己的报错里:句首「咕咕:」只在正文没提咕咕时用来认出是谁说的,正文提了就不叠;
+       * 说智能体那台机器出错的几句不带。
        */
       credentialUnavailable: {
-        signedOut: '咕咕:登录已失效。请在咕咕中重新登录后重新发送',
+        signedOut: '登录已失效。请在咕咕中重新登录后重新发送',
         modelUnavailable: '咕咕:该模型当前不可用。请切换模型后重新发送',
-        membership: '咕咕:当前使用的咕咕模型需要开通会员。请切换模型或开通会员后重新发送',
-        membershipUnbuyable: '咕咕:当前账号无法使用这个咕咕模型。请切换模型后重新发送。如有需要，请联系管理员',
-        unreachable: '咕咕:无法连接咕咕服务。请稍后重新发送',
-        serviceUnavailable: '咕咕:咕咕服务出错。请稍后重新发送',
+        membership: '当前使用的咕咕模型需要开通会员。请切换模型或开通会员后重新发送',
+        membershipUnbuyable: '当前账号无法使用这个咕咕模型。请切换模型后重新发送。如有需要，请联系管理员',
+        unreachable: '无法连接咕咕服务。请稍后重新发送',
+        serviceUnavailable: '咕咕服务出错。请稍后重新发送',
+        refused: '咕咕拒绝了这次请求（{code}）',
+        refusedUncoded: '咕咕拒绝了这次请求（{code}），原因未知',
+        localFailure: '智能体所在的机器没拿到模型凭证，请重新发送',
+        hostFailure: '智能体所在的机器上出了错，请重新发送',
       },
       /**
        * 启动被拒、只有主人能解决时,发在来源聊天里的那一句。消息留着、能启动后自己送达,所以 ❌ 叫人重发;
        * 群里人人看得到,所以点明要谁处理。`allowance` 的 {said} 是版本自己说的那句(`funding.stop`),那里的「你」指主人。
        */
       startHeld: {
-        membership: '咕咕:这个智能体用的咕咕模型需要开通会员。请它的主人开通会员或换一个模型。消息已保留，能启动后自动送达，不用重发',
-        membershipUnbuyable: '咕咕:这个智能体主人的账号无法使用它用的咕咕模型。请主人换一个模型，如有需要请联系管理员。消息已保留，能启动后自动送达，不用重发',
+        membership: '这个智能体用的咕咕模型需要开通会员。请它的主人开通会员或换一个模型。消息已保留，能启动后自动送达，不用重发',
+        membershipUnbuyable: '这个智能体主人的账号无法使用它用的咕咕模型。请主人换一个模型，如有需要请联系管理员。消息已保留，能启动后自动送达，不用重发',
         modelUnavailable: '咕咕:这个智能体用的模型当前不可用。请它的主人换一个模型。消息已保留，能启动后自动送达，不用重发',
         allowance: '咕咕:这个智能体要它的主人处理：{said}消息已保留，能启动后自动送达，不用重发',
       },
@@ -1132,16 +1137,20 @@ const HOST_CATALOG = {
     },
     sessionPlatform: {
       credentialUnavailable: {
-        signedOut: 'Gugu: you are signed out. Sign in again in Gugu, then resend',
+        signedOut: 'You are signed out. Sign in again in Gugu, then resend',
         modelUnavailable: 'Gugu: this model is currently unavailable. Switch to another model, then resend',
-        membership: 'Gugu: the Gugu model you are using needs a membership. Switch models, or get a membership, then resend',
-        membershipUnbuyable: 'Gugu: the current account cannot use this Gugu model. Switch models and send again. Contact your administrator if you need it.',
-        unreachable: 'Gugu: cannot reach the Gugu service. Resend later',
-        serviceUnavailable: 'Gugu: the Gugu service returned an error. Resend later',
+        membership: 'The Gugu model you are using needs a membership. Switch models, or get a membership, then resend',
+        membershipUnbuyable: 'The current account cannot use this Gugu model. Switch models and send again. Contact your administrator if you need it.',
+        unreachable: 'Cannot reach the Gugu service. Resend later',
+        serviceUnavailable: 'The Gugu service returned an error. Resend later',
+        refused: 'Gugu refused this request ({code})',
+        refusedUncoded: 'Gugu refused this request ({code}), cause unknown',
+        localFailure: 'The agent\'s computer could not get a model credential. Send again',
+        hostFailure: 'Something went wrong on the agent\'s machine. Send again',
       },
       startHeld: {
-        membership: "Gugu: the Gugu model this agent uses needs a membership. Its owner needs to get one or switch models. The message is kept and will be delivered once the agent can start; no need to resend",
-        membershipUnbuyable: "Gugu: the account of this agent's owner cannot use its Gugu model. The owner needs to switch models, and can contact their administrator. The message is kept and will be delivered once the agent can start; no need to resend",
+        membership: "The Gugu model this agent uses needs a membership. Its owner needs to get one or switch models. The message is kept and will be delivered once the agent can start; no need to resend",
+        membershipUnbuyable: "The account of this agent's owner cannot use its Gugu model. The owner needs to switch models, and can contact their administrator. The message is kept and will be delivered once the agent can start; no need to resend",
         modelUnavailable: "Gugu: the model this agent uses is currently unavailable. Its owner needs to switch models. The message is kept and will be delivered once the agent can start; no need to resend",
         allowance: "Gugu: this agent needs its owner: {said} The message is kept and will be delivered once the agent can start; no need to resend",
       },

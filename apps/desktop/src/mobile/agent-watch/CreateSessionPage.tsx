@@ -49,7 +49,7 @@ import { connectionStateOf } from '@/components/connection/connectionState'
 import { cloudComputerRetryHelps } from '@gugu/core/cloud/cloudComputer'
 import { CloudWakeAction } from '../../components/session-watch/CloudWakeAction'
 import { useCloudComputerWake } from '../../hooks/useWakeCloudComputer'
-import { guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-record/contract'
+import { guguReasonDetailInText, guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-record/contract'
 import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { guguReasonText } from '@renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
@@ -505,7 +505,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
         if (page.active) setPhoneAttempt(null)
       }
       // The remote host owns the agent address. Never use a local project lookup for a phone request.
-      if (!awaiting && !phoneAttempt && result.session.agent?.userId) void identity.savePhonePicture(result.session.agent.userId)
+      if (!awaiting && result.session.agent?.userId) void identity.savePhonePicture(result.session.agent.userId)
       let firstPrompt = request.initialMessageId ? { id: request.initialMessageId, text, sentAt } : undefined
       if (later) {
         const sent = await sendFirstTurnAfterCreation({ draftKey, deviceId: device.device_id, phone, request, result, files: originals, text })
@@ -544,7 +544,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
         : code === 'local_taskRecordIncomplete' ? tFlow('errors.sessionRecordIncomplete')
         : code === 'harness_install_failed' ? t('agentWatch.create.failure.agent-install-failed')
         : code === 'harness_runtime_missing' ? t('agentWatch.create.failure.agent-runtime-missing')
-        : gugu ? guguReasonText(gugu, translateSessionMessage)
+        : gugu ? guguReasonText(gugu, translateSessionMessage, null, guguReasonDetailInText(code))
         : files.length ? t('agentWatch.composer.sendFailed') : t(`agentWatch.create.failure.${remoteFailureKind(code)}`)
       const denied = resourceLimitMessage(err)
       if (denied) void resourceUsage.refresh(null)

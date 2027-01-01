@@ -10,7 +10,7 @@ import { within } from './within'
 declare const __GUGU_TIER__: string | undefined
 declare const __GUGU_SERVER_CHANNEL__: string | undefined
 
-export type CrashBoundary = 'app' | 'shell' | 'session'
+type CrashBoundary = 'app' | 'shell' | 'session'
 /** What the boundary held at the moment it caught. */
 export type Crash = { error: unknown; componentStack: string; time: string; boundary: CrashBoundary; attempt: number }
 

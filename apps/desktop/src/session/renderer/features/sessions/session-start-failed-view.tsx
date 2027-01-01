@@ -290,7 +290,7 @@ function ModelStartFailedView({
       data-reason={reason}
     >
       <p data-testid="session-start-failure-detail" className="max-w-[64ch] text-center text-sm">
-        {guguReasonText(reason, translate, modelName)}
+        {reason === 'unknown' ? translate('guguCatalog.reason.unknown-start') : guguReasonText(reason, translate, modelName)}
       </p>
       <FailureButtons buttons={buttons} retrying={failure.retrying} />
     </div>

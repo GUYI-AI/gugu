@@ -1,7 +1,7 @@
 import { i18n } from '@/i18n/runtime';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 // All user-facing failures share the reason catalog and redacted first-line exit below.
-import { guguReasonInText, type GuguCatalogReason } from '@gugu/session-core/session-record/contract';
+import { guguReasonDetailInText, guguReasonInText, type GuguCatalogReason } from '@gugu/session-core/session-record/contract';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import { assistantFileFailure, type AssistantFileOperation } from '@gugu/core/shared/assistantFileError';
 import { billingLinksAvailable } from '@/lib/appLinks';
@@ -17,7 +17,7 @@ type GuguReasonCopy = {
   action: GuguReasonAction;
 };
 
-/** 认不出的(`unknown`)与内部故障(`service-unavailable`)同一句「咕咕这边出错了」。 */
+/** Gugu is named only when Gugu answered; `unknown` blames nobody. */
 const GUGU_REASONS: Record<GuguCatalogReason, GuguReasonCopy> = {
   'not-routable': { copy: 'guguCatalog.reason.not-routable', action: null },
   'no-identity-chat': { copy: 'guguCatalog.reason.no-identity-chat', action: null },
@@ -29,6 +29,9 @@ const GUGU_REASONS: Record<GuguCatalogReason, GuguReasonCopy> = {
   'previous-terminal-stopped': { copy: 'sessionError.previousTerminalStopped', action: 'retry' },
   'previous-terminal': { copy: 'guguCatalog.reason.previous-terminal', action: 'retry' },
   'service-unavailable': { copy: 'guguCatalog.reason.service-unavailable', action: 'retry' },
+  'refused': { copy: 'guguCatalog.reason.refused', action: 'retry' },
+  'local-failure': { copy: 'guguCatalog.reason.local-failure', action: 'retry' },
+  'host-failure': { copy: 'guguCatalog.reason.host-failure', action: 'retry' },
   'conversion-add-provider-timeout': { copy: 'guguCatalog.reason.conversion-add-provider-timeout', action: 'retry' },
   'conversion-switch-provider-timeout': { copy: 'guguCatalog.reason.conversion-switch-provider-timeout', action: 'retry' },
   'conversion-listen-timeout': { copy: 'guguCatalog.reason.conversion-listen-timeout', action: 'retry' },
@@ -64,7 +67,12 @@ export function guguReasonCopy(kind: GuguCatalogReason): GuguReasonCopy {
 type Translate = (key: SessionMessageKey, values?: Record<string, string>) => string;
 
 /** 那一句话:说得出模型名就点名「咕咕 X」,说不出就用不带名字的那一句。 */
-export function guguReasonText(kind: GuguCatalogReason, translate: Translate, modelName?: string | null): string {
+export function guguReasonText(kind: GuguCatalogReason, translate: Translate, modelName?: string | null, detail?: string | null): string {
+  if (kind === 'refused') {
+    if (!detail) return translate('guguCatalog.reason.refused-bare');
+    const shown = detail.replace('/', ' / ');
+    return translate(detail.includes('/') ? 'guguCatalog.reason.refused' : 'guguCatalog.reason.refused-uncoded', { code: shown });
+  }
   if (kind === 'membership-required' && !billingLinksAvailable()) {
     return modelName
       ? translate('guguCatalog.namedReason.membership-required-readonly', { model: translate('composer.platformModelShortName', { model: modelName }) })
@@ -182,8 +190,8 @@ export function failureText(message: string, translate: Translate, modelName?: s
     return translate(copy[file.operation], { path: file.path });
   }
   const reason = failureReason(message);
-  if (reason) return guguReasonText(reason, translate, modelName);
-  return safeFailureLine(message) || guguReasonText('service-unavailable', translate);
+  if (reason) return guguReasonText(reason, translate, modelName, guguReasonDetailInText(message));
+  return safeFailureLine(message) || guguReasonText('unknown', translate);
 }
 
 /**
@@ -194,6 +202,10 @@ export function failureText(message: string, translate: Translate, modelName?: s
  */
 export function startFailureText(message: string, translate: Translate, device: string | null = null, offline = false): string {
   if (device && failureReason(message) === 'key-unreadable') return translate(offline ? 'guguCatalog.reason.key-unreadable-offline' : 'guguCatalog.reason.key-unreadable-on', { device });
-  if (failureReason(message) || assistantFileFailure(message)) return failureText(message, translate);
-  return message.trim() || guguReasonText('service-unavailable', translate);
+  // The start page's one button is 重试: nothing there can be sent again.
+  const reason = failureReason(message);
+  if (reason === 'unknown') return translate('guguCatalog.reason.unknown-start');
+  if (reason === 'local-failure' || reason === 'host-failure') return translate(`guguCatalog.reason.${reason}-start`);
+  if (reason || assistantFileFailure(message)) return failureText(message, translate);
+  return message.trim() || translate('guguCatalog.reason.unknown-start');
 }

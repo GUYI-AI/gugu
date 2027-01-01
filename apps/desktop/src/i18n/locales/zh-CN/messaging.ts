@@ -849,7 +849,6 @@ export default {
       "sectionAgents": "智能体协作",
       "sectionChat": "聊天",
       "sectionDanger": "危险操作",
-      "sectionInvite": "邀请",
       "sectionJoin": "入群",
       "sectionMembers": "成员",
       "sectionExternal": "外部通知",
@@ -886,13 +885,10 @@ export default {
       "imageRequired": "请选择图片文件",
       "imageTooLarge": "文件大小不能超过 5MB",
       "inviteCopied": "邀请链接已复制",
-      "inviteLink": "邀请链接",
-      "inviteLinkAria": "启用群邀请链接",
-      "inviteLinkDescription": "开启后可通过链接加入本群",
       "joinMode": "加入方式",
       "joinModeDescriptions": {
         "approval": "入群需管理员审批",
-        "inviteOnly": "仅通过管理员邀请加入",
+        "inviteOnly": "只能经邀请加入",
         "open": "任何人可通过扫码或链接直接入群"
       },
       "joinModeOptions": {

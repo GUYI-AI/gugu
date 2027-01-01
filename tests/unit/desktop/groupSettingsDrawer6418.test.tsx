@@ -88,7 +88,7 @@ function settingsRow(overrides: Partial<GroupChatSettings> = {}): GroupChatSetti
     my_role: 'owner', can_manage: true, can_dissolve: true, can_archive_topic: false,
     id: 'chat-1', public_id: 7, creator_user_id: 'owner-1', name: '产品组', status: 'active',
     group_prompt: '先写 spec 再开工\n第二条', default_agent_type: null, join_token: '0123456789abcdef0123456789abcdef', description: null,
-    max_members: 100, allow_member_invite: false, invite_link_enabled: false, agent_join_approval: false,
+    max_members: 100, allow_member_invite: false, agent_join_approval: false,
     join_mode: 'approval', avatar_url: null, is_discoverable: false,
     agent_flood_threshold: null, agent_flood_threshold_effective: 5,
     ...overrides,
@@ -353,8 +353,8 @@ describe('settings held above the panel (the chat area): opening the panel reads
 
 describe('#6418 群聊设置 —— 谁看得到什么', () => {
   // @@@group-share 链接 / 二维码只在「邀请」那张单里(群头部一步就到),群信息里不再放第二份。
-  it('邀请链接开着时,群信息里也不另放一份链接(成员和群主都一样)', async () => {
-    await renderDrawer('member-1', {}, true, { invite_link_enabled: true })
+  it('群能用链接进时,群信息里也不另放一份链接(成员和群主都一样)', async () => {
+    await renderDrawer('member-1', {}, true, { join_mode: 'open' })
     expect(q('[data-testid="group-invite-link"]')).toBeNull()
   })
 

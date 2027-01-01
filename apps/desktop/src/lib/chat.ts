@@ -99,7 +99,6 @@ interface GroupChatSettingsRow {
   description: string | null
   max_members: number | null
   allow_member_invite: boolean | null
-  invite_link_enabled: boolean | null
   agent_join_approval: boolean | null
   join_mode: string | null
   // @@@group-avatar (#1164 G1) — 群头像公共 URL（chats.avatar_url）。
@@ -128,7 +127,6 @@ function mapGroupChatSettingsRow(row: GroupChatSettingsRow): GroupChatSettings {
     description: row.description ?? null,
     max_members: row.max_members ?? 2_147_483_647,
     allow_member_invite: row.allow_member_invite ?? false,
-    invite_link_enabled: row.invite_link_enabled ?? true,
     agent_join_approval: row.agent_join_approval ?? false,
     join_mode: normalizeGroupJoinMode(row.join_mode),
     avatar_url: row.avatar_url ?? null,
@@ -346,7 +344,6 @@ export const chatService = {
       patch.max_members = input.max_members
     }
     if (input.allow_member_invite !== undefined) patch.allow_member_invite = input.allow_member_invite
-    if (input.invite_link_enabled !== undefined) patch.invite_link_enabled = input.invite_link_enabled
     if (input.agent_join_approval !== undefined) patch.agent_join_approval = input.agent_join_approval
     if (input.join_mode !== undefined) {
       if (input.join_mode !== 'open' && input.join_mode !== 'approval' && input.join_mode !== 'invite_only') {

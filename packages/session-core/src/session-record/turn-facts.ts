@@ -67,7 +67,7 @@ export function turnNames(turn: TranscriptTurn): string[] {
  * A turn as a reader of what was said reads it (`SessionTimeline.pages({ outline: true })`): the person's messages
  * whole, the start of each of the agent's, and nothing else of the turn's items.
  */
-export function outlineTurn(turn: TranscriptTurn): TranscriptTurn {
+function outlineTurn(turn: TranscriptTurn): TranscriptTurn {
   const { items, terminals: _terminals, ...meta } = turn;
   return { ...meta, items: items.flatMap((item): TranscriptItem[] => {
     if (item.kind !== 'message') return [];

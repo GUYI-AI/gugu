@@ -16,6 +16,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createJsonlReader, jsonlParseError } from './jsonl-reader.mjs'
 import { CODEX_PREPARATION_PREFIX, retryCodexPreparation, codexBackfillWaiting } from '../../../../packages/core/src/local/codex-initialize.mjs'
+import { routingFailureKind } from '../../../../packages/core/src/local/codex-reachability.mjs'
 import { GUGU_MCP_CONFIG_KEY } from '../mcp/gugu-mcp-name.mjs'
 import { mcpConfigKey } from '../../../../packages/session-plugins/src/agents/impl/codex/mcp-config-key.ts'
 import { codexSessionContextHooks, sessionContextEnv } from '../../../../packages/session-core/src/agents/plugins/helpers/session-context-hook.ts'
@@ -910,6 +911,10 @@ async function requireCodexAccount() {
     signal: preparationAbort.signal,
     onProgress: reportCodexPreparation,
     retryAccountRouting: true,
+  }).catch(async (error) => {
+    const kind = await routingFailureKind(error)
+    if (kind) error.data = { ...error.data, codexStartupKind: kind }
+    throw error
   })
   if (read?.requiresOpenaiAuth === true && !read.account) {
     throw Object.assign(new Error('Authentication required: sign in to Codex (codex login) first.'), { code: -32000 })
