@@ -73,6 +73,7 @@ import { hearElsewhere, localRootOf } from './app-workspace-location';
 import { windowWorkspaceRequest } from './app-workspace-account';
 import { APP_OPEN_IN_MENU_METHOD, APP_REMEMBER_OPEN_IN_METHOD } from '@shared/extensions/host-actions';
 import { isValidOpenInAppId } from '@shared/openInApps';
+import { forgetMarkdownPictures, previewPicture, rememberMarkdownPictures } from './markdown-pictures';
 import { rememberSavedFile } from './folder-file-actions';
 
 /**
@@ -348,7 +349,7 @@ export async function openAppFile(page: DesktopFilePage, args: { ref?: unknown; 
   const readOnly = args.readOnly === true ? { readOnly: true } : {};
   // Outside the working copy there is no live document, and it is only read (`@@@outside-file`).
   if (!isChat(ref) && path.isAbsolute('id' in ref ? ref.id : ref.name)) {
-    checkAbsolute(page, ref);
+    if (!(await previewPicture(page, ref))) checkAbsolute(page, ref);
     return { entry: wholeFileEntry(ref.workspace, 'id' in ref ? ref.id : ref.name), docName: '', access: 'ro', self: await files.self(), chunked: true };
   }
   // Another machine's file is read there in pieces (`f.read`), read only, whatever it is: no live document across machines.
@@ -400,6 +401,11 @@ export async function readAppFile(page: DesktopFilePage, args: { ref?: unknown; 
   const offset = Number(args.offset ?? 0);
   const length = Number(args.length ?? 0);
   if (isChat(ref)) return files.read(chatSurface(page), { ref: { ...ref, updatedAt: (args.ref as { updatedAt?: string })?.updatedAt }, offset, length });
+  const picture = await previewPicture(page, ref);
+  if (picture) {
+    const { readWorkspaceChunk } = await import('../session-extension-services');
+    return workspaceAppFileChunk(await readWorkspaceChunk(picture.directory, { path: picture.file, offset, length }));
+  }
   return workspaceAppFileChunk(await workingCopyPiece(page, ref, offset, length));
 }
 
@@ -516,6 +522,7 @@ export async function readAppFileText(page: DesktopFilePage, args: { ref?: unkno
   const { readVersions } = await import('./working-copy-files');
   const maxBytes = typeof args.maxBytes === 'number' ? Math.min(args.maxBytes, REMOTE_WORKSPACE_MAX_FILE_BYTES) : DEFAULT_TEXT_MAX_BYTES;
   const entry = wholeFileEntry(ref.workspace, ref.id);
+  if (entry.readOnly) forgetMarkdownPictures(page.pageId);
   let pieces: Uint8Array[] = [];
   let tooLarge = 0;
   const read = await readWorkingCopyVersion(page, ref, {
@@ -534,6 +541,10 @@ export async function readAppFileText(page: DesktopFilePage, args: { ref?: unkno
   if (!readVersions.has(page.pageId)) readVersions.set(page.pageId, new Map());
   readVersions.get(page.pageId)!.set(versionKey(ref), read.etag);
   const text = workspaceFileText(ref.id, Buffer.concat(pieces));
+  if (entry.readOnly && page.extensionId === 'workspace' && page.personOpened && isHanded(page, ref)
+    && !page.asAgent && !await elsewhereGated(page, ref)) {
+    rememberMarkdownPictures(page, ref.id, ref.workspace, text?.text ?? '');
+  }
   return { entry: { ...entry, size: read.size }, content: text?.text ?? '', ...(text ? { exact: text.exact } : { binary: true as const }), truncated: false, totalSize: read.size };
 }
 
