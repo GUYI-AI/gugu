@@ -4,8 +4,7 @@
 // 重试/丢弃 popover。重试/丢弃经 useChatStore 直连 outbox(无 props 钻孔,冻结调用方零增行)。
 // @@@1460 sent/delivered/read 仍归读回执圆环表达,本组件只管 sending/failed,返回 null 以外不重叠。
 
-import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
-import { isFileLimit } from '@/lib/files/fileLimitNotice'
+import { isFileLimit, resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { useContactAliases } from '../../hooks/useContactAliases'
 import { shownAs } from '../../lib/contactDisplayName'
 import type { CSSProperties } from 'react'
