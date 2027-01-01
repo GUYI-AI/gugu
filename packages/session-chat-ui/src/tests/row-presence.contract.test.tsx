@@ -4,6 +4,7 @@ import { page } from 'vitest/browser';
 import { createChatContext } from '../chat-context';
 import { createChatState } from '../state/chat-state';
 import { createChatView } from '../chat-view';
+import { ANIMATION_WINDOW_SEEN_EVENT } from '@gugu/session-shared/animation-visibility';
 import type { TranscriptTurn } from '../model';
 import { untilStable } from '../../../../tests/support/awaitCondition';
 import { plainMessageBody } from './fixtures/plain-message-body';
@@ -174,4 +175,16 @@ it('never grows a new row past its height and back', async () => {
   const { heights } = await watch(() => state.transcript.activeTurn.set(live([delivery, thought]), 'generating'));
   expect(heights.length).toBeGreaterThan(2);
   expect(heights).toEqual([...heights].sort((a, b) => a - b));
+});
+
+const seen = (value: boolean) => window.dispatchEvent(new CustomEvent(ANIMATION_WINDOW_SEEN_EVENT, { detail: value }));
+it('draws a change made while the window is minimized in one step', async () => {
+  const { state, settle, watch } = await mount();
+  state.transcript.history.seed(old(10, 20));
+  state.transcript.activeTurn.set(live([delivery]), 'generating');
+  await settle();
+  cleanup.push(() => seen(true));
+  seen(false);
+  const { heights } = await watch(() => state.transcript.activeTurn.set(live([delivery, thought]), 'generating'));
+  expect(heights.length, heights.join(',')).toBeLessThanOrEqual(2);
 });

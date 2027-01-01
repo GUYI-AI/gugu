@@ -25,7 +25,7 @@ import type { HtmlLeafLayout } from '@session-chat/core/layout/layout-types';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
 import { hookLinkIconFallback } from '@gugu/session-shared/markdown/dialect';
 import { useChatTranslator } from '@session-chat/localization';
-import { useViewShown } from '@session-chat/view-visibility';
+import { useViewOpen } from '@session-chat/view-visibility';
 import { createEffect, createMemo, createRoot, on, onCleanup, untrack } from 'solid-js';
 import { render } from 'solid-js/web';
 import { applyBodyType, applyDetails, holdPictures, htmlBlockClass, measureHtml } from './layout';
@@ -59,7 +59,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
   const streaming = useStreaming();
   const theme = useTheme();
   const translate = useChatTranslator();
-  const viewShown = useViewShown();
+  const viewOpen = useViewOpen();
   let root!: HTMLDivElement;
   hookLinkIconFallback();
 
@@ -109,7 +109,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
             pageHeight: (source, width) => untrack(() => caches.htmlRenderHeight(source, width)),
             setPageHeight: caches.setHtmlRenderHeight,
             watchShown: changed => createRoot(dispose => {
-              createEffect(() => changed(viewShown()));
+              createEffect(() => changed(viewOpen()));
               return dispose;
             }),
             openLink: (url) => void (commands().onOpenLink?.(url) || window.open(url, '_blank', 'noopener,noreferrer')),

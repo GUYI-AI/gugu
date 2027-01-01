@@ -35,7 +35,8 @@ import { ChatRoot } from './ChatRoot';
 import type { ComposerPlacement, ComposerPlacementOptions, EngineControls } from './ChatRoot';
 import type { ChatCommands, ScrollToItemOptions } from './commands';
 import { createChatFind, type ChatFindStatus } from './find';
-import { ViewShownContext } from './view-visibility';
+import { ViewOpenContext, ViewShownContext } from './view-visibility';
+import { isAnimationWindowVisible, subscribeAnimationWindowVisibility } from '@gugu/session-shared/animation-visibility';
 import type { TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
 
@@ -182,6 +183,11 @@ export type ChatView = {
  */
 export function createChatView(opts: ChatViewOptions): ChatView {
   const [shown, setShownSignal] = createSignal(opts.shown ?? true);
+  // Desktop keeps drawing a minimized or trayed window; macOS reports nothing for one that is merely covered.
+  const owner = opts.parent.ownerDocument;
+  const [windowSeen, setWindowSeen] = createSignal(isAnimationWindowVisible(owner));
+  const unwatchWindow = subscribeAnimationWindowVisibility(() => setWindowSeen(isAnimationWindowVisible(owner)), owner);
+  const lookedAt = () => shown() && windowSeen();
   const [padTop, setPadTop] = createSignal(opts.padTop ?? 0);
   const [padBottom, setPadBottom] = createSignal(opts.padBottom ?? 0);
   const [commands, setCommandsSignal] = createSignal<ChatCommands>(opts.commands ?? {});
@@ -272,13 +278,14 @@ export function createChatView(opts: ChatViewOptions): ChatView {
     },
     dispose() {
       chatFind.clear();
+      unwatchWindow();
       solidDispose?.();
     },
   };
 
   solidDispose = render(
     () => (
-      <ViewShownContext.Provider value={shown}>
+      <ViewOpenContext.Provider value={shown}><ViewShownContext.Provider value={lookedAt}>
         <ChatRoot
           context={opts.context}
           state={currentModel}
@@ -297,7 +304,7 @@ export function createChatView(opts: ChatViewOptions): ChatView {
           contentOverlay={opts.contentOverlay}
           embedded={opts.embedded}
         />
-      </ViewShownContext.Provider>
+      </ViewShownContext.Provider></ViewOpenContext.Provider>
     ),
     opts.parent
   );

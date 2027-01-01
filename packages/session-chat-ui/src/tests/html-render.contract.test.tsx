@@ -2,6 +2,11 @@
 import { CachesContext } from '@session-chat/components/contexts/CachesContext';
 import { CommandsContext } from '@session-chat/components/contexts/CommandsContext';
 import { ThemeContext } from '@session-chat/components/contexts/ThemeContext';
+import { createChatContext } from '@session-chat/chat-context';
+import { createChatView } from '@session-chat/chat-view';
+import { createChatState } from '@session-chat/state/chat-state';
+import type { TranscriptTurn } from '@session-chat/model';
+import { ANIMATION_WINDOW_SEEN_EVENT } from '@gugu/session-shared/animation-visibility';
 import { htmlBlockDef } from '@session-chat/components/rows/markdown/html/html.def';
 import { htmlRenderDocument, keepHtmlRenderPage } from '@session-chat/core/html-render/page';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
@@ -243,4 +248,24 @@ window.addEventListener('message', forge);
     await until('the keyed link opens', () => opened.length === 2);
     expect(opened).toEqual(['https://example.org/clicked', 'https://example.org/keyed']);
   });
+});
+
+it('keeps a running page while the window is minimized, and releases it with the view', async () => {
+  const context = createChatContext({ locale: () => 'en-US' });
+  const state = createChatState(context);
+  root = document.body.appendChild(document.createElement('div'));
+  root.style.cssText = 'position:fixed;left:0;top:0;width:700px;height:600px';
+  const view = createChatView({ context, state, parent: root });
+  const seen = (value: boolean) => window.dispatchEvent(new CustomEvent(ANIMATION_WINDOW_SEEN_EVENT, { detail: value }));
+  dispose = () => { seen(true); view.dispose(); state.dispose(); context.dispose(); };
+  state.transcript.history.seed([{ id: 't', seq: 0, initiator: 'agent', endedAt: 1, outcome: { kind: 'done' }, items: [
+    { kind: 'message', id: 'a', seq: 0, role: 'assistant', text: '```html-render\n<div>bars</div>\n```' }] } as unknown as TranscriptTurn]);
+  await until('the page mounts', () => !!root!.querySelector('iframe'));
+  const frame = root.querySelector('iframe')!;
+  seen(false);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  expect(root.querySelector('iframe')).toBe(frame);
+  seen(true);
+  view.setShown(false);
+  await until('the view releases the page', () => !root!.querySelector('iframe'));
 });

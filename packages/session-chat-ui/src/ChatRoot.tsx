@@ -48,7 +48,7 @@ import {
   useContext,
 } from 'solid-js';
 import { HTML_RENDER_RETAIN_ROW } from '@session-chat/core/markdown/figures';
-import { useViewShown } from './view-visibility';
+import { useViewOpen, useViewShown } from './view-visibility';
 import type { ChatContext } from './chat-context';
 import { conversationBackgroundOwner } from './state/conversation-background';
 import { ChatTranslationProvider } from './localization';
@@ -356,6 +356,7 @@ function OrderedRows(props: { ids: () => readonly string[]; render: (id: string)
 
 export function ChatRoot(props: ChatRootProps) {
   const viewShown = useViewShown();
+  const viewOpen = useViewOpen();
   // Normalize state prop to an accessor so ChatRoot is reactive when the host
   // swaps models via view.setModel(). Plain ChatState objects (the common path)
   // are wrapped in a stable closure that never changes its value.
@@ -979,8 +980,8 @@ export function ChatRoot(props: ChatRootProps) {
     const us = units();
     const at = new Map<string, number>();
     const owner = state();
-    const shown = viewShown();
-    if (retentionOwner !== owner || !shown) interactedRows.clear();
+    const open = viewOpen();
+    if (retentionOwner !== owner || !open) interactedRows.clear();
     retentionOwner = owner;
     for (const id of interactedRows) {
       const i = unitIndexById(id);
