@@ -1,11 +1,10 @@
 import { PROJECTION_VIDEO_CODEC } from '@shared/extensions/projection-protocol';
 
 /** Bits a second the encoder spends on a picture that keeps changing; one that stands still costs nothing. */
-const BITRATE = 6_000_000;
+const BITRATE = 4_000_000;
 /**
- * How many pictures a second the encoder is told to expect: it gives each one BITRATE divided by this. One is in flight at a
- * time, so a link to another computer carries a few a second; told 30, it would give each a third of what is here and leave
- * a scrolling page blocky.
+ * How many pictures a second the encoder is told to expect: it gives each one BITRATE divided by this, whatever the rate
+ * they really come at (@@@picture-window). Told 30, it leaves a scrolling page blocky on a link that carries a few.
  */
 const FRAMERATE = 10;
 /** The codec level's largest picture (36 864 macroblocks). A larger one is scaled down. */

@@ -118,6 +118,8 @@ export class ProjectionViewer {
       this.deliver({ ...frame, mime: 'video/h264', ...encoded, follows });
       this.pump();
     }).catch((error: unknown) => {
+      // A viewer that closed took its stream with it, and maybe the encoder's document.
+      if (this.abort.signal.aborted) return;
       log.warn('A watched picture was not encoded', { error: String(error) });
       this.close('The computer being watched could not encode its picture');
     });
