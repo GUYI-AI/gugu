@@ -416,6 +416,7 @@ export class AcpChatStore {
       bootstrap: action,
       releaseTranscript: action,
       isEmpty: computed,
+      awaitingFirstMessage: computed,
       showHistoryLoading: computed,
       submitPrompt: action,
       stop: action,
@@ -843,6 +844,24 @@ export class AcpChatStore {
    */
   get isEmpty(): boolean {
     return !this.historyLoading && this.messageCount === 0 && !this.hasPriorContext;
+  }
+
+  // An empty desktop creation starts to bind its identity. That start is stoppable,
+  // but there is no message to follow up on, even after the engine assigns an id.
+  get awaitingFirstMessage(): boolean {
+    if (this.isTransient || this.messageCount || this.runningTurn || this._senderInputs.length) return false;
+    const record = this._sessionRecord();
+    return record?.startupOrigin === 'session-page' && !record.firstUtterance && !record.forkFromProviderSessionId
+      && !sessionLifeView(this.runtimeSessionId)?.pending.items.length;
+  }
+
+  // Identity binding can be cancelled by the runtime, but it isn't a user turn.
+  get canStopFromComposer(): boolean {
+    return this.affordances.canCancel && !this.awaitingFirstMessage;
+  }
+
+  get showWelcome(): boolean {
+    return this.isEmpty && !this.awaitingFirstMessage;
   }
 
   /** A persisted conversation can have prior context while its first visible page is still loading. */

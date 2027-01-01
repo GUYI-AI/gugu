@@ -5,7 +5,7 @@ import { isImeComposing } from '@/lib/ime'
 import { useNativeAgentChats } from '@/hooks/useNativeAgentChats'
 import { createChatMembershipProjection } from '@/lib/chatRowDerivations'
 import { memoizeByReference } from '@/lib/memoizeByReference'
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, type KeyboardEventHandler, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useTranslation } from 'react-i18next'
@@ -28,7 +28,8 @@ import { chatLineCalls, chatLineIsUnread, chatLinesWithExplicitCalls, latestLine
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
-import { useNewAccount } from '../lib/ownedAgents'
+import { ownedAgents, useNewAccount } from '../lib/ownedAgents'
+import { useReplica, valueOf } from '../lib/replica'
 import { openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
 import { livingActivity, matchesSidebarFilters, oneListShows, sidebarPinnedRows, sidebarTaskLines, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
@@ -142,20 +143,6 @@ const LOADING_STATE_STYLE: React.CSSProperties = { padding: '24px', textAlign: '
 const EMPTY_STATE_WRAP_STYLE: React.CSSProperties = { padding: '40px 16px', display: 'flex', justifyContent: 'center' }
 const NO_RESULTS_STYLE: React.CSSProperties = { padding: '40px 16px', textAlign: 'center', color: 'var(--muted-fg)', fontSize: 'var(--font-body)' }
 
-function subscribePhoneInboxWidth(notify: () => void) {
-  window.addEventListener('resize', notify)
-  return () => window.removeEventListener('resize', notify)
-}
-
-function useCompactPhoneInbox(mobile: boolean) {
-  // Below this width the four header actions and a scaled title need a separate filter row.
-  return useSyncExternalStore(
-    subscribePhoneInboxWidth,
-    () => mobile && window.innerWidth <= 350,
-    () => false,
-  )
-}
-
 // ── Panel ──────────────────────────────────────────────────────────────────────
 
 export function ChatListPanel({
@@ -214,7 +201,8 @@ export function ChatListPanel({
   const filters = useSidebarFilters()
   const grouped = useGroupAgentRows(chats, filters, oneList)
   const [runningOnly, setRunningOnly] = useState(false)
-  const compactInbox = useCompactPhoneInbox(mobile)
+  const owned = useReplica(ownedAgents, mobile ? [] : null)
+  const mine = useMemo(() => new Set(valueOf(owned) ?? []), [owned])
   const filtering = (oneList || mobile) && filters.length > 0
   const explicitCalls = useMemo(() => chatLinesWithExplicitCalls(chats), [chats])
   const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
@@ -267,10 +255,11 @@ export function ChatListPanel({
     (chat.kind === 'dm' && chat.peer_user_id ? taskActivity.get(chat.peer_user_id) : undefined) ?? 0)
   const byTime = (left: ChatItem, right: ChatItem) => activityOf(right) - activityOf(left)
   // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
-  // private peers plus the filtered group agents, even outside the virtual window. Only phones count running group members.
+  // private peers plus the filtered group agents, even outside the virtual window. Phones also follow my own group members,
+  // for the running count.
   const groupSeats = useGroupAgentSeats(mobile ? chats : [], activityOf)
-  const followed = useMemo(() => membership.agentIds.concat(Object.values(groupSeats).flat(),
-    Array.from(grouped.sessions.values(), agent => agent.agentId)), [groupSeats, membership.agentIds, grouped.sessions])
+  const followed = useMemo(() => membership.agentIds.concat(Object.values(groupSeats).flat().filter(id => mine.has(id)),
+    Array.from(grouped.sessions.values(), agent => agent.agentId)), [groupSeats, mine, membership.agentIds, grouped.sessions])
   const agentStatuses = useAgentDisplayStatuses(followed)
   const shownAgent = useShownAgentStatus() // #7199 宿主闲时收回着的自己的 agent:不画睡团 / 「不在线」
   // 侧栏那一份不搜:搜索是 ⌘K 那一个面板(gugu-dev#181 ⑯);这里只有对话页自己那个搜索框。
@@ -319,7 +308,7 @@ export function ChatListPanel({
   const joinedGroups = inSidebar ? sidebarView.groups : NO_JOINED_GROUPS
   const pinnedMatches = pinnedChats.filter(matchesFilters)
   const normalMatches = normalChats.filter(matchesFilters)
-  const running = mobile ? phoneRunningRows(pinnedMatches.concat(normalMatches), agentStatuses, groupSeats) : null
+  const running = mobile ? phoneRunningRows(pinnedMatches.concat(normalMatches), agentStatuses, groupSeats, mine) : null
   const runningRows = (rows: ChatItem[]) => runningOnly && running ? rows.filter(row => running.rows.has(row.id)) : rows
   const pinnedRows = joinRows(runningRows(pinnedMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
   const restoredId = (chat: ChatItem) => chat.kind === 'dm' && chat.peer_user_id ? restoredPeers.get(chat.peer_user_id) : undefined
@@ -738,12 +727,12 @@ export function ChatListPanel({
   )
   if (inSidebar) return <>{selectionHead ? createPortal(selectionTitle, selectionHead) : selectionTitle}{list}{dialogs}</>
 
-  const runningFilter = mobile ? <PhoneRunningFilter count={running?.count ?? 0} pressed={runningOnly} onToggle={() => setRunningOnly(value => !value)} /> : null
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
       {mobile && !listAway && !showGroupModal && !showAddFriendModal && <PhoneHomeWarning />}
       {selectionTitle ?? <PaneHeader
-        title={mobile ? <PhoneInboxTitle runningFilter={compactInbox ? null : runningFilter} /> : tMain('shell.chats')}
+        title={mobile ? <PhoneInboxTitle runningFilter={<PhoneRunningFilter count={running?.count ?? 0} pressed={runningOnly}
+          onToggle={() => setRunningOnly(value => !value)} />} /> : tMain('shell.chats')}
         mobile={mobile}
         titleLevel={mobile ? 'page' : undefined}
         style={mobile ? undefined : NAV_HEADER_STYLE}
@@ -803,7 +792,7 @@ export function ChatListPanel({
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         <NotificationListSwap active={chatsShown && !hidden}>
-          {mobile && !selection.active && <FilterControls phone extra={compactInbox ? runningFilter : null} />}
+          {mobile && filtering && !selection.active && <FilterControls phone chipsOnly />}
           {!mobile && (
             <SearchField
               ref={searchInputRef}

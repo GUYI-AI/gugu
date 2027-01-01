@@ -361,7 +361,6 @@
 
 /* Entity and actual state occupy one compact shared header, with no second title/hero above the thread. */
 .gg-aw [data-centered] .gg-aw-title-with-watch { vertical-align: top; }
-.gg-aw [data-centered] .gg-aw-header-context { justify-content: center; }
 .gg-aw .gg-aw-title-avatar {
   display: inline-flex;
   width: var(--avatar-sm);
@@ -406,15 +405,3 @@
 /* The Work sheet is portalled outside the page's .gg-aw ancestor. */
 .gg-aw-model-choices .gg-aw-choice-desc { flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-aw-model-search { position: sticky; top: 0; z-index: 1; padding: 8px; background: var(--muted); }
-
-/* The hero's own room above the dock: the keyboard and the tray that takes its place leave it the same height, so they
-   show the same hero. The whole hero (drawing, hint, two rows of starters) is about 275px; in less, only the hint. */
-.gg-aw .gg-aw-create-host .gg-aw-create-room { container: phone-new-agent / size; }
-/* The three examples sit in one row (owner 12-24): their row may use 12px of the room's side padding, which fits
-   the Chinese ones from 360 wide; longer ones wrap as before. */
-.gg-aw .gg-aw-create-host [data-slot='composer-empty-starters'] { margin-inline: -12px; }
-@container phone-new-agent (max-height: 280px) {
-  .gg-aw .gg-aw-create-host .gg-illustration,
-  .gg-aw .gg-aw-create-host [data-slot='composer-empty-starters'] { display: none; }
-}
-

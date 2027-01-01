@@ -16,9 +16,10 @@ import { hostAcceptsWork } from '@shared/remote-hosts';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { toast } from '@renderer/lib/hooks/use-toast';
+import { useCreationIdentity } from './creation-identity';
 import { NewSessionComposer } from './new-session-composer';
 import { composerDrafts } from './composer-drafts';
-import { AgentCreationBody, type CreationIntro } from './agent-creation-body';
+import { AgentCreationBody, CreationRoleSetting, CreationSetting, type CreationIntro } from './agent-creation-body';
 import { ComposerTray } from './composer-tray';
 import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolderPlace } from './composer-device-folder-pickers';
 import { machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
@@ -164,6 +165,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   });
   return {
     choice,
+    deviceId,
     hasFolder,
     remote,
     host: context?.host ?? machineLibraryHost(null),
@@ -286,6 +288,10 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   testId: string;
 }) {
   const place = useAgentFolderChoice({ memoryKey, draftKey, chatId, initialDeviceId, required: Boolean(chatId), onAskFolder });
+  const identity = useCreationIdentity();
+  const [accessHost, setAccessHost] = useState<HTMLDivElement | null>(null);
+  const [selectorHost, setSelectorHost] = useState<HTMLDivElement | null>(null);
+  const showSettings = !composer?.tourTask && title !== undefined;
   const carried = useAgentExpert(draftKey, chatId);
   const draft = composerDrafts.forKey(draftKey);
   // An unanswered creation may already exist. Leave its reconciliation path available.
@@ -295,7 +301,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   useEffect(() => { if (refusal) void resourceUsage.refresh(null); }, [refusal]);
   const shownRefusal = limit.full && refusal === limit.item?.message ? refusal : null;
   return (
-    <AgentCreationBody testId={testId} title={title} draftKey={draftKey}
+    <AgentCreationBody identity={composer?.tourTask ? undefined : identity.editor} testId={testId} title={title} draftKey={draftKey}
       hasFolder={place.hasFolder} prompts={carried.expert?.quickPrompts}
       intro={carried.expert ? undefined : intro}
      
@@ -306,12 +312,21 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
         }} />
         <MemoryReadFailed shown={place.readFailed} retry={place.retryReads} className="px-[23px] text-start" />
       </>}
-      controls={<>{place.folderPicker(lastUsedLabel)}{carried.picker}</>}>
+      controls={showSettings ? <>
+        <CreationSetting field="place" missing={!place.deviceId}>{place.folderPicker(lastUsedLabel)}</CreationSetting>
+        <div ref={setSelectorHost} className="contents" />
+        <CreationSetting field="expert">{carried.picker}</CreationSetting>
+        <CreationRoleSetting />
+        <div ref={setAccessHost} className="contents" />
+      </> : <>{place.folderPicker(lastUsedLabel)}{carried.picker}</>}>
       <LibraryHostProvider value={place.host}>
         <NewSessionComposer
           // A different computer is a different create target: its agents and models, not the last one's.
           key={place.remote ?? 'local'}
           {...composer}
+          selectorHost={showSettings ? { primary: selectorHost, access: accessHost } : undefined}
+          agentName={composer?.tourTask ? undefined : identity.name}
+          savePicture={composer?.tourTask ? undefined : identity.savePicture}
           draftKey={draftKey}
           {...place.composerProps}
           {...carried.composerProps}

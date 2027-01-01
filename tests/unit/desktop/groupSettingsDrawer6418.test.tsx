@@ -486,19 +486,20 @@ describe('the first page after the header cleanup', () => {
   const text = () => q('[data-group-settings-page]')?.textContent ?? ''
   const picker = () => [...document.querySelectorAll('[role="dialog"]')].find((dialog) => dialog.textContent?.includes('添加群成员')) ?? null
 
-  it('lists members, the folder, then the settings; search is not here; leaving sits at the bottom (第 16 版: no danger heading)', async () => {
+  it('lists members then the settings; search is not here; leaving sits at the bottom (第 16 版: no danger heading)', async () => {
     await renderDrawer('member-1')
     expect(text()).not.toContain('查找聊天记录')
-    const order = ['群成员', '文件', '群公告', '协作规则', '群描述', '消息通知', '置顶对话', '退出群聊'].map((label) => [label, text().indexOf(label)] as const)
+    const order = ['群成员', '群公告', '协作规则', '群描述', '消息通知', '置顶对话', '退出群聊'].map((label) => [label, text().indexOf(label)] as const)
     expect(order.filter(([, at]) => at < 0), 'every row is on the page').toEqual([])
     expect(order.map(([, at]) => at)).toEqual([...order.map(([, at]) => at)].sort((a, b) => a - b))
   })
 
-  it('the folder tile opens this group\'s folder, the same action as the header menu\'s item', async () => {
+  it('keeps the device and folder settings without the group shortcut row', async () => {
     await renderDrawer('member-1')
-    await click(q('[data-testid="chat-details-folder"]'))
-    expect(panels.openPanelItem).toHaveBeenCalledExactlyOnceWith('chat-1', expect.anything())
-    expect(page(), 'the info page stays where it was').toBe('main')
+    expect(q('[data-testid="group-settings-devices-folders"]')).not.toBeNull()
+    for (const key of ['search', 'folder', 'apps', 'topics']) {
+      expect(q(`[data-testid="chat-details-${key}"]`)).toBeNull()
+    }
   })
 
   it('the 「+」 on the members row is the group add menu; 添加成员 opens the picker over this page and closing it comes back here', async () => {

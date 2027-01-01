@@ -31,7 +31,7 @@ const heads = {
   </div>,
 }
 
-it.each((['an agent', 'a group'] as const).flatMap(kind => [320, 390].flatMap(width => [[kind, width, 'Codex'], [kind, width, long]] as const)))('in %s chat at %ipx on an own server, lines the mark up after a Back that shows 99+ (%s)', async (kind, width, name) => {
+it.each((['an agent', 'a group'] as const).flatMap(kind => [320, 390].flatMap(width => [[kind, width, 'Codex'], [kind, width, long]] as const)))('in %s chat at %ipx on an own server, lines the mark up after Back even with 99+ unread (%s)', async (kind, width, name) => {
   host.guguOwnServer = { url: 'https://gugu.example.test', anonKey: 'anon' }
   await page.viewport(width, 844)
   document.documentElement.setAttribute('data-phone-root', '')
@@ -41,14 +41,12 @@ it.each((['an agent', 'a group'] as const).flatMap(kind => [320, 390].flatMap(wi
   await renderWithAppProviders(harness, heads[kind](name), { chat: { chats } })
   const head = page.getByTestId('head').element()
   await expect.element(page.getByTestId('own-server-mark')).toBeVisible()
-  const count = head.querySelector<HTMLElement>('.gg-phone-back-count')!
-  expect(count.textContent).toBe('99+')
-  const back = count.closest('button')!
+  expect(head.querySelector('.gg-phone-back-count')).toBeNull()
+  const back = head.querySelector<HTMLElement>('[data-phone-header-round]')!
   const mark = page.getByTestId('own-server-mark').element().getBoundingClientRect()
   expect(mark.left).toBeGreaterThanOrEqual(back.getBoundingClientRect().right - .5)
-  // Still the header's glass button, wide enough to hold its count.
   expect(getComputedStyle(back, '::before').boxShadow).not.toBe('none')
-  expect(back.getBoundingClientRect().right).toBeGreaterThanOrEqual(count.getBoundingClientRect().right)
+  expect(back.getBoundingClientRect().width).toBe(44)
   const title = page.getByText(name).element()
   const range = document.createRange()
   range.selectNodeContents(title)

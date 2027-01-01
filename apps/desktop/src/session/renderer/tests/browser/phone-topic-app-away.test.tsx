@@ -106,11 +106,11 @@ async function atTop(scroller: HTMLElement, top: number) {
   expect(scroller.scrollTop).toBe(top)
 }
 
-it.each([0, 120])('A15: a short topic read from %ipx keeps its source card, composer and place while the app is away', async (top) => {
+it.each([0, 120])('A15: a short topic read from %ipx keeps its composer and place while the app is away', async (top) => {
   const view = await mountShortTopic()
-  await until('the source card shown', () => !!view.origin())
+  expect(view.origin()).toBeNull()
   const scroller = view.scroller()
-  // The case only means something while the source card and the composer outweigh the distance left to the bottom.
+  // The case only means something while the composer outweighs the distance left to the bottom.
   const range = scroller.scrollHeight - scroller.clientHeight
   expect(range).toBeGreaterThan(200)
   expect(range).toBeLessThan(320)
@@ -118,28 +118,28 @@ it.each([0, 120])('A15: a short topic read from %ipx keeps its source card, comp
 
   front.set(false)
   await frames(6)
-  expect(view.origin()).not.toBeNull()
+  expect(view.origin()).toBeNull()
   expect(view.composer()?.checkVisibility()).toBe(true)
   expect(scroller.scrollTop).toBe(top)
 
   front.set(true)
   await frames(6)
-  expect(view.origin()).not.toBeNull()
+  expect(view.origin()).toBeNull()
   expect(scroller.scrollTop).toBe(top)
 })
 
-it('A15: the source card read once stays through a dropped link, and the reader stays put', async () => {
+it('A15: a dropped link leaves the source hidden and the reader in place', async () => {
   const view = await mountShortTopic()
-  await until('the source card shown', () => !!view.origin())
+  expect(view.origin()).toBeNull()
   const scroller = view.scroller()
   await atTop(scroller, 0)
 
   link.os(false)
   await frames(6)
-  expect(view.origin()).not.toBeNull()
+  expect(view.origin()).toBeNull()
   link.os(true)
   await frames(6)
-  expect(view.origin()).not.toBeNull()
+  expect(view.origin()).toBeNull()
   expect(scroller.scrollTop).toBe(0)
 })
 
@@ -155,7 +155,7 @@ it('A15: nothing is marked read while the app is away; the same rows are once it
 
 it('A15: a reveal asked while the app is away runs once when it is back, neither lost nor repeated', async () => {
   const view = await mountShortTopic()
-  await until('the source card shown', () => !!view.origin())
+  expect(view.origin()).toBeNull()
   const flashes: string[] = []
   const observer = new MutationObserver(records => {
     for (const record of records) {
@@ -183,7 +183,7 @@ it('A15: a reveal asked while the app is away runs once when it is back, neither
 
 it('A15: an unread jump asked while the app is away reads nothing until it is back, then lands once', async () => {
   const view = await mountShortTopic()
-  await until('the source card shown', () => !!view.origin())
+  expect(view.origin()).toBeNull()
   const scroller = view.scroller()
   await atTop(scroller, 120)
   // The store's markRead runs deps.saw once the reveal confirms (chatUnreadStreamNavigation): confirm stands for it.

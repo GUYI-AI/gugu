@@ -206,7 +206,7 @@ function TopicStack({ chatId, open, covers, covered, rises, leaving, onGone, onC
     follow: (dx) => dragHandlers.current.back.follow(dx),
     close: () => dragHandlers.current.back.close(),
   }), [])
-  // Back goes down to the conversation behind, as ✕ does; with none to show there it leaves the page (@@@phone-back-layer).
+  // Back goes down to the conversation behind; with none to show there it leaves the page (@@@phone-back-layer).
   const backOver = useContext(PhoneBackLayerContext)
   useLayoutEffect(() => {
     if (!backOver || !open || !backCloses) return

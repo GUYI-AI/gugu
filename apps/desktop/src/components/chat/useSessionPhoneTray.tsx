@@ -2,7 +2,7 @@ import { useCallback, useRef, type RefObject } from 'react'
 import { inferAttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
 import type { PromptEditorRef } from '@gugu/session-ui/react/components'
 import { useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput'
-import ComposerExpressionPicker from './ComposerExpressionPicker'
+import { SessionExpressionPicker } from './SessionExpressionPicker'
 import { recentPhotoOf, rememberRecentPhoto } from './recentPhotoOfFile'
 import { usePhoneComposerTray } from './usePhoneComposerTray'
 
@@ -31,23 +31,11 @@ export function useSessionPhoneTray({ mobile, enabled, shown, session, editor, f
       addFiles(files)
       if (recentPhotoId && files[0]) rememberRecentPhoto(files[0], recentPhotoId)
     } })
-  const toDraft = async (read: (signal: AbortSignal) => Promise<File>, signal: AbortSignal) => {
-    const file = await read(signal)
-    if (signal.aborted) return false
-    addFiles([file])
-    return true
-  }
-  const shelfUserId = attachable ? accountId : null
-  const expressions = tray.expressionsShown && <ComposerExpressionPicker key={`${session}:${tray.trayTurn}`} mobile
-    accountId={accountId} shelfUserId={shelfUserId} onClose={tray.close} onEmoji={emoji => editor.current?.insertText(emoji, 'selection')}
-    onPackSticker={attachable ? toDraft : undefined}
-    onSticker={shelfUserId ? (id, signal) => toDraft(async current => {
-      const { stageStickerFile } = await import('@/lib/stickers/stickerLibraryRepository')
-      return stageStickerFile(shelfUserId, id, current)
-    }, signal) : undefined} />
+  const expressions = tray.expressionsShown && <SessionExpressionPicker key={`${session}:${tray.trayTurn}`} mobile
+    accountId={accountId} editor={editor} addFiles={addFiles} attachable={attachable} onClose={tray.close} />
   // A recent photo is ticked while the draft holds the file it became.
   const panel = tray.panel({ expressions, recent: { key: session,
     selected: new Set(draft.files.flatMap(file => recentPhotoOf(file) ?? [])),
     onRemove: photo => { const file = draft.files.find(held => recentPhotoOf(held) === photo.id); if (file) draft.remove(file) } } })
-  return { actions: tray.actions, photoInputs: tray.photoInputs, panel, inputRef }
+  return { keys: tray.keys, actions: tray.actions, photoInputs: tray.photoInputs, panel, inputRef }
 }

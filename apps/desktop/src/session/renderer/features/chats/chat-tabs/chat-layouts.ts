@@ -275,6 +275,17 @@ export const closeInfoTab = action(function closeInfoTab(chatId: string): void {
   if (tab) paneHolding(chatLayoutOf(chatId), tab.tabId)?.closeTab(tab.tabId);
 });
 
+/** Collapse the tool pane with Details, keeping any other file or app tabs available. */
+export const toggleRoomDetails = action(function toggleRoomDetails(chatId: string): void {
+  const layout = chatLayoutOf(chatId);
+  if (layout.chatWorkspaceMode !== 'hidden' && infoTabOf(chatId)?.shown) {
+    closeInfoTab(chatId);
+    layout.setChatToolLayout('hidden');
+  } else {
+    openInfoTab(chatId, 'main');
+  }
+});
+
 /** Every group file open in a tab, in any chat: the folder's revisions read their names. */
 export function openFileIds(): ReadonlySet<string> {
   const ids = new Set<string>();

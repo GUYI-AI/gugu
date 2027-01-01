@@ -2,8 +2,8 @@ import { DEVICE_ACTION_PROTOCOL_VERSION, type DeviceActionsCapability, type Devi
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile, windowsSystemProgram } from '../local/childProcess'
 import { link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
-import { hostname, platform } from 'node:os'
-import { dirname, join } from 'node:path'
+import { homedir, hostname, platform } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { atomicWriteText, stateDir } from '../local/state/paths'
 import type { AgentStatusView } from '../shared/agentStatus'
@@ -380,7 +380,7 @@ async function resolveLocalDeviceIdentity(
     (signal) => registerGuguDevice(options.heartbeatClient, {
       device_id: deterministicDeviceId(machineId, options.userId, tier),
       machine_id: machineId, tier,
-      label: sshName ?? machineDisplayName(), hostname: hostname(), platform: platform(),
+      label: sshName ?? desktopLabel(env, options.deviceKind), hostname: hostname(), platform: platform(),
       capabilities: { host_kind: isServer ? 'server' : 'desktop', runtimes: [] },
       reserve_only: true,
     }, { signal }),
@@ -410,6 +410,25 @@ export function resolveAppVersion(env: NodeJS.ProcessEnv = process.env): string 
   return version || undefined
 }
 
+// Local Beta profiles have independent project databases. Registration and all
+// subsequent heartbeats must address the same profile, independent of its label.
+function devDesktopProfile(env: NodeJS.ProcessEnv, kind: DeviceKind): string | undefined {
+  if (kind !== 'desktop' || env.GUGU_BUILD_DISTRIBUTION !== 'local' ||
+      env.GUGU_DB_TARGET !== 'shared-test' || resolveTier(env) !== 'beta') return undefined
+  const directory = env.GUGU_USER_DATA_DIR && resolve(env.GUGU_USER_DATA_DIR)
+  // Keep the original Beta Dev registration for the shared acceptance profile.
+  if (!directory || directory === join(homedir(), '.gugu-dev-client', 'user-data')) return 'beta-dev'
+  // Do not publish the local path. Separate checkouts may run concurrently.
+  return 'beta-dev-' + createHash('sha256').update(directory).digest('hex').slice(0, 16)
+}
+
+function desktopLabel(env: NodeJS.ProcessEnv, kind: DeviceKind): string {
+  const profile = devDesktopProfile(env, kind)
+  if (!profile) return machineDisplayName()
+  const suffix = profile === 'beta-dev' ? '' : ' ' + profile.slice(-6)
+  return env.GUGU_DEV_DEVICE_LABEL?.trim() || `${machineDisplayName() || hostname()} · 开发版${suffix}`
+}
+
 async function resolveMachineIdentifier(
   override: DeviceMachineIdentifier | undefined,
   signal: AbortSignal,
@@ -422,7 +441,9 @@ async function resolveMachineIdentifier(
     throw new Error('Machine identifier override returned an empty value')
   }
   if (kind === 'server') return serverInstallationId(env, signal)
-  return cachedMachineHardwareIdentifier()
+  const hardware = await cachedMachineHardwareIdentifier()
+  const profile = devDesktopProfile(env, kind)
+  return profile ? `${profile}:${hardware}` : hardware
 }
 
 // @@@server-install-machine-id (#6264) - 咕咕 server 的「机器」= 这一次安装,❌ 不是 /etc/machine-id。
@@ -690,7 +711,7 @@ export async function syncDeviceHeartbeat(
     device_id: identity.deviceId,
     user_id: options.userId,
     // 这台电脑的名字(❌ 主机名直接截:macOS 上它常常是 IP,见 device/machineDisplayName.ts)。
-    label: options.label ? options.label() : machineDisplayName(),
+    label: options.label ? options.label() : desktopLabel(env, options.deviceKind),
     hostname: deviceHostname,
     machine_id: identity.machineId,
     platform: (options.platform ?? platform)(),

@@ -1,6 +1,7 @@
 import { createRef, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { closeInfoTab, infoTabOf } from '@renderer/features/chats/chat-tabs/chat-layouts'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { ChatSettingsPanel } from '@/components/chat/ChatSettingsPanel'
 import { ChatHeaderActions } from '@/components/chat/ChatHeaderActions'
@@ -41,26 +42,13 @@ import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
 import '../../../../../../../tests/support/forget-workspace'
 
-const topicOriginFixture = vi.hoisted(() => ({ enabled: false, arrives: null as Promise<void> | null }))
+const readOrigin = vi.hoisted(() => vi.fn(async (_id: string) => null))
 // The page reads the remembered folder from the account's own settings: none here. A read refused at the network is a
 // failed read, which the page says and chooses nothing for.
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
-vi.mock('@/lib/messageIngest', async original => {
-  const existing = await original<typeof import('@/lib/messageIngest')>()
-  return { ...existing, visibleMessageRows: (viewer: string, rows: Parameters<typeof existing.visibleMessageRows>[1]) =>
-    topicOriginFixture.enabled && rows.every(row => row.id === 'topic-source-fixture') ? Promise.resolve(rows) : existing.visibleMessageRows(viewer, rows) }
-})
-vi.mock('@/lib/identityReadAdapter', async original => {
-  const existing = await original<typeof import('@/lib/identityReadAdapter')>()
-  return { ...existing, readDisplayIdentities: (ids: readonly string[], signal?: AbortSignal) =>
-    topicOriginFixture.enabled && ids.length === 1 && ids[0] === 'source-author'
-      ? Promise.resolve([displayIdentity('source-author', { display_name: '来源作者' })]) : existing.readDisplayIdentities(ids, signal) }
-})
-
 vi.mock('@/lib/chat', async original => ({
   ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
-  readAuthorizedMessageById: async (id: string) => topicOriginFixture.enabled && id === 'topic-source-fixture'
-    ? (await topicOriginFixture.arrives, message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' })) : null,
+  readAuthorizedMessageById: readOrigin,
 }))
 vi.mock('@/lib/groups/groupWebhooks', async original => ({ ...await original<object>(), currentGroupWebhooks: async () => ({ list: async () => [] }) }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
@@ -116,8 +104,7 @@ afterEach(() => {
   harness?.cleanup()
   settings.settings = null
   settings.write.mockReset()
-  topicOriginFixture.enabled = false
-  topicOriginFixture.arrives = null
+  readOrigin.mockClear()
   f18.enabled = false
   f18.title = ''
   f18.options.mockReset()
@@ -212,7 +199,7 @@ function fixtureViewportWidth(view: View, mobile: boolean, width?: number) {
 const fixtureTopicTitle = (english: boolean, override?: string) => override ?? (english ? 'Colors' : '配色')
 const fixtureTopic = (group: Row, english: boolean, title?: string) => chat({
   ...group, id: 'topic', kind: 'topic', avatar: null, name: fixtureTopicTitle(english, title), source_chat_id: group.id,
-  ...(topicOriginFixture.enabled && { source_message_id: 'topic-source-fixture' }),
+  source_message_id: 'topic-source-fixture',
 })
 
 async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null, dimensions?: { width: number; height: number }, topicTitle?: string, others: readonly Row[] = []) {
@@ -273,35 +260,50 @@ it.each(['light', 'dark'] as const)('keeps the phone conversation identity and a
   const header = host.querySelector<HTMLElement>('[data-chat-area-header]')!
   const chip = header.querySelector<HTMLElement>('.gg-phone-conversation-heading')!
   const actions = [...header.querySelectorAll<HTMLElement>('[data-slot="icon-button"]')]
-  expect(actions).toHaveLength(3)
+  expect(actions).toHaveLength(5)
+  expect(actions.slice(1, 3).map(button => button.dataset.testid)).toEqual(['phone-room-topics', 'phone-room-agents'])
+  expect(host.querySelector('[data-phone-inline-tools] [data-phone-attachment]')).not.toBeNull()
+  expect(host.querySelector('[data-phone-inline-tools] [data-phone-expressions]')).not.toBeNull()
+  expect(host.querySelector('[data-phone-composer-controls]')).toBeNull()
   expect(header.getBoundingClientRect().height).toBe(52)
   const typography = getComputedStyle(chip)
   expect([typography.fontSize, typography.lineHeight, typography.fontWeight]).toEqual(['15px', '20px', '600'])
   const bounds = chip.getBoundingClientRect()
   expect(bounds.height).toBe(36)
-  expect(Math.abs(bounds.x + bounds.width / 2 - header.getBoundingClientRect().width / 2)).toBeLessThan(1)
-  expect([typography.paddingTop, typography.paddingRight, typography.paddingBottom, typography.paddingLeft]).toEqual(['6px', '4px', '6px', '6px'])
+  const frame = header.getBoundingClientRect()
+  expect(bounds.left + bounds.width / 2).toBeCloseTo(frame.left + frame.width / 2, 0)
+  expect([typography.paddingTop, typography.paddingRight, typography.paddingBottom, typography.paddingLeft]).toEqual(['6px', '4px', '6px', '4px'])
   expect(actions[2]!.getBoundingClientRect().left - actions[1]!.getBoundingClientRect().left).toBe(44)
   for (const action of actions) {
     const hit = action.getBoundingClientRect()
     const glyph = action.querySelector('svg')!.getBoundingClientRect()
-    expect([hit.width, hit.height, glyph.width, glyph.height]).toEqual([44, 44, 20, 20])
+    const size = action === actions[0] ? 32 : 20
+    expect([hit.width, hit.height, glyph.width, glyph.height]).toEqual([44, 44, size, size])
     expect(hit.y + hit.height / 2 - header.getBoundingClientRect().y).toBe(26)
     const face = getComputedStyle(action, "::before")
-    expect([face.top, face.right, face.bottom, face.left]).toEqual(["4px", "4px", "4px", "4px"])
+    if (action === actions[0]) expect(face.display).toBe("none")
+    else expect([face.top, face.right, face.bottom, face.left]).toEqual(["4px", "4px", "4px", "4px"])
     expect(hit.right <= bounds.left || hit.left >= bounds.right).toBe(true)
   }
+  expect(parseFloat(getComputedStyle(header).borderBottomWidth)).toBeGreaterThan(0)
+  expect(getComputedStyle(header, '::after').content).toBe('none')
+  for (const key of ['phone-room-topics', 'phone-room-agents']) {
+    await page.getByTestId(key).click()
+    await expect.element(page.getByTestId('phone-room-controls-sheet')).toBeVisible()
+    await page.getByTestId('phone-room-controls-sheet-close').click()
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="phone-room-controls-sheet"]')).toBeNull())
+  }
   await userEvent.click(chip)
-  expect(document.querySelector('[data-testid="phone-conversation-details"]')).toBeTruthy()
-  await userEvent.keyboard('{Escape}')
-  await until('quick settings closed', () => !document.querySelector('[data-testid="phone-conversation-details"]'))
+  expect(document.querySelector('.gg-room-card')).toBeNull()
+  expect(infoTabOf('group')?.shown).toBe(true)
+  closeInfoTab('group')
 })
 
 const waiting = (id: string, calls: number, extra?: Partial<Row>) => chat({ id, kind: 'dm', name: id, calls, ...extra })
 
 const backArrow = (back: Element) => back.querySelector('svg')!.getBoundingClientRect().x
 
-it.each(['group', 'dm'] as const)('grows the %s back button around what waits in the other conversations', async kind => {
+it.each(['group', 'dm'] as const)('keeps the %s back arrow fixed with unread elsewhere', async kind => {
   const others = [
     waiting('other', 3),
     waiting('other-topic', 4, { kind: 'topic', source_chat_id: 'other' }),
@@ -314,13 +316,8 @@ it.each(['group', 'dm'] as const)('grows the %s back button around what waits in
   await mount(kind, 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, others)
   const back = page.getByRole('button', { name: 'Back to chats, 7 unread elsewhere' })
   await expect.element(back).toBeVisible()
-  const count = back.element().querySelector<HTMLElement>('.gg-phone-back-count')!
-  expect(count.textContent).toBe('7')
-  // One capsule: the button keeps its height and the arrow its place, and a single digit is a circle inside the glass.
-  const box = back.element().getBoundingClientRect()
-  const mark = count.getBoundingClientRect()
-  expect([box.height, mark.width, mark.height]).toEqual([44, 24, 24])
-  expect([mark.top - box.top, box.bottom - mark.bottom, box.right - mark.right]).toEqual([10, 10, 10])
+  expect(back.element().querySelector('.gg-phone-back-count')).toBeNull()
+  expect(getComputedStyle(back.element(), '::before').display).toBe('none')
   expect(backArrow(back.element())).toBe(arrowAlone)
 })
 
@@ -332,14 +329,11 @@ it('shows the arrow alone when nothing waits elsewhere', async () => {
   expect(host.querySelector('.gg-phone-back-count')).toBeNull()
 })
 
-it('keeps a long title clear of 99+ in the back button at 347px', async () => {
+it('keeps a long title clear of the back button with 99+ unread at 347px', async () => {
   f18.title = 'A group whose name is far too long for the head of a narrow phone'
   const { host } = await mount('group', 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, [waiting('other', 120)])
   await page.viewport(347, 754)
-  const count = host.querySelector<HTMLElement>('.gg-phone-back-count')!
-  expect(count.textContent).toBe('99+')
-  const back = count.closest('button')!.getBoundingClientRect()
-  expect(count.getBoundingClientRect().right).toBeLessThan(back.right)
+  const back = host.querySelector<HTMLElement>('[data-phone-header-round]')!.getBoundingClientRect()
   expect(back.right).toBeLessThanOrEqual(host.querySelector('.gg-phone-conversation-heading')!.getBoundingClientRect().left)
 })
 
@@ -399,27 +393,25 @@ const direct = (peer = 'reader', alias: string | null = null) =>
   chat({ id: 'group', kind: 'dm', name: 'Not the peer name', peer_user_id: peer, peer_alias: alias })
 
 it.each([
-  ['en-US', direct(), 'Alex', 'From direct chat with Alex', 'Back to direct chat'],
-  ['zh-CN', direct('reader', '小周'), '小周', '来自私聊「小周」', '回到私聊'],
-  ['zh-CN', undefined, '设计组', '来自群「设计组」', '回到群'],
-  ['en-US', null, '', '', 'Back'],
-  ['zh-CN', direct('missing'), '', '', '回到私聊'],
-] as const)('names the source on desktop and phone in %s: %s', async (locale, source, name, subtitle, back) => {
+  ['en-US', direct(), 'From direct chat with Alex'],
+  ['zh-CN', direct('reader', '小周'), '来自私聊「小周」'],
+  ['zh-CN', undefined, '来自群「设计组」'],
+  ['en-US', null, ''],
+  ['zh-CN', direct('missing'), ''],
+] as const)('names the source on desktop only in %s: %s', async (locale, source, subtitle) => {
   const desktop = await mount('topic', 'details', false, locale, 'light', false, source)
-  expect(desktop.host.querySelector('[data-testid="chat-details-back-to-group"]')?.textContent).toBe(back)
+  expect(desktop.host.querySelector('[data-testid="chat-details-back-to-group"]')).toBeNull()
   if (subtitle) expect(desktop.host.textContent).toContain(subtitle)
   else expect(desktop.host.textContent).not.toMatch(/来自|From |Not the peer name/)
   harness.cleanup()
   const phone = await mount('topic', 'empty', true, locale, 'light', false, source)
   const heading = phone.host.querySelector<HTMLElement>('[data-phone-topic-title]')!
-  expect(heading.querySelector('[data-phone-header-source]')?.textContent ?? '').toBe(name)
+  expect(heading.querySelector('[data-phone-header-source]')).toBeNull()
   await userEvent.click(heading)
-  const card = document.querySelector('.gg-room-card')!
-  if (name) expect(card.textContent).toContain(name)
-  else expect(card.textContent).not.toContain('Not the peer name')
-  await userEvent.keyboard('{Escape}')
-  await page.getByTestId('phone-room-topics').click()
-  await page.getByRole('menuitem', { name: back, exact: true }).click()
+  expect(document.querySelector('.gg-room-card')).toBeNull()
+  expect(infoTabOf('topic')?.shown).toBe(true)
+  closeInfoTab('topic')
+  expect(phone.host.querySelector('[data-testid=phone-room-topics]')).toBeNull()
 })
 
 it.each(['dm', 'topic', 'group'] as const)('shows Find and separates only visible members in a desktop %s', async kind => {
@@ -587,51 +579,58 @@ it('Lane B F27: truncates long topic names and keeps the member and leave paths 
   await expect.element(page.getByText(i18n.t('messaging:topic.leaveHint'))).toBeVisible()
 })
 
-it('owner 12-19: a topic has a drawer head, its name over its group, with creation in its ⋯', async () => {
+it('centres the topic between Agents and More and keeps creation in More', async () => {
   f18.enabled = true
   f18.title = '设计组'
   f18.options.mockResolvedValue({ projects: [], lastUsed: null, harnesses: [] })
   const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, undefined, laneBViewport, '安卓体验')
   const header = host.querySelector<HTMLElement>('[data-phone-topic-header]')!
-  const top = header.getBoundingClientRect().y
-  const name = header.querySelector<HTMLElement>('.gg-phone-topic-head-name > .truncate')!, source = header.querySelector<HTMLElement>('[data-phone-header-source]')!
-  expect([name.textContent, source.textContent]).toEqual(['安卓体验', '设计组'])
-  const look = (element: HTMLElement) => { const style = getComputedStyle(element); return [style.fontSize, style.lineHeight, style.fontWeight] }
-  expect([look(name), look(source)]).toEqual([['13px', '17px', '600'], ['10.5px', '13px', '400']])
-  expect([name.getBoundingClientRect().y - top, source.getBoundingClientRect().y - top, source.getBoundingClientRect().x]).toEqual([11, 29, 16])
-  const face = source.firstElementChild!.getBoundingClientRect()
-  expect([face.width, face.height]).toEqual([12, 12])
-  const [more, close, ...others] = [...header.querySelectorAll<HTMLElement>('.gg-icon-btn')]
-  expect(others).toEqual([])
-  for (const [key, x, faceLeft] of [[more, 260, '10px'], [close, 304, '4px']] as const) {
-    const box = key.getBoundingClientRect(), drawn = getComputedStyle(key, '::before')
-    expect([box.x, box.y - top, box.width, box.height]).toEqual([x, 1, 44, 44])
-    expect([drawn.width, drawn.height, drawn.top, drawn.left]).toEqual(['30px', '30px', '9px', faceLeft])
+  const title = header.querySelector<HTMLElement>('[data-phone-topic-title]')!
+  expect(title.textContent).toBe('安卓体验')
+  expect(header.querySelector('[data-phone-header-source], [data-phone-topic-close], [data-testid=phone-room-topics]')).toBeNull()
+  expect(host.querySelector('[data-phone-inline-tools] [data-phone-attachment]')).not.toBeNull()
+  expect(host.querySelector('[data-phone-composer-controls]')).toBeNull()
+  const frame = header.getBoundingClientRect(), chip = title.getBoundingClientRect()
+  expect(chip.x + chip.width / 2).toBeCloseTo(frame.x + frame.width / 2, 0)
+  const [agents, more] = [...header.querySelectorAll<HTMLElement>('.gg-icon-btn')]
+  expect(agents.dataset.testid).toBe('phone-room-agents')
+  expect(more.dataset.testid).toBe(ids.chatHeaderMoreButton)
+  for (const key of [agents, more]) {
+    const box = key.getBoundingClientRect()
+    expect([box.width, box.height]).toEqual([44, 44])
     expect(key.contains(document.elementFromPoint(box.x + 22, box.y + 22))).toBe(true)
   }
+  await page.elementLocator(agents).click()
+  await expect.element(page.getByTestId('phone-room-controls-sheet')).toBeVisible()
+  await page.getByTestId('phone-room-controls-sheet-close').click()
+  await vi.waitFor(() => expect(document.querySelector('[data-testid="phone-room-controls-sheet"]')).toBeNull())
   await page.elementLocator(more).click()
+  await expect.element(page.getByTestId(ids.groupMenuSettings)).not.toBeInTheDocument()
   await page.getByRole('menuitem', { name: '新建成员', exact: true }).click()
   const sheet = page.getByTestId('phone-group-agent-sheet')
   await expect.element(sheet).toBeVisible()
   expect(f18.create).not.toHaveBeenCalled()
 })
 
-it('owner 12-19: a long topic name and a long group name end before the keys', async () => {
+it('a long topic name ends before the keys', async () => {
   const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false,
     chat({ id: 'group', kind: 'group', name: '华东大区春季渠道运营与供应链协同总群（含仓配与客服）' }), laneBViewport, '关于三季度华东仓冷链运力调度异常复盘与备选承运商确认')
   const header = host.querySelector<HTMLElement>('[data-phone-topic-header]')!
   const keys = header.querySelector('.gg-phone-topic-actions')!.getBoundingClientRect()
-  for (const line of header.querySelectorAll<HTMLElement>('[data-phone-topic-title] .truncate')) {
+  const title = header.querySelector<HTMLElement>('[data-phone-topic-title]')!
+  const lines = title.querySelectorAll<HTMLElement>('.truncate')
+  expect(lines).toHaveLength(1)
+  for (const line of lines) {
     expect(line.scrollWidth, line.textContent!).toBeGreaterThan(line.clientWidth)
     expect(line.getBoundingClientRect().right).toBeLessThanOrEqual(keys.left)
   }
-  expect(header.querySelector('[data-chevron]')!.getBoundingClientRect().right).toBeLessThanOrEqual(keys.left)
-  expect(header.offsetHeight).toBe(47)
+  expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(keys.left)
+  expect(header.offsetHeight).toBe(52)
 })
 
 it('Lane B U21: does not create in a topic without an active group source', async () => {
   const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, direct(), laneBViewport, '私聊话题')
-  await page.elementLocator(host.querySelector('[data-phone-topic-header] .gg-icon-btn')!).click()
+  await page.elementLocator(host.querySelector('[data-phone-topic-header] .gg-phone-topic-actions .gg-icon-btn')!).click()
   await expect.element(page.getByTestId(ids.chatHeaderSearchButton)).toBeVisible()
   expect(page.getByRole('menuitem', { name: '新建成员', exact: true }).query()).toBeNull()
 })
@@ -748,41 +747,18 @@ it('Lane B F19: renders real app picker rows and returns the exact app on activa
   expect(onCloseApps).toHaveBeenCalledOnce()
 })
 
-it('Lane B F26: an empty phone topic shows its attributed source without adding a message row', async () => {
-  topicOriginFixture.enabled = true
-  const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
-  const origin = page.getByTestId('phone-topic-origin')
-  // One grey line, "sender：text", 28 high; the whole line is the button back to the original message.
-  await expect.element(origin).toHaveTextContent('来源作者：来源原文')
-  expect(origin.element().getBoundingClientRect().height).toBe(28)
-  const open = origin.element().querySelector('button')!
-  expect(open.title).toBe('跳到原消息')
-  expect(getComputedStyle(open.querySelector('.gg-one-line-quote-text')!).whiteSpace).toBe('nowrap')
-  expect(host.querySelectorAll('[data-msg-id]')).toHaveLength(0)
-  await captureLaneB('F26-source')
-})
-
-it('a phone topic with replies draws its original message as the first item of the list, scrolling with it', async () => {
-  topicOriginFixture.enabled = true
-  const { host } = await mount('topic', 'messages', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
-  await until('the original message is drawn', () => host.querySelector('[data-testid="phone-topic-origin"]') !== null)
-  const origin = host.querySelector<HTMLElement>('[data-testid="phone-topic-origin"]')!
-  const flow = host.querySelector('[data-message-list-flow]')!
-  // It is a row of the list, not a card pinned over it: before the first message, inside the same scroller.
-  expect(origin.parentElement).toBe(flow)
-  expect(origin.compareDocumentPosition(flow.querySelector('[data-msg-id="text-0"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  // In the message flow, in normal flow: the list's own scrolling carries it away; nothing holds it on screen.
-  expect(flow.parentElement!.getAttribute('data-testid')).toBe(ids.chatMessageList)
-  expect(getComputedStyle(origin).position).toBe('static')
-  await captureLaneB('topic-origin-in-list')
+it.each(['empty', 'messages'] as const)('omits the source quote and its lookup for a phone topic with %s', async state => {
+  const { host } = await mount('topic', state, true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
+  expect(host.querySelector('[data-phone-topic-title]')).not.toBeNull()
+  expect(host.querySelector('[data-testid="phone-topic-origin"]')).toBeNull()
+  expect(readOrigin.mock.calls.some(([id]) => id === 'topic-source-fixture')).toBe(false)
+  expect(!!host.querySelector('[data-msg-id]')).toBe(state === 'messages')
 })
 
 it('a short phone topic reads from its top, while a short group rests on the composer', async () => {
   // Taller than the fixture's messages, so neither list scrolls.
   const gaps = async (kind: 'topic' | 'group') => {
-    topicOriginFixture.enabled = kind === 'topic'
     const { host } = await mount(kind, 'messages', true, 'zh-CN', 'light', false, undefined, { width: 390, height: 1600 })
-    if (kind === 'topic') await until('the original message is drawn', () => host.querySelector('[data-testid="phone-topic-origin"]') !== null)
     const scroller = host.querySelector<HTMLElement>(`[data-testid="${ids.chatMessageList}"]`)!
     expect(scroller.scrollHeight).toBeLessThanOrEqual(scroller.clientHeight)
     const view = scroller.getBoundingClientRect(), flow = scroller.querySelector('[data-message-list-flow]')!.getBoundingClientRect()
@@ -795,43 +771,6 @@ it('a short phone topic reads from its top, while a short group rests on the com
   const group = await gaps('group')
   expect(group.above).toBeGreaterThan(100)
   expect(group.below).toBeLessThanOrEqual(8.5)
-})
-
-// The original message is read over the network and drawn again after a reconnect, so it often comes in after the list has
-// settled. It is the topic's first item: a reader at the very start of the topic is shown it coming in above them.
-async function lateTopicOrigin(top: number) {
-  topicOriginFixture.enabled = true
-  let arrive!: () => void
-  topicOriginFixture.arrives = new Promise(resolve => { arrive = resolve })
-  const { host } = await mount('topic', 'messages', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 150 })
-  const scroller = host.querySelector<HTMLElement>(`[data-testid="${ids.chatMessageList}"]`)!
-  // Short enough a page that the topic scrolls, and the reader is further from its end than the list's 80 px of "at the
-  // end", where it follows new content down.
-  expect(scroller.scrollHeight - scroller.clientHeight - top).toBeGreaterThan(80)
-  // The list settles its landing over a few frames: place the reader once it holds.
-  await until(`the reader is ${top} px into the topic`, () => {
-    if (scroller.scrollTop !== top) scroller.scrollTop = top
-    return scroller.scrollTop === top
-  })
-  await new Promise(requestAnimationFrame)
-  await new Promise(requestAnimationFrame)
-  expect(scroller.scrollTop).toBe(top)
-  const reading = host.querySelector<HTMLElement>('[data-msg-id="text-5"]')!
-  const before = reading.getBoundingClientRect().top - scroller.getBoundingClientRect().top
-  arrive()
-  await until('the original message is drawn', () => host.querySelector('[data-testid="phone-topic-origin"]') !== null)
-  await new Promise(requestAnimationFrame)
-  const origin = host.querySelector<HTMLElement>('[data-testid="phone-topic-origin"]')!
-  expect(origin.getBoundingClientRect().height).toBeGreaterThan(0)
-  return { scroller, origin, moved: reading.getBoundingClientRect().top - scroller.getBoundingClientRect().top - before }
-}
-
-it('a phone topic\'s original message arriving late shows above a reader at the start of the topic', async () => {
-  const { scroller, origin } = await lateTopicOrigin(0)
-  expect(scroller.scrollTop).toBe(0)
-  const view = scroller.getBoundingClientRect(), card = origin.getBoundingClientRect()
-  expect(card.top).toBeGreaterThanOrEqual(view.top)
-  expect(card.top).toBeLessThan(view.bottom)
 })
 
 it('Lane B F26/F33: shows topic action and switches the real menu to More and back', async () => {
@@ -1008,6 +947,7 @@ it('Lane B F36: shows the all-read count without an unread section', async () =>
 it('Lane B F37: opens the existing scoped conversation search', async () => {
   await mountLaneB('group', 'search')
   await page.getByTestId(ids.chatHeaderMoreButton).click()
+  await expect.element(page.getByTestId(ids.groupMenuSettings)).not.toBeInTheDocument()
   await page.getByTestId(ids.chatHeaderSearchButton).click()
   await expect.element(page.getByTestId('global-search-input')).toBeVisible()
   const panel = '[data-phone-message-search] [data-testid="global-search"]'

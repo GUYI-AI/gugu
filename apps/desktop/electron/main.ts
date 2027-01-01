@@ -94,8 +94,6 @@ import { bindElectronSupabaseAuth, onElectronAccessTokenExpired, refreshElectron
 import { requestRendererAuthRenewal } from './ipc-bridge'
 import { createAccountResumeHandler, createDesktopSleepRecorder } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
-import './wechat/handoff' // load order only: used by ./wechat/handoff-host
-import './wechat/store' // load order only: used by ./wechat/handoff-host
 import './device-command-wake' // load order only: used by ./device-runtime-start
 import './owned-agent-changes' // load order only: used by ./sessionpage/desktop-owner-connections
 import './sessionpage/cloud-session-names' // load order only: used by ./sessionpage/desktop-identity-boot
@@ -123,7 +121,6 @@ import {
 } from '@gugu/core'
 import { createDeviceSelfHost } from './device-self-host'
 import { edition as windowEdition } from '@gugu/edition/window'
-import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
 import { registerApplicationIcon } from './application-icon'
 import { isOwnPage, registerAuxWindowShow } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
@@ -288,7 +285,6 @@ import { registerWebImageHost } from './web-image-host'
 import { registerStickerTextIpc } from './sticker-text-ipc'
 import { provideBrowserKeychainHelper } from './sessionpage/host-api/browser-keychain'
 import { createCloudComputerClientHost } from './cloud-computer-client-host'
-import { createWechatHandoffHost } from './wechat/handoff-host'
 
 // ── Dual-instance support ────────────────────────────────────────────────────
 
@@ -531,7 +527,6 @@ ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ??
 const pageSignIns = accountProcessHost && createPageSignIns(app.getPath('userData'))
 
 const cloudComputerClient = createCloudComputerClientHost(readAuth)
-const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
 bindElectronSupabaseAuth(async (forceRefresh) =>
   (await readAuth({ forceRefresh }))?.accessToken ?? null)
 // The backend refused a main request's token as expired: the window that pushed it renews it (no window: a server, whose own
@@ -857,7 +852,6 @@ const onHumanAuthSessionChanged = createDesktopAccountChangeHandler({
   notifyDevice: () => state.deviceRuntimeHost?.notifyAuthChanged(),
   notifyTunnels: () => state.tunnelMachines?.accountChanged(),
   localDeviceId,
-  handOffWechat: handOffWechatIfAny,
   refreshPlatformCredentials: () => refreshPlatformCredentials(),
 })
 const { refresh: refreshPlatformCredentials, watchBoot: watchPlatformCredentialsBoot } = createPlatformCredentialRefresh()

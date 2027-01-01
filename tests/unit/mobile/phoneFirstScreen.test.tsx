@@ -9,7 +9,7 @@ import { until } from '../../support/awaitCondition'
 
 const state = vi.hoisted(() => ({ ever: vi.fn<() => Promise<boolean>>(), retirement: null as null | { endsOn: Date; stopped: boolean } }))
 vi.mock('../../../apps/desktop/src/lib/devices/phoneAgentsOffered', async original => ({ ...await original<object>(), usePhoneAgentRetirement: () => state.retirement }))
-vi.mock('../../../apps/desktop/src/lib/identityReadAdapter', async original => ({ ...await original<object>(), readEverOwnedAgent: state.ever }))
+vi.mock('../../../apps/desktop/src/lib/identityReadAdapter', async original => ({ ...await original<object>(), readEverOwnedAgent: state.ever, readOwnedDisplayIdentities: async () => [] }))
 vi.mock('../../../apps/desktop/src/store/auth', async original => ({ ...await original<object>(), useAuth: () => ({ user: { id: 'me' } }) }))
 vi.mock('../../../apps/desktop/src/platform', () => import('../../support/capacitorPlatformTestDouble'))
 vi.mock('../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../support/agentDisplayStatusTestDouble'))

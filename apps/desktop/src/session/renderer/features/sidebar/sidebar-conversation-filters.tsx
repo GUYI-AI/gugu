@@ -1,5 +1,5 @@
 import { NotificationSlot } from '@/components/needsYou/NotificationSlot';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { ChevronDown, ListTree, X } from '@/lib/icons';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuGroup, DropdownMenuSeparator, MenuSearch, useMenuSearch, searchableMenuClassName } from '@/components/ui/Menu';
 import { Button } from '@/components/ui/Button';
@@ -30,7 +30,7 @@ export function SidebarConversationFilters() {
   );
 }
 
-export function FilterControls({ phone = false, extra }: { phone?: boolean; extra?: ReactNode }) {
+export function FilterControls({ phone = false, chipsOnly = false, extra }: { phone?: boolean; chipsOnly?: boolean; extra?: ReactNode }) {
   const { translate } = useSessionMessages();
   const filters = useSidebarFilters();
   const label = translate('sidebar.filterTypes');
@@ -45,10 +45,11 @@ export function FilterControls({ phone = false, extra }: { phone?: boolean; extr
     },
   ];
   const activeOptions = groups.flatMap(group => group.options).filter(option => filters.includes(option.key));
-  const showMessages = activeOptions.length === 0;
+  const Container = phone ? 'span' : 'div';
+  const showMessages = phone || activeOptions.length === 0;
   return (
-    <div className={phone ? "gg-phone-filters" : "flex flex-wrap items-center justify-start gap-1 pl-(--sidebar-line) pr-2 pb-1.5"} data-testid={phone ? "phone-inbox-filters" : undefined}>
-      <DropdownMenu.Root modal={false}>
+    <Container className={phone ? "gg-phone-filters" : "flex flex-wrap items-center justify-start gap-1 pl-(--sidebar-line) pr-2 pb-1.5"} data-testid={phone ? chipsOnly ? "phone-filter-chips" : "phone-inbox-filters" : undefined}>
+      {!chipsOnly && <DropdownMenu.Root modal={false}>
         <FilterTrigger phone={phone} label={label} allLabel={translate('sidebar.filterMessage.all')} showMessages={showMessages} />
         <DropdownMenu.Content align="start" sideOffset={phone ? 0 : 3} aria-label={label}
           className={phone ? "gg-phone-filter-menu" : undefined} data-testid={phone ? "phone-filter-menu" : undefined}>
@@ -66,12 +67,12 @@ export function FilterControls({ phone = false, extra }: { phone?: boolean; extr
             </Fragment>
           ))}
         </DropdownMenu.Content>
-      </DropdownMenu.Root>
+      </DropdownMenu.Root>}
       {extra}
-      {activeOptions.map(option => <FilterChip key={option.key} option={option} phone={phone}
+      {(!phone || chipsOnly) && activeOptions.map(option => <FilterChip key={option.key} option={option} phone={phone}
         label={translate('sidebar.removeFilter', { name: option.label })} />)}
       {!phone && filters.includes('agent') && <BirthGroupPicker />}
-    </div>
+    </Container>
   );
 }
 

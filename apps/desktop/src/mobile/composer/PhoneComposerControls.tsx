@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { readsKeyboardInset } from '@gugu/session-ui/react/primitives'
 import { Dialog } from '@/components/ui/Dialog'
@@ -70,26 +70,31 @@ function useDraftFocus(follow: boolean) {
  * A key of the phone composer's toolbar. Its look is its own (phone-composer-controls.css): one rounded highlight, for an
  * open panel and for a press alike, so it takes the bare button rather than a button variant's surface states.
  */
-export function PhoneComposerControl({ label, icon, active, mark, disabled, onClick, testId, buttonRef, menuExpanded, ref, ...trigger }: {
+export function PhoneComposerControl({ inHeader, label, icon, active, mark, disabled, onClick, testId, buttonRef, menuExpanded, ref, ...trigger }: {
+  inHeader?: boolean
+  ref?: Ref<HTMLButtonElement>
   label: string; icon?: ReactNode; active?: boolean; disabled?: boolean
   mark?: { calls: number; news: boolean }
   onClick?: () => void; testId: string; buttonRef?: RefObject<HTMLButtonElement | null>; menuExpanded?: boolean
-} & Omit<ComponentProps<typeof ButtonPrimitive>, 'children' | 'onClick' | 'className'>) {
+} & Omit<ComponentProps<typeof ButtonPrimitive>, 'ref' | 'children' | 'onClick' | 'className'>) {
   const count = mark?.calls ?? 0
-  return <ButtonPrimitive ref={ref ?? buttonRef} type="button" className="gg-phone-composer-control" disabled={disabled}
+  const Control = inHeader ? IconButton : ButtonPrimitive
+  return <Control ref={ref ?? buttonRef} type="button" data-phone-header-round={inHeader ? '' : undefined}
+    className={inHeader ? undefined : 'gg-phone-composer-control'} disabled={disabled}
     aria-label={label} aria-description={count ? String(count) : undefined} aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'}
     aria-expanded={menuExpanded} data-testid={testId} data-active={active || undefined} onClick={onClick} {...trigger}>
     {icon ?? label}
     {count > 0 ? <span className="gg-phone-topic-count" aria-hidden>{count > 99 ? '99+' : count}</span>
       : mark?.news && <span className="gg-phone-composer-control-dot" data-tone="news" aria-hidden />}
-  </ButtonPrimitive>
+  </Control>
 }
 
-export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, children, footer, testId, anchor, className, taskPicker = false }: {
+export function PhoneComposerSheet({ container, open, onClose, onBack, title, titleCount, children, footer, testId, anchor, className, taskPicker = false }: {
   open: boolean; onClose: () => void; title: string; titleCount?: number; children: ReactNode; footer?: ReactNode; testId: string
   /** Child navigation returns one level; the persistent top-right Close dismisses the whole panel. */
   onBack?: () => void
   /** A short model/device menu grows above its row; long lists use the bottom sheet. */
+  container?: HTMLElement | null
   anchor?: RefObject<HTMLButtonElement | null>; className?: string; taskPicker?: boolean
 }) {
   const { t } = useTranslation('mobileCreateControls')
@@ -154,7 +159,7 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
     if (details.reason === 'escape-key' && onBack) { details.cancel(); onBack(); return }
     onClose()
   }}>
-    {open ? <Dialog.Portal>
+    {open ? <Dialog.Portal container={container ?? undefined}>
       <div ref={setShade} className="gg-phone-composer-shade"
         onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onClose} />
       <Dialog.Popup ref={setPopup} className={['gg-phone-composer-sheet', taskPicker && 'gg-phone-task-picker', className].filter(Boolean).join(' ')} data-testid={testId} data-compact={compact || undefined}

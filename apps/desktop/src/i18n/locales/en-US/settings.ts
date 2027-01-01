@@ -189,38 +189,6 @@ export default {
     "uploadAvatar": "Upload avatar",
     "uploadFailed": "Could not upload the avatar"
   },
-  "channels": {
-    "connected": "Connected",
-    "disconnect": "Disconnect",
-    "wechat": "WeChat",
-    "feishu": "Feishu",
-    "dingtalk": "DingTalk",
-    "wechatChatWith": "Chat with \"{{name}}\" in WeChat ClawBot",
-    "wechatNoAgent": "Connected. No agent selected yet",
-    "connectedSince": "Connected {{time}}",
-    "agentLabel": "Agent",
-    "agentHint": "WeChat messages are forwarded to this agent, and its replies are sent back to WeChat.",
-    "pickAgent": "Select an agent",
-    "noAgents": "No agents yet. Create an agent, then return here to select it.",
-    "actionFailed": "Could not save. Try again.",
-    "defaultChannel": "App for reminders",
-    "defaultChannelHint": "Proactive messages will also reach you here.",
-    "noDefaultChannel": "No extra delivery",
-    "health": {
-      "running": "Working",
-      "lastMessage": "Working. Last message at {{time}}.",
-      "starting": "Connecting",
-      "broken": "This connection is no longer valid; disconnect it",
-      "retrying": "Gugu's server cannot reach WeChat. Retrying",
-      "paused": "WeChat paused this connection (credentials expired); retrying at {{time}}",
-    },
-    "disconnectConfirm": {
-      "title": "Disconnect WeChat?",
-      "body": "Messages sent to ClawBot will no longer reach the agent, and the agent's messages will no longer go to WeChat.",
-      "cancel": "Cancel",
-      "confirm": "Disconnect"
-    }
-  },
   "credits": {
     "v2": {
       "not-active": "The new credit pricing is not active in this environment yet.",

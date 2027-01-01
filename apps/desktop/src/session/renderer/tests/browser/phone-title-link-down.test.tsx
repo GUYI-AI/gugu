@@ -39,16 +39,6 @@ let harness: ReturnType<typeof createReactHarness>
 const defaultTextScale = document.documentElement.style.getPropertyValue('--text-scale')
 afterEach(async () => { presence.working = false; document.documentElement.style.setProperty('--text-scale', defaultTextScale); await act(async () => { link.os(true); setSidebarNotificationsOpen(false) }); harness.cleanup(); document.documentElement.removeAttribute('data-phone-shell'); document.documentElement.removeAttribute('data-phone-root') })
 
-/** The box of a text's glyph line, and where its baseline is: the bottom edge of an empty inline-block put after it. */
-function baselineOf(element: Element): number {
-  const mark = document.createElement('span')
-  mark.style.cssText = 'display:inline-block;width:0;height:0'
-  element.append(mark)
-  const { bottom } = mark.getBoundingClientRect()
-  mark.remove()
-  return bottom
-}
-
 it.each([['zh-CN', 'light', 348], ['zh-CN', 'dark', 375], ['en-US', 'light', 375], ['en-US', 'dark', 320]] as const)('%s %s at %i', async (locale, theme, width) => {
   const height = width === 348 ? 694 : 812
   await page.viewport(width, height)
@@ -66,7 +56,7 @@ it.each([['zh-CN', 'light', 348], ['zh-CN', 'dark', 375], ['en-US', 'light', 375
     const label = filter.querySelector('span')!.getBoundingClientRect()
     const button = filter.getBoundingClientRect()
     const face = getComputedStyle(filter, '::before')
-    expect([button.height, face.top, face.bottom]).toEqual([33, '2.5px', '2.5px'])
+    expect([button.height, face.top, face.bottom]).toEqual([44, '8px', '8px'])
     expect(label.top + label.height / 2).toBeCloseTo(button.top + button.height / 2, 1)
   }
   if (width === 348 && import.meta.env.VITE_PHONE_2694_A_CAPTURE) {
@@ -76,7 +66,7 @@ it.each([['zh-CN', 'light', 348], ['zh-CN', 'dark', 375], ['en-US', 'light', 375
   }
   if (import.meta.env.VITE_OWNER_CAPTURE_PHASE) await page.screenshot({ element: harness.container, path: `__screenshots__/phone-down-${locale}-${theme}-${width}.png` })
   const said = harness.container.querySelector<HTMLElement>('[data-testid="link-down"]')!
-  const title = said.closest('h2')!, name = title.querySelector<HTMLElement>('span > span')!
+  const title = said.closest('h2')!
   const [dot, words] = [...said.children].map((part) => part.getBoundingClientRect()), box = said.getBoundingClientRect()
   const button = harness.container.querySelector<HTMLElement>('.gg-pane-actions button')!
   expect(Math.ceil(dot!.right)).toBeLessThanOrEqual(button.getBoundingClientRect().left)
@@ -88,7 +78,6 @@ it.each([['zh-CN', 'light', 348], ['zh-CN', 'dark', 375], ['en-US', 'light', 375
   }
   expect(words!.right).toBeLessThanOrEqual(title.getBoundingClientRect().right + 0.5)
   expect(Math.abs(dot!.top + dot!.height / 2 - (words!.top + words!.height / 2))).toBeLessThanOrEqual(0.5)
-  expect(baselineOf(name) - baselineOf(said.children[1]!)).toBeCloseTo(2.3, 0)
   const ink = said.firstElementChild!.firstElementChild!.getBoundingClientRect()
   expect(ink.width).toBeCloseTo(7.4, 1)
   expect(ink.height).toBeCloseTo(9.1, 1)
@@ -96,7 +85,7 @@ it.each([['zh-CN', 'light', 348], ['zh-CN', 'dark', 375], ['en-US', 'light', 375
 })
 
 
-it.each([320, 348])('keeps the running filter reachable after going offline at %i px / 150%', async (width) => {
+it.each([320, 348])('keeps the message filter reachable after going offline at %i px / 150%', async (width) => {
   await page.viewport(width, 694)
   setLocalePreference('en-US')
   document.documentElement.dataset.theme = 'light'
@@ -113,19 +102,14 @@ it.each([320, 348])('keeps the running filter reachable after going offline at %
   await expect.element(page.getByTestId('notification-toggle')).toBeVisible()
   expect(harness.container.querySelectorAll('.gg-pane-actions button')).toHaveLength(3)
   expect(harness.container.querySelector('[data-chat-row="narrow-room"]')).not.toBeNull()
-  const running = page.getByTestId('phone-running-only')
-  await expect.element(running).toBeVisible()
-  await running.click()
-  await expect.element(running).toHaveAttribute('aria-pressed', 'true')
-  expect(harness.container.querySelector('[data-chat-row="narrow-room"]')).toBeNull()
+  expect(harness.container.querySelector('[data-testid="phone-running-only"]')).toBeNull()
   await act(async () => link.os(false))
   await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="link-down"]')).not.toBeNull(), { timeout: 3_000 })
 
-  const toggle = harness.container.querySelector<HTMLElement>('[data-testid="phone-running-only"]')!
+  const toggle = harness.container.querySelector<HTMLElement>('[data-phone-filter-trigger]')!
   const bounds = toggle.getBoundingClientRect()
   expect(toggle.closest('[data-testid="phone-inbox-filters"]')).not.toBeNull()
-  const hit = getComputedStyle(toggle, '::after')
-  expect([parseFloat(hit.width), parseFloat(hit.height)].every(side => side >= 44)).toBe(true)
+  expect(bounds.height).toBe(44)
   expect(toggle.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2))).toBe(true)
   const offline = harness.container.querySelector<HTMLElement>('[data-testid="link-down"]')!
   const dot = offline.firstElementChild!.firstElementChild!.getBoundingClientRect()
@@ -137,8 +121,8 @@ it.each([320, 348])('keeps the running filter reachable after going offline at %
   const clip = heading.getBoundingClientRect()
   expect(dot.left).toBeGreaterThanOrEqual(clip.left)
   expect(dot.right).toBeLessThanOrEqual(clip.right)
-  await running.click()
-  await expect.element(running).not.toBeInTheDocument()
+  await page.elementLocator(toggle).click()
+  await expect.element(page.getByTestId('phone-filter-menu')).toBeVisible()
   await vi.waitFor(() => expect(harness.container.querySelector('[data-chat-row="narrow-room"]')).not.toBeNull())
 })
 

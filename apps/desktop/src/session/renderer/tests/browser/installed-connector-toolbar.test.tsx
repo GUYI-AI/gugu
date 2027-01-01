@@ -23,7 +23,6 @@ vi.mock('@/lib/connectionBridge', async original => ({
 vi.mock('@/store/devicesContext', async original => ({
   ...await original<object>(), useDevicesStore: () => ({ devices: [] }),
 }))
-vi.mock('@/components/connections/useWechatApp', () => ({ useWechatApp: () => null }))
 vi.mock('@renderer/features/integrations/integrations-provider', () => ({
   IntegrationsProvider: ({ children }: { children: ReactNode }) => children,
   useIntegrationsContext: () => ({

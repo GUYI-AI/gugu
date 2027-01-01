@@ -1,11 +1,14 @@
+import { replica, useReplica } from '@/lib/replica'
+import { recordedContextUsage } from '@renderer/features/sessions/acp/recorded-context-usage'
+import { machineRpc } from './sessionpage-rpc'
 import { wakeCreditPrompt } from '@/lib/billing/creditExhaustion'
 import { usePhoneSessionRetirement } from '@/mobile/local-agent/usePhoneSessionRetirement'
+import { AgentDetailsSheet } from '../agentsettings/AgentDetailsSheet'
 import { PhoneSessionSidebarControls } from '../../mobile/chat/PhoneSessionSidebarControls'
 import { usePhoneSessionSidebar } from '../../mobile/chat/usePhoneSessionSidebar'
 import { PhoneSessionBrowser, PHONE_SESSION_BROWSER } from './PhoneSessionBrowser'
 import { PhoneLiveWindowConversation, PhoneLiveWindowSurface } from './PhoneLiveWindowConversation'
 import { PhoneLiveWindowControl, PhoneLiveWindowTitle } from './PhoneLiveWindowTitle'
-import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import type { FirstPrompt } from './use-timeline-session'
 import { observer } from 'mobx-react-lite'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -80,7 +83,6 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   firstPrompt,
   draft,
   initialAppKind,
-  innerSidebarEntry,
   local = false,
   onBack,
 }: {
@@ -90,16 +92,15 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   firstPrompt?: FirstPrompt
   draft?: { text: string }
   initialAppKind?: string
-  innerSidebarEntry?: string
   /** The session is on this computer: read it over IPC, also without a network. */
   local?: boolean
   onBack: () => void
 }) {
   const { t } = useTranslation('main')
   const { t: tc } = useTranslation('common')
-  const chatSummaries = useChatSummaries()
   const mobile = useMobileShell()
-  const sidebar = usePhoneSessionSidebar({ sessionId: session.conversationId, directChatId: mobile ? session.chatId : null, entry: innerSidebarEntry ?? null })
+  // The navigation stack keeps the return destination. The conversation always uses its own controls.
+  const sidebar = usePhoneSessionSidebar({ sessionId: session.conversationId, entry: null })
   const { label: machineLabel } = useMachineLabel()
   const phoneHost = isPhoneDevice(device)
   const networkOnline = useNetworkOnline()
@@ -183,7 +184,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const shownStatus = useShownAgentStatus()
   const agentUserId = session.agent?.userId
   useOwnedAgentEntries()
-  // 「详情」 in ⋯: desktop details' rule (isOwnedAgentPeer), so someone else's agent and the retired assistant have none.
+  // The title opens the same owned-agent details as the desktop.
   const detailsAgentId = agentUserId && isOwnedAgentPeer(agentUserId) ? agentUserId : null
   const identity = useAvatarIdentity(agentUserId ?? '')
   const shownName = useShownAgentName({ name: session.title, createdAt: identity?.created_at ?? undefined })
@@ -193,9 +194,6 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const presentation = !answering ? (agentUserId && connection === 'device_offline' ? presentAgentStatus({ reading: null, reachability: 'offline' }) : null)
     : shownStatus.presentation(agentUserId, sessionPresentation(session, true, agentUserId))
   // The task's one name is its agent's name: the header says it once.
-  const entryGroupId = innerSidebarEntry?.startsWith('chat:') ? innerSidebarEntry.slice(5) : null
-  const sourceGroup = chatSummaries.get(entryGroupId ?? sidebar.source ?? session.bornInChatId ?? '')
-  const sourceGroupName = sourceGroup?.kind === 'group' ? sourceGroup.name : null
   const sessionHeader = {
     title: shownName,
     titleLeading: (
@@ -214,10 +212,6 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     ) : undefined,
     headerTestId: 'agent-watch-hero',
   }
-  const headerSubtitle = mobile && sourceGroupName ? <span className="gg-aw-header-context flex min-w-0 items-center gap-2">
-    <span data-phone-header-source="" className="truncate">{sourceGroupName}</span>
-    {sessionHeader.subtitle}
-  </span> : sessionHeader.subtitle
   // Keep the same task composer even before a cold offline phone has any timeline.
   // Its durable input queue waits for the host's stable acknowledgement contract.
   // 动作失败贴着**动作发生的地方**显示(输入框正上方),❌ 不跑到页顶去冒充「打不开时间线」——
@@ -248,6 +242,10 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   ) : null
 
   const centeredHeader = mobile && appKind === null
+  const contextUsage = usePhoneTitleUsage(device.device_id, session.projectId, session.conversationId, local,
+    centeredHeader && !!detailsAgentId && answering && !phoneHost && session.runtime === 'acp', foregroundWorking)
+  const settings = usePhoneAgentSettings(mobile, detailsAgentId, Boolean(retiring.closedNotice))
+  const menuDetails = mobile ? null : detailsAgentId
   const appNavigation = !phoneHost ? {
     appKind,
     onConversation: () => setAppKind(null),
@@ -265,7 +263,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       <VoiceCallSlot sessionId={session.conversationId} />
       <CloudWakeAction credit={wakeCredit} final={!!wakeIssue && !cloudComputerRetryHelps(wakeIssue.kind)} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
       {appNavigation && !centeredHeader ? <SessionAppMenu {...appNavigation} /> : null}
-      {canManage || appItems || detailsAgentId ? (
+      {canManage || appItems || menuDetails ? (
         <SessionMenuButton menu={sessionMenu} target={{ deviceId: device.device_id, session, phoneHost }} size="md" testId="agent-watch-session-page-menu" />
       ) : null}
     </>
@@ -273,7 +271,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 
   if (appKind && appKind !== PHONE_SESSION_BROWSER) {
     return (
-      <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} phoneHeaderRow="session" bodyFill>
+      <AgentWatchScreen {...sessionHeader} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} phoneHeaderRow="session" bodyFill>
         <SessionAppFrame kind={appKind} device={device} session={{ id: session.conversationId, ...(session.projectId ? { projectId: session.projectId } : {}), ...(session.bornInChatId ? { chatId: session.bornInChatId } : {}) }} />
       </AgentWatchScreen>
     )
@@ -287,9 +285,10 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     <AgentWatchScreen
       {...sessionHeader}
       centeredHeader={centeredHeader}
-      titleLeading={centeredHeader ? undefined : sessionHeader.titleLeading}
+      contextUsage={contextUsage}
+      onOpenDetails={settings.open}
+      detailsAgentId={centeredHeader ? detailsAgentId : null}
       title={<PhoneLiveWindowTitle name={shownName} />}
-      subtitle={headerSubtitle}
       onBack={appKind === PHONE_SESSION_BROWSER ? () => setAppKind(null) : onBack}
       backFrom={backFrom}
       testId="agent-watch-timeline-page"
@@ -309,9 +308,9 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       <div className={appKind === PHONE_SESSION_BROWSER ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
       {(
         <SessionConversation
-          permissionsInWork={mobile}
+          permissionsInWork={settings.permissions}
           closedNotice={retiring.closedNotice}
-          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || !!pendingFirstPrompt || cancelling} /> : undefined} /> : undefined}
+          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={session.conversationId} settingsHost={settings.host} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || !!pendingFirstPrompt || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}
           harness={session.harness}
@@ -354,7 +353,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       </div>
       </PhoneLiveWindowSurface>
       {appKind === PHONE_SESSION_BROWSER && <PhoneSessionBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
-      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} detailsAgentId={detailsAgentId} />
+      {settings.sheet}
+      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} detailsAgentId={menuDetails} />
     </AgentWatchScreen>
     )}
     </PhoneLiveWindowConversation>
@@ -362,3 +362,35 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 })
 // PeekSessionTimeline draws this page through the registry: importing it there would close a cycle back through SessionAppFrame.
 registerSessionTimelinePage(SessionTimelinePage)
+
+// Closed sessions have no composer to supply live settings. Keep their normal profile entry.
+function usePhoneAgentSettings(mobile: boolean, agentId: string | null, closed: boolean) {
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [host, setHost] = useState<HTMLDivElement | null>(null)
+  if (!mobile || !agentId || closed) return { permissions: mobile }
+  return {
+    permissions: 'details' as const,
+    host,
+    open: () => setOpenId(agentId),
+    sheet: openId === agentId && <AgentDetailsSheet agentId={agentId} onClose={() => setOpenId(null)}
+      settings={<div ref={setHost} data-testid="agent-details-configuration" />} />,
+  }
+}
+
+const phoneTitleUsage = replica({
+  name: 'phoneTitleUsage',
+  scope: 'account',
+  networkMode: 'always',
+  fresh: 0,
+  read: async (_owner: string, deviceId: string, projectId: string, sessionId: string, local: boolean) => {
+    const [record] = await machineRpc(deviceId, local).sessions.getUnarchivedSession(projectId, sessionId)
+    const usage = recordedContextUsage(record, null)
+    return usage ? { used: usage.contextUsed, size: usage.contextSize } : null
+  },
+})
+
+// Keep the last reading during a turn and refresh once when the host finishes.
+function usePhoneTitleUsage(deviceId: string, projectId: string, sessionId: string, local: boolean, enabled: boolean, working: boolean) {
+  const reading = useReplica(phoneTitleUsage, enabled ? [deviceId, projectId, sessionId, local] : null, { read: !working })
+  return reading.state === 'value' ? reading.value : null
+}

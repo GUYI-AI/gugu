@@ -80,7 +80,6 @@
     "gugu:tests/unit/desktop/components/assistantAuthorizationDialog.test.tsx": 2.3,
     "gugu:tests/unit/desktop/components/browserUi2851.test.tsx": 2.9,
     "gugu:tests/unit/desktop/components/chat/chatTabActions.test.tsx": 1.0,
-    "gugu:tests/unit/desktop/components/chatChannelsHealthRecheck.test.ts": 1.1,
     "gugu:tests/unit/desktop/components/chatComposerDraftWrites.test.tsx": 5.8,
     "gugu:tests/unit/desktop/components/cloudComputerProvisionFailure.test.tsx": 1.0,
     "gugu:tests/unit/desktop/components/connectMoreDevices.test.tsx": 1.2,

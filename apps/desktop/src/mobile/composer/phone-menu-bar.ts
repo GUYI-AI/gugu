@@ -2,7 +2,7 @@
 const PHONE_COMPOSER_MENU_BAR = {
   direct: [],
   room: ['topics', 'agents'],
-  agent: ['topics', 'agents', 'work'],
+  agent: ['agents'],
   roomAgent: ['topics', 'agents', 'work'],
 } as const
 

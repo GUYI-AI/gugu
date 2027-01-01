@@ -10,6 +10,7 @@ import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
 import '@gugu/session-ui/styles/base.css'
 import '@/styles/tokens.css'
+import '../../features/sessions/agent-creation.css'
 
 let root: Root | undefined, host: HTMLDivElement | undefined
 const ref = createRef<PromptEditorRef>()
@@ -99,4 +100,92 @@ it('keeps the phone chat draft tools visible while listening and stops with the 
   button.click()
   expect(voice.stop).toHaveBeenCalledOnce()
   expect(voice.start).not.toHaveBeenCalled()
+})
+
+it.each(['creation', 'chat'])('keeps %s dictation inside the one-line desktop editor', async kind => {
+  host = document.body.appendChild(document.createElement('div'))
+  host.style.width = '580px'
+  if (kind === 'creation') host.className = 'agent-creation-editor'
+  root = createRoot(host)
+  const voice = { busy: false, denied: false, offline: false, levels: [.5], start: vi.fn(), cancel: vi.fn(), stop: vi.fn(), send: vi.fn(), dismiss: vi.fn() }
+  const submit = vi.fn()
+  const draw = async (phase?: ComposerVoice['phase']) => {
+    root!.render(<SessionLocalizationProvider><ChatComposer compactDesktop className={kind === 'chat' ? 'agent-chat-editor' : undefined}
+      voice={{ ...voice, phase, recording: phase === 'live' }} onAttach={vi.fn()} canSubmit onSubmit={submit} /></SessionLocalizationProvider>)
+    await until('desktop voice phase', () => !!host!.querySelector('[data-inline-voice]') && host!.querySelector<HTMLElement>('[data-inline-voice]')!.dataset.voiceState === phase)
+    expect(host!.querySelector('[data-slot="composer-bar"]')!.getBoundingClientRect().height).toBe(48)
+    expect(host!.querySelector('[data-slot="composer-voice-row"]')).toBeNull()
+    expect(!!host!.querySelector('[data-composer-action="send"]')).toBe(!phase)
+  }
+  await draw()
+  const mic = host.querySelector<HTMLButtonElement>('[data-voice-microphone]')!
+  mic.click()
+  expect(voice.start).toHaveBeenCalledOnce()
+  await draw('prep')
+  mic.click()
+  expect(voice.dismiss).toHaveBeenCalledOnce()
+  await draw('live')
+  expect(host.querySelectorAll('[data-phone-voice-wave] i')).toHaveLength(5)
+  expect(host.querySelector('[data-phone-voice-glow]')).not.toBeNull()
+  host.querySelector<HTMLButtonElement>('[data-slot="composer-actions-start"] button')!.click()
+  expect(voice.cancel).toHaveBeenCalledOnce()
+  mic.click()
+  expect(voice.stop).toHaveBeenCalledOnce()
+  await draw('done')
+  await draw()
+  expect(voice.send).not.toHaveBeenCalled()
+  expect(submit).not.toHaveBeenCalled()
+})
+
+it.each(['creation', 'chat'])('stacks the %s toolbar on wrap and scrolls after seven lines', async kind => {
+  host = document.body.appendChild(document.createElement('div'))
+  host.style.width = '580px'
+  if (kind === 'creation') host.className = 'agent-creation-editor'
+  root = createRoot(host)
+  root.render(<SessionLocalizationProvider><ChatComposer compactDesktop className={kind === 'chat' ? 'agent-chat-editor' : undefined}
+    editorApiRef={ref} onAttach={vi.fn()} canSubmit onSubmit={vi.fn()} /></SessionLocalizationProvider>)
+  await until('editor ready', () => !!ref.current)
+  const input = host.querySelector<HTMLElement>('[data-slot="composer-input"]')!
+  const bar = host.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
+  const send = host.querySelector<HTMLElement>('[data-composer-action="send"]')!
+  const line = parseFloat(getComputedStyle(input.querySelector('[contenteditable]')!).lineHeight)
+  const draft = async (text: string) => {
+    ref.current!.setText(text)
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+  }
+  await draft('一行')
+  expect(bar.offsetHeight).toBe(48)
+  const editor = input.querySelector<HTMLElement>('[contenteditable]')!
+  const width = editor.clientWidth
+  const span = document.createRange()
+  span.selectNodeContents(editor.firstElementChild!)
+  const glyph = span.getBoundingClientRect().width / 2
+  // Fits only after the tools move down. Deleting must restore the tools even
+  // though the full-width editor stays one line tall throughout the deletion.
+  await draft('字'.repeat(Math.ceil(width / glyph) + 1))
+  expect(editor.offsetHeight).toBeLessThanOrEqual(line + 1)
+  expect(editor.clientWidth).toBeGreaterThan(width)
+  await draft('一行')
+  expect(editor.clientWidth).toBe(width)
+  expect(input.querySelector('[contenteditable]')).toBe(editor)
+  await draft('换行测试'.repeat(12))
+  expect(input.getBoundingClientRect().bottom).toBeLessThan(send.getBoundingClientRect().top)
+  await draft(Array(7).fill('文字').join('\n'))
+  expect(input.getBoundingClientRect().top).toBeCloseTo(bar.getBoundingClientRect().top + bar.clientTop, 1)
+  expect(input.clientHeight - parseFloat(getComputedStyle(input).paddingTop)).toBe(Math.round(line * 7))
+  const fadePosition = () => getComputedStyle(input).maskPosition.split(' ').at(-1)
+  expect(fadePosition()).toBe('0%')
+  expect(input.scrollHeight).toBe(input.clientHeight)
+  const before = send.getBoundingClientRect().top
+  await draft(Array(8).fill('文字').join('\n'))
+  expect(input.scrollHeight).toBeGreaterThan(input.clientHeight)
+  input.scrollTop = 0
+  await until('bottom fades while more words remain', () => fadePosition() === '100%')
+  input.scrollTop = input.scrollHeight
+  await until('last line fully visible', () => fadePosition() === '0%')
+  expect(input.scrollTop).toBeGreaterThan(0)
+  expect(send.getBoundingClientRect().top).toBe(before)
+  await draft('缩回')
+  expect(bar.offsetHeight).toBe(48)
 })

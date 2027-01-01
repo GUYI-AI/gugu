@@ -84,13 +84,14 @@ export function usePhoneComposerTray({ mobile, enabled, animated, scope, input, 
     close()
     input.current?.blur()
   }
-  const actions = (controls?: ReactNode, attachable = true) => <PhoneComposerActions controls={controls}>
+  const keys = (attachable = true) => <>
     <PhoneComposerExpressionButton open={expressionsOpen} disabled={!enabled} controls={panelOpen ? panelId : undefined} onClick={() => toggle('expressions')} />
     {attachable && <PhoneComposerControl label={t(attachOpen ? 'composerExpressions.keyboard' : 'composer.attach')}
       icon={<PhoneGlyphSwap swapped={attachOpen} main={<Plus />} alt={<PhoneChatKeyboard aria-hidden />} />}
       aria-controls={attachOpen ? panelId : undefined} aria-expanded={attachOpen} disabled={!enabled}
       testId="chat-composer-attach-menu" data-phone-attachment="" data-phone-keyboard={attachOpen || undefined} onClick={() => toggle('attachments')} />}
-  </PhoneComposerActions>
+  </>
+  const actions = (controls?: ReactNode, attachable = true) => <PhoneComposerActions controls={controls}>{keys(attachable)}</PhoneComposerActions>
   const pick = (files: FileList | null) => onPhotos(Array.from(files ?? []))
   // 照片 = 系统相册(`videos` 时照片和视频一起选);拍摄 = 直接开相机拍照片。
   const photoInputs = mobile && <>
@@ -110,5 +111,5 @@ export function usePhoneComposerTray({ mobile, enabled, animated, scope, input, 
     </PhoneAttachPanel> : expressions}
   </PhoneComposerPanel>
   const expressionsShown = shown && shownKind === 'expressions'
-  return { expressionsOpen, expressionsShown, trayTurn: tray?.turn, openExpressions: () => open('expressions'), close, dismiss, actions, photoInputs, panel }
+  return { expressionsOpen, expressionsShown, trayTurn: tray?.turn, openExpressions: () => open('expressions'), close, dismiss, keys, actions, photoInputs, panel }
 }

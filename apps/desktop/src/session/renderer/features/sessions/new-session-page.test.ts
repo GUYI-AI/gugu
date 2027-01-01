@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   createSessionStateOptions: undefined as
     | { requireGeneratedName?: boolean; runInProjectDir?: boolean }
     | undefined,
+  hasPictureUpload: false,
   createSessionCallbackProjectId: undefined as string | undefined,
   createSessionStateWorkspaceId: undefined as string | null | undefined,
   projectType: 'local' as 'local' | 'ssh',
@@ -65,6 +66,7 @@ const mocks = vi.hoisted(() => ({
   sessionSettings: { state: 'value', value: { autoApproveByDefault: false }, stale: false, error: null } as
     | { state: 'value'; value: object; stale: boolean; error: null } | { state: 'error'; error: Error },
   reloadSettings: vi.fn(),
+  sessionView: 'general' as 'general' | 'code',
   // The chosen agent's models are read (`InitialSessionState.modelKnown`).
   modelKnown: true,
   providerError: null as string | null
@@ -107,11 +109,13 @@ vi.mock('@/lib/notices', () => ({ notify: mocks.notify, dismissNotice: mocks.dis
 vi.mock('@/lib/usage/useResourcePricing', () => ({ useResourcePricing: () => null }));
 
 vi.mock('@renderer/features/sessions/create-session-modal/use-create-session-callback', () => ({
-  useCreateSessionCallback: ({ selectedProjectId, onCreated, initialSession }: {
+  useCreateSessionCallback: ({ selectedProjectId, onCreated, initialSession, savePicture }: {
+    savePicture?: unknown;
     selectedProjectId?: string;
     initialSession?: { provider: string | null };
     onCreated?: typeof mocks.onCreated;
   }) => {
+    mocks.hasPictureUpload = !!savePicture;
     mocks.createSessionCallbackProjectId = selectedProjectId;
     mocks.onCreated = onCreated;
     // As the real hook: no project (no folder chosen yet) means nothing to create in.
@@ -161,6 +165,7 @@ vi.mock('@renderer/features/sessions/session-config/initial-session-section', ()
     }).providerId;
     return {
       provider,
+      sessionView: mocks.sessionView,
       modelKnown: mocks.modelKnown,
       providerError: mocks.providerError,
       prompt: mocks.prompt ?? mocks.initialPrompt ?? '',
@@ -335,6 +340,7 @@ describe('NewSessionPage', () => {
     mocks.realMenus = false;
     mocks.prompt = null;
     mocks.agentLimit = null;
+    mocks.sessionView = 'general';
     mocks.initialPrompt = undefined;
     mocks.onCreated = undefined;
     mocks.handleCreateSession.mockReset();
@@ -779,6 +785,30 @@ describe('NewSessionPage', () => {
     } finally { composerDrafts.discard(key); mocks.modelKnown = true; mocks.providerError = null; }
   });
 
+  it.each([true, false])('requires a first turn only for a terminal (folder selected: %s)', async selected => {
+    const askFolder = vi.fn(async () => false);
+    const show = () => act(async () => root.render(localized(React.createElement(NewSessionComposer, {
+      projectId: selected ? 'project-1' : undefined, askFolder: selected ? undefined : askFolder, agentName: '小序',
+    }))));
+    mocks.prompt = '  ';
+    mocks.sessionView = 'code';
+    await show();
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+    if (!selected) {
+      mocks.sessionFieldProps?.onSubmit?.();
+      expect(askFolder).not.toHaveBeenCalled();
+    }
+    mocks.prompt = '开始';
+    await show();
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+    mocks.sessionView = 'general';
+    mocks.prompt = '';
+    await show();
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+    await act(async () => mocks.sessionFieldProps?.onSubmit?.());
+    expect(selected ? mocks.handleCreateSession : askFolder).toHaveBeenCalledOnce();
+  });
+
   // Until the chosen agent's models are read the composer's model is null, and a send would ask for the agent's own
   // model, which nobody chose: a Claude agent then starts on its own sign-in and fails on a computer signed out of it.
   it('holds the send while the chosen agent\'s models are still being read, and lets it go once they are', async () => {
@@ -811,7 +841,16 @@ describe('NewSessionPage', () => {
     expect(container.textContent).not.toContain('还没有文件夹');
     expect(container.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
     expect(mocks.createSessionStateProjectId).toBeUndefined();
-    expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+    expect(container.querySelector('[data-testid="creation-identity"] input[type="file"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="creation-identity"] input:not([type="file"])')).not.toBeNull();
+    expect(mocks.hasPictureUpload).toBe(true);
+    expect(container.querySelector('[data-testid="creation-avatar"] img')?.getAttribute('src')).toMatch(/faces\/agent\/\d{3}\.webp$/);
+    const creation = container.querySelector('[data-testid="creation-identity"]')!.closest('section')!;
+    expect(creation.classList.contains('justify-center')).toBe(true);
+    expect(creation.firstElementChild?.classList.contains('flex-1')).toBe(false);
+    expect(creation.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
+    // A click can now ask for a folder even without a message.
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     expect(container.querySelector('[data-testid="group-agent-other-folder"]')?.getAttribute('aria-label')).toBe('选择文件夹…');
     // The older project picker is gone from this page (11-30 design).
     expect(container.textContent).not.toContain('未选择项目');
@@ -1364,7 +1403,7 @@ describe('NewSessionPage', () => {
         await act(async () => document.body.click()); await settle();
       }
       expect.soft(menu()).toBeNull();
-      expect.soft(document.activeElement).toBe(container.querySelector('textarea'));
+      expect.soft(document.activeElement).toBe(container.querySelector('textarea[aria-label="Task words"]'));
       expect.soft(composerDrafts.get(NEW_SESSION_DRAFT_KEY)).toBe('keep these words');
       expect.soft(mocks.handleCreateSession).not.toHaveBeenCalled();
       await click(trigger()); await click(folderRow()!); await settle();

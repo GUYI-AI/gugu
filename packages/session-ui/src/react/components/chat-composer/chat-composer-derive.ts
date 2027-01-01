@@ -33,6 +33,7 @@ export function selectedAgentView(
 
 /** Content and the existing Send/Stop rules also determine which action owns the phone chat slot. */
 export function composerSubmitState(input: {
+  allowEmptySubmit?: boolean;
   hasText: boolean;
   attachmentCount: number;
   hostCanSubmit: boolean | undefined;
@@ -47,25 +48,30 @@ export function composerSubmitState(input: {
 }): { hasContent: boolean; canSubmit: boolean; showStop: boolean | undefined; showPhoneAttach: boolean } {
   const { hasText, attachmentCount, hostCanSubmit, hasAttachmentExtra, phoneActions, phoneSubmitting, phoneCommittedText, submitsWhileWorking, isWorking, stoppable } = input;
   const hasExtraContent = !!hasAttachmentExtra && hostCanSubmit === true;
-  const hasContent = hasText || attachmentCount > 0 || hasExtraContent;
+  const hasContent = !!input.allowEmptySubmit || hasText || attachmentCount > 0 || hasExtraContent;
   const canSubmit = (hostCanSubmit ?? true) && (!phoneActions || (hasContent && !phoneSubmitting));
   // A host that can queue while the agent runs (phone, or desktop's onSubmitWhileWorking) swaps Stop for Send once there is
   // something to send; a host that cannot queue keeps Stop for the whole run.
   const queuesWhileWorking = !!phoneActions || submitsWhileWorking;
   const showStop = isWorking && stoppable && (!queuesWhileWorking || (!hasContent && !phoneSubmitting));
-  const showPhoneAttach = !!phoneActions && !(phoneCommittedText ?? hasText) && attachmentCount === 0 && !hasExtraContent && !phoneSubmitting && !showStop;
+  const showPhoneAttach = !!phoneActions && !showStop && !phoneSubmitting &&
+    emptyPhoneDraft(input.allowEmptySubmit, phoneCommittedText ?? hasText, attachmentCount, hasExtraContent);
   return { hasContent, canSubmit, showStop, showPhoneAttach };
+}
+
+function emptyPhoneDraft(allowEmpty: boolean | undefined, text: boolean, attachments: number, extra: boolean) {
+  return !allowEmpty && !text && attachments === 0 && !extra;
 }
 
 /** The editor's placeholder: closed session, then running agent, then the host's own text. */
 export function composerPlaceholder(
-  input: { disabled: boolean | undefined; disabledPlaceholder: string | undefined; isWorking: boolean | undefined; placeholder: string | undefined },
+  input: { disabled: boolean | undefined; disabledPlaceholder: string | undefined; isWorking: boolean | undefined; placeholder: string | undefined; workingPlaceholder?: string },
   translate: MessageTranslator,
 ): string {
   const { disabled, disabledPlaceholder, isWorking, placeholder } = input;
   return disabled
     ? (disabledPlaceholder ?? translate('composer.sessionClosed'))
     : isWorking
-      ? translate('composer.followUpPlaceholder')
+      ? (input.workingPlaceholder ?? translate('composer.followUpPlaceholder'))
       : (placeholder ?? translate('composer.messagePlaceholder'));
 }
