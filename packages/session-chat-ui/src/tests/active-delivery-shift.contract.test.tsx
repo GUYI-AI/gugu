@@ -50,11 +50,11 @@ it('keeps the reader still when a rejected agent delivery loses its activity hea
     await frame();
     const start = row().getBoundingClientRect().top;
     receive(true);
-    for (let i = 0; i < 12; i++) {
+    // The header closes over a height tween before its row is gone, and the reader holds still on every frame of it.
+    for (let i = 0; i < 12 || index() !== before - 1; i++) {
       await frame();
       expect(Math.abs(row().getBoundingClientRect().top - start), `frame ${i}`).toBeLessThanOrEqual(1);
     }
-    expect(index()).toBe(before - 1);
     expect(host.querySelector('[data-agent-activity]')).toBeNull();
   } finally {
     view.dispose(); state.dispose(); context.dispose(); host.remove();

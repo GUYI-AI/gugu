@@ -2101,13 +2101,15 @@ export function ChatRoot(props: ChatRootProps) {
       // The virtual row holding the toggle: a step, narration or delivery names an item inside a row, not a row itself.
       const row = target.closest<HTMLElement>('[data-item-id]:not([data-process-step])')?.dataset.itemId;
       const index = row ? unitIndexOf(row) : -1;
-      const before = heightFrom(index), bottomTop = contentH() - viewHeight(), rowTop = virt.top(index) + padTop();
+      const before = heightFrom(index), rowTop = virt.top(index) + padTop();
       const scrollTop = scrollEl?.scrollTop ?? 0;
       const header = scrollEl ? scrollTop + target.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top : rowTop;
       // A disclosure that adds rows re-follows within the toggle, so the pin takes the header's place from before it.
       viewState().toggleCollapsed(id);
-      const grown = heightFrom(index) - before;
-      if (!row || index < 0 || grown <= 0 || header >= bottomTop + grown) return;
+      const after = heightFrom(index);
+      // Where following comes to rest: measured rows, ❌ the canvas, which a fold just clicked shut is still shrinking.
+      const bottomTop = rowTop + after + padBottom() - viewHeight();
+      if (!row || index < 0 || after <= before || header >= bottomTop) return;
       // The header stays whole: one already cut by the top edge is pinned at that edge.
       setAnchor({ kind: 'anchor', itemId: row, edge: 'top', offset: Math.min(scrollTop - rowTop, header - rowTop) });
     };
