@@ -45,6 +45,7 @@ import {
   writeAgentRuntimeSession,
 } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { ProvisionRefusedError, type ProvisionSessionpageAgentOneTripInput, type ProvisionedSessionpageAgentOneTrip } from '@gugu/core/cloud/ownedAgent'
 import { normalizeAgentType } from '@gugu/core/agentTypes'
 import { getAgentTypeLabel } from '@gugu/core/shared/enums/agentTypeModels'
@@ -201,6 +202,8 @@ export interface SessionpageProvisionDeps {
 
 export interface ProvisionedSessionpageAgent {
   guguAgentUserId: string
+  /** Only an unconfirmed mint can refuse growth. Await outside the shared provision queue. */
+  confirmStart?: () => Promise<void>
   /** Canonical owner-agent DM. Group membership is a separate collaboration fact. */
   chatId: string
   /** Dynamic facts for the session system bootstrap: the chat this session belongs to; absent when it belongs to none. */
@@ -652,7 +655,18 @@ async function provisionLocked(
     // The chat this conversation was created in: its identity joins it once, when it first lands; a later removal from the
     // chat is not undone here.
     const birth = info.birthGroup ?? (await deps.birthGroupOf?.(info.sessionId)) ?? null
-    return await provisionLockedBody(info, deps, deliveryOwnerKind, { env, projectId, birth, mark, afterBinding })
+    const identity = await provisionLockedBody(info, deps, deliveryOwnerKind, { env, projectId, birth, mark, afterBinding })
+    // Both the original start and a start reusing its provisional row must see the same answer.
+    // Capture it before bindingDone lets the cloud job withdraw the row and leave the in-flight map.
+    const mint = cloudWorkByAgent.get(identity.guguAgentUserId)?.minted
+    if (mint) identity.confirmStart = async () => {
+      try { await mint } catch (error) {
+        // A connection failure still permits local use. Chat admission has its own stricter contract.
+        const message = resourceLimitMessage(error)
+        if (message) throw Object.assign(new Error(message), { awaitsPerson: true })
+      }
+    }
+    return identity
   } finally {
     bindingDone()
   }
@@ -803,7 +817,7 @@ async function provisionNewSessionpageAgentBinding(
   const withdrawn = withdrawnIdentityBySession.get(info.sessionId) ?? info.replacesRemovedIdentity
   // A creation in a chat whose mint failed is being taken back (session-birth-identity.ts). Its engine can ask here after
   // the row was withdrawn and before it is stopped: a second mint into that chat would land an agent for a deleted session.
-  if (birth && withdrawnIdentityBySession.has(info.sessionId)) {
+  if (birth && !info.replacesRemovedIdentity && withdrawnIdentityBySession.has(info.sessionId)) {
     throw new Error(`session ${info.sessionId} was not admitted to chat ${birth.chatId}; its creation is being taken back`)
   }
   if (withdrawn) {
@@ -1023,6 +1037,7 @@ function startCloudProvision(job: CloudProvisionJob): Promise<string | null> {
   cloudStateByAgent.set(job.guguAgentUserId, 'pending')
   const tracked = runCloudProvision(job, log, startedAt, minted.resolve)
     .catch(async (error: unknown) => {
+      await job.afterBinding
       cloudStateByAgent.set(job.guguAgentUserId, 'failed')
       pendingProvisionedEvents.delete(job.sessionId)
       log.error(
@@ -1034,12 +1049,10 @@ function startCloudProvision(job: CloudProvisionJob): Promise<string | null> {
           withdrewLocalRow: job.provisionalLocalRow,
         },
         job.provisionalLocalRow
-          // #5419 会话本体照跑,但它此后没有 gugu 身份 —— ❌ 不留一个服务端查不到、却在名册里占着名字的联系人。
-          ? '#5331/#5419 cloud identity provisioning failed — withdrawing the local row this creation pre-generated; a creation in a chat is taken back, any other session keeps running without a gugu identity'
-          : '#5331 cloud identity provisioning failed — the session keeps running on its local identity; public-facing capabilities stay unavailable until the next start',
+          ? '#5331/#5419 cloud identity provisioning failed — withdrawing the provisional identity'
+          : '#5331 cloud identity provisioning failed — retaining the existing roster row for a later start',
       )
       try {
-        await job.afterBinding
         if (job.birthGroup?.folder) {
           const { clearBirthFolder } = await import('@main/core/sessions/session-birth-group')
           clearBirthFolder(job.sessionId)
@@ -1096,7 +1109,7 @@ async function runCloudProvision(
       break
     } catch (error) {
       // A refusal (a full chat, a removed identity ...) is the server's answer, not a fault: asking again repeats it.
-      const delay = error instanceof ProvisionRefusedError ? undefined : cloudProvisionRetryDelaysMs[attempt]
+      const delay = error instanceof ProvisionRefusedError || resourceLimitMessage(error) ? undefined : cloudProvisionRetryDelaysMs[attempt]
       if (delay === undefined) throw error
       log.warn(
         { ...binding, attempt, error: (error as Error).message },

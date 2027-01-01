@@ -39,6 +39,18 @@ it('reports a start that bound no identity in time as a task to retry, not a pre
   expect(await createAndProvision(input)).toEqual({ stage: 'provision-error', message: 'Session new-task: its start is still binding its identity after 15 s' });
 });
 
+it('withdraws a new task outside a chat only for a resource refusal, returning the exact sentence', async () => {
+  const message = '智能体已到上限（137/137）。归档不用的就能再建。';
+  calls.waited.mockResolvedValueOnce(message);
+  expect(await createAndProvision(input)).toEqual({
+    stage: 'create', result: { success: false, error: { type: 'provision-failed', message } },
+  });
+  expect(calls.withdraw).toHaveBeenCalledExactlyOnceWith('project', 'new-task');
+  calls.waited.mockResolvedValueOnce('failed: Error: network unavailable');
+  expect(await createAndProvision(input)).toEqual({ stage: 'provision-error', message: 'failed: Error: network unavailable' });
+  expect(calls.withdraw).toHaveBeenCalledOnce();
+});
+
 it('does not prepare or admit a task which creation refused', async () => {
   const failure = { success: false, error: { type: 'project-not-found' } };
   calls.create.mockResolvedValueOnce(failure);

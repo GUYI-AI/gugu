@@ -1,3 +1,4 @@
+import { DEVICE_LIMIT_REACHED_PREFIX, machineLimitMessage, machineLimitRefusalFromError } from '@gugu/core/cloud/machineLimit'
 import { i18n } from '@/i18n/runtime'
 import { rendererLogger } from '@/lib/log'
 import { isAuthError } from '@supabase/supabase-js'
@@ -77,9 +78,17 @@ export function safeErrorDiagnostic(error: unknown): { name: string; code?: stri
 type ErrorDisplay = { fallback: string; scope?: string }
 
 export function messageForUser(error: unknown, display?: ErrorDisplay): string {
-  // A used-up transfer allowance is said as that wherever it surfaces (`@@@transfer-full`).
+  const machine = machineLimitRefusalFromError(error)
+  if (machine) return machineLimitMessage(machine)
+  // The server's resource sentence survives wrappers and the operation's generic fallback.
   const full = transferBudgetText(error)
   if (full) return full
+  // Malformed resource responses must not expose diagnostics or a private machine inventory.
+  const { hint, message } = (error ?? {}) as { hint?: unknown; message?: unknown }
+  const raw = typeof error === 'string' ? error : message
+  if (hint === 'resource_limit' || typeof raw === 'string' && raw.includes(DEVICE_LIMIT_REACHED_PREFIX)) {
+    return display?.fallback ?? translateSessionMessage('sessionError.serverRefused')
+  }
   const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code.toLowerCase() : ''
   const auth = isAuthError(error) || code.startsWith('auth_') || ['pgrst301', 'pgrst303'].includes(code)
     ? authSessionFailureCopy(error) : null

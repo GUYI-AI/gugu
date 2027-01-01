@@ -9,6 +9,8 @@ import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimit
 import { serverNow } from '@gugu/core/shared/serverClock'
 import { formatCalendarDay, formatRelativeTime } from '@/i18n/format'
 import { provisionCloudComputer, removeCloudComputer, sleepCloudComputer, type CloudComputerPeriod } from '@/lib/billing/myCloudComputer'
+import { offersComputerPurchase } from '@/lib/billing/cloudComputerCheckout'
+import { MoveOut } from './MoveOut'
 import { formatCredits } from '@/lib/billing'
 import { wakeCloudComputer } from '@/lib/devices/cloudComputer'
 import { useSpendingPower } from '@/lib/billing/useSpendingPower'
@@ -24,6 +26,7 @@ import { day, moment, tenth, useAction, usePlanWords } from './words'
 type Props = {
   data: CloudComputerData
   onBack: () => void
+  onRenew: () => void
   onNewAgent?: (prompt?: string) => void
   onOpenAgent?: (agent: AgentOnComputer) => void
 }
@@ -41,14 +44,15 @@ function useAgentLine() {
 function Hours({ data }: { data: CloudComputerData }) {
   const { t } = useTranslation('cloudComputers')
   const { user } = useAuth()
-  const { balance } = useSpendingPower(user)
   const { usage, billing, view } = data
+  const shared = billing.ownerKind === 'shared'
+  const { balance } = useSpendingPower(shared ? null : user)
   // 试用按开通起的钟点算,不按醒着的时长。
   if (!usage || view.kind !== 'computer' || billing.mine?.trial) return null
   const rate = offerOf(billing, view.planId)?.overageCreditsPerHour
-  const links = billingLinksAvailable()
+  const links = !shared && billingLinksAvailable()
   const over = usage.overageHours > 0
-  const credit = view.trouble === 'out' ? t(links ? 'manage.noCredits' : 'manage.noCreditsNoBuy')
+  const credit = view.trouble === 'out' ? t(shared ? 'checkout.sharedOut' : links ? 'manage.noCredits' : 'manage.noCreditsNoBuy')
     : balance !== null && rate ? t('manage.balance', { credits: formatCredits(balance), hours: Math.floor(Number(balance) / rate) }) : null
   const line = over
     ? <>{t('manage.over', { hours: tenth(usage.overageHours), credits: tenth(usage.overageCredits) })}{credit && <><br />{credit}</>}</>
@@ -60,24 +64,22 @@ function Hours({ data }: { data: CloudComputerData }) {
       description={line}
       control={over && view.trouble !== 'out' && links ? <Button size="sm" onClick={() => openDashboard('topup')}>{t('manage.topup')}</Button> : undefined}
     >
-      <div className="my-2 max-w-[320px]"><Progress value={Math.min(100, (usage.usedHours / usage.includedHours) * 100)} label={t('manage.awake')} /></div>
+      <div className="my-2 max-w-[320px]"><Progress value={Math.min(100, usage.includedHours ? (usage.usedHours / usage.includedHours) * 100 : 100)} label={t('manage.awake')} /></div>
     </SettingsRow>
   )
 }
 
-function Until({ period, gone }: { period: CloudComputerPeriod; gone: boolean }) {
+function Until({ period, gone, onRenew }: { period: CloudComputerPeriod; gone: boolean; onRenew?: () => void }) {
   const { t } = useTranslation('cloudComputers')
-  const links = billingLinksAvailable()
   if (!period.endsAt) return null
   const date = day(period.endsAt)
-  const buy = links ? <Button size="sm" onClick={() => openDashboard({ computer: period.planId })}>{t('buy')}</Button> : undefined
   if (period.trial) {
     return (
       <SettingsRow
         title={gone ? t('status.trialEnded') : t('status.trial', { when: moment(period.endsAt) })}
-        description={!gone ? t(links ? 'manage.trialStops' : 'manage.trialStopsNoBuy')
-          : period.filesUntil ? t(links ? 'manage.trialFiles' : 'manage.expiredNoteNoBuy', { date: day(period.filesUntil) }) : undefined}
-        control={buy}
+        description={!gone ? t(onRenew ? 'manage.trialStops' : 'manage.trialStopsNoBuy')
+          : period.filesUntil ? t(onRenew ? 'manage.trialFiles' : 'manage.expiredNoteNoBuy', { date: day(period.filesUntil) }) : undefined}
+        control={onRenew ? <Button size="sm" onClick={onRenew}>{t('buy')}</Button> : undefined}
       />
     )
   }
@@ -86,9 +88,9 @@ function Until({ period, gone }: { period: CloudComputerPeriod; gone: boolean })
     <SettingsRow
       title={gone ? t('manage.expiredOn', { date }) : soon ? t('manage.daysLeft', { count: daysLeft(period) ?? 0, date }) : t('manage.until', { date })}
       description={gone
-        ? (period.filesUntil ? t(links ? 'manage.expiredNote' : 'manage.expiredNoteNoBuy', { date: day(period.filesUntil) }) : undefined)
+        ? (period.filesUntil ? t(onRenew ? 'manage.expiredNote' : 'manage.expiredNoteNoBuy', { date: day(period.filesUntil) }) : undefined)
         : t(soon ? 'manage.soon' : 'manage.noAutoPay')}
-      control={!gone && links ? <Button size="sm" onClick={() => openDashboard({ computer: period.planId })}>{t('manage.renew')}</Button> : undefined}
+      control={!gone && onRenew ? <Button size="sm" onClick={onRenew}>{t('manage.renew')}</Button> : undefined}
     />
   )
 }
@@ -101,7 +103,7 @@ function Lost({ data }: { data: CloudComputerData }) {
   const planId = billing.mine!.planId
   const saved = snapshot.archivedAt ? day(snapshot.archivedAt) : null
   const trial = billing.mine!.trial
-  const links = billingLinksAvailable()
+  const links = billing.ownerKind === 'personal' && billingLinksAvailable()
   return (
     <>
       <SettingsGroup title={t('lost.youCan')}>
@@ -127,13 +129,13 @@ function Lost({ data }: { data: CloudComputerData }) {
 type ComputerView = Extract<CloudComputerData['view'], { kind: 'computer' }>
 
 /** 页首说什么:挡在前面的事优先,没有就说醒没醒。 */
-function useHero({ trouble, power }: ComputerView, period: CloudComputerPeriod, reason: string | null | undefined): { title: string; description: string } {
+function useHero({ trouble, power }: ComputerView, period: CloudComputerPeriod, reason: string | null | undefined, shared: boolean): { title: string; description: string } {
   const { t } = useTranslation('cloudComputers')
   const { t: common } = useTranslation('common')
   switch (trouble) {
     case 'lost': return { title: t('manage.lostTitle'), description: t('manage.lostDesc') }
     case 'gone': return { title: t(period.trial ? 'status.trialEnded' : 'status.gone'), description: period.filesUntil ? t('manage.goneDesc', { date: day(period.filesUntil) }) : t('manage.goneDescPlain') }
-    case 'out': return { title: t('status.out'), description: t(billingLinksAvailable() ? 'manage.outDesc' : 'manage.outDescNoBuy') }
+    case 'out': return { title: t('status.out'), description: t(shared ? 'checkout.sharedOut' : billingLinksAvailable() ? 'manage.outDesc' : 'manage.outDescNoBuy') }
     case 'blocked': return { title: t('status.blocked'), description: common(`cloudComputer.reason.${reason as 'account_banned'}`) }
     case 'wakefail': return { title: t('status.wakefail'), description: common('cloudComputer.reason.timeout') }
     case null: break
@@ -153,14 +155,14 @@ function Nap({ power }: { power: ComputerView['power'] }) {
 }
 
 /** 底栏那一个按钮;没有可做的 = 不给底栏。 */
-function useFoot({ trouble, planId }: ComputerView, trial: boolean, price: number | undefined, onNewAgent?: () => void): ReactNode {
+function useFoot({ trouble }: ComputerView, shared: boolean, trial: boolean, onRenew?: () => void, onNewAgent?: () => void): ReactNode {
   const { t } = useTranslation('cloudComputers')
   const { busy, run } = useAction()
-  const links = billingLinksAvailable()
+  const links = !shared && billingLinksAvailable()
   switch (trouble) {
     case 'lost':
     case 'blocked': return undefined
-    case 'gone': return links ? <Button variant="primary" onClick={() => openDashboard({ computer: planId })}>{trial ? t('buy') : price === undefined ? t('manage.renew') : t('manage.renewPrice', { price })}</Button> : undefined
+    case 'gone': return onRenew ? <Button variant="primary" onClick={onRenew}>{t(trial ? 'buy' : 'manage.renew')}</Button> : undefined
     case 'out': return links ? <Button variant="primary" onClick={() => openDashboard('topup')}>{t('manage.topup')}</Button> : undefined
     case 'wakefail': return <Button variant="primary" disabled={busy} onClick={() => run(() => wakeCloudComputer())}>{t('retry')}</Button>
     case null: return onNewAgent ? <Button variant="primary" onClick={() => onNewAgent()}>{t('delivery.newAgent')}</Button> : undefined
@@ -203,13 +205,17 @@ function Delete({ target, endsAt }: { target: CloudComputerDeleteTarget; endsAt:
   )
 }
 
-function Computer({ data, view, period, onBack, onNewAgent, onOpenAgent }: Props & { view: ComputerView; period: CloudComputerPeriod }) {
+function Computer({ data, view, period, onBack, onRenew, onNewAgent, onOpenAgent }: Props & { view: ComputerView; period: CloudComputerPeriod }) {
   const { t } = useTranslation('cloudComputers')
   const words = usePlanWords()
   const { agents, partial } = useAgentsOn(data.snapshot.deviceId)
   const gone = view.trouble === 'gone'
-  const hero = useHero(view, period, data.snapshot.reason)
-  const foot = useFoot(view, period.trial, offerOf(data.billing, view.planId)?.priceCny, onNewAgent)
+  const shared = data.billing.ownerKind === 'shared'
+  const renewable = period.machineId && !period.canReopen && offersComputerPurchase(data.billing)
+    && offerOf(data.billing, view.planId) && (!shared || data.billing.members.some(row => row.mine?.machineId === period.machineId))
+  const renew = renewable ? onRenew : undefined
+  const hero = useHero(view, period, data.snapshot.reason, shared)
+  const foot = useFoot(view, shared, period.trial, renew, onNewAgent)
   return (
     <Page back={onBack} title={t('title')} foot={foot}>
       <Hero title={hero.title} bad={!!view.trouble} description={hero.description} control={view.trouble ? undefined : <Nap power={view.power} />} />
@@ -217,8 +223,9 @@ function Computer({ data, view, period, onBack, onNewAgent, onOpenAgent }: Props
         <>
           <SettingsGroup title={t('manage.hoursGroup')}>
             <Hours data={data} />
-            <Until period={period} gone={gone} />
+            <Until period={period} gone={gone} onRenew={renew} />
           </SettingsGroup>
+          <MoveOut data={data} key={period.machineId} />
           <Agents agents={agents} partial={partial} onOpen={onOpenAgent} />
           <SettingsGroup title={t('manage.machine')}>
             <SettingsRow title={words.name(view.planId)} description={words.spec(period)} />

@@ -1,3 +1,4 @@
+import { IdentityDetail } from '@/components/IdentityDetail'
 import { useRosters } from '@/lib/rosterChanges'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
@@ -58,7 +59,7 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose }: {
           size={44} testId="conversation-card-avatar" setAvatarUrl={setAvatarUrl} onError={(error) => { if (error) toast(error, 'error') }} />
       : <Avatar name={name} avatarUrl={avatar} seed={chat.peer_user_id ?? undefined} isAgent={isAgent} size={44} />}
     name={name}
-    subtitle={subtitle}
+    subtitle={room ? subtitle : <IdentityDetail id={chat.peer_user_id} placement="card" name={name} agent={isAgent} />}
     onRename={room && settings?.can_manage ? async (next) => { if (!(await update({ name: next }))) throw new Error('group rename failed') } : null}
     notify={seated ? { on: (chat.notification_level ?? 'all') !== 'none', set: (on) => void setChatNotificationLevel(chat.id, on ? 'all' : 'none') } : null}
     action={{ icon: <Search size={16} />, label: t(room ? 'header.searchHistory' : 'header.searchChat'), testId: 'conversation-card-search',

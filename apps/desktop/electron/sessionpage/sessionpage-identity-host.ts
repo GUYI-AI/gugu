@@ -213,6 +213,7 @@ async function restoreSessionIdentity(
   if (!provisioned || provisioned.guguAgentUserId === removedIdentity.userId) {
     throw new Error('Restoring this task requires a new identity')
   }
+  await provisioned.confirmStart?.()
 }
 
 async function adoptOwnerSessionNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {

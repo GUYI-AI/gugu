@@ -755,7 +755,7 @@ export default {
       "notificationsAndroidUnconfirmed": "测试通知发送失败。请检查系统通知设置。",
       "notificationsAndroidOpen": "打开设置",
       "terminal": "允许以终端（TUI）模式启动智能体",
-      "terminalDescription": "开启后，新建智能体时可以选「通用」或「终端」，默认仍是通用；已有智能体不受影响。",
+      "terminalDescription": "开启后，新建成员时可以选「通用」或「终端」，默认仍是通用；已有智能体不受影响。",
       "helpImprove": "帮助改进咕咕",
       "helpImproveDescription": "自动发送错误摘要（错误类型、代码位置、版本、系统、出错时间）和使用步骤（如在首页点了什么、智能体类型是否装好、智能体是否建成、用时），不含对话和文件内容。",
       "helpImproveFailed": "保存失败，请重试。",
@@ -917,7 +917,7 @@ export default {
         "help": "帮助"
       },
       "items": {
-        "newAgent": "新建智能体",
+        "newAgent": "新建成员",
         "settings": "设置",
         "exit": "退出",
         "undo": "撤销",
@@ -983,10 +983,10 @@ export default {
       "previous": "上一张"
     },
     "my": "我的",
-    "newAgent": "新建智能体",
-    "newTask": "新建智能体",
+    "newAgent": "新建成员",
+    "newTask": "新建成员",
     "sessionExpired": {
-      "description": "正在自动重试。恢复连接前，无法发送消息或新建智能体。",
+      "description": "正在自动重试。恢复连接前，无法发送消息或新建成员。",
       "title": "无法连接服务器"
     },
     "settings": "设置",

@@ -427,6 +427,7 @@ function followFocusedLocation(navigation: typeof appState.navigation, focusedBl
   if (focusedBlock?.kind === 'chat') {
     const current = navigation.viewParamsStore.chat as { chatId?: string } | undefined;
     if (navigation.currentViewId !== 'chat' || current?.chatId !== focusedBlock.chatId) navigation.navigateTransient('chat', { chatId: focusedBlock.chatId });
+    else navigation.revealPage(); // Re-entering the focused conversation has no new params.
     return true;
   }
   return false;
@@ -452,7 +453,7 @@ function followFocus(): void {
     if ((focusedBlock?.kind === 'app' || focusedBlock?.kind === 'chat-app') && !onScreen && navigation.currentViewId !== 'screen') navigation.navigateTransient('screen');
     return;
   }
-  if (navigation.currentViewId === 'session' && current?.sessionId === session.sessionId) return;
+  if (navigation.currentViewId === 'session' && current?.sessionId === session.sessionId) return navigation.revealPage();
   navigation.navigateTransient('session', session);
   restoreBlockFocus(focusedId);
 }

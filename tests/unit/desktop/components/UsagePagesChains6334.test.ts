@@ -136,6 +136,8 @@ describe('#6334「用量」页', () => {
     try {
       const root = document.querySelector('[data-testid="usage-section"]')!
       expect(root.children[1].querySelector('[data-testid="usage-tile-sessions"]')).not.toBeNull()
+      // Plan limits live with the subscription, not on the token usage page.
+      expect(root.querySelector('[data-testid="resource-usage"]')).toBeNull()
       const credit = root.querySelector('[data-testid="credit-probe"]')!
       expect(root.children[1].compareDocumentPosition(credit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     } finally { harness.cleanup() }

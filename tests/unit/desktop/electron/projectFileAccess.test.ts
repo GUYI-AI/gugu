@@ -1725,6 +1725,24 @@ describe('a file this device keeps goes up when someone asks for it', () => {
   }
   beforeEach(async () => { await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device') })
 
+  it('uses the ordinary uploader for a managed room even when the device keeps other files here', async () => {
+    const { resetInstallationCapabilitiesForTest } = await import('@gugu/core/cloud/optionalServices')
+    resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(['managed_host']) })
+    const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => args.p_chat === 'managed')
+    const files = createDesktopFileAccess({
+      auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot,
+      fetch: (() => { throw new Error('Unexpected upload') }) as typeof fetch, rpc,
+      env, home, accountEnv: () => env, downloads: join(home, 'Downloads'),
+      settings: settingsRow(() => ({ device_file_upload: { 'host-device': false } })).client,
+    })
+    await expect(files.publish.local('managed', 'owner')).resolves.toBe(false)
+    await expect(files.publish.local('ordinary', 'owner')).resolves.toBe(true)
+    await expect(files.publish('managed', { name: 'x', path: '/no/local/copy', size: 1, contentType: 'text/plain' }, '', 'agent')).resolves.toBeNull()
+    expect(rpc).toHaveBeenLastCalledWith('file_storage_required', { p_chat: 'managed', p_as: 'agent' })
+    rpc.mockRejectedValueOnce(new Error('account refused'))
+    await expect(files.publish.local('managed', 'owner')).rejects.toThrow('account refused')
+  })
+
   it('a video it keeps goes up typed as one (by its name), so a reader can stream it (@@@upload-type)', async () => {
     await writeFile(join(root, 'clip.mp4'), bytes)
     const f = fixture()

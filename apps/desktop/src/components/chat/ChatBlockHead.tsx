@@ -1,3 +1,4 @@
+import { IdentityDetail } from '@/components/IdentityDetail'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -43,6 +44,7 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
   }, [host.title])
   const label = <>
     <span className="min-w-0 truncate">{name}</span>
+    {!room && <IdentityDetail id={chat.peer_user_id} placement="heading" />}
     {showDetailsHint && <span aria-hidden="true" data-testid="group-details-entry-dot" className="group-details-entry-dot" />}
   </>
   return host.title ? createPortal(

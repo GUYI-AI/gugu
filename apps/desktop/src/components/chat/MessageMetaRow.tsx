@@ -1,3 +1,4 @@
+import { useInteractionPolicy } from '@/lib/interactionPolicy'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { AgentSentBadge } from './AgentSentBadge'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
@@ -40,13 +41,16 @@ interface MessageMetaRowProps {
 
 export function MessageMetaRow({ targetingLabels, forwardedFromMessageId, viaApp, viaAppSender, sentByAgent, agentSender }: MessageMetaRowProps) {
   const { t } = useTranslation('messaging')
+  const policy = useInteractionPolicy()
   const targetText = targetingLabels.join(t('message.targetingSeparator'))
   if (!targetText && !forwardedFromMessageId && !viaApp && !sentByAgent) return null
 
   return (
     <>
-      {sentByAgent && <AgentSentBadge source={agentSender ?? null} />}
-      {viaApp && <ViaAppBadge appId={viaApp} sender={viaAppSender} />}
+      {(sentByAgent || viaApp) && (policy?.compactAttribution
+        ? <details className="text-[length:var(--font-caption)]"><summary>{t('message.actions.attribution')}</summary>
+          {sentByAgent && <AgentSentBadge source={agentSender ?? null} />}{viaApp && <ViaAppBadge appId={viaApp} sender={viaAppSender} />}</details>
+        : <>{sentByAgent && <AgentSentBadge source={agentSender ?? null} />}{viaApp && <ViaAppBadge appId={viaApp} sender={viaAppSender} />}</>)}
       {targetText && (
         <span
           data-testid={AUTOMATION_TEST_IDS.messageTargetingBadge}

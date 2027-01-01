@@ -2,7 +2,7 @@ import type { HTMLAttributes, ReactNode } from 'react';
 import { ListRow } from '@/components/ui/ListRow';
 
 type OneListRowProps = {
-  name: string;
+  name: ReactNode;
   preview: string;
   subtitle?: ReactNode;
   selected: boolean;

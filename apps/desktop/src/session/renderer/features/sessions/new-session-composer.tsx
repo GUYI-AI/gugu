@@ -77,6 +77,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   projectId,
   blockReason,
   blocked = false,
+  refusalShown,
   isContextPending,
   birthChatId,
   agentCardChatId,
@@ -108,6 +109,8 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
    * (remote-hosts/machine-notice.ts),❌ 在这里再画一行 —— 它一变输入框就跟着动。
    */
   blocked?: boolean;
+  /** The exact rejection is already next to its action above the folder controls. */
+  refusalShown?: boolean;
   // 默认值读取期间只挡住提交，不渲染独立状态行；真实阻塞仍由 blockReason fail loud。
   isContextPending?: boolean;
   /** 建出来的 agent 一出生就进这个群(对话里派任务、选了「进群」)。 */
@@ -293,7 +296,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
         // creation. The surface only changes where the created session lands; it must not
         // hide the user's pre-dispatch permission choice.
         showAutoApproveToggle
-        onSubmit={submit}
+        onSubmit={() => { if (!blocked) submit(); }}
         canSubmit={canSend || canAsk}
       />
       {/* gugu #2525: 颜色走 --em-* arbitrary value,不用 text-foreground-destructive 这类 color key ——
@@ -313,7 +316,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
         sending={draft?.creating === true} failed={!!deliveryError} noticeTitle={deliveryError && !blocked ? creationFailureCopy(deliveryError, translate) : undefined}
         provider={initialSession.provider} device={machine?.label} retry={retryCreation}
         waiting={waiting} reconnected={!!waiting && remoteHostsStore.connectionState(waiting.id) === 'connected'} />}
-      <CreateDeliveryError failure={deliveryError} noticeKey={`session-create:${draftKey ?? projectId ?? 'new'}`} />
+      <CreateDeliveryError failure={refusalShown ? null : deliveryError} noticeKey={`session-create:${draftKey ?? projectId ?? 'new'}`} />
     </div>
   );
 });

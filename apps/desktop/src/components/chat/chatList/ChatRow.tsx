@@ -1,3 +1,4 @@
+import { IdentityDetail } from '@/components/IdentityDetail'
 import { markdownPlainText, type PreviewLinkName } from '@/lib/markdownPlainText'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { memo, useRef, type KeyboardEventHandler, type ReactNode } from 'react'
@@ -163,6 +164,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
           <>
             {isAgentChat && chat.peer_user_id && <AgentHostStaleBadge agentUserId={chat.peer_user_id} size={13} />}
             {shownName}
+            {!isRoom && <IdentityDetail id={chat.peer_user_id} placement="list" />}
           </>
         }
         accessory={groupAgent ? <OtherGroups agent={groupAgent} /> : mobile && chat.is_muted ? <BellOff size={14} aria-label={t('chatList.muted')} /> : undefined}

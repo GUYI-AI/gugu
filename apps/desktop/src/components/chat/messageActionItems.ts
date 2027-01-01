@@ -1,3 +1,4 @@
+import type { MessageOperation } from '@/lib/interactionPolicy'
 import type { TFunction } from 'i18next'
 import { Copy, Download, ExternalLink, FolderOpen, GitFork, Image, MessageSquare, Pencil, Reply, Share, ShieldAlert, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
@@ -14,6 +15,7 @@ export type MessageActionTarget = {
   about?: MessageMenuAbout
   isRetracted: boolean
   content: string | null
+  change?: MessageOperation
   onReply?: () => void
   /** Quote the selected words: a reply to the message that carries only them. */
   onQuoteSelection?: () => void
@@ -92,6 +94,7 @@ export function messageActionItems(target: MessageActionTarget, t: TFunction<'me
   add('download', Download, target.onDownload, needsMessage, t('chatArea.filePreview.download'))
   add('saveSticker', Image, target.onSaveSticker, needsMessage)
   add('showInFolder', FolderOpen, target.isRetracted ? undefined : target.onShowInFolder, {}, target.folderKind === 'chat' ? t('chatArea.filePreview.showInChatFolder') : t('chatArea.filePreview.showInFolder'))
+  if (target.change) add('change', Pencil, target.change.run, needsContent, target.change.label)
   add('editMessage', Pencil, target.onEditMessage)
   add('forkTask', GitFork, target.onForkSession, more)
   add('select', SquareCheck, target.onSelect, more)
@@ -116,7 +119,7 @@ const ABOUT_ROWS: Record<Exclude<MessageMenuAbout, 'message'>, readonly string[]
   selection: ['copy', 'quoteSelection', 'quoteToComposer', 'comment'],
   link: ['openLinkSystem', 'copyLink'],
   // A file's rows are the same in a chat and a task; Reply or Quote is the conversation's own way to answer it.
-  file: ['showInFolder', 'reply', 'quoteToComposer', 'forward', 'download'],
-  image: ['showInFolder', 'reply', 'quoteToComposer', 'forward', 'copy', 'download', 'saveSticker'],
-  'image-only': ['reply', 'quoteToComposer', 'forward', 'copy', 'download', 'saveSticker', 'star', 'openTopic', 'select', 'report', 'delete'],
+  file: ['showInFolder', 'reply', 'quoteToComposer', 'forward', 'change', 'download'],
+  image: ['showInFolder', 'reply', 'quoteToComposer', 'forward', 'change', 'copy', 'download', 'saveSticker'],
+  'image-only': ['reply', 'quoteToComposer', 'forward', 'change', 'copy', 'download', 'saveSticker', 'star', 'openTopic', 'select', 'report', 'delete'],
 }

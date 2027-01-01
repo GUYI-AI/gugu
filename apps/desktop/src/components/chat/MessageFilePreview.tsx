@@ -20,6 +20,7 @@ import { rendererLogger } from '../../lib/log'
 import { platform } from '../../platform'
 import { holderText, unreadableHolder, useHolderBack } from '../../lib/fileHost'
 import { messageForUser } from '../../lib/userFacingError'
+import { notifyDownloadLimit } from '../../lib/files/fileLimitNotice'
 import { link } from '../../lib/connection/link'
 import { transferBudgetText } from '../../lib/files/transferBudgetText'
 import { onFileReadsBack } from '../../lib/fileAccess'
@@ -539,7 +540,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     void openAttachmentInSystemApp(file.source, savedName, chat && chatDisplayName(chat)).catch((error: unknown) => {
       if (rememberMissing(error)) return
       fileOpenLog.error({ error }, 'system app handoff failed')
-      toast(t('chatArea.downloadFailed'), 'error', messageForUser(error))
+      if (!notifyDownloadLimit(file.fileName, error)) toast(t('chatArea.downloadFailed'), 'error', messageForUser(error))
     })
   }
   const download = () => {
@@ -551,7 +552,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       ? saveWithFeedback(key, savedName, async task => task.save((await previewBytes(file, { progress: task.progress })).blob, savedName))
       : downloadAttachment(file.source, savedName)).catch((error: unknown) => {
       if (rememberMissing(error)) return
-      fileOpenLog.error({ error }, 'preview file download failed'); toast(t('chatArea.downloadFailed'), 'error', messageForUser(error))
+      fileOpenLog.error({ error }, 'preview file download failed')
+      if (!notifyDownloadLimit(file.fileName, error)) toast(t('chatArea.downloadFailed'), 'error', messageForUser(error))
     })
   }
   const actions = messageActionItems({ isRetracted: !!message?.retracted_at, content: message?.content ?? null, onForward: !readOnly && message && onForward ? () => onForward(message) : undefined, onDownload: missing ? undefined : download, onShowInFolder }, t)

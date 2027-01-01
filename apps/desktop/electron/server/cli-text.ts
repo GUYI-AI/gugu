@@ -170,7 +170,7 @@ const zh = {
     check: (host: string) => `核对机器名是 ${host} 且短码一致，再点「允许」。`,
     notYou: '不是你自己发起的,别点允许。',
     waiting: '等待确认…',
-    machineLimit: (refusal: MachineLimitRefusal | null) => `没有登上:${machineLimitMessage(refusal)}\n${MACHINE_LIMIT_NEXT_STEP}`,
+    machineLimit: (refusal: MachineLimitRefusal | null) => refusal?.message ?? `没有登上:${machineLimitMessage(refusal)}\n${MACHINE_LIMIT_NEXT_STEP}`,
     denied: '登录被拒绝。',
     expired: `短码已过期,请重新执行 ${bin} login。`,
     failed: (status: number, answer: string) => `登录出错(${status}): ${answer}`,
@@ -305,7 +305,7 @@ const en: typeof zh = {
     check: (host) => `Check that the machine is ${host} and the code matches, then choose Allow.`,
     notYou: 'Do not allow a request you did not start.',
     waiting: 'Waiting for confirmation…',
-    machineLimit: (refusal) => `${
+    machineLimit: (refusal) => refusal?.message ?? `${
       refusal?.limit === 'tunnel'
         ? `Not signed in: you can connect up to ${refusal.max} Gugu servers through Gugu Cloud (remote tunnel), and ${refusal.used} are connected. Machines added over Remote SSH from the desktop app do not count.`
         : refusal?.limit === 'total'

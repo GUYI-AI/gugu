@@ -935,7 +935,7 @@ export default {
         "help": "Help"
       },
       "items": {
-        "newAgent": "Create agent",
+        "newAgent": "New member",
         "settings": "Settings",
         "exit": "Exit",
         "undo": "Undo",
@@ -1001,8 +1001,8 @@ export default {
       "previous": "Previous image"
     },
     "my": "Me",
-    "newAgent": "Create agent",
-    "newTask": "New agent",
+    "newAgent": "New member",
+    "newTask": "New member",
     "sessionExpired": {
       "description": "Retrying automatically. Messages cannot be sent and agents cannot be created until the connection is restored.",
       "title": "Cannot connect to the server"

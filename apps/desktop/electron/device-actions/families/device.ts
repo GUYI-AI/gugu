@@ -5,6 +5,7 @@
  */
 import { MAC_PRIVACY, fail, num, ok, type ActionDef, type ActionFamily, type Args, type FamilyContext, type Outcome } from '../catalog'
 import { hostCopy } from '../../foundation/host-locale-store'
+import { locationAllowed } from '../../../edition-api/lib/locationPolicy'
 
 const LOCATION_SETTINGS = MAC_PRIVACY('Privacy_LocationServices')
 
@@ -43,6 +44,7 @@ const locationGet: ActionDef = {
   confirm: 'never',
   input_schema: { type: 'object', properties: {}, additionalProperties: false },
   async run(_args, ctx) {
+    if (!await locationAllowed()) return fail('not_granted', hostCopy().deviceActions.locationTeamOff)
     ctx.note('正在定位…')
     return ok(await ctx.deps.macHelper().call('location.get', {}, { signal: ctx.signal, timeoutMs: 45_000 }))
   },

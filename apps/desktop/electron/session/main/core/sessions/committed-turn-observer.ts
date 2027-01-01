@@ -1,3 +1,4 @@
+import { activityCaptureAllowed } from '../activity/capture';
 import { randomUUID } from 'node:crypto';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { identityKeys } from '@gugu/session-core/session-record';
@@ -56,6 +57,7 @@ async function observe({ sessionId, source, turn }: Committed): Promise<void> {
   if (written.inbox) publishNativeConversationInbox();
   if (source !== 'live') return;
   noteSwitchedModelReply(sessionId, turn.outcome);
+  if (!activityCaptureAllowed()) return;
   // The turn is found again by what the agent numbered in it (`identityKeys`): its id is the runtime's, not the record's.
   // A tool call id is the key records keep most alike across harnesses; else whatever the agent numbered first.
   const keys = [...identityKeys(turn)];
@@ -70,6 +72,6 @@ async function observe({ sessionId, source, turn }: Committed): Promise<void> {
  */
 export function forgetRevertedTurns(sessionId: string, from: number): void {
   truncateNativeConversationRead(sessionId, from)?.();
-  activitySignal({ event_id: `session.history_reverted:${randomUUID()}`, kind: 'session.history_reverted',
+  if (activityCaptureAllowed()) activitySignal({ event_id: `session.history_reverted:${randomUUID()}`, kind: 'session.history_reverted',
     session_id: sessionId, occurred_at: Date.now() });
 }

@@ -519,6 +519,13 @@
       "when": 1798366800000,
       "tag": "0074_own_tier_out_of_menus",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "6",
+      "when": 1798675200000,
+      "tag": "0075_notification_feed",
+      "breakpoints": true
     }
   ]
 }

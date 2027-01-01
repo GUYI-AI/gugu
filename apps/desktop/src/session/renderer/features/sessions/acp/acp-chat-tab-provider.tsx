@@ -19,7 +19,7 @@ import { runInAction } from 'mobx';
 import { SessionViewContext } from '../session-view-context';
 import { bindCreationTitle } from '../creation-composer-motion';
 import { openSessionDetails } from '../open-session-details';
-import { LazySessionTabAvatar } from '../session-conversation-card-lazy';
+import { LazySessionTabAvatar, LazySessionHeadingDetail } from '../session-conversation-card-lazy';
 import { useSessionTabCommands } from '../view/session-actions';
 
 interface AcpChatState {
@@ -59,6 +59,7 @@ const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
       host={host}
       ctx={ctx}
       label={label}
+      headingDetail={<LazySessionHeadingDetail sessionId={store.sessionId} />}
       preSlot={<SessionAgentIcon providerId={providerId} isAcp />}
       statusSlot={
         session ? (

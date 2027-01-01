@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { atCapacity, useGroupLimits } from '@/lib/usage/useLimitItems'
 import { useTranslation } from 'react-i18next'
 import type { ListenMode } from '@gugu/core/shared/types/chat'
 import { Bot, CheckCircle, Copy, FileText, Plus, RotateCcw } from '@/lib/icons'
@@ -14,10 +15,10 @@ import { WebhookDialog } from './GroupWebhookPages'
 import { IntegrationDelete, IntegrationHeader, IntegrationLink, IntegrationRow, IntegrationSection, IntegrationSwitch, IntegrationTitle } from './IntegrationDetails'
 import { settingsErrorStyle, settingsReadOnlyBoxStyle, settingsRowSubtitleStyle, settingsRowTitleStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { copyTextWithFeedback } from '../../lib/copyTextWithFeedback'
-import { GROUP_BOT_LIMIT, GROUP_BOT_NAME_MAX, GROUP_BOT_ORIGIN_MAX, groupBotInstructions, groupBotPollLine, isOwnBot, type GroupBot } from '../../lib/groups/groupBots'
+import { GROUP_BOT_NAME_MAX, GROUP_BOT_ORIGIN_MAX, groupBotInstructions, groupBotPollLine, isOwnBot, type GroupBot } from '../../lib/groups/groupBots'
 import { groupBotList, type GroupBotsState } from './useGroupBots'
 
-// gugu-dev#2745 群详情 → 机器人:列表(还没有 / 有几个 / 满 10 个)、新建框、接入页(还没连上 / 已接通)、设置页。
+// 群详情 → 机器人:列表(还没有 / 有几个)、新建框、接入页(还没连上 / 已接通)、设置页。
 
 type Head = (title: ReactNode, action?: ReactNode) => ReactNode
 type Viewer = { id: string | null; canManage: boolean }
@@ -36,7 +37,6 @@ const statusLineStyle: CSSProperties = { display: 'flex', alignItems: 'center', 
 const linkedStyle: CSSProperties = { color: 'var(--ok-fg)' }
 const instructionsStyle: CSSProperties = { ...settingsReadOnlyBoxStyle, fontSize: 'var(--font-caption)', maxHeight: 360, overflowY: 'auto' }
 const pictureRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 12 }
-const fullCountStyle: CSSProperties = { ...settingsRowSubtitleStyle, flexShrink: 0 }
 
 /** Keys shown once: kept here only while the connect page that shows them is open (create, regenerate). */
 const freshKeys = new Map<string, string>()
@@ -75,13 +75,14 @@ export function GroupBotList({ chatId, bots, viewer, nameOf, head, bodyStyle, on
 }) {
   const { t } = useTranslation('messaging')
   const [adding, setAdding] = useState(false)
+  const limits = useGroupLimits(chatId, false)
+  const full = [limits.bots, limits.members].find(atCapacity)
   const list = bots.bots
   const now = Date.now()
   // In the group, or waiting for its managers' approval (「待审批」, as any agent added there); one removed is not listed.
   const seated = list?.filter((bot) => bot.seated || bot.pending) ?? null
-  const full = (list?.filter((bot) => bot.seated).length ?? 0) >= GROUP_BOT_LIMIT
   const add = (variant: 'primary' | 'secondary') => (
-    <Button variant={variant} className={variant === 'secondary' ? 'w-full' : undefined} disabled={full} data-testid="group-bot-add" onClick={() => setAdding(true)}>
+    <Button variant={variant} className={variant === 'secondary' ? 'w-full' : undefined} disabled={!!full} data-testid="group-bot-add" onClick={() => setAdding(true)}>
       <Plus size={14} />{t('group.bots.add')}
     </Button>
   )
@@ -119,12 +120,10 @@ export function GroupBotList({ chatId, bots, viewer, nameOf, head, bodyStyle, on
                 </div>
               )
             })}
-            <div className="mt-3 flex items-center gap-3">
-              <div className="flex-1">{add('secondary')}</div>
-              {full ? <span style={fullCountStyle} data-testid="group-bot-full">{t('group.bots.full', { count: GROUP_BOT_LIMIT })}</span> : null}
-            </div>
+            <div className="mt-3">{add('secondary')}</div>
           </>
         )}
+        {full && !bots.error && <div role="status" style={settingsRowSubtitleStyle}>{full.message}</div>}
         {bots.error ? <div role="alert" style={settingsErrorStyle}>{bots.error}</div> : null}
       </div>
       {adding ? <GroupBotCreateDialog chatId={chatId} bots={bots} onClose={() => setAdding(false)}
