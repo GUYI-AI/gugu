@@ -13,8 +13,10 @@ import { createTokenScanClient, type TokenCachePager, type TokenScanResult } fro
 import { spawnTokenScanWorker } from './token-scan-worker/spawn';
 import { TOKEN_LOG_READERS } from './token-readers/registry';
 import { sandboxConfigRoot } from '../sessions/sandbox-home';
-import { configRootsFor } from './token-scan';
-import { requireNativeHome } from '@gugu/session-plugins/agents';
+import { configRootsFor, type TokenSession } from './token-scan';
+import { locateRecordPlace } from '../session-timeline/locate';
+import { channelDbPaths } from '@gugu/session-core/session-record/opencode-store';
+import { getPlugin } from '@main/core/agents/plugin-registry';
 
 /** `usage_token_file_cache` 的库实现(分页读,逐行写)。 */
 const dbTokenCachePager: TokenCachePager = {
@@ -63,13 +65,25 @@ function getTokenScanClient(): ReturnType<typeof createTokenScanClient> {
 }
 
 /**
+ * 这一家的记录根。记录放在配置根下的(claude / codex / antigravity):插件声明的 `nativeHome`,没有就用托管的 `configRoot`。
+ * 放在数据目录 sqlite 库里的(opencode 族):会话时间线定位到的那些库(`<家>_DB`、XDG 目录、通道库都由它认)。
+ */
+async function recordRoots(provider: string): Promise<string[]> {
+  const located = locateRecordPlace({ provider });
+  if (located.supported && located.place.harness === 'opencode') return [...located.place.roots, ...channelDbPaths(located.place.channelDbs)];
+  const { nativeHome, configRoot } = getPlugin(provider).capabilities.sessionBundle;
+  const [root, env] = await Promise.all([resolveAgentHomeRoot(provider), resolveAgentHomeEnv(provider)]);
+  return configRootsFor((nativeHome ?? configRoot)!, { root, env });
+}
+
+/**
  * 扫一轮咕咕会话的 token 日志(在 worker 线程里,见 token-scan-worker/protocol.ts),交回已去重、
  * 已按「引擎 × 本地日 × 模型」求和的行。只读咕咕会话的日志:按 sessions.provider_session_id 找文件,
  * 本机其他 CLI 会话一律不碰。
  */
 async function scanGuguTokens(): Promise<TokenScanResult> {
-  const providers = TOKEN_LOG_READERS.map((reader) => reader.provider);
-  const providerSessions = db
+  const providers: string[] = TOKEN_LOG_READERS.map((reader) => reader.provider);
+  const providerSessions: TokenSession[] = db
     .select({ id: sessions.id, config: sessions.config, provider: sessions.provider, providerSessionId: sessions.providerSessionId })
     .from(sessions)
     .where(isNotNull(sessions.providerSessionId))
@@ -80,12 +94,9 @@ async function scanGuguTokens(): Promise<TokenScanResult> {
     .map((row) => ({ provider: row.provider, providerSessionId: row.providerSessionId.trim(), ...(row.config?.sandbox ? { root: sandboxConfigRoot(row.id) } : {}) }))
     .filter((row) => row.providerSessionId.length > 0);
   const rootsByProvider: Record<string, string[]> = {};
-  for (const reader of TOKEN_LOG_READERS) {
-    const [root, env] = await Promise.all([
-      resolveAgentHomeRoot(reader.provider),
-      resolveAgentHomeEnv(reader.provider),
-    ]);
-    rootsByProvider[reader.provider] = configRootsFor(requireNativeHome(reader.provider), { root, env });
+  // 只为有会话的引擎解析配置根:解析会顺手备好那一家的托管目录。
+  for (const { provider } of TOKEN_LOG_READERS) {
+    if (providerSessions.some((s) => s.provider === provider)) rootsByProvider[provider] = await recordRoots(provider);
   }
   const startedAt = Date.now();
   const sourcesByProviderSession = Object.fromEntries(readSourceSpansByProviderSession());

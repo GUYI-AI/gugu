@@ -273,8 +273,12 @@ describe('buildLocalUsageSnapshot / usage.localDaily', () => {
     mocks.warnings = [];
     home = mkdtempSync(join(tmpdir(), 'gugu-usage-home-'));
     mocks.home = home;
+    // OpenCode records live in the user's data directory, not under the managed root: a database name that exists
+    // nowhere keeps whatever OpenCode this machine has out of the snapshot.
+    vi.stubEnv('OPENCODE_DB', 'gugu-test-absent.db');
   });
   afterEach(() => {
+    vi.unstubAllEnvs();
     fixture?.close();
     rmSync(home, { recursive: true, force: true });
   });

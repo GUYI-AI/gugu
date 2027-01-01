@@ -48,6 +48,11 @@ export type DeviceDailyUsage = {
   peakConcurrency: number
 }
 
+/** 本机读得到 token 记录的引擎;每一家都把未缓存输入与缓存读写分开记。读取器见主进程的 `token-readers/`。 */
+export const TOKEN_USAGE_ENGINES = ['claude', 'codex', 'opencode', 'antigravity'] as const
+
+export type TokenUsageEngine = (typeof TOKEN_USAGE_ENGINES)[number]
+
 export type LocalUsageSnapshot = {
   /** 含。 */
   from: string
