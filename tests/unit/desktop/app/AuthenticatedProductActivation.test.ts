@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../../../apps/desktop/src/App'
 import { queryClient } from '../../../../apps/desktop/src/lib/replica'
 import { createNode, createReactHarness } from '../../../support/testHarness'
+import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 
 type SessionUser = { id: string; email: string; nickname: string; accountKind?: 'team' }
 
@@ -163,6 +164,7 @@ vi.mock('../../../../apps/desktop/src/store/devices', async () => {
 })
 
 vi.mock('../../../../apps/desktop/src/components/UpdateBanner', () => ({ UpdateBanner: () => null }))
+vi.mock('../../../../apps/desktop/src/components/billing/PurchaseSheet', () => ({ PurchaseSheet: () => createNode('div', null, 'open-purchase-sheet') }))
 // It asks the backend who is signed in (auth.getUser); this test is about which account the shell activates.
 vi.mock('../../../../apps/desktop/src/components/LoginMethodChangeNotice', () => ({ LoginMethodChangeNotice: () => null }))
 vi.mock('../../../../apps/desktop/src/pages/LoginPage', () => ({ LoginPage: () => createNode('div', null, 'login') }))
@@ -297,5 +299,18 @@ describe('authenticated product activation', () => {
     mountedCompletions.forEach((complete) => complete())
     expect(probe.calls).toHaveLength(afterLogout)
     expect(probe.presenceStates.at(-1)).toBeNull()
+  })
+
+  // The sheet holds the orders it made, and they belong to the account that made them.
+  it('closes the purchase sheet when the signed-in account changes without signing out', async () => {
+    await harness.render(createNode(App))
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(UI_EVENTS.openPurchase, { detail: { tab: 'plans' } }))
+      await new Promise(resolve => setTimeout(resolve, 20))
+    })
+    expect(document.body.textContent).toContain('open-purchase-sheet')
+
+    await act(async () => { setSessionUser({ id: 'account-b', email: 'b@example.com', nickname: 'B' }) })
+    expect(document.body.textContent).not.toContain('open-purchase-sheet')
   })
 })

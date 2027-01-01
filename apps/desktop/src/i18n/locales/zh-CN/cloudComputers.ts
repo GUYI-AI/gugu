@@ -81,8 +81,7 @@ export default {
     "hoursLeft": "还剩 {{hours}} 小时",
     "on": "运行中",
     "asleep": "已休眠",
-    "waking": "正在唤醒…",
-    "paying": "等待付款到账"
+    "waking": "正在唤醒…"
   },
   "steps": {
     "machine": { "title": "准备机器", "now": "正在北京机房开通专属机器", "done": "已开通" },
@@ -116,12 +115,7 @@ export default {
     "waitBody": "可返回进行其他操作，交付将继续进行，完成后通知你。",
     "buyAgain": "重新购买",
     "newAgent": "新建成员",
-    "later": "稍后查看",
-    "waiting": "等待付款到账",
-    "paidTitle": "付款后无需其他操作",
-    "paidBody": "到账后将自动开始交付并通知你，无需重复付款。",
-    "notPaying": "取消购买",
-    "payAgain": "继续付款"
+    "later": "稍后查看"
   },
   "talk": {
     "trialEnded": "云电脑试用已结束。消息已保留。",
@@ -288,7 +282,7 @@ export default {
     "stops": "积分用尽后将停机",
     "stopsHint": "充值后可继续使用，文件保留",
     "starts": "交付后开始计算周期",
-    "payInstead": "购买（打开网页）",
+    "payInstead": "购买",
     "startsHint": "交付失败全额退款",
     "pay": "前往付款"
   }

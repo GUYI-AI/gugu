@@ -85,11 +85,9 @@ type MemberPickerProps = PickerSelection & {
   allowEmptySelection?: boolean
   underlineMobileSources?: boolean
   phoneCreateGroup?: boolean
-  /** gugu-dev#2745 This group's removed bots (adding members): listed under 外部接入; the viewer's other bots nowhere. */
-  returningBots?: ReadonlyMap<string, string | null>
 }
 
-export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, note, group, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false, phoneCreateGroup = false, returningBots }: MemberPickerProps) {
+export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, note, group, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false, phoneCreateGroup = false }: MemberPickerProps) {
   usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
@@ -106,7 +104,10 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
   const live = useLiveDeviceSessions()
   const [openedAt] = useState(() => Date.now())
   const myBots = valueOf(useReplica(myBotList, []))
-  const bots = useMemo(() => ({ mine: new Set((myBots ?? []).map((bot) => bot.id)), returning: new Set(returningBots?.keys()) }), [myBots, returningBots])
+  // onPick chooses one person to chat with; onConfirm fills a group.
+  const picking = !!onPick
+  const botOrigins = useMemo(() => new Map((myBots ?? []).map((bot) => [bot.id, bot.origin])), [myBots])
+  const bots = useMemo(() => ({ ids: new Set(botOrigins.keys()), offered: !picking }), [botOrigins, picking])
 
   const model = useMemo(() => pickerModel({ contacts, group, currentUserId, retiredAssistantId, devices, live,
     recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied, bots }),
@@ -260,7 +261,7 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
         const id = row.entry.contact.id
         return (
           <PickerOption row={row} index={index} mobile={mobile} checkAtEnd={mobile && phoneCreateGroup} active={index === activeIndex} checked={isLocked(id) || selected.includes(id)} locked={isLocked(id)}
-            where={showWhere ? deviceLabelOf(id) : null} note={note?.(row.entry.contact)} tag={inOrganization.has(id) ? members.section?.title ?? null : null} bot={bots.returning.has(id) ? { origin: returningBots?.get(id) ?? null } : null} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
+            where={showWhere ? deviceLabelOf(id) : null} note={note?.(row.entry.contact)} tag={inOrganization.has(id) ? members.section?.title ?? null : null} bot={botOrigins.has(id) ? { origin: botOrigins.get(id) ?? null } : null} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
         )
       }}
     />

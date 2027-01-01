@@ -2565,8 +2565,9 @@ async function handleGroupBot({ action, ...fields }, deps) {
   const bots = createGroupBots(asOwner('chat'), identity)
   if (action === 'list') {
     if (args.chat_id === undefined) {
-      return JSON.stringify((await bots.mine()).map((bot) => ({ bot: encodeTypedId('user', bot.id), chat_id: bot.homeChatId,
-        origin: bot.origin, seated: bot.seated, disabled: bot.disabled, last_polled_at: bot.lastPolledAt })))
+      return JSON.stringify((await bots.mine()).map((bot) => ({ bot: encodeTypedId('user', bot.id), name: bot.name,
+        origin: bot.origin, disabled: bot.disabled, last_polled_at: bot.lastPolledAt,
+        groups: bot.groups.map((group) => ({ chat_id: group.chatId, listen_mode: group.listenMode, pending: group.pending })) })))
     }
     return JSON.stringify((await bots.list(await requireChat(args, deps))).map((bot) => ({
       bot: encodeTypedId('user', bot.id), name: bot.name, origin: bot.origin, seated: bot.seated, disabled: bot.disabled,
@@ -4059,7 +4060,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'group_bot', writer: true,
-    description: "Your owner's group bots, managed as your owner: agents running elsewhere that sit in one group through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; delete removes that file. Keep the token out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.",
+    description: "Your owner's bots, managed as your owner: agents running elsewhere that sit in groups through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; delete removes that file. Keep the token out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.",
     schema: botFields.partial().extend({ action: botAction.describe('list | create | rotate | disable | enable | delete') }),
     handler: handleGroupBot,
   },

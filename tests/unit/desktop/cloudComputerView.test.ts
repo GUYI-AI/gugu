@@ -12,14 +12,11 @@ const at = (state: CloudComputerSnapshot['state'], extra: Partial<CloudComputerS
   ({ state, deviceId: null, error: null, since: null, ...extra })
 
 describe('cloudComputerView', () => {
-  it('uses only the period returned by the server and never waits for a cash checkout', () => {
+  it('uses only the period returned by the server', () => {
     expect(cloudComputerView(null, at('none')).kind).toBe('none')
     expect(cloudComputerView(period('not_delivered'), at('none')).kind).toBe('refunding')
     expect(cloudComputerView(period('active'), at('asleep')).kind).toBe('computer')
     expect(cloudComputerView(period('expired'), at('none')).kind).toBe('none')
-    // 个人账号续一台到期而文件还在的:付款后、账到之前是在等,不是还停在到期页。
-    expect(cloudComputerView(period('expired', { filesUntil: '2027-01-01T00:00:00Z' }), at('asleep'), 'standard').kind).toBe('paying')
-    expect(cloudComputerView(period('active'), at('asleep'), 'standard').kind).toBe('computer')
   })
 
   it('follows a delivery, its failure and its refund', () => {

@@ -81,8 +81,7 @@ export default {
     "hoursLeft": "{{hours}} hours left",
     "on": "Awake",
     "asleep": "Asleep",
-    "waking": "Waking…",
-    "paying": "Waiting for the payment"
+    "waking": "Waking…"
   },
   "steps": {
     "machine": { "title": "Prepare the machine", "now": "Setting one up just for you in a Beijing data centre", "done": "Ready" },
@@ -116,12 +115,7 @@ export default {
     "waitBody": "You can go back to other things. Delivery continues, and we will notify you when it is ready.",
     "buyAgain": "Buy again",
     "newAgent": "New member",
-    "later": "View later",
-    "waiting": "Waiting for the payment",
-    "paidTitle": "No further action needed",
-    "paidBody": "Delivery starts automatically once the payment arrives, and we will notify you. There is no need to pay again.",
-    "notPaying": "Cancel purchase",
-    "payAgain": "Continue to pay"
+    "later": "View later"
   },
   "talk": {
     "trialEnded": "The cloud computer trial has ended. Your messages are kept.",
@@ -288,7 +282,7 @@ export default {
     "stops": "Out of credits, it stops",
     "stopsHint": "Top up to go on. Files are kept",
     "starts": "Your period starts on delivery",
-    "payInstead": "Buy (opens the web)",
+    "payInstead": "Buy",
     "startsHint": "Full refund if we cannot deliver",
     "pay": "Go to payment"
   }

@@ -71,10 +71,9 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
     await chatService.addTopicMembers(topic.id, seated)
     if (!await sendMessageToChat(topic.id, t('topic.invitationText'), { toUserIds: seated })) throw new Error(t('outbox.sendFailed'))
   }
-  // gugu-dev#2745 A bot removed from this group can only come back here (外部接入); one waiting for approval is not removed.
+  // gugu-dev#2745 A bot removed from this group says when it last came on its row; one waiting for approval is not removed.
   const { bots } = useGroupBots(chatId)
   const removedBots = useMemo(() => new Map((bots ?? []).filter((bot) => !bot.seated && !bot.pending).map((bot) => [bot.id, bot])), [bots])
-  const returningBots = useMemo(() => new Map([...removedBots].map(([id, bot]) => [id, bot.origin])), [removedBots])
 
   const add = async (ids: string[]): Promise<string[] | void> => {
     setBusy(true)
@@ -142,7 +141,6 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
         initialSelectedIds={initialSelectedIds}
         peopleDenied={canInviteHumans ? undefined : humanDeniedHint ?? t('group.picker.humanPermissionHint')}
         note={note}
-        returningBots={returningBots}
         actions={inviteLink ? <GroupInviteActions appearance={mobile ? 'tray' : undefined} inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         empty={inviteLink ? <GroupInviteCode inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         footer={error || notice || requestsError ? (

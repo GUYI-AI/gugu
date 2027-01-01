@@ -44,7 +44,10 @@ const IOS_PLATFORM_MODELS = { capability: 'platform_models', in: 'apps/mobile/io
 const SITES: Entry[] = [
   { file: 'apps/desktop/src/lib/session/openDashboard.ts', text: "functions.invoke('dashboard-handoff'",
     gate: { capability: 'billing', check: "observedCapability('billing')", in: 'apps/desktop/src/lib/session/appLinks.ts',
-      why: 'openDashboard checks billingLinksAvailable before reserving the tab or asking for a handoff' } },
+      why: 'openDashboard checks billingPanelAvailable before reserving the tab or asking for a handoff' } },
+  { file: 'apps/desktop/src/lib/billing/payment.ts', text: "functions.invoke('pay-create'",
+    gate: { capability: 'billing', check: "observedCapability('billing')", in: 'apps/desktop/src/lib/session/appLinks.ts',
+      why: 'only the payment sheet orders, and openPurchase opens it after canPurchaseHere' } },
   { file: 'apps/desktop/electron/model-access.ts', text: '/functions/v1/model-access`',
     gate: { capability: 'platform_models', check: "await capabilityOffered('platform_models')", within: 3 } },
   { file: 'apps/desktop/electron/model-access.ts', text: "createLogger('model-access')", gate: { notCall: 'logger name' } },

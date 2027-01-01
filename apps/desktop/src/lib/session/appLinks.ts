@@ -6,25 +6,23 @@ import { OFFICIAL_SITE_ORIGIN, siteOrigin, sitePage } from '@gugu/core/shared/si
 // @@@app-links - shared deploy-time download links. QR codes and share links point at the build's site instead (qrPayload.ts @@@short-qr).
 
 /**
- * 顾客自助面板:买会员、买加量包、兑礼品码、看购买记录与申请退款,全在这里。
- *
- * app 内**不重复这些界面** —— 档位与价格是营销内容,烧进桌面包就意味着调一次价要发一次版,
- * 而已装的旧版本会一直对着用户报过期价格。网页改完刷新即生效,那里是唯一真值。
+ * 网页面板:账单、退款和礼品码。个人账号买东西在 app 里付(lib/billing/openPurchase);面板那边照样能买,给不显示购买入口的 iOS 用户。
  */
 const billingDashboard = sitePage('dashboard/')
-/** Empty only on a build without a site, where billingLinksAvailable() is false and no link renders. */
+/** Empty only on a build without a site, where billingPanelAvailable() is false and no link renders. */
 export const GUGU_BILLING_URL = billingDashboard ?? ''
 
-/** 积分充值直达加量包页;会员管理和账单等入口仍使用面板总览。 */
-export const GUGU_TOPUP_URL = `${GUGU_BILLING_URL}#topup`
-
 /**
- * The first iOS package displays account entitlements without purchase links; an account that cannot buy has none either,
- * and neither has a build whose account the panel does not know.
+ * Whether this account buys here. The first iOS package displays account entitlements without purchase entries; an
+ * account that cannot buy has none either.
  */
-export function billingLinksAvailable(): boolean {
-  return billingDashboard !== null && observedCapability('billing') && !(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios')
-    && accountCanPurchase() && !panelHasOtherAccounts()
+export function canPurchaseHere(): boolean {
+  return observedCapability('billing') && !(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios') && accountCanPurchase()
+}
+
+/** The web panel knows this build's account, for an account that buys here. */
+export function billingPanelAvailable(): boolean {
+  return billingDashboard !== null && canPurchaseHere() && !panelHasOtherAccounts()
 }
 
 /** vite define(vite.config.mts serverChannelForDb):这次构建连的是正式库就是 `stable`。单测里没有。 */
@@ -43,16 +41,11 @@ export function dashboardSharesLogin(): boolean {
   return typeof __GUGU_SERVER_CHANNEL__ === 'string' && __GUGU_SERVER_CHANNEL__ === 'stable'
 }
 
-/** `computer`:去买(或续)这一种云电脑,面板按地址里的 `?computer=` 出那张结账页。 */
-export type DashboardSection = 'topup' | { computer: string }
-
 /**
- * 面板地址。带 token_hash 时放进 fragment(#handoff=…):fragment 不进服务器日志、不进 Referer;
+ * 面板的账单页地址。带 token_hash 时放进 fragment(#handoff=…):fragment 不进服务器日志、不进 Referer;
  * 面板落地第一件事就把它从地址栏和历史里抹掉、换成自己的会话(gugu-website dashboard/src/lib/handoff.ts)。
  * 怎么打开见 `openDashboard`(./openDashboard.ts)。
  */
-export function dashboardUrl(section?: DashboardSection, tokenHash?: string | null): string {
-  const query = typeof section === 'object' ? `?computer=${encodeURIComponent(section.computer)}` : ''
-  const parts = [typeof section === 'string' ? section : null, tokenHash ? `handoff=${encodeURIComponent(tokenHash)}` : null].filter(Boolean)
-  return `${GUGU_BILLING_URL}${query}${parts.length ? `#${parts.join('&')}` : ''}`
+export function dashboardUrl(tokenHash?: string | null): string {
+  return `${GUGU_BILLING_URL}#billing${tokenHash ? `&handoff=${encodeURIComponent(tokenHash)}` : ''}`
 }

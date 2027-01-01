@@ -48,7 +48,7 @@ export function ForwardMany({ sheet, sections, expanded, chats, contacts, identi
   const { model, byId, people, activity, groups } = useMemo(() => {
     const activity = recentChatActivity(chats)
     const model = pickerModel({ contacts: [...contacts], currentUserId: ownerId ?? null, retiredAssistantId, devices, live, recentChats: activity, now: openedAt,
-      bots: { mine: new Set((myBots ?? []).map((bot) => bot.id)), returning: new Set() } })
+      bots: { ids: new Set((myBots ?? []).map((bot) => bot.id)), offered: false } })
     // Who is in which group, as far as the rosters already held say: opening this reads no roster (@@@roster-cell).
     const groups = new Map<string, string[]>()
     for (const chat of chats) {

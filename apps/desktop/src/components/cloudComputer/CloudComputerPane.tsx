@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/store/auth'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { Unknown } from '@/components/ui/Unknown'
-import { cloudComputerUsage, useCloudComputerUsage, useMyCloudComputer, usePayingCloudComputer } from '@/lib/billing/myCloudComputer'
+import { cloudComputerUsage, useCloudComputerUsage, useMyCloudComputer } from '@/lib/billing/myCloudComputer'
 import { cloudComputer, useCloudComputer } from '@/lib/devices/cloudComputer'
 import { refreshFailure, retryOf, valueOf } from '@/lib/replica'
 import '@/i18n/registerCloudComputersCatalog'
@@ -33,7 +33,7 @@ function Mine({ data, onBack, onBuy, onNewAgent, onOpenAgent }: {
   onOpenAgent?: (agent: AgentOnComputer) => void
 }) {
   const { view } = data
-  const delivering = view.kind === 'paying' || view.kind === 'delivering'
+  const delivering = view.kind === 'delivering'
   const [watched, setWatched] = useState(delivering)
   if (delivering && !watched) setWatched(true)
   const justReady = watched && view.kind === 'computer' && !view.trouble
@@ -61,7 +61,6 @@ export function CloudComputerPane(props: Props) {
 function AccountPane({ onNewAgent, onOpenAgent }: Props) {
   const billingReading = useMyCloudComputer()
   const cloudReading = useCloudComputer()
-  const paying = usePayingCloudComputer()
   const [renewOwn, setRenewOwn] = useState(false)
   const [page, setPage] = useState<'list' | 'buy' | 'mine'>('list')
   const billing = valueOf(billingReading)
@@ -77,7 +76,7 @@ function AccountPane({ onNewAgent, onOpenAgent }: Props) {
   if (failed || cloud?.available === false) return <LoadFailure reading={failed} />
   if (!billing || !snapshot) return <div className="p-4"><Unknown className="h-24 w-full" /></div>
 
-  const view = cloudComputerView(billing.mine, snapshot, paying)
+  const view = cloudComputerView(billing.mine, snapshot)
   const data: CloudComputerData = { billing, snapshot, view, usage: valueOf(usage) ?? null }
   const list = () => setPage('list')
   const newAgent = onNewAgent && snapshot.deviceId ? (prompt?: string) => onNewAgent(snapshot.deviceId!, prompt) : undefined

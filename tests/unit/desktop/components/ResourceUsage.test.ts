@@ -14,7 +14,7 @@ import type { ResourceItem } from '@/lib/usage/resources'
 const rpc = vi.hoisted(() => vi.fn())
 const shell = vi.hoisted(() => ({ mobile: false }))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => shell.mobile, readMobileShell: () => shell.mobile }))
-vi.mock('@/lib/appLinks', async (original) => ({ ...await original<object>(), billingLinksAvailable: () => true }))
+vi.mock('@/lib/appLinks', async (original) => ({ ...await original<object>(), canPurchaseHere: () => true }))
 vi.mock('@/lib/supabase', async (original) => ({ ...await original<object>(), chatDb: { rpc } }))
 vi.mock('@/components/chat/GroupAgentFloodSettings', () => ({ GroupAgentFloodSettings: () => null }))
 
@@ -166,13 +166,18 @@ describe('resource usage', () => {
     expect(view.container.querySelector('[data-resource="groups_per_user"] .gg-resource-note')?.textContent).toBe('超出 3 个，已有的照常用')
   })
 
-  it('sends a full group limit to the plans page, since the section already sits under the subscription', async () => {
+  it('opens the payment sheet from a full group limit, since the section already sits under the subscription', async () => {
     shell.mobile = false
     const sample = answer([row({ key: 'groups_per_user', used: 20, limit: 20 })])
     rpc.mockResolvedValue({ ...sample, data: { ...sample.data, upgrade: { groups_label: 'Bigger', groups_per_user: 37 } } })
     await render({ overview: true })
-    const upgrade = [...view.container.querySelectorAll('a')].find((link) => link.textContent === '升级 Bigger')
-    expect(upgrade?.getAttribute('href')).toContain('/pricing')
+    const upgrade = [...view.container.querySelectorAll('button')].find((button) => button.textContent === '升级 Bigger')
+    const bought = vi.fn()
+    window.addEventListener(UI_EVENTS.openPurchase, bought)
+    try {
+      await act(async () => upgrade!.click())
+      expect(bought).toHaveBeenCalledOnce()
+    } finally { window.removeEventListener(UI_EVENTS.openPurchase, bought) }
   })
 
   it('uses the displayed storage total and the provider action once in a shared warning', async () => {
