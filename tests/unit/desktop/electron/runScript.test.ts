@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
-import { runScript, scriptTarget, setScriptDeviceTarget } from '../../../../apps/desktop/electron/server/run-script'
+import { runScript, scriptGroupMembers, scriptTarget, setScriptDeviceTarget } from '../../../../apps/desktop/electron/server/run-script'
 import { sshBatchArgs } from '../../../../apps/desktop/electron/server/ssh-batch'
 import { SCRIPT_OUTPUT_MAX } from '../../../../apps/desktop/src/session/shared/extensions/bridge-protocol'
 
@@ -42,15 +42,20 @@ describe('running one with bash -s on this computer', () => {
     expect(run).toEqual({ code: 3, stdout: windows ? expect.stringMatching(/^rule\t.*bash(?:\.exe)?\n$/) : 'rule\tbash\n', stderr: 'warn\n', ended: 'exit' })
   }, 25_000)
 
+  it('preserves an early exit even when the remaining input cannot fit in the pipe', async () => {
+    const script = 'exit 3\n' + '#'.repeat(40 * 1024) + '\n'
+    expect(await runScript(null, script)).toEqual({ code: 3, stdout: '', stderr: '', ended: 'exit' })
+  }, 25_000)
+
   it.each(['timeout', 'too-much-output'] as const)('stops the background process on %s', async (ended) => {
     // MSYS replaces processes during fork. Test the Windows PID of Git's sleep, not its MSYS job number.
     const pidCommand = windows ? 'cat /proc/$!/winpid' : 'echo $!'
     const script = 'sleep 31 & ' + pidCommand + '\n' + (ended === 'timeout' ? 'wait\n' : 'yes 0 >&2\n')
     const started = Date.now()
-    const timeout = windows ? 10_000 : 300
+    const timeout = windows ? 3_000 : 300
     const run = await runScript(null, script, ended === 'timeout' ? timeout : 20_000)
     expect(run.ended).toBe(ended)
-    expect(Date.now() - started).toBeLessThan(windows ? 25_000 : 5_000)
+    expect(Date.now() - started).toBeLessThan(windows ? 12_000 : 5_000)
     const pid = Number(run.stdout)
     expect(Number.isSafeInteger(pid) && pid > 1).toBe(true)
     // The shell can close before its child exits. On Linux, kill(pid, 0) also succeeds for an unreaped zombie.
@@ -71,11 +76,24 @@ describe('running one with bash -s on this computer', () => {
     // Job control gives the background job its own process group, on Linux and macOS alike (macOS has no `setsid`):
     // killing the script's group (already gone) finds nothing (ESRCH) and the job keeps the output open.
     const run = windows
-      ? await runScript(null, 'sleep 31 &\necho left\n', 10_000)
+      ? await runScript(null, 'sleep 31 &\necho left\n', 3_000)
       : await runScript(null, 'set -m\nsleep 4 &\necho left\n', 400)
     expect(run).toMatchObject({ ended: 'timeout', stdout: 'left\n' })
-    expect(Date.now() - started).toBeLessThan(windows ? 15_000 : 3_000)
+    expect(Date.now() - started).toBeLessThan(windows ? 12_000 : 3_000)
   }, 20_000)
+
+  it('selects Windows PIDs from the owned MSYS group, including an orphan, never a concurrent group', () => {
+    const table = [
+      '    PID PPID PGID WINPID TTY UID STIME COMMAND',
+      '    105    1  105   9000   ? 123 12:00 /usr/bin/bash',
+      '    106    1  105   5000   ? 123 12:00 /usr/bin/sleep',
+      '    107    1  107   2000   ? 123 12:00 /usr/bin/bash',
+      '    108  107  107   3000   ? 123 12:00 /usr/bin/sleep',
+    ].join('\r\n')
+    expect(scriptGroupMembers(table, 9000)).toEqual([5000])
+    expect(scriptGroupMembers(table, 5000)).toEqual([])
+    expect(scriptGroupMembers(table, 105)).toEqual([])
+  })
 
   it('asks for Git for Windows when only the WSL launcher is on PATH', async () => {
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')

@@ -184,7 +184,7 @@ function windowsGitBashCandidates(env: NodeJS.ProcessEnv): string[] {
   return candidates;
 }
 
-export function findWindowsGitBash(
+function findWindowsGitBash(
   env: NodeJS.ProcessEnv,
   fileExists: FileExists = isExecutable
 ): string | undefined {
@@ -198,6 +198,17 @@ export function findWindowsGitBash(
       (candidate) => !isWindowsWslBashLauncher(candidate)
     )
   );
+}
+
+// Git's bin/bash.exe is a launcher. Scripts need the actual MSYS Bash PID and the matching ps.exe.
+export function findWindowsScriptBash(env: NodeJS.ProcessEnv, fileExists: FileExists = isExecutable): string | undefined {
+  const shell = findWindowsGitBash(env, fileExists);
+  if (!shell) return undefined;
+  const dir = path.win32.dirname(shell);
+  if (fileExists(path.win32.join(dir, 'ps.exe'))) return shell;
+  const tools = path.win32.join(dir, '..', 'usr', 'bin');
+  const bash = path.win32.join(tools, 'bash.exe');
+  return fileExists(bash) && fileExists(path.win32.join(tools, 'ps.exe')) ? bash : undefined;
 }
 
 function shellIdFromExecutable(
