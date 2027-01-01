@@ -1098,6 +1098,23 @@ describe('Browser Use retirement at startup', () => {
     expect(appsService().isInstalled(id)).toBe(false);
   });
 
+  it('finishes removing an App whose records could not all be written', async () => {
+    install('market', source);
+    const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
+    vi.mocked(renameSync).mockImplementation((from, to) => {
+      if (String(to).endsWith('.disabled-extensions.json')) throw new Error('disk full');
+      fs.renameSync(from, to);
+    });
+    emitted.length = 0;
+    try {
+      await expect(retireBrowserUse()).rejects.toThrow('disk full');
+    } finally {
+      vi.mocked(renameSync).mockReset();
+    }
+    expect(appsService().isInstalled(id)).toBe(false);
+    expect(emitted).toContainEqual({ name: appsInventoryChangedChannel.name, data: { extensionId: id } });
+  });
+
   it('reports corrupt metadata and retries after repair', async () => {
     install('market', source);
     const disabled = join(appsRoot(), '.disabled-extensions.json');
@@ -1105,6 +1122,7 @@ describe('Browser Use retirement at startup', () => {
     writeFileSync(disabled, '{}');
     try {
       await expect(retireBrowserUse()).rejects.toThrow('not a list');
+      expect(appsService().isInstalled(id)).toBe(true);
       expect(appsService().origins()[id]).toBe('market');
       expect(appsService().marketSource(id)).toEqual(source);
     } finally {
