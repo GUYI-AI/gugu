@@ -34,30 +34,32 @@ export const ThreadScrollToBottom: FC<ThreadScrollToBottomProps> = ({
   syncLabel,
   className,
 }) => (
-  <div
-    data-slot="aui-thread-scroll-to-bottom"
-    className={cn(
-      // One stack outside the measured composer. The button stays anchored when the status changes.
-      'pointer-events-none absolute inset-x-0 bottom-full flex flex-col items-center',
-      !atBottom && '-mb-4',
-      composerBandClearance,
-      className
-    )}
-  >
+  <>
+    {/* Anchor both overlays to the composer so showing the arrow never moves the sync status. */}
     {syncLabel && (
-      <span data-testid="session-history-sync" role="status" className="mb-1 flex max-w-full items-center gap-2 rounded-full bg-[var(--chat-bg)] px-2 py-1 text-xs text-foreground-muted">
+      <span data-testid="session-history-sync" role="status" className="pointer-events-none absolute right-0 bottom-full mb-2 flex max-w-[calc(50%-1.5rem)] items-center gap-2 rounded-2xl bg-[var(--chat-bg)] px-2 py-1 text-xs text-foreground-muted">
         <LoadingIndicator size="inline" />
-        {syncLabel}
+        <span className="min-w-0 [overflow-wrap:anywhere]">{syncLabel}</span>
       </span>
     )}
-    <Tooltip.Provider delay={0}>
-      <Hint label={<>{label} <BoundShortcut commandId="chat.scrollToBottom" /></>} side={syncLabel ? 'right' : 'top'} sideOffset={4}>
-        <Button variant="outline" size="icon-md" disabled={atBottom} onClick={onScrollToBottom}
-          className="aui-button-icon active:scale-90 aui-thread-scroll-to-bottom pointer-events-auto shadow-lift disabled:invisible disabled:hidden">
-          <ArrowDownIcon />
-          <span className="sr-only">{label}</span>
-        </Button>
-      </Hint>
-    </Tooltip.Provider>
-  </div>
+    <div
+      data-slot="aui-thread-scroll-to-bottom"
+      className={cn(
+        'pointer-events-none absolute inset-x-0 bottom-full z-1 flex justify-center',
+        !atBottom && '-mb-4',
+        composerBandClearance,
+        className
+      )}
+    >
+      <Tooltip.Provider delay={0}>
+        <Hint label={<>{label} <BoundShortcut commandId="chat.scrollToBottom" /></>} side={syncLabel ? 'left' : 'top'} sideOffset={4}>
+          <Button variant="outline" size="icon-md" disabled={atBottom} onClick={onScrollToBottom}
+            className="aui-button-icon active:scale-90 aui-thread-scroll-to-bottom pointer-events-auto shadow-lift disabled:invisible disabled:hidden">
+            <ArrowDownIcon />
+            <span className="sr-only">{label}</span>
+          </Button>
+        </Hint>
+      </Tooltip.Provider>
+    </div>
+  </>
 );

@@ -78,14 +78,16 @@ it('keeps the at-bottom control mounted, disabled and invisible', async () => {
 })
 
 it.each([
-  { width: 900, scheduled: true, syncLabel: 'Syncing messages…' },
-  { width: 360, scheduled: true, syncLabel: '正在同步消息…' },
-  { width: 360, scheduled: false, syncLabel: 'Syncing messages…' },
-])('keeps sync feedback clear of the return button at $width px (schedule=$scheduled)', async ({ width, scheduled, syncLabel }) => {
+  { width: 320, scheduled: true, phone: true, syncLabel: 'Syncing messages…' },
+  { width: 900, scheduled: true, phone: false, syncLabel: 'Syncing messages…' },
+  { width: 360, scheduled: true, phone: false, syncLabel: '正在同步消息…' },
+  { width: 360, scheduled: false, phone: false, syncLabel: 'Syncing messages…' },
+  { width: 360, scheduled: false, phone: true, syncLabel: 'Syncing messages…' },
+])('keeps sync feedback stationary and clear of the return button at $width px (schedule=$scheduled, phone=$phone)', async ({ width, scheduled, phone, syncLabel }) => {
   const onScrollToBottom = vi.fn()
-  const options = { scheduled, band: scheduled ? <ScheduledBand /> : undefined, onScrollToBottom }
+  const options = { scheduled, phone, band: scheduled ? <ScheduledBand /> : undefined, onScrollToBottom }
   const button = await mount(options)
-  host!.style.width = `${width}px`
+  host!.style.cssText = `position:fixed;top:80px;left:0;width:${width}px`
   const read = () => button.getBoundingClientRect()
   const composer = () => host!.querySelector('[data-slot="composer"]')!.getBoundingClientRect()
   const top = () => host!.querySelector('[data-composer-band]')?.getBoundingClientRect().top ?? composer().top
@@ -96,7 +98,12 @@ it.each([
   await until('sync status appeared', () => status()?.textContent === syncLabel)
   await untilStable('status settled', () => [status()!.getBoundingClientRect().bottom, read().top])
   expect(status()!.getAttribute('role')).toBe('status')
-  expect(status()!.getBoundingClientRect().bottom).toBeLessThan(read().top)
+  const syncing = status()!.getBoundingClientRect()
+  expect(syncing.left - read().right).toBeGreaterThanOrEqual(8)
+  expect(syncing.right).toBeLessThanOrEqual(host!.getBoundingClientRect().right)
+  expect(status()!.scrollWidth).toBeLessThanOrEqual(status()!.clientWidth)
+  if (scheduled || phone) expect(top() - read().bottom).toBeGreaterThanOrEqual(8)
+  expect(button.contains(document.elementFromPoint(read().left + read().width / 2, read().bottom - 1))).toBe(true)
   expect(read().left).toBeCloseTo(initial.left, 0)
   expect(read().top).toBeCloseTo(initial.top, 0)
   expect(top()).toBeCloseTo(initialTop, 0)
@@ -104,6 +111,8 @@ it.each([
   expect(onScrollToBottom).toHaveBeenCalledOnce()
   fixture!.render({ ...options, syncLabel, atBottom: true })
   await until('return button disabled', () => button.disabled)
+  expect(status()!.getBoundingClientRect().top).toBeCloseTo(syncing.top, 0)
+  expect(status()!.getBoundingClientRect().left).toBeCloseTo(syncing.left, 0)
   expect(status()!.getBoundingClientRect().bottom).toBeLessThanOrEqual(top())
   expect(top() - status()!.getBoundingClientRect().bottom).toBeLessThan(initial.height)
   fixture!.render(options)
