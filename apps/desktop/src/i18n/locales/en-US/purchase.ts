@@ -15,7 +15,7 @@ export default {
   "amount": "Amount",
   "quickAmounts": "Quick amounts",
   "amountRange": "Enter an amount from {{min}} to {{max}}",
-  "youGet": "You get {{credits}} credits",
+  "youGet": "Credits added: {{credits}}",
   "topupNote": "Bought credits don’t expire. Plan credits are used first.",
   "pay": "Pay {{amount}}",
   "account": "For account",

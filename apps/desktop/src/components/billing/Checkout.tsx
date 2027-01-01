@@ -13,6 +13,7 @@ import {
 import { useCapability } from '@/lib/installationCapabilities'
 import { Check } from '@/lib/icons'
 import { rendererLogger } from '@/lib/log'
+import { copyTextWithFeedback } from '@/lib/messages/copyTextWithFeedback'
 import { useQrCode } from '@/lib/qrCode'
 import { useReplica, valueOf } from '@/lib/replica'
 import { useAuth } from '@/store/auth'
@@ -112,7 +113,7 @@ function Pay({ order, payType, amount }: { order: PaymentOrder; payType: PayType
   return <>
     {wechat
       ? <Button variant="primary" size="xl" className="self-stretch" data-testid="purchase-copy" onClick={() => {
-        void Promise.resolve().then(() => navigator.clipboard.writeText(order.link))
+        void copyTextWithFeedback(order.link)
           .then(() => setCopied({ link: order.link, ok: true }), () => setCopied({ link: order.link, ok: false }))
       }}>{t(copied?.ok && copied.link === order.link ? 'copied' : 'copyLink')}</Button>
       : <Button variant="primary" size="xl" className="self-stretch" data-testid="purchase-open" onClick={() => openLink(order.link)}>{t('openAlipay')}</Button>}
