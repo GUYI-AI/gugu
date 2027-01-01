@@ -70,16 +70,27 @@ describe('openDashboard', () => {
     expect(warn).toHaveBeenCalledWith({ reason: 'FunctionsHttpError 401' }, expect.stringMatching(/dashboard-handoff/))
   })
 
-  it('a build connected to another database (Beta, development, self-hosted) asks for no login and opens the plain dashboard', async () => {
-    // Beta builds are baked with the shared test database; the dashboard is the production site and cannot use their login.
-    for (const channel of ['beta', undefined]) {
-      vi.stubGlobal('__GUGU_SERVER_CHANNEL__', channel)
-      open.mockReset()
+  it('a Beta or development build offers no payment link: the official panel has other accounts', async () => {
+    // Beta builds are baked with the shared test database; what is paid on the production panel never shows up there.
+    vi.stubGlobal('__GUGU_SERVER_CHANNEL__', 'beta')
+    for (const kind of ['electron', 'web']) {
+      shell.kind = kind
+      expect(billingLinksAvailable()).toBe(false)
       openDashboard('topup')
       await settle()
       expect(invoke).not.toHaveBeenCalled()
-      expect(open).toHaveBeenCalledWith('https://gugu.nextmind.space/dashboard/#topup', '_blank', 'noopener,noreferrer')
+      expect(open).not.toHaveBeenCalled()
     }
+  })
+
+  it('a build with its own site keeps the link, opened without handing over a login', async () => {
+    vi.stubGlobal('__GUGU_SERVER_CHANNEL__', 'beta')
+    vi.stubGlobal('__GUGU_SITE_ORIGIN__', 'https://panel.example.com')
+    expect(billingLinksAvailable()).toBe(true)
+    openDashboard('topup')
+    await settle()
+    expect(invoke).not.toHaveBeenCalled()
+    expect(open).toHaveBeenCalledTimes(1)
   })
 
   it('on the web version reserves the tab during the click, then navigates it without an opener', async () => {

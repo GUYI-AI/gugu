@@ -1,7 +1,7 @@
 import { observedCapability } from '../installationCapabilities'
 import { accountCanPurchase } from '../billing/purchaseFact'
 import { Capacitor } from '@capacitor/core'
-import { sitePage } from '@gugu/core/shared/siteOrigin'
+import { OFFICIAL_SITE_ORIGIN, siteOrigin, sitePage } from '@gugu/core/shared/siteOrigin'
 
 // @@@app-links - shared deploy-time download links. QR codes and share links point at the build's site instead (qrPayload.ts @@@short-qr).
 
@@ -18,18 +18,26 @@ export const GUGU_BILLING_URL = billingDashboard ?? ''
 /** 积分充值直达加量包页;会员管理和账单等入口仍使用面板总览。 */
 export const GUGU_TOPUP_URL = `${GUGU_BILLING_URL}#topup`
 
-/** The first iOS package displays account entitlements without purchase links; an account that cannot buy has none either. */
+/**
+ * The first iOS package displays account entitlements without purchase links; an account that cannot buy has none either,
+ * and neither has a build whose account the panel does not know.
+ */
 export function billingLinksAvailable(): boolean {
   return billingDashboard !== null && observedCapability('billing') && !(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios')
-    && accountCanPurchase()
+    && accountCanPurchase() && !panelHasOtherAccounts()
 }
 
 /** vite define(vite.config.mts serverChannelForDb):这次构建连的是正式库就是 `stable`。单测里没有。 */
 declare const __GUGU_SERVER_CHANNEL__: 'stable' | 'beta' | undefined
 
+/** 面板是官网、这次构建连的不是正式库(Beta、开发版):那是另一套账号,在那儿付的钱这边看不到。 */
+function panelHasOtherAccounts(): boolean {
+  return siteOrigin() === OFFICIAL_SITE_ORIGIN && typeof __GUGU_SERVER_CHANNEL__ === 'string' && __GUGU_SERVER_CHANNEL__ !== 'stable'
+}
+
 /**
- * 面板是正式站,登录的是正式库的账号。只有连着正式库的构建,这里登着的人在面板上才是同一个账号;
- * Beta、开发版、自建后端带过去的登录面板认不了(每次都落到「登录已失效」),还把那套库的凭据送去了别处。
+ * 面板登录的是它自己那套账号。只有连着正式库的构建,这里登着的人在面板上才是同一个账号;
+ * 其它构建带过去的登录面板认不了(每次都落到「登录已失效」),还把那套库的凭据送去了别处。
  */
 export function dashboardSharesLogin(): boolean {
   return typeof __GUGU_SERVER_CHANNEL__ === 'string' && __GUGU_SERVER_CHANNEL__ === 'stable'
