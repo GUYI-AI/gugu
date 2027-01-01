@@ -373,6 +373,19 @@ describe('my agents changed, as the account log says', () => {
     expect(told).toEqual([['sessionpage:owned-agents-changed']])
   })
 
+  // The row is kept across runs and says "archived"; nobody will tell this start that it was restored meanwhile.
+  it('a start reads the agents of mine I keep again: one restored while this computer was off is no longer archived here', async () => {
+    const first = await start(); await wait(1_000)
+    const kept = { id: 'bot', type: 'agent' as const, owner_user_id: 'me', display_name: 'bot', avatar: null, gugu_number: null,
+      bio: null, desired_status: null, session_archived_at: '2026-12-01T00:00:00Z', session_lifecycle_revision: 2,
+      device_id: 'd', category: null, is_official: false, local_path: null, updated_at: null }
+    await first.repository.putIdentities([kept])
+    await first.stop()
+    backend.myAgents.add('bot') // The cloud's row: restored
+    const again = await start(); await wait(1_000)
+    expect(imSelectors.profilesById(again.repository.snapshot()).bot?.session_archived_at ?? null).toBeNull()
+  })
+
   it('one of mine renamed: this computer\'s tasks are told once for the batch', async () => {
     backend.myAgents.add('bot')
     backend.people.set('bot', '数字核对')
