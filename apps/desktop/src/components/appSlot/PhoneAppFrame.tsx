@@ -91,9 +91,8 @@ export function PhoneAppFrame({
   const { t } = useTranslation('messaging')
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
 
-  const { installed, app, missing } = usePhoneAppPage(appId, tabName)
-  // A widget in a message is not opening the App, and a frame kept hidden has not been opened yet.
-  useNoteAppOpened(app && !widget && !hidden && installed.state === 'value' ? installed.value.manifestFor(appId) : undefined, i18n.language)
+  const { installed, app, missing, manifest } = usePhoneAppPage(appId, tabName)
+  useNoteAppOpened(manifest, i18n.language, widget, hidden)
 
   // What the host is told about where it is; read when the host starts and on every change.
   const bindingRef = useRef<Omit<PhoneAppBinding, 'capabilities'>>({ extensionId: appId, tabId, tabName, chatId, locale: i18n.language, themeMode: 'light' })
@@ -264,7 +263,7 @@ function usePhoneAppPage(appId: string, tabName: string) {
   const app = useMemo(() => page, [pageKey])
   /** Read, and not here (or no page of its own): the way to the App page. Unknown or unreadable is not "missing". */
   const missing = installed.state === 'value' && !app
-  return { installed, app, missing }
+  return { installed, app, missing, manifest: page ? manifest : undefined }
 }
 
 function subscribeToPhoneAppProgram(deviceId: string | undefined, appId: string, host: PhoneFrameHost): () => void {

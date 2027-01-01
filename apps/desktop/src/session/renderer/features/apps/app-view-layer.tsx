@@ -224,8 +224,7 @@ export const AppPage = observer(function AppPage({
   /** The document this page is drawn in: the main window's, or a pop-out's (@@@page-window). */
   const ownDocument = () => boxRef.current?.ownerDocument ?? document;
   const manifest = installed.state === 'value' ? installed.value.manifestFor(appId) : undefined;
-  // A widget in a message and an App's settings page are not opening the App.
-  useNoteAppOpened(isInline || managed ? undefined : manifest, i18n.language);
+  useNoteAppOpened(manifest, i18n.language, isInline, managed);
   // @@@widget-ready - a widget whose App declares this interface says itself when its content is drawn (gugu.ready()):
   // its snapshot stays over it until then, and the snapshot is taken again at that moment.
   const waitsForReadyRef = useRef(false);
