@@ -125,7 +125,7 @@ describe('resource usage', () => {
     expect(text()).not.toContain('Example')
     expect(text()?.includes('比较版本')).toBe(!mobile)
     expect(text()).toContain('超出 4 个，已有的照常用')
-    expect(text()).toContain('单个群最多 27 人，其中机器人 6 个。')
+    expect(text()).toContain('单个群最多 27 个成员（含智能体），机器人最多 6 个。')
     expect(text()).toContain('单个文件最大 111 B。')
     expect(text()).not.toContain('已存最大文件')
     expect(text()).toContain('未包含')

@@ -1176,7 +1176,7 @@ export default {
       "cloudOffer": "{{label}}可开 {{amount}} 台",
       "excluded": "未包含",
       "excludedHint": "当前版本不含",
-      "groupNote": "单个群最多 {{members}} 人，其中机器人 {{bots}} 个。",
+      "groupNote": "单个群最多 {{members}} 个成员（含智能体），机器人最多 {{bots}} 个。",
       "fileNote": "单个文件最大 {{amount}}。",
       "storageNear": "文件存储快满了。删掉一些不用的文件就能腾出空间。",
       "storageReached": "存储已满，新文件传不上去，已有的照常看和下载。",
