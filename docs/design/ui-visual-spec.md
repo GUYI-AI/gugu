@@ -45,7 +45,7 @@
 | 间距 | 4px 基准,常用 4/8/12/16/20/24 | |
 | 控件高 | 28 / 32 / 36 / 40,触控 44 | |
 | 放值的控件(选择框、可搜索的选择框、数字加减、文本框、搜索框) | 同一个外壳:高 32、底 `--card`、边 `--border-strong`、圆角 control、字 14/20、左右内距 10;选择框右端只用向下箭头 16。定义只有一处:`components/settings/settings-content.css` 的 `@@@control-shell` | 只管电脑上的设置页。调用处只给宽度,❌ 自己写高、底、边。设置页以外和手机保留各自的样子 |
-| 圆角 | xs 4 · document 6 · control 8 · surface 12(菜单、分组卡)· xl 12 · dialog 16(较大 Sheet/Dialog 外壳)· bubble 20(IM 气泡)· thread 24(composer)· capsule | 导航行(侧栏、设置左栏)用胶囊(`ListRow variant="nav"`),联系人/成员行不泛化 |
+| 圆角 | xs 4 · document 6 · control 8 · surface 12(菜单、分组卡)· xl 12 · dialog 16(较大 Sheet/Dialog 外壳)· bubble 12(IM 气泡;画得出连续圆角的浏览器 14,挨着头像和同组上下条的角收成 4 / 5)· thread 24(composer)· capsule | 导航行(侧栏、设置左栏)用胶囊(`ListRow variant="nav"`),联系人/成员行不泛化 |
 | 中性色 | 亮:内容 #fff、底层 #f9f9f9、局部表面 #fff、填充 #f5f5f5、前景 #0a0a0a;暗:内容 #0f0f0f、底层 #0a0a0a、局部表面 #191919、填充 #282828、前景 #fafafa | 表面与前景都是纯灰;值以 `tokens.css` 为准 |
 | 边界 | 亮 8% / 12%,暗 10% / 15%(前景混色) | |
 | 状态 | 悬浮 4% · 按下 6% · 选中 7.5%(前景混色) | 选中是中性层(左栏的会话除外,见「桌面左栏」);live 蓝只给运行/连接/链接这类真实语义 |
@@ -373,7 +373,8 @@ CSS `@apply`,对本包几乎全用的 `style({ fontSize: '12px' })` 结构上不
 | `--radius-surface` | 10px | 菜单、popover、tooltip |
 | `--radius-xl` | 12px | 对话框、toast、任何浮起来的卡片 |
 | `--radius-thread` | 16px | composer 与用户气泡 —— **产品语汇**,❌ 不上 marketing chrome |
-| `--radius-capsule` | 9999px | switch、头像、状态点 |
+| `--radius-avatar` | 28% | 头像(人、智能体、群、组织标志):边长 28% 的连续圆角,形状是 `--avatar-shape` 那张遮罩 |
+| `--radius-capsule` | 9999px | switch、状态点 |
 
 外加 `--radius-circle: 50%` —— **真·正圆**只有这一个名字。数字别名
 `--radius-lg`(→control)/`--radius-2xl`(→thread)/`--radius-3xl`(→thread)/`--radius-full`(→capsule)
@@ -384,17 +385,17 @@ CSS `@apply`,对本包几乎全用的 `style({ fontSize: '12px' })` 结构上不
 
 ### 5.1.1 胶囊是一个闭集；正圆有自己的名字（2026-09-22 裁决，Refs #6104 / #6105）
 
-**规定**:9999 / 50% 这两档合起来是一个**闭集** —— switch、头像、状态点、未读计数,
+**规定**:9999 / 50% 这两档合起来是一个**闭集** —— switch、状态点、未读计数(头像 2027-01-01 起是圆角方形,走 `--radius-avatar`),
 **其余一律落 `--radius-sm`(6px)或 `--radius-control`(8px)**。闭集内部再分两档:
 
 | 元素 | 该用哪个 | 为什么 |
 |---|---|---|
-| 头像、状态点 | `--radius-circle`(50%) | 它们是**正圆**,宽高本来就相等,画的是「一个人」「一盏灯」 |
+| 状态点 | `--radius-circle`(50%) | 它是**正圆**,宽高本来就相等,画的是「一盏灯」 |
 | switch、未读计数 | `--radius-capsule`(9999px) | 它们是**胶囊**:宽随内容变(两位数的未读、滑轨的长度),要的是两端半圆 |
 
 **为什么要闭集而不是「按感觉」**:design.md 的 shape 表把 9999 这一档**只**发给
 「switch, avatar, status dot」,并在同一段写「Marketing CTAs are 8px rectangles. **Never pills.**」。
-胶囊是这张表上唯一一个「形状本身携带语义」的档 —— 它说的是「这是一个开关或一个人」,不是「这是个按钮」。
+胶囊是这张表上唯一一个「形状本身携带语义」的档 —— 它说的是「这是一个开关或一盏灯」,不是「这是个按钮」。
 一旦允许「看着像一族就都做成胶囊」,它就退化成一种装饰,而表上其余七档立刻少一个可判的边界。
 实测代价:改之前建议 chip、分段控件、筛选页签、结局徽章全在用它,一屏里胶囊指不到任何一件事。
 

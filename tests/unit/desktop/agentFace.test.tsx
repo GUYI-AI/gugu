@@ -47,12 +47,12 @@ const faceSlot = () => host.querySelector('[data-agent-face]') as HTMLElement | 
 const shown = () => faceSlot()?.dataset.agentFace === 'drawn'
 
 describe('an agent\'s face before its identity exists', () => {
-  it('holds the place with the read model\'s placeholder, round and covering the whole face', async () => {
+  it('holds the place with the read model\'s placeholder, in the avatar shape and covering the whole face', async () => {
     await draw(null)
     const standing = placeholder() as HTMLElement | null
     expect(standing).not.toBeNull()
     // It covers the box the face holds open, ❌ a size of its own to keep in step with the face's (@@@ui-ruler: classes).
-    for (const covering of ['absolute', 'inset-0', 'h-full', 'w-full', 'rounded-full']) {
+    for (const covering of ['absolute', 'inset-0', 'h-full', 'w-full', 'gg-avatar-shape']) {
       expect(standing!.className, covering).toContain(covering)
     }
     expect(shown(), 'no face of its own to draw yet').toBe(false)

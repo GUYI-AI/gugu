@@ -60,8 +60,8 @@ it.each(['light', 'dark'].flatMap(theme => [360, 390].map(width => ({ theme, wid
     const pending = rows[0].querySelector<HTMLElement>('.av-status')!.getBoundingClientRect()
     const ordinary = rows[2].querySelector<HTMLElement>('.av-status')!.getBoundingClientRect()
     for (const [mark, index] of [[pending, 0], [ordinary, 2]] as const) {
-      expect(mark.right).toBe(slots[index].right + 2)
-      expect(mark.bottom).toBe(slots[index].bottom + 2)
+      expect(mark.right).toBe(slots[index].right + 4)
+      expect(mark.bottom).toBe(slots[index].bottom + 4)
     }
     // The status mark lives on the avatar, never at the row's end, and a bell line carries no count beside it.
     expect(rows[0].querySelector('.gg-list-row-trailing [role="img"]')).toBeNull()

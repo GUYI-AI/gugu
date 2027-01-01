@@ -30,7 +30,7 @@ import { useIpRegion } from '../safety/useIpRegion'
 
 
 
-const avatarClass = () => cn(styles.avatarBase, styles.avatarRound)
+const avatarClass = () => cn(styles.avatarBase, styles.avatarShape)
 
 const OrganizationLine = ({ label, value }: { label: string; value: ReactNode }) => (
   <div className={cn(styles.guguNumber, 'max-w-full items-baseline')}>

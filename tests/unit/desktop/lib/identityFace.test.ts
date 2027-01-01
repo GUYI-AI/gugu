@@ -1,32 +1,36 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { faceImageUrl, identityFace } from '../../../../apps/desktop/src/lib/identityFace'
+import { personAvatarSvg } from '@gugu/core/shared/ui/personAvatar'
+import { faceImageUrl, identityFace, svgImageUrl } from '../../../../apps/desktop/src/lib/identityFace'
 
 const upload = 'https://db.test/storage/v1/object/public/avatars/'
 const look = upload + 'agent-look/v1/mint.webp?rest=happy'
 const preset = './assets/app/gugu-icon-512.png'
 const provider = 'https://example.test/photo.jpg?size=64'
 const face = (type: 'human' | 'agent', avatar: string | null, id = 'u1') =>
-  faceImageUrl(identityFace({ id, type, avatar }), 'test')
+  faceImageUrl(identityFace({ id, type, avatar }), 'test', { name: '周远', theme: 'light' })
 
 afterEach(() => vi.unstubAllGlobals())
 
 it('pins the assignment and resolves it from the web root or beside the packaged index', () => {
   vi.stubGlobal('window', { location: new URL('https://example.test/chats/open/id') })
-  expect(face('human', null)).toBe('/assets/faces/human/088.webp')
   expect(face('agent', null, 'agent-plain')).toBe('/assets/faces/agent/168.webp')
-  expect(face('human', null, ' 测试者 ')).toBe('/assets/faces/human/094.webp')
   vi.stubGlobal('window', { location: new URL('file:///opt/app/dist/index.html') })
-  expect(face('human', null)).toBe('./assets/faces/human/088.webp')
   expect(face('agent', null, 'agent-plain')).toBe('./assets/faces/agent/168.webp')
 })
 
-it.each(['human', 'agent'] as const)('ships all 224 %s assignments as 256px WebP', type => {
-  const paths = new Set(Array.from({ length: 4096 }, (_, i) => face(type, null, String(i))))
+it('draws a person as their name on the colour of their id, and refuses to without the name', () => {
+  expect(face('human', null)).toBe(svgImageUrl(personAvatarSvg({ id: 'u1', name: '周远', theme: 'light', px: 256 })))
+  expect(face('human', null, 'u2')).not.toBe(face('human', null))
+  expect(() => faceImageUrl(identityFace({ id: 'u1', type: 'human', avatar: null }), 'test')).toThrow(/needs their name/)
+})
+
+it('ships all 224 agent assignments as 256px WebP', () => {
+  const paths = new Set(Array.from({ length: 4096 }, (_, i) => face('agent', null, String(i))))
   expect(paths.size).toBe(224)
   for (let n = 1; n <= 224; n++) {
-    const path = '/assets/faces/' + type + '/' + String(n).padStart(3, '0') + '.webp'
+    const path = '/assets/faces/agent/' + String(n).padStart(3, '0') + '.webp'
     expect(paths.has(path)).toBe(true)
     const bytes = readFileSync(join('apps/desktop/public', path))
     expect(bytes.toString('ascii', 8, 16)).toBe('WEBPVP8 ')

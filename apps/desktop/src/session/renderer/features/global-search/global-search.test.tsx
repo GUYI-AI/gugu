@@ -23,7 +23,6 @@ import { GoTo } from '../command-palette/go-to'
 import { resetSearchSession, updateSearchSession, useSearchSession, type SearchSession } from './search-session'
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '@/lib/identityDirectoryBridge'
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
-import { faceImageUrl, identityFace } from '@/lib/identityFace'
 import { displayIdentity, unread } from '../../../../../../../tests/support/testHarness'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { installPhoneImeDismiss } from '@/mobile/usePhoneImeDismiss'
@@ -212,12 +211,15 @@ describe('global search sender avatars', () => {
     expect(!!options()[0]!.querySelector('[data-agent]')).toBe(type === 'agent')
   })
 
-  it('keeps the sender-id placeholder when the display name changes', async () => {
-    publishIdentityDirectory({ u1: displayIdentity('u1', { avatar: null }) }, ensureIdentity)
+  it('writes the sender\'s own name on their default face, in a colour a rename keeps', async () => {
+    const face = () => options()[0]!.querySelector('[data-face="human"]')!
+    publishIdentityDirectory({ u1: displayIdentity('u1', { display_name: 'Ann Lee', avatar: null }) }, ensureIdentity)
     await render('回滚')
-    expect(options()[0]!.querySelector('img')?.getAttribute('src')).toBe(faceImageUrl(identityFace({ id: 'u1', avatar: null, type: 'human' }), 'test'))
+    expect(face().textContent).toBe('AL')
+    const colour = face().querySelector('rect')!.getAttribute('fill')
     await act(async () => publishIdentityDirectory({ u1: displayIdentity('u1', { display_name: 'Renamed', avatar: null }) }, ensureIdentity))
-    expect(options()[0]!.querySelector('img')?.getAttribute('src')).toBe(faceImageUrl(identityFace({ id: 'u1', avatar: null, type: 'human' }), 'test'))
+    expect(face().textContent).toBe('R')
+    expect(face().querySelector('rect')!.getAttribute('fill')).toBe(colour)
   })
 
   it('replaces a missing identity placeholder without querying again or changing the selected result', async () => {
@@ -226,7 +228,7 @@ describe('global search sender avatars', () => {
     await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
     const selected = options().find((option) => option.getAttribute('aria-selected') === 'true')
     expect(ensureIdentity).toHaveBeenCalledWith(['u1'])
-    expect(options()[0]!.querySelector('img')?.getAttribute('src')).toBe(faceImageUrl(identityFace({ id: 'u1', avatar: null, type: 'human' }), 'test'))
+    expect(options()[0]!.querySelector('[data-face="human"]')).not.toBeNull()
     const messageCalls = remote.messages.mock.calls.length
     const sessionCalls = remote.turns.mock.calls.length
     await act(async () => publishIdentityDirectory({ u1: displayIdentity('u1', { avatar: photo }) }, ensureIdentity))
@@ -258,8 +260,8 @@ describe('global search sender avatars', () => {
     remote.turns.mockResolvedValue([{ ...turn, role: 'user' }])
     await render('回滚')
     expect(options()[1]!.textContent).toContain('globalSearch.you')
-    expect(options()[1]!.querySelector('img')?.getAttribute('alt')).toBe('globalSearch.you')
-    expect(options()[1]!.querySelector('img')?.getAttribute('src')).not.toBe(photo)
+    expect(options()[1]!.querySelector('[data-face="human"] svg')?.getAttribute('aria-label')).toBe('globalSearch.you')
+    expect(options()[1]!.querySelector('img')).toBeNull()
   })
 })
 
@@ -976,8 +978,10 @@ describe('picking a sender or a conversation', () => {
     const chips = () => [...host.querySelectorAll('button[aria-label="globalSearch.removeChip"]')].map((button) => button.previousElementSibling?.textContent)
     try {
       await render('回滚')
-      expect(options().map((option) => option.textContent).join()).toContain('老周')
-      expect(options().map((option) => option.textContent).join()).not.toContain('阿威')
+      // The default face keeps their own name; the words beside it are mine for them.
+      const senders = options().map((option) => option.querySelector('.gg-list-row-title')?.textContent)
+      expect(senders).toContain('老周')
+      expect(senders.join()).not.toContain('阿威')
       await act(async () => updateSearchSession({ text: 'from:老' }))
       await settle()
       expect(names()).toEqual(['老周'])

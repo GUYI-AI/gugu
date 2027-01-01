@@ -61,7 +61,7 @@ export function RequestRow({
   const avatarSize = phone ? 36 : 'sm'
   const avatar = person
     ? <Avatar name={person.name} avatarUrl={person.avatarUrl ?? null} seed={person.seed} size={avatarSize} isAgent={person.isAgent} />
-    : <div className={phone ? 'size-9 rounded-full bg-[var(--card)]' : 'size-[var(--avatar-sm)] rounded-full bg-[var(--card)]'} />
+    : <div className={phone ? 'gg-avatar-shape size-9 bg-[var(--card)]' : 'gg-avatar-shape size-[var(--avatar-sm)] bg-[var(--card)]'} />
   const trailing = <RequestActions status={status} loading={loading} onAccept={onAccept} onReject={onReject} acceptLabel={acceptLabel}
     rejectLabel={rejectLabel} acceptData={acceptData} rejectData={rejectData} className="nfp-reqactions grid grid-cols-2 gap-2" buttonClassName="min-w-[76px]" />
   return (

@@ -82,7 +82,7 @@ function SkeletonRows() {
     <div aria-busy="true" data-testid="friend-search-pending" className="mt-3 flex flex-col">
       {rows.map(([fade, width]) => (
         <div key={width} className={cn('flex items-center gap-3 px-2 py-2', fade)}>
-          <div className="size-[var(--avatar-sm)] shrink-0 rounded-full bg-[var(--muted)]" />
+          <div className="gg-avatar-shape size-[var(--avatar-sm)] shrink-0 bg-[var(--muted)]" />
           <div className="flex flex-1 flex-col gap-2">
             <div className={cn('h-2.5 rounded-full bg-[var(--muted)]', width)} />
             <div className="h-2 w-1/5 rounded-full bg-[var(--muted)]" />

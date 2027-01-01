@@ -140,7 +140,7 @@ it.each([
   expect.soft(getComputedStyle(longBubbleNode).backgroundColor, 'uses the real phone bubble skin').not.toBe('rgba(0, 0, 0, 0)')
   expect.soft(shell.width).toBe(width)
   expect.soft(getComputedStyle(longBubbleNode).padding).toBe('6px 10px')
-  expect.soft(longBubbleNode.querySelector('.phone-bubble-tail path')?.getAttribute('d')).toBe('M6 0C6 5 4.2 8.5 0 10h6Z')
+  expect.soft(getComputedStyle(longBubbleNode.querySelector('.phone-bubble-tail')!).display, 'a bubble has no tail').toBe('none')
   expect.soft(getComputedStyle(longBubbleNode.querySelector('.gg-md p')!).textAlign).toBe('start')
   const time = longBubbleNode.querySelector('.msg-time')!
   // D1.5.2 group transcript: --t-time / --l-time are 10px / 14px. The independent 16px receipt checks below still apply.

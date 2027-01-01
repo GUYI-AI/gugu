@@ -1,6 +1,7 @@
 // One identity, one face: every surface that draws a face — React rows, headers, bubbles and mentions (`<Avatar>`) and the
-// image-only ones (delivery cards, App pages, notifications, the share poster) — uses the same source image.
+// image-only ones (delivery cards, App pages, notifications, the share poster) — draws the same one.
 import { AVATAR_PALETTE, avatarColorIndex } from '@gugu/core/shared/ui/avatarPalette.mjs'
+import { personAvatarColor } from '@gugu/core/shared/ui/personAvatar'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,6 +14,8 @@ import { installShellIdentityBridge, publishShellIdentity } from '@/lib/shellIde
 import { faceImageUrl, identityFace } from '@/lib/identityFace'
 import { installIdentityDirectoryBridge, publishIdentityDirectory, readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { memberFace } from '@/lib/memberFaces'
+import { groupFirstSeats } from '@/lib/groups/groupFirstSeats'
+import { followRendererSession } from '@/lib/replica'
 import { ChatBlockHead } from '@/components/chat/ChatBlockHead'
 import { ChatSummaryAvatar } from '@renderer/features/chats/chat-tabs/chat-summary-avatar'
 import { AutomationAgentAvatar } from '@renderer/features/automations/components/AutomationAgentAvatar'
@@ -44,7 +47,7 @@ const people = [
 ]
 const face = (id: string) => {
   const who = people.find((p) => p.id === id)!
-  return faceImageUrl(identityFace({ id, avatar: who.avatar, type: who.type }), 'test')
+  return faceImageUrl(identityFace({ id, avatar: who.avatar, type: who.type }), 'test', { name: id, theme: 'light' })
 }
 
 let root: Root
@@ -105,11 +108,10 @@ describe('an ordinary agent', () => {
   })
 
   it.each(['agent-plain', 'human-plain'])('decodes %s for chat, App pages and OS notifications', async (id) => {
-    const img = await drawn(<Avatar name="before" seed={id} size={32} />)
-    const before = img!.src
-    await img!.decode()
-    expect([img!.naturalWidth, img!.naturalHeight]).toEqual([256, 256])
-    expect((await drawn(<Avatar name="after" seed={id} size={32} />))?.src).toBe(before)
+    const img = new Image()
+    img.src = face(id)!
+    await img.decode()
+    expect([img.naturalWidth, img.naturalHeight]).toEqual([256, 256])
     const encoded = await memberFace(id, null)
     expect(encoded).toMatch(/^data:image\/webp;base64,/)
     const bitmap = new Image()
@@ -120,7 +122,7 @@ describe('an ordinary agent', () => {
     expect(await createNotificationFaceSources().userFace(identity)).toBe(encoded)
   })
 
-  it('exports a share poster containing both local portraits', async () => {
+  it('exports a share poster containing both default faces', async () => {
     const poster = await createSharePosterCanvas({
       title: 'Studio', subtitle: 'Members', qrDataUrl: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>',
       memberAvatarUrls: [face('human-plain'), face('agent-plain')],
@@ -138,7 +140,7 @@ describe('the assistant', () => {
   })
 })
 
-it('uses the source group disc and initials for topics, following renames and custom pictures', async () => {
+it('uses the source group outline and initials for topics, following renames and custom pictures', async () => {
   await page.viewport(1280, 800) // the desktop face; a narrow web window is the phone
   const group = { id: 'design', kind: 'group', name: '设计工作室', first_unread: null, calls: 0 }
   publishChatSummaries([group])
@@ -147,18 +149,18 @@ it('uses the source group disc and initials for topics, following renames and cu
     const faces = host.querySelectorAll('[data-group-face]')
     expect(faces).toHaveLength(2)
     expect(faces[1]?.innerHTML).toBe(faces[0]?.innerHTML)
-    const disc = faces[0]!.querySelector('circle')!
+    const outline = faces[0]!.querySelector('path')!
     const shades = AVATAR_PALETTE[avatarColorIndex(group.id)]!.light
-    expect(disc.getAttribute('stroke')).toBe(shades.groupStroke)
+    expect(outline.getAttribute('stroke')).toBe(shades.groupStroke)
     expect(faces[0]!.querySelector('text')!.parentElement!.getAttribute('fill')).toBe(shades.groupText)
-    expect(disc.getAttribute('fill')).toBe('#fff')
-    expect(disc.getAttribute('stroke-width')).toBe('6.5')
-    expect(host.querySelector('[data-topic-badge] circle')!.getAttribute('fill')).toBe(shades.background)
+    expect(outline.getAttribute('fill')).toBe('#fff')
+    expect(outline.getAttribute('stroke-width')).toBe('6.5')
+    expect(host.querySelector('[data-topic-badge] path')!.getAttribute('fill')).toBe(shades.background)
     const corner = host.querySelector('[data-topic-badge]')!.getBoundingClientRect()
     const face = host.querySelector('[data-topic-face]')!.getBoundingClientRect()
     expect(corner.width).toBe(16)
-    expect(corner.right).toBe(face.right)
-    expect(corner.bottom).toBe(face.bottom)
+    expect(corner.right).toBe(face.right + 3)
+    expect(corner.bottom).toBe(face.bottom + 3)
     act(() => publishChatSummaries([{ ...group, name: 'Studio Design' }]))
     expect(host.querySelector('[data-topic-face] text')?.textContent).toBe('SD')
     act(() => publishChatSummaries([{ ...group, avatar: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>' }]))
@@ -174,7 +176,7 @@ it("draws a topic's own chat id as its source's face, never as a group of its ow
   try {
     await drawn(<Avatar name="首页文案" seed="topic-1" variant="group" size={40} />)
     expect(host.querySelector('[data-topic-face] text')?.textContent).toBe('设计')
-    expect(host.querySelector('[data-topic-face] circle')!.getAttribute('stroke')).toBe(AVATAR_PALETTE[avatarColorIndex('design')]!.light.groupStroke)
+    expect(host.querySelector('[data-topic-face] [data-group-face] path')!.getAttribute('stroke')).toBe(AVATAR_PALETTE[avatarColorIndex('design')]!.light.groupStroke)
     expect(host.querySelector('[data-topic-badge]')).not.toBeNull()
   } finally {
     act(() => publishChatSummaries([]))
@@ -188,8 +190,8 @@ it("draws a topic the reader has not joined with its source's face in its tabs",
   try {
     const open = { id: 'topic-open', kind: 'topic', name: '首页文案', source_chat_id: 'design' }
     await drawn(<ChatBlockHead host={{ icon, title }} chat={open as never} name={open.name} avatar={null} isAgent={false} />)
-    // A tab-sized group face is a glyph, not initials: its ring says whose it is.
-    const ring = (under: Element) => under.querySelector('[data-topic-face] [data-group-face] circle')?.getAttribute('stroke')
+    // A tab-sized group face is a glyph, not initials: its outline says whose it is.
+    const ring = (under: Element) => under.querySelector('[data-topic-face] [data-group-face] path')?.getAttribute('stroke')
     const stroke = AVATAR_PALETTE[avatarColorIndex('design')]!.light.groupStroke
     expect(ring(icon)).toBe(stroke)
     await drawn(<ChatSummaryAvatar chatId="topic-open" size={16} />)
@@ -205,8 +207,8 @@ it("wears the peer's face for a topic of a 1:1, on the phone too", async () => {
   await page.viewport(1280, 800)
   publishChatSummaries([{ id: 'direct', kind: 'dm', peer_user_id: 'human-with-look', name: 'h', first_unread: null, calls: 0 }])
   try {
-    const img = await drawn(<TopicMark sourceId="direct" size={40} />)
-    expect(img?.getAttribute('src')).toBe(face('human-with-look'))
+    await drawn(<TopicMark sourceId="direct" size={40} />)
+    expect(host.querySelector('[data-topic-face] [data-face=human] rect')?.getAttribute('fill')).toBe(personAvatarColor('human-with-look', 'light'))
     await page.viewport(390, 844)
     await drawn(<TopicMark key="phone" sourceId="direct" size={40} />)
     expect(host.querySelector('[data-topic-face]')).not.toBeNull()
@@ -229,18 +231,59 @@ it('draws the same group initials after a failed image and accepts a replacement
   expect(label()).toBeUndefined()
 })
 
+describe('a group without a picture', () => {
+  const room = { id: 'room', kind: 'group', name: '研发群', first_unread: null, calls: 0 }
+  const mosaic = () => host.querySelector('[data-group-face=members]')
+  const group = <Avatar name="研发群" seed="room" variant="group" size={40} />
+  beforeEach(() => followRendererSession('SIGNED_IN', 'me'))
+  afterEach(() => { act(() => publishChatSummaries([])); followRendererSession('SIGNED_OUT', null) })
+
+  it('shows its name until its members are known, then the ones who joined first', async () => {
+    publishChatSummaries([room])
+    await drawn(group)
+    expect(host.querySelector('[data-group-face=name] text')?.textContent).toBe('研发')
+    await act(async () => groupFirstSeats.set(['room'], ['human-plain', 'agent-plain', 'human-with-look', 'agent-with-look']))
+    await vi.waitFor(() => expect(mosaic()).not.toBeNull())
+    expect([...mosaic()!.querySelectorAll('image')].map(image => image.getAttribute('href'))).toEqual([face('agent-plain'), face('agent-with-look')])
+    expect([...mosaic()!.querySelectorAll('text')].map(text => text.textContent)).toEqual(['H', 'H'])
+    expect(await createNotificationFaceSources().groupFace({ id: 'room', name: '研发群', avatar: null })).toMatch(/^data:image\/png;base64,/)
+  })
+
+  it('keeps its name with one member, with someone not known yet, and where I have no seat', async () => {
+    publishChatSummaries([room])
+    await drawn(group)
+    for (const held of [['human-plain'], ['human-plain', 'stranger']]) {
+      await act(async () => { groupFirstSeats.set(['room'], held); await new Promise(resolve => setTimeout(resolve, 20)) })
+      expect(mosaic()).toBeNull()
+    }
+    await act(async () => groupFirstSeats.set(['room'], ['human-plain', 'agent-plain']))
+    await vi.waitFor(() => expect(mosaic()).not.toBeNull())
+    await act(async () => publishChatSummaries([]))
+    await drawn(<Avatar key="found" name="研发群" seed="room" variant="group" size={40} />)
+    expect(mosaic()).toBeNull()
+  })
+})
+
 describe('a human', () => {
-  it('default face: the same bundled WebP on every path', async () => {
-    const img = await drawn(<Avatar name="h" seed="human-plain" isAgent={false} size={19} />)
-    expect(img?.dataset.face).toBe('human')
-    expect(img?.getAttribute('src')).toBe(face('human-plain'))
+  const drawnName = () => {
+    const shown = host.querySelector('[data-face=human]')!
+    return { label: shown.querySelector('svg')!.getAttribute('aria-label'), text: shown.querySelector('text')!.textContent, color: shown.querySelector('rect')!.getAttribute('fill') }
+  }
+
+  it('default face: their own name on their colour on every path, whatever I call them', async () => {
+    const color = personAvatarColor('human-plain', 'light')
+    for (const isAgent of [false, undefined]) {
+      expect(await drawn(<Avatar name="老王" seed="human-plain" isAgent={isAgent} size={32} />)).toBeNull()
+      expect(drawnName()).toEqual({ label: '老王', text: 'HP', color })
+    }
+    await drawn(<Avatar name="老王" seed="human-plain" isAgent={false} size={19} />)
+    expect(drawnName().text).toBe('H')
     expect(senderAvatarUrl('user:human-plain', readIdentityDirectoryBridge()!)).toBe(face('human-plain'))
   })
 
   it('a stored system look on a human gives way to their own default', async () => {
-    const img = await drawn(<Avatar name="h" seed="human-with-look" avatarUrl={LOOK} isAgent={false} size={32} />)
-    expect(img?.dataset.face).toBe('human')
-    expect(img?.getAttribute('src')).toBe(face('human-with-look'))
+    expect(await drawn(<Avatar name="h" seed="human-with-look" avatarUrl={LOOK} isAgent={false} size={32} />)).toBeNull()
+    expect(drawnName().color).toBe(personAvatarColor('human-with-look', 'light'))
     expect(face('human-with-look')).not.toBe(LOOK)
   })
 })

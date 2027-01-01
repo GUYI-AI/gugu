@@ -2,6 +2,7 @@
 // someone (`faceImageUrl` of their `identityFace`: their upload, else their default face), made small — 128px, twice the largest App avatar
 // (`--em-avatar-lg` 64), WebP — as a `data:` URL, which the App's CSP already lets in (`app-csp.ts` img-src). Drawn
 // here, in a renderer: the phone's host calls it, and the desktop's main process asks the window for it.
+import { readAvatarTheme } from '../avatarTheme'
 import { faceImageUrl, identityFace } from '../identityFace'
 import { readIdentityDirectoryBridge } from '../identityDirectoryBridge'
 import { redrawImage } from '../redrawImage'
@@ -17,8 +18,8 @@ const DRAW_DEADLINE_MS = 20_000
 const drawn = new Map<string, Promise<string | null>>()
 
 /**
- * Someone's face for an App page: their upload, else their default face from their id (seeded by the id, as every
- * surface seeds it — never the name). Null when it cannot be drawn — an upload that does not load stays a failure, not
+ * Someone's face for an App page: their upload, else their default face as every surface draws it
+ * (`identityFace`). Null when it cannot be drawn — an upload that does not load stays a failure, not
  * a default face over it (`identityFace`) — and drawn again the next time it is asked.
  */
 export function memberFace(id: string, avatar: string | null): Promise<string | null> {
@@ -26,7 +27,7 @@ export function memberFace(id: string, avatar: string | null): Promise<string | 
   const identity = directory?.getSnapshot()?.[id]
   if (!identity) { directory?.ensure([id]); return Promise.resolve(null) }
   const who = identityFace({ id, avatar, type: identity.type })
-  const key = faceImageUrl(who, 'App member face')
+  const key = faceImageUrl(who, 'App member face', { name: identity.display_name, theme: readAvatarTheme() })
   if (!key) return Promise.resolve(null)
   const known = drawn.get(key)
   if (known) return known
