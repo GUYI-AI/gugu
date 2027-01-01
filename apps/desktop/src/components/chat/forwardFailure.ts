@@ -1,5 +1,6 @@
 import { i18n } from '@/i18n/runtime'
 import { messageForUser } from '@/lib/userFacingError'
+import { OutboxRowFailures } from '@/lib/outbox/batches'
 import { rendererLogger } from '@/lib/log'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 
@@ -18,8 +19,7 @@ export function forwardFailureText(error: unknown): string {
   const known = messageForUser(error, { fallback: '' })
   if (known) return known
   if (name === 'QuotaExceededError') return i18n.t('forward.storageFull', { ns: 'messaging' })
-  // The queue's own words name the rows it refused: its error class has no name of its own.
-  if ((error instanceof DOMException && NOT_STORED.has(error.name)) || said.startsWith('Outbox rejected ')) return i18n.t('forward.notSaved', { ns: 'messaging' })
+  if ((error instanceof DOMException && NOT_STORED.has(error.name)) || error instanceof OutboxRowFailures) return i18n.t('forward.notSaved', { ns: 'messaging' })
   const failed = i18n.t('forward.failed', { ns: 'messaging' }), line = safeFailureLine(said)
   return !line || line === failed ? failed : `${i18n.t('forward.failedRetry', { ns: 'messaging' })}\n${line}`
 }
