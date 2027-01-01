@@ -67,6 +67,7 @@ describe('the line a failed creation shows', () => {
 
 describe('a failure nobody can explain', () => {
   it('is called unknown, without naming Gugu, at start and in a turn', () => {
+    expect(startFailureText('gugu-models:unknown', translate)).toBe('guguCatalog.reason.unknown-start');
     expect(startFailureText('  ', translate)).toBe('guguCatalog.reason.unknown-start');
     expect(failureText('', translate)).toBe('guguCatalog.reason.unknown');
   });

@@ -204,6 +204,7 @@ export function startFailureText(message: string, translate: Translate, device: 
   if (device && failureReason(message) === 'key-unreadable') return translate(offline ? 'guguCatalog.reason.key-unreadable-offline' : 'guguCatalog.reason.key-unreadable-on', { device });
   // The start page's one button is 重试: nothing there can be sent again.
   const reason = failureReason(message);
+  if (reason === 'unknown') return translate('guguCatalog.reason.unknown-start');
   if (reason === 'local-failure' || reason === 'host-failure') return translate(`guguCatalog.reason.${reason}-start`);
   if (reason || assistantFileFailure(message)) return failureText(message, translate);
   return message.trim() || translate('guguCatalog.reason.unknown-start');

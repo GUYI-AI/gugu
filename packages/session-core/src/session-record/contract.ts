@@ -1295,7 +1295,7 @@ export type GuguCatalogReason =
 
 const GUGU_CATALOG_REASON_PREFIX = 'gugu-models:';
 
-export function guguCatalogReasonCode(reason: Exclude<GuguCatalogReason, 'unknown' | 'none-for-agent'>, detail?: string): string {
+export function guguCatalogReasonCode(reason: Exclude<GuguCatalogReason, 'none-for-agent'>, detail?: string): string {
   return `${GUGU_CATALOG_REASON_PREFIX}${reason}${detail ? `:${detail}` : ''}`;
 }
 
@@ -1306,7 +1306,7 @@ export function guguReasonDetailInText(text: string | null | undefined): string 
 
 const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
   'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'previous-terminal-stopped', 'runtime-not-connected', 'host-not-ready',
-  'none-for-agent', 'signed-out', 'service-unavailable', 'refused', 'local-failure', 'host-failure', 'unreachable', 'membership-required', 'model-unavailable',
+  'none-for-agent', 'signed-out', 'service-unavailable', 'refused', 'local-failure', 'host-failure', 'unknown', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
   'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing', 'key-unreadable', 'connection-removed',
 ]);

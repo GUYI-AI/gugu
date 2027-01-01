@@ -577,7 +577,8 @@ const HOST_CATALOG = {
       /**
        * 会话跑到一半、咕咕额度的凭据签不出来时,agent 自己界面上显示的那一句(claude 显示为
        * `apiKeyHelper failed: exited 1: <这一句>`,codex / opencode 显示为请求被拒的原因)。
-       * 句首带「咕咕」:这一行夹在 agent 自己的报错里,得让人认得出是谁说的。
+       * 这一行夹在 agent 自己的报错里:句首「咕咕:」只在正文没提咕咕时用来认出是谁说的,正文提了就不叠;
+       * 说智能体那台机器出错的几句不带。
        */
       credentialUnavailable: {
         signedOut: '登录已失效。请在咕咕中重新登录后重新发送',

@@ -253,6 +253,7 @@ it('a start failure nothing spoke for is this machine\'s only when the system or
   const said = (error: unknown) => (startupFailureForUser(error) as Error).message;
   expect(said(Object.assign(new Error('open failed'), { code: 'EACCES' }))).toBe('gugu-models:host-failure');
   expect(said(new Error('wrapped', { cause: Object.assign(new Error('db'), { code: 'SQLITE_BUSY' }) }))).toBe('gugu-models:host-failure');
-  expect(said(Object.assign(new Error('network'), { code: 'ECONNRESET' }))).toBe('gugu-models:service-unavailable');
-  expect(said(new Error('agent identity could not be registered'))).toBe('gugu-models:service-unavailable');
+  expect(said(Object.assign(new Error('network'), { code: 'ECONNRESET' }))).toBe('gugu-models:unknown');
+  expect(said(new Error('agent identity could not be registered'))).toBe('gugu-models:unknown');
+  expect(said(new Error('wrapped', { cause: Object.assign(new Error('bad gateway'), { status: 502 }) }))).toBe('gugu-models:service-unavailable');
 });
