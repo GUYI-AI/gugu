@@ -221,6 +221,18 @@ export function UnitRow(props: UnitRowProps) {
   const animatedReserved = () => tweenHandle.height();
   const animating = () => tweenHandle.animating();
 
+  // @@@seam-rides-the-tween - a row's seam can change with its height (a reply's narrows as its process folds). The seam is
+  // what the content leaves of the height on its way, held between the old and the new one, ❌ the new one at once: that
+  // put the difference under the content and stepped it by as much in one frame.
+  const gap = createMemo(() => props.unit.gapBefore);
+  const seam = createMemo<{ from: number; to: number }>(last => { logicalReserved(); return { from: last.to, to: gap() }; },
+    { from: untrack(gap), to: untrack(gap) });
+  const paddingTop = () => {
+    const { from, to } = seam(), reserved = animatedReserved();
+    if (!animating()) return activityOpen() ? to : Math.min(to, reserved);
+    return Math.min(reserved, Math.max(Math.min(from, to), Math.min(Math.max(from, to), reserved - contentH())));
+  };
+
   // ── Deferred clip release ─────────────────────────────────────────────────
   // When the tween finishes, hold overflow:hidden + the settled height for one
   // rAF before releasing to height:auto / overflow:visible. This prevents a
@@ -259,7 +271,7 @@ export function UnitRow(props: UnitRowProps) {
 
   // ── Animated clip ─────────────────────────────────────────────────────────
   // While animating, clamp the content container to the animated content height
-  // (= animatedReserved - gapBefore) and hide overflow so the reveal is smooth.
+  // (= animatedReserved - paddingTop) and hide overflow so the reveal is smooth.
   // At rest (animating === false), use `auto` / `visible` so steady-state
   // rendering is exactly as before — no clip, no overflow truncation.
 
@@ -269,7 +281,7 @@ export function UnitRow(props: UnitRowProps) {
   const renderCtx: RenderCtx = {
     viewState: displayViewState,
     measureCtx: displayMeasureCtx,
-    clipHeight: () => tweenHandle.clipHeight(Math.min(props.unit.gapBefore, animating() ? animatedReserved() : Infinity)),
+    clipHeight: () => tweenHandle.clipHeight(paddingTop()),
   };
 
   return (
@@ -289,7 +301,7 @@ export function UnitRow(props: UnitRowProps) {
               {...paragraphAttributes(props.unit.rvParagraph)}
               data-utterance-hovered={props.utteranceHovered || undefined}
               style={{
-                'padding-top': `${Math.min(props.unit.gapBefore, animating() || !activityOpen() ? animatedReserved() : Infinity)}px`,
+                'padding-top': `${paddingTop()}px`,
                 'padding-bottom': '0px',
                 'padding-left': `${insetX()}px`,
                 'padding-right': `${insetX()}px`,
@@ -300,7 +312,7 @@ export function UnitRow(props: UnitRowProps) {
                 style={{
                   opacity: props.unit.activityFold || props.unit.leaving ? Math.min(1, animatedReserved() / Math.max(1, unitReservedHeight(props.unit, contentH()))) : undefined,
                   height: !clipReleased()
-                    ? `${Math.max(0, animatedReserved() - props.unit.gapBefore)}px`
+                    ? `${Math.max(0, animatedReserved() - paddingTop())}px`
                     : 'auto',
                   overflow: !clipReleased() ? 'hidden' : 'visible',
                 }}
