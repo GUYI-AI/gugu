@@ -1,7 +1,7 @@
 import { platform } from '@/platform'
 import { edgeFunctionError } from '../account/edgeFunctionError'
 import { rendererLogger } from '../log'
-import { billingLinksAvailable, dashboardSharesLogin, dashboardUrl, type DashboardSection } from './appLinks'
+import { billingPanelAvailable, dashboardSharesLogin, dashboardUrl } from './appLinks'
 
 const log = rendererLogger('billing/open-dashboard')
 const HANDOFF_WAIT_MS = 4_000
@@ -30,7 +30,7 @@ async function dashboardHandoffToken(): Promise<string | null> {
 }
 
 /**
- * 去网页面板(开会员、续费、加量包)—— 所有入口都走这里。三端同一条路:Electron 里 window.open 被主窗口的
+ * 去网页面板(账单、退款、礼品码)—— 所有入口都走这里。三端同一条路:Electron 里 window.open 被主窗口的
  * setWindowOpenHandler 交给系统浏览器,网页版是用户自己浏览器里的新标签,手机交给系统浏览器。
  * 网页版要先在点击当下同步占住新标签(领凭证要等网络,之后再 window.open 会被弹窗拦截),领到后再给它设地址。
  * ❌ 任务页那条 `rpc.app.openExternal`:网页版上它由服务器那台机器执行,开不到用户眼前(#7056)。
@@ -39,12 +39,12 @@ async function dashboardHandoffToken(): Promise<string | null> {
 // 先开的那个标签页就会落到「登录已失效」。
 let opening = false
 
-export function openDashboard(section?: DashboardSection): void {
-  if (!billingLinksAvailable() || opening) return
+export function openDashboard(): void {
+  if (!billingPanelAvailable() || opening) return
   opening = true
   const reserved = platform.kind === 'web' ? window.open('about:blank', '_blank') : null
   void dashboardHandoffToken().then((token) => {
-    const url = dashboardUrl(section, token)
+    const url = dashboardUrl(token)
     if (reserved) {
       reserved.opener = null
       reserved.location.replace(url)

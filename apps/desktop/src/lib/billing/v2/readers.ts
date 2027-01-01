@@ -19,6 +19,14 @@ export interface MembershipV2 {
   expiresAt: string | null
 }
 
+export interface PricedPlanV2 {
+  tierKey: string
+  monthlyPriceCny: CreditDecimal
+  periodCredits: CreditDecimal
+  periodHours: number
+  purchasable: boolean
+}
+
 export interface QuotaWindowsV2 {
   planId: string
   periodCredits: CreditDecimal
@@ -79,6 +87,17 @@ export function createCreditV2Reader(client: Pick<SupabaseClient, 'schema'>, cur
       const { data, error } = await client.schema('public').rpc('public_pricing_v2', {}).setHeader(VERSION_HEADER, '2')
       throwReadError(error)
       return rpcRows(data, () => null)
+    },
+
+    /** The plans as they are sold: the same public rows the web panel draws. */
+    async plans(): Promise<CreditRead<PricedPlanV2>> {
+      const { data, error } = await client.schema('public').rpc('public_pricing_v2', {}).setHeader(VERSION_HEADER, '2')
+      throwReadError(error)
+      return rpcRows(data, (row) => ({
+        tierKey: text(row.tier_key, 'tier_key'), monthlyPriceCny: decimal(row.monthly_price_cny, 'monthly_price_cny'),
+        periodCredits: decimal(row.period_credits, 'period_credits'), periodHours: count(row.period_hours, 'period_hours'),
+        purchasable: row.is_purchasable === true,
+      }))
     },
 
     async balance(): Promise<number | null> {

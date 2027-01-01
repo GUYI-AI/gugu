@@ -72,6 +72,6 @@ async function observe({ sessionId, source, turn }: Committed): Promise<void> {
  */
 export function forgetRevertedTurns(sessionId: string, from: number): void {
   truncateNativeConversationRead(sessionId, from)?.();
-  if (activityCaptureAllowed()) activitySignal({ event_id: `session.history_reverted:${randomUUID()}`, kind: 'session.history_reverted',
+  activitySignal({ event_id: `session.history_reverted:${randomUUID()}`, kind: 'session.history_reverted',
     session_id: sessionId, occurred_at: Date.now() });
 }

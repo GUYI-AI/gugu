@@ -29,7 +29,7 @@ vi.mock('@/lib/installationCapabilities', async original => ({ ...await original
 vi.mock('@/lib/supabase', async original => ({ ...await original<object>(), chatDb: {
   rpc: (name: string, args: unknown) => name === 'resource_usage' ? fixture.rpc(name, args) : Promise.resolve({ data: [], error: null }),
 } }))
-vi.mock('@/lib/appLinks', async original => ({ ...await original<object>(), billingLinksAvailable: () => true }))
+vi.mock('@/lib/appLinks', async original => ({ ...await original<object>(), canPurchaseHere: () => true }))
 vi.mock('@/lib/archiveOwnedAgent', async original => ({ ...await original<object>(), confirmOwnedAgentsArchive: fixture.confirm }))
 vi.mock('@/lib/chat', async () => {
   const original = await import('../../../support/contactsChatServiceTestDouble')

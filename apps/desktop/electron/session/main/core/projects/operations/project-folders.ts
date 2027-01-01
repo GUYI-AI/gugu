@@ -1,4 +1,3 @@
-import { activityCaptureAllowed } from '../../activity/capture';
 import { randomUUID } from 'node:crypto';
 import { canonicalPath, type CanonicalPath } from '@gugu/session-core/files';
 import { activitySignal } from '../../activity/signals';
@@ -284,7 +283,7 @@ export async function attachProjectFolder(
 
   if (outcome.kind === 'conflict') return err(outcome.error);
   if (outcome.changed) {
-    if (activityCaptureAllowed()) activitySignal({ event_id: randomUUID(), kind: 'project.folder_attached', object_id: projectId,
+    activitySignal({ event_id: randomUUID(), kind: 'project.folder_attached', object_id: projectId,
       related_object_id: outcome.ref.workspaceId, occurred_at: Date.now() });
     await publishProjectVisibility(projectId);
   }
@@ -303,7 +302,7 @@ export async function detachProjectFolder(
     if (project.rootFolderDetached) return err({ type: 'not-found', message: `这个项目下没有挂着这个文件夹:${workspaceId}` });
     const changed = await db.update(projects).set({ rootFolderDetached: true, updatedAt: sql`CURRENT_TIMESTAMP` })
       .where(and(eq(projects.id, projectId), eq(projects.rootFolderDetached, false))).returning({ id: projects.id });
-    if (changed.length > 0 && activityCaptureAllowed()) activitySignal({ event_id: randomUUID(), kind: 'project.folder_detached', object_id: projectId,
+    if (changed.length > 0) activitySignal({ event_id: randomUUID(), kind: 'project.folder_detached', object_id: projectId,
       related_object_id: workspaceId, occurred_at: Date.now() });
     await publishProjectVisibility(projectId);
     return ok();
@@ -327,7 +326,7 @@ export async function detachProjectFolder(
     return err({ type: 'not-found', message: `这个项目下没有挂着这个文件夹:${workspaceId}` });
   }
 
-  if (activityCaptureAllowed()) activitySignal({ event_id: randomUUID(), kind: 'project.folder_detached', object_id: projectId,
+  activitySignal({ event_id: randomUUID(), kind: 'project.folder_detached', object_id: projectId,
       related_object_id: workspaceId, occurred_at: Date.now() });
 
   await publishProjectVisibility(projectId);

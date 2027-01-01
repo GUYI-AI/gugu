@@ -1,5 +1,5 @@
 // Whether the signed-in account can buy for itself. Every upgrade and top-up entry asks purchaseFact (through
-// billingLinksAvailable), so an account its organization pays for is offered none. Loaded once by each entry point.
+// canPurchaseHere), so an account its organization pays for is offered none. Loaded once by each entry point.
 import { createAtom } from 'mobx'
 import { readCanPurchase } from '@gugu/core/cloud/canPurchase'
 import { dataClient } from '../supabase'

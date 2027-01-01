@@ -1,9 +1,9 @@
 import { useCapability } from '@/lib/installationCapabilities'
 import { metadataSeparator } from '@/i18n/format'
 import { Button } from '@/components/ui/Button'
-import { billingLinksAvailable } from '@/lib/appLinks'
+import { canPurchaseHere } from '@/lib/appLinks'
 import { useAccountCanPurchase } from '@/lib/billing/purchaseFact'
-import { openDashboard } from '@/lib/session/openDashboard'
+import { openPurchase } from '@/lib/billing/openPurchase'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 
@@ -27,7 +27,7 @@ export function ModelMenuFooter({
 }) {
   const billing = useCapability('billing')
   useAccountCanPurchase()
-  const showUpgrade = billing && lockedModels.length > 0 && billingLinksAvailable()
+  const showUpgrade = billing && lockedModels.length > 0 && canPurchaseHere()
   return (
     <div className="gg-aw-model-footer" data-testid="agent-watch-model-footer">
       <div className="gg-aw-model-footer-actions">
@@ -44,7 +44,7 @@ export function ModelMenuFooter({
           {translateSessionMessage('composer.manageModels')}
         </Button>
         {showUpgrade && (
-          <Button variant="ghost" size="sm" data-testid="agent-watch-model-upgrade" onClick={() => openDashboard()}>
+          <Button variant="ghost" size="sm" data-testid="agent-watch-model-upgrade" onClick={() => openPurchase()}>
             {translateSessionMessage('composer.platformModelUpgrade')}
           </Button>
         )}

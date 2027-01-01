@@ -17,9 +17,9 @@ import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { platformModelIdFromOption, platformOptionId } from '@/session/shared/platform-model-id';
 import { composerModelOptions, type PlatformModelRow } from './platform-model-options';
 import { modelProviderIcon } from './model-provider-icon';
-import { billingLinksAvailable } from '@/lib/appLinks';
+import { canPurchaseHere } from '@/lib/appLinks';
 import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
-import { openDashboard } from '@/lib/session/openDashboard';
+import { openPurchase } from '@/lib/billing/openPurchase';
 import type { ComposerModelUpgrade } from '@gugu/session-ui/react/components';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import { platform } from '@/platform';
@@ -136,13 +136,9 @@ export function composerOwnTierAgentName(
   return agents?.find((agent) => agent.id === providerId)?.name ?? providerId;
 }
 
-/**
- * 要会员那一行上的「开通会员」(#7056 / #7092)⇒ 去网页面板。买会员只在网页面板做
- * (`GUGU_BILLING_URL` 抬头写了为什么),❌ app 里不开第二个购买界面、不报价格。
- * 怎么打开见 `openDashboard`(三端同一条路，带着这里的登录)。
- */
+/** 开会员、升级:app 里的付款面板(lib/billing/openPurchase)。 */
 export function openMembershipPage(): void {
-  openDashboard();
+  openPurchase();
 }
 
 /**
@@ -160,7 +156,7 @@ export function composerModelFooter(
   const locked = platformModels.filter((model) => model.requiresMembership).map((model) => model.displayName);
   return {
     onManageModels: () => openShellSettings('model', undefined, machine),
-    modelUpgrade: locked.length && billing && billingLinksAvailable()
+    modelUpgrade: locked.length && billing && canPurchaseHere()
       ? {
           label: translate('composer.platformModelUpgrade'),
           title: translate('composer.platformModelUpgradeTitle'),

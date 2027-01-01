@@ -3,7 +3,6 @@ import { page, userEvent } from 'vitest/browser'
 import type { CloudComputerSnapshot } from '@gugu/core/cloud/cloudComputer'
 import { i18n, setLocalePreference } from '@/i18n'
 import { CloudComputerPane } from '@/components/cloudComputer/CloudComputerPane'
-import { setPayingCloudComputer } from '@/lib/billing/myCloudComputer'
 import { parseMyCloudComputer, type MyCloudComputer } from '@/lib/billing/cloudComputerOrder'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -31,7 +30,7 @@ vi.mock('@/lib/billing/useSpendingPower', async original => ({
   ...await original<object>(), useSpendingPower: () => ({ balance: null }), refreshSpendingPower: vi.fn(),
 }))
 vi.mock('@/components/cloudComputer/agents', () => ({ useAgentsOn: () => ({ agents: [], partial: false }) }))
-vi.mock('@/lib/session/openDashboard', () => ({ openDashboard: fixture.open }))
+vi.mock('@/lib/billing/openPurchase', () => ({ openPurchase: fixture.open }))
 vi.mock('@/lib/sessionPublication', async original => ({ ...await original<object>(), getRendererSession: () => ({ user: { id: 'fixture-buyer' } }) }))
 vi.mock('@gugu/core/cloud/billingSchema', async original => ({ ...await original<object>(), billingSchema: async () => ({ rpc: fixture.rpc }) }))
 
@@ -56,8 +55,7 @@ beforeEach(async () => {
     } }),
   }))
 })
-// 去网页付款记着在等账:不带到下一个用例。
-afterEach(() => { harness?.cleanup(); setPayingCloudComputer(null) })
+afterEach(() => harness?.cleanup())
 const mount = async (data: unknown) => {
   fixture.billing = parseMyCloudComputer(data)
   harness = createReactHarness()
@@ -70,13 +68,13 @@ async function capture(name: string) {
   }
 }
 
-it('sends a personal buyer to the web to pay in yuan, with no order inside the app', async () => {
+it('opens the payment sheet for a personal buyer, with no credit order', async () => {
   await mount(personal)
   await click('cloud-computer-buy')
   await capture('personal-quote')
   expect(document.body.textContent).toContain('¥69')
   await click('cloud-computer-pay')
-  expect(fixture.open).toHaveBeenCalledExactlyOnceWith({ computer: offer.plan_id })
+  expect(fixture.open).toHaveBeenCalledExactlyOnceWith({ computer: offer.plan_id, onPaid: expect.any(Function) })
   expect(fixture.rpc).not.toHaveBeenCalled()
 })
 

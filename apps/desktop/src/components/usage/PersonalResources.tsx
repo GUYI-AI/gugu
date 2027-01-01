@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { formatDate, formatNumber, metadataSeparator } from '@/i18n'
 import { useResourcePricing } from '@/lib/usage/useResourcePricing'
+import { openPurchase } from '@/lib/billing/openPurchase'
 import { takeLimitsReveal } from '@/lib/usage/limitsReveal'
 import { AgentArchiveList } from './AgentArchiveList'
 import type { ResourceItem, ResourceUsageData } from '@/lib/usage/resources'
@@ -44,8 +45,8 @@ function GroupAdvice({ row, upgrade, near, full, excess }: ResourceAdviceProps) 
   if (pricing && upgrade?.groups_label && upgrade.groups_per_user != null
     && upgrade.groups_per_user > Math.max(row.limit, row.used + row.reserved)) {
     if (!near) return t('usage.resources.groupOffer', { label: upgrade.groups_label, amount: upgrade.groups_per_user })
-    return <>{over || (full && t('usage.resources.full'))}<a className="gg-resource-action" target="_blank" rel="noreferrer" href={pricing}>
-      {t('usage.resources.upgrade', { label: upgrade.groups_label })}</a>{t('usage.resources.groupCapacity', { amount: upgrade.groups_per_user })}</>
+    return <>{over || (full && t('usage.resources.full'))}<Button variant="ghost" size="sm" className="gg-resource-action" onClick={() => openPurchase()}>
+      {t('usage.resources.upgrade', { label: upgrade.groups_label })}</Button>{t('usage.resources.groupCapacity', { amount: upgrade.groups_per_user })}</>
   }
   if (!near) return t('usage.resources.groupsHint')
   if (excess) return t('usage.resources.existingAlone', { amount: excess })

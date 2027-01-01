@@ -6,7 +6,7 @@ import { formatAttachmentSize } from '@gugu/core/shared/ui/attachmentModels'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { readMobileShell } from '@/hooks/useMobileShell'
 import { i18n } from '@/i18n/runtime'
-import { billingLinksAvailable } from '../appLinks'
+import { canPurchaseHere } from '../appLinks'
 import { notify, type TransientNoticeSpec } from '../notices'
 
 export function manageFilesAction() {
@@ -36,12 +36,12 @@ export function fileLimitNotice(operation: 'send' | 'download', name: string, er
 }
 
 function pricingAction(): TransientNoticeSpec['action'] {
-  if (readMobileShell() || !billingLinksAvailable()) return undefined
+  if (readMobileShell() || !canPurchaseHere()) return undefined
   const pricing = sitePage(i18n.language.startsWith('zh') ? 'zh/pricing' : 'en/pricing')
   if (!pricing) return undefined
   return {
     label: i18n.t('capacity.team', { ns: 'messaging', label: resourceOfferLabel() }),
-    onClick: () => { if (!readMobileShell() && billingLinksAvailable()) window.open(pricing, '_blank', 'noopener,noreferrer') },
+    onClick: () => { if (!readMobileShell() && canPurchaseHere()) window.open(pricing, '_blank', 'noopener,noreferrer') },
   }
 }
 
