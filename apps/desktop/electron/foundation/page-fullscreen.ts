@@ -1,4 +1,5 @@
 import { app, BrowserWindow, type WebContents } from 'electron'
+import { windowControls } from './mac-native'
 import { embedderOf } from './view-page-host'
 
 /**
@@ -38,6 +39,10 @@ function fill(win: BrowserWindow, on: boolean): void {
   // setBounds records the frame the window has now, whatever its state, so leaving goes straight back to it.
   if (on) win.setBounds(win.getBounds())
   win.setSimpleFullScreen(on)
+  // @@@simple-fullscreen-pointer — both ways swap the window's style mask, after which AppKit delivers no mouse moves
+  // if the pointer was over the window: the cursor keeps its shape and nothing hovers until the app is left and
+  // returned to. Clicks and typing still arrive.
+  windowControls<{ rebuildTrackingAreas(handle: Buffer): void }>(app).rebuildTrackingAreas(win.getNativeWindowHandle())
 }
 
 function followPage(contents: WebContents): void {

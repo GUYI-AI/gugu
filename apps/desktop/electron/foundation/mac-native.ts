@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import path from 'node:path'
 
 /**
@@ -13,4 +14,9 @@ export function windowControlsPath(input: { isPackaged: boolean; getAppPath(): s
   const directory = nativeComponentsDir({ isPackaged: input.isPackaged, resourcesPath: process.resourcesPath, appPath: input.getAppPath() })
   if (!directory) throw new Error('Native window controls require macOS')
   return path.join(directory, 'window-controls.node')
+}
+
+/** window-controls.node, the addon for what Electron has no call for. */
+export function windowControls<T>(app: { isPackaged: boolean; getAppPath(): string }): T {
+  return createRequire(import.meta.url)(windowControlsPath(app)) as T
 }
