@@ -17,6 +17,9 @@ const PEOPLE = ['a', 'b', 'c', 'd', 'e']
 const asked: Array<{ name: string; chatId: string; limit?: number; order: string[] }> = []
 let answer: (chatId: string) => Promise<{ data: unknown; error: { message: string } | null }>
 let atOnce = 0, most = 0
+/** Answers held back, each let go by calling it. */
+const landing: Array<() => void> = []
+const land = () => { for (const go of landing.splice(0)) go() }
 let test = 0
 /** Groups of this test alone: a version or a failure of a group is remembered by its id. */
 const id = (n: number) => `t${test}-${n}`
@@ -48,6 +51,7 @@ beforeEach(() => {
   root = createRoot(host)
 })
 afterEach(async () => {
+  land()
   await act(async () => root.unmount())
   host.remove()
   publishChatSummaries([])
@@ -56,6 +60,7 @@ afterEach(async () => {
 })
 
 const after = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)) })
+const asks = (count: number) => vi.waitFor(async () => { await after(10); expect(asked.length).toBeGreaterThanOrEqual(count) }, { timeout: 5_000 })
 const faces = () => host.querySelectorAll('[data-group-face=members]').length
 async function list(count: number, style: React.CSSProperties = {}): Promise<HTMLElement> {
   publishChatSummaries(Array.from({ length: count }, (_, n) => ({ id: id(n), kind: 'group', name: `g${n}`, first_unread: null, calls: 0 })))
@@ -67,13 +72,13 @@ async function list(count: number, style: React.CSSProperties = {}): Promise<HTM
 }
 
 it('reads the first four of the groups on screen and a little past them, four requests at a time', async () => {
-  const landing: Array<() => void> = []
   const at = answer
   answer = async (chatId) => { await new Promise<void>(resolve => { landing.push(resolve) }); return at(chatId) }
   await list(100)
+  await asks(4)
   await after(50)
   expect(asked).toHaveLength(4)
-  for (let i = 0; i < 20; i += 1) { landing.splice(0).forEach(land => land()); await after(10) }
+  for (let i = 0; i < 20; i += 1) { land(); await after(10) }
   expect(most).toBe(4)
   // 300 px of list and 200 px ahead: ten rows of fifty.
   expect(asked.map(ask => ask.chatId)).toEqual(Array.from({ length: asked.length }, (_, n) => id(n)))
@@ -88,8 +93,8 @@ it('asks for nothing in a hidden list, and reads once it is shown', async () => 
   await after(200)
   expect(asked).toHaveLength(0)
   scroller.style.display = 'block'
+  await asks(6)
   await after(200)
-  expect(asked.length).toBeGreaterThanOrEqual(6)
   const before = asked.length
   scroller.style.display = 'none'
   await after(50)
@@ -100,20 +105,22 @@ it('asks for nothing in a hidden list, and reads once it is shown', async () => 
 
 it('asks for nothing flung past, only for where the scroll stops', async () => {
   const scroller = await list(200)
+  await asks(6)
   await after(200)
   asked.length = 0
   for (let step = 1; step <= 20; step += 1) { scroller.scrollTop = step * 300; await after(20) }
   expect(asked).toHaveLength(0)
-  await after(400)
+  await asks(6)
+  await after(200)
   // It stopped at row 120.
   for (const ask of asked) expect(Math.abs(Number(ask.chatId.split('-')[1]) - 123)).toBeLessThanOrEqual(8)
-  expect(asked.length).toBeGreaterThanOrEqual(6)
 })
 
 it('shows the name of a group whose read failed, alone, and does not ask again when it comes back on screen', async () => {
   const at = answer
   answer = async chatId => chatId === id(0) ? { data: null, error: { message: 'timed out' } } : at(chatId)
   const scroller = await list(3)
+  await asks(3)
   await after(100)
   expect(host.querySelectorAll('[data-group-face=name]')).toHaveLength(1)
   expect(faces()).toBe(2)
@@ -128,6 +135,7 @@ it('shows the name of a group whose read failed, alone, and does not ask again w
 
 it('reads again when one of the four moved or its channel stood again, not when others come and go', async () => {
   await list(1)
+  await asks(1)
   await after(100)
   expect(asked).toHaveLength(1)
   const seat = (user_id: string, left: boolean) => ({ user_id, left, type: 'human', role: null, listen_mode: null, joined_at: null, person: null, last_read_seq: 0, joined_seq: 0 }) as never

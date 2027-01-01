@@ -2,7 +2,6 @@ import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { GROUP_MOSAIC_MEMBERS } from '@gugu/core/shared/ui/groupMosaic'
 import { replica } from '../replica'
 import { subscribeRoomChanges } from '../roomChanges'
-import { chatDb } from '../supabase'
 import { subscribeTopicLineChanges } from '../topicLineChanges'
 
 /** Reads on their way at once: a screen of groups is a screen of small requests. */
@@ -48,6 +47,8 @@ export const groupFirstSeats = replica({
     const key = `${owner}:${chatId}`
     signal.throwIfAborted()
     if (Date.now() - (failedAt.get(key) ?? -Infinity) < FAILED_FOR_MS) throw new Error('The first seats of this group could not be read a moment ago')
+    // Loaded by the read: every face drawn imports this module, and most of them belong to no group.
+    const { chatDb } = await import('../supabase')
     const { data, error }: PostgrestSingleResponse<unknown> = await postgrest(chatDb.rpc('list_member_ids', { p_chat_id: chatId })
       // The order list_rosters puts seats in: who joined in one moment stand by id. It orders only by what it selects.
       .select('user_id,joined_at').order('joined_at').order('user_id').limit(GROUP_MOSAIC_MEMBERS))
