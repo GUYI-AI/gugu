@@ -5,6 +5,7 @@ import { saveWithFeedback } from '@/lib/files/saveFeedback'
 import { writeImageBlobToClipboard } from '../lib/imageClipboard'
 import { i18n } from '../i18n'
 import { brand } from '../lib/brand'
+import { avatarShapePath } from '@gugu/core/shared/ui/avatarShape'
 import { normalizeAvatarUrl, reportInvalidAvatarUrl } from '@gugu/core/shared/ui/avatarUrl'
 
 /**
@@ -126,22 +127,18 @@ function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageEleme
   const ctaText = opts.ctaText ?? i18n.t('sharing.connectCta', { ns: 'contacts' })
 
   if (isGroup) {
-    // ── 群分享布局:成员头像组合(微信式叠放圆) + 右下角 QR + 邀请 CTA(owner #445) ──
+    // ── 群分享布局:成员头像组合(微信式叠放) + 右下角 QR + 邀请 CTA(owner #445) ──
     const AV = 48
     const OVERLAP = 14
     const shown = memberUrls.slice(0, 5)
     const my = 172
     let mx = PADDING
     for (const url of shown) {
-      // 底色描边:叠放时前圆用海报底色「切」出与后圆的间隙(微信式叠放,底色=海报背景 BG_CARD)。
-      ctx.beginPath()
-      ctx.arc(mx + AV / 2, my + AV / 2, AV / 2 + 2, 0, Math.PI * 2)
+      // 底色描边:叠放时前一个用海报底色「切」出与后一个的间隙(微信式叠放,底色=海报背景 BG_CARD)。
       ctx.fillStyle = BG_CARD
-      ctx.fill()
+      ctx.fill(avatarShapeAt(mx - 2, my - 2, AV + 4))
       ctx.save()
-      ctx.beginPath()
-      ctx.arc(mx + AV / 2, my + AV / 2, AV / 2, 0, Math.PI * 2)
-      ctx.clip()
+      ctx.clip(avatarShapeAt(mx, my, AV))
       // @@@445 用预载好的 Image 元素(images map),别在此 new Image() —— 新元素 complete 在非 Chromium /
       // 缓存竞态下可能为 false,会让成员头像全落暗块占位。
       const img = url ? images.get(url) : undefined
@@ -157,10 +154,8 @@ function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageEleme
     // 「+N」溢出:N = 总成员数 − 已画(非 memberUrls.length,后者已截到 ≤9)。
     const overflow = (opts.totalMemberCount ?? memberUrls.length) - shown.length
     if (overflow > 0) {
-      ctx.beginPath()
-      ctx.arc(mx + AV / 2, my + AV / 2, AV / 2, 0, Math.PI * 2)
       ctx.fillStyle = '#2a2a30'
-      ctx.fill()
+      ctx.fill(avatarShapeAt(mx, my, AV))
       ctx.font = `600 14px ${POSTER_FONT_STACK}`
       ctx.fillStyle = TEXT_PRIMARY
       ctx.textAlign = 'center'
@@ -288,15 +283,19 @@ function preloadImage(src: string): Promise<HTMLImageElement> {
   })
 }
 
+function avatarShapeAt(x: number, y: number, size: number): Path2D {
+  const shape = new Path2D()
+  shape.addPath(new Path2D(avatarShapePath(size)), new DOMMatrix([1, 0, 0, 1, x, y]))
+  return shape
+}
+
 function drawEmptyMemberAvatar(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): void {
-  const center = size / 2
-  ctx.beginPath()
-  ctx.arc(x + center, y + center, size / 2, 0, Math.PI * 2)
+  const shape = avatarShapeAt(x, y, size)
   ctx.fillStyle = '#2a2a30'
-  ctx.fill()
+  ctx.fill(shape)
   ctx.strokeStyle = 'rgba(255,255,255,0.32)'
   ctx.lineWidth = 1
-  ctx.stroke()
+  ctx.stroke(shape)
 }
 
 function drawWrappedText(

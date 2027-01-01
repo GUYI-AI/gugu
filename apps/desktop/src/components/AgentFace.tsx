@@ -10,7 +10,7 @@ import { Unknown } from './ui/Unknown'
  * the host prepares the task that created it, so anything drawn from the send — its sidebar row, the card that says who
  * a piece of work is assigned to — has no face to draw at first, and no id to draw one from.
  *
- * Until then the place holds what every value not read yet holds: `<Unknown>`, round and the size of the face, drawn from
+ * Until then the place holds what every value not read yet holds: `<Unknown>`, the shape and size of the face, drawn from
  * the row's first frame (`.gg-unknown-now`, not @@@placeholder-reveal's 150 ms wait and slow fade: an identity is never
  * minted that fast, so the wait only left the slot empty for ~0.6 s, gugu-dev#2337). The face then arrives in that same
  * place, fading in over `--dur-fast` (`.gg-face-in`); ❌ growing, sliding,
@@ -57,10 +57,10 @@ export function AgentFace({ agentUserId, name, size, status }: {
   // Before provisioning reserve the same box, without picking a face from a temporary id or name.
   return (
     <span className="relative inline-flex">
-      {shown && arrived ? null : <Unknown className="gg-unknown-now absolute inset-0 h-full w-full rounded-full" />}
+      {shown && arrived ? null : <Unknown className="gg-unknown-now gg-avatar-shape absolute inset-0 h-full w-full" />}
       {/* `flex`: the face is an inline image, and a line box around it is ~5px taller than the face. That height
-          reaches the placeholder through the container, and `rounded-full` on a 40x45 box is an ellipse whose
-          bottom edge shows under the face as a pale crescent (设计 12-06). A flex box is exactly the face. */}
+          reaches the placeholder through the container, and the shape stretched over a 40x45 box
+          shows under the face as a pale edge (设计 12-06). A flex box is exactly the face. */}
       <span ref={fading} data-agent-face={shown ? 'drawn' : 'waiting'} className={shown ? 'relative flex gg-face-in' : 'flex invisible'}>
         {agentUserId ? <Avatar name={name} avatarUrl={picture} seed={agentUserId} size={size} isAgent agentStatus={status} /> : <svg aria-hidden width={size} height={size} />}
       </span>

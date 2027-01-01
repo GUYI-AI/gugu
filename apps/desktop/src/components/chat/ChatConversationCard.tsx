@@ -46,7 +46,7 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose }: {
   const canAdd = chat.status === 'active' && groupInviteAccess(settings).showInvite ? addTo : null
   // 设计稿名片第二行(群 / 话题):三个叠着的头像 + 「N 名成员」。私聊没有这一行。
   const subtitle = room && (members || canAdd) ? <>
-    <span className="flex ps-1.5">{members?.slice(0, 3).map((id) => <span key={id} className="-ms-1.5 flex rounded-full ring-[1.5px] ring-[var(--popover)]">
+    <span className="flex ps-1.5">{members?.slice(0, 3).map((id) => <span key={id} className="-ms-1.5 flex rounded-[var(--radius-avatar-ring)] ring-[1.5px] ring-[var(--popover)]">
       <Avatar name={identitiesById[id]?.display_name ?? ''} avatarUrl={identitiesById[id]?.avatar ?? null} seed={id} size={18} />
     </span>)}</span>
     {members && <span className="min-w-0 truncate">{t(chat.kind === 'topic' ? 'groupDetails.topicSummary' : 'group.settings.memberCount', { count: members.length })}</span>}

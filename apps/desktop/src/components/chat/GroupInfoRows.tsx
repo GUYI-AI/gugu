@@ -25,7 +25,7 @@ import { useAnnouncementPreview } from './useAnnouncementPreview'
 // The faces give way on a narrow row: whole ones that do not fit wrap onto a second line this box does not show (paddingLeft
 // keeps the first face's -6px overlap inside it); 「+」 and the count keep their room.
 const memberStackStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', minWidth: 0, height: 24, overflow: 'hidden', paddingLeft: 4, marginRight: 8 }
-const memberStackItemStyle: CSSProperties = { display: 'inline-flex', marginLeft: -4, borderRadius: 'var(--radius-circle)' }
+const memberStackItemStyle: CSSProperties = { display: 'inline-flex', marginLeft: -4, borderRadius: 'var(--radius-avatar)' }
 const inviteSlotStyle: CSSProperties = { display: 'inline-flex', marginRight: 8 }
 const MEMBER_PREVIEW_COUNT = 5
 
@@ -118,7 +118,7 @@ export function GroupMembersBlock({ chatId, settings, memberIds, total, people, 
       <span className="flex shrink-0 ps-1.5 @max-[300px]/details:hidden">
         {/* 窄了先让头像:详情页(@container/details)不到 380 只留 3 个,不到 300 不留。 */}
         {memberIds.slice(0, 4).map((id, index) => (
-          <span key={id} className={`-ms-1.5 flex rounded-full ring-2 ring-[var(--muted)] ${index >= 3 ? '@max-[380px]/details:hidden' : ''}`}>
+          <span key={id} className={`-ms-1.5 flex rounded-[var(--radius-avatar-ring)] ring-2 ring-[var(--muted)] ${index >= 3 ? '@max-[380px]/details:hidden' : ''}`}>
             <Avatar name={identitiesById[id]?.display_name ?? ''} avatarUrl={identitiesById[id]?.avatar ?? null} seed={id} size={22} />
           </span>
         ))}

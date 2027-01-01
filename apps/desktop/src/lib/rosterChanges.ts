@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useSelect, type Readable } from './selectStore'
 import type { Roster } from './sync/listAnswers'
 import type { RosterChange, Rosters } from './sync/rosters'
@@ -116,4 +116,29 @@ export function useRosters(chatIds: readonly string[]): Readonly<Record<string, 
   const rooms = useRosterCells(chatIds)
   return useMemo(() => Object.fromEntries(Object.entries(rooms).flatMap(([id, room]) =>
     room && room !== 'error' ? [[id, room.seats.map(seat => seat.user_id)]] : [])), [rooms])
+}
+
+const NO_SEATS: readonly string[] = []
+
+/** The `count` members who took their seats first, as held; none while the room is not read. */
+export const heldFirstSeats = (chatId: string, count: number): readonly string[] =>
+  bound()?.rosters.get(chatId)?.seats.slice(0, count).map(seat => seat.user_id) ?? NO_SEATS
+
+/** The `count` members who took their seats first, read while it is drawn; none while the room is not read. Null: no room. */
+export function useFirstSeats(chatId: string | null, count: number): readonly string[] {
+  const seats = useMemo<Readable<readonly string[]>>(() => ({
+    get: () => chatId === null ? NO_SEATS : heldFirstSeats(chatId, count),
+    subscribe: (listener) => {
+      if (chatId === null) return () => undefined
+      const stops = [hear(BOUND, listener), onRosterCells((_viewer, read) => { if (read.includes(chatId)) listener() }), lookAtRosters([chatId])]
+      return () => { for (const stop of stops) stop() }
+    },
+  }), [chatId, count])
+  return useSelect(seats, ids => ids)
+}
+
+/** Reads these rooms in one go for as long as the caller is on screen; who draws them reads the cells. */
+export function useLookAtRosters(chatIds: readonly string[]): void {
+  const key = [...new Set(chatIds)].sort().join(',')
+  useEffect(() => key ? lookAtRosters(key.split(',')) : undefined, [key])
 }

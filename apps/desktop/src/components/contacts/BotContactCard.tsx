@@ -23,7 +23,7 @@ export function BotContactCard({ contact, bot }: { contact: ContactUser; bot: My
   }
   return (
     <div className={styles.card} data-testid="bot-contact-card">
-      <div className={cn(styles.avatarBase, styles.avatarRound)}>
+      <div className={cn(styles.avatarBase, styles.avatarShape)}>
         <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={96} isAgent />
       </div>
       <div className={styles.name}>

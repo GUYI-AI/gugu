@@ -376,10 +376,15 @@
   --radius-xl: 12px;        /* toast、浮起来的小卡片、设置分组卡 */
   /* #7333 较大的全局 Sheet / Dialog 外壳(设置弹窗等)。内部卡片仍是 12 ⇒ 不拿 --radius-xl 一起放大。 */
   --radius-dialog: 16px;
-  /* #7333 IM 气泡(用户消息 20)。会话页通用对话的气泡归 #7308。 */
-  --radius-bubble: 20px;
+  /* IM 气泡,和圆角方形的头像配。画得出连续圆角的浏览器用 14(见 @@@bubble-radius)。会话页通用对话的气泡归 #7308。 */
+  --radius-bubble: 12px;
+  /* @@@avatar-shape - 人、智能体、群、组织标志同一个形:边长 28% 的连续圆角(avatarShape.ts,--avatar-shape 是它画的遮罩)。
+     装着头像的按钮、外框用 --radius-avatar;叠放头像外面那圈描边大一点,用 --radius-avatar-ring。 */
+  --radius-avatar: 28%;
+  --radius-avatar-ring: 30%;
+  --avatar-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M55.2 0c15.681 0 23.522 0 29.512 3.052a28 28 0 0 1 12.236 12.236c3.052 5.99 3.052 13.83 3.052 29.512L100 55.2c0 15.681 0 23.522 -3.052 29.512a28 28 0 0 1 -12.236 12.236c-5.99 3.052 -13.83 3.052 -29.512 3.052L44.8 100c-15.681 0 -23.522 0 -29.512 -3.052a28 28 0 0 1 -12.236 -12.236c-3.052 -5.99 -3.052 -13.83 -3.052 -29.512L0 44.8c0 -15.681 0 -23.522 3.052 -29.512a28 28 0 0 1 12.236 -12.236c5.99 -3.052 13.83 -3.052 29.512 -3.052Z'/%3E%3C/svg%3E");
   --radius-thread: 24px;    /* composer(主输入入口,#7333:16 → 24) —— 产品语汇,❌ 不上 marketing chrome */
-  --radius-capsule: 9999px; /* switch、头像、状态点、导航行 */
+  --radius-capsule: 9999px; /* switch、状态点、导航行 */
   /* @@@radius-tab-ear (Refs #6104) — **表外的几何例外**,不是第 9 档。
      工作区页签是 Chrome 式的:自己的上两角圆 9px,同时靠两枚外探的伪元素(会话页 index.css 的
      .session-tab-ears::before/::after,9px 的径向渐变)把页签与它装的那块内容连成一个形。
@@ -393,7 +398,7 @@
   /* 数字别名 —— 只为 Tailwind 兼容存在,全部映射到上表。design.md:「Reach for the semantic name」 */
   --radius-lg: var(--radius-control);
   --radius-2xl: var(--radius-dialog);
-  --radius-3xl: var(--radius-bubble);
+  --radius-3xl: 20px;
   --radius-4xl: var(--radius-thread);
   --radius-full: var(--radius-capsule);
   /* @@@2322 时代的短名(--r / --r-lg / --r-xl / --r-bubble / --r-pill)**已删**
@@ -403,9 +408,9 @@
      同一个"lg"两个值,那正是 #6103 审计里六套刻度的来路。
      ⚠️ 删掉之后 `var(--r-lg)` 是 computed-value-time 无效 ⇒ border-radius 静默落回 0(方角),
      不报错。所以它不会炸,会**直角化** —— 看到哪儿突然出现方角,先来这里对名字。 */
-  /* @@@bubble-radius - 消息气泡照 Telegram:四角 --radius-bubble,靠头像那一侧和同组上一条/下一条挨着的角收成这一档,
-     组尾那条的头像侧下角再长出小尾巴(messageBubbleStyle.ts + messageBubbleChrome.css)。 */
-  --radius-bubble-joined: 6px;
+  /* @@@bubble-radius - 消息气泡四角 --radius-bubble,靠头像那一侧和同组上一条/下一条挨着的角、以及组尾对着头像的角收成这一档
+     (messageBubbleStyle.ts)。连续圆角看着比同样数的圆角小一点,画得出它的浏览器两档各大一点(下面 @supports)。 */
+  --radius-bubble-joined: 4px;
 
   /* @@@menu — 统一下拉菜单,值见设计稿 (.menu/.mi)。
      :root = 深色（设计稿 [data-theme=dark] 的值）；浅色覆盖见 [data-theme=light]。容器项高 36px / 图标 20px。 */
@@ -1287,19 +1292,37 @@ input {
   }
 }
 
-/* An agent's status mark in its avatar's corner (Avatar.tsx, AgentStatusCorner): the running glyph on a small
-   see-through round backing. Static signs and startup arcs have no backing (.av-status--solid). */
+.gg-avatar-shape { -webkit-mask: var(--avatar-shape) center / 100% 100% no-repeat; mask: var(--avatar-shape) center / 100% 100% no-repeat; }
+@supports (corner-shape: squircle) {
+  :root { --radius-bubble: 14px; --radius-bubble-joined: 5px; }
+  [data-message-bubble] { corner-shape: superellipse(1.5); }
+}
+
+/* @@@avatar-badges - what sits on an avatar's corner (unread, status, a topic's #) hangs over its edge, outlined in the
+   colour it lies on: `--avatar-ground` is the surface's, `--avatar-ring` that of a row hovered, pressed or selected. */
+:is(.gg-avatar-unread-mark, .av-status, .gg-topic-badge) { --avatar-outline: var(--avatar-ring, var(--avatar-ground, var(--bg))); }
+@media (hover: hover) { .gg-row:hover { --avatar-ring: color-mix(in oklab, var(--fg) 4%, var(--avatar-ground, var(--bg))); } }
+.gg-row:active { --avatar-ring: color-mix(in oklab, var(--fg) 6%, var(--avatar-ground, var(--bg))); }
+.gg-row:is([data-selected], [data-popup-open]) { --avatar-ring: color-mix(in oklab, var(--fg) 7.5%, var(--avatar-ground, var(--bg))); }
+.av-status--solid, .gg-topic-badge {
+  filter: drop-shadow(1.5px 0 0 var(--avatar-outline)) drop-shadow(-1.5px 0 0 var(--avatar-outline))
+    drop-shadow(0 1.5px 0 var(--avatar-outline)) drop-shadow(0 -1.5px 0 var(--avatar-outline));
+}
+.gg-topic-badge { right: -3px; bottom: -3px; }
+
+/* An agent's status mark in its avatar's corner (Avatar.tsx, AgentStatusCorner): the running glyph on a small round
+   backing. Static signs and startup arcs have no backing (.av-status--solid). */
 .av-status {
   position: absolute;
-  right: -2px;
-  bottom: -2px;
+  right: -4px;
+  bottom: -4px;
   width: var(--av-status-size);
   height: var(--av-status-size);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  background: var(--avatar-outline);
   color: var(--fg);
   font-size: calc(var(--av-status-size) * 1.08);
   line-height: 1;
@@ -2333,22 +2356,16 @@ body.barcode-scanner-active #root {
 /* Textless, so it has no baseline of its own: in a text line (a menu row's meta) it would sit on the baseline and grow the
    line by the descent; top-aligned it takes the count's 18px box exactly. Flex parents ignore vertical-align. */
 .gg-chip[data-shape='dot'] { flex: none; width: 8px; height: 8px; min-height: 0; margin: 5px; padding: 0; vertical-align: top; background: var(--faint-fg); }
-/* Phone placement and pending dots. The mark starts 2px above the avatar. The count's right
-   edge is fixed 6px outside the avatar and more digits grow leftwards: ❌ a fixed left edge (「99+」 covered the name, and
-   the folded rail cut it off). The dot sits where a one-digit count centres. */
+/* The unread mark hangs 5px over the avatar's corner (a dot 2px), and more digits grow leftwards: ❌ a fixed left edge
+   (「99+」 covered the name, and the folded rail cut it off). */
 .gg-avatar-unread { position: relative; display: inline-flex; flex: none; }
-.gg-avatar-unread > .gg-avatar-unread-mark { position: absolute; top: -2px; right: -6px; margin: 0; }
+.gg-avatar-unread > .gg-avatar-unread-mark { position: absolute; top: -5px; right: -5px; margin: 0; }
+.gg-avatar-unread .gg-chip { box-shadow: 0 0 0 2px var(--avatar-ring, var(--avatar-ground, var(--bg))); }
 .gg-avatar-unread > .gg-avatar-unread-mark[data-shape='count'] { padding: 0 4px; }
-.gg-avatar-unread > .gg-avatar-unread-mark[data-shape='dot'] { top: 3px; right: auto; left: calc(100% - 7px); }
+.gg-avatar-unread > .gg-avatar-unread-mark[data-shape='dot'] { top: -2px; right: -2px; }
 
-/* Desktop counts, measured on Feishu's client against a 40px face: 17 high, the right edge 1.1px and the top 1.7px outside
-   the face (in percent, so a smaller face keeps the proportion). More digits grow leftwards. The chip may sit inside a
-   link to the latest call. */
-.gg-avatar-unread > .gg-avatar-unread-mark:is([data-chat-count], :has(> [data-chat-count])) {
-  display: inline-flex;
-  top: -4%;
-  right: -2.75%;
-}
+/* Desktop counts are 17 high. The chip may sit inside a link to the latest call. */
+.gg-avatar-unread > .gg-avatar-unread-mark:is([data-chat-count], :has(> [data-chat-count])) { display: inline-flex; }
 .gg-chip[data-chat-count][data-shape='count'] {
   min-width: 17px;
   min-height: 17px;
@@ -2365,7 +2382,7 @@ body.barcode-scanner-active #root {
   display: block;
   width: var(--avatar-md);
   height: var(--avatar-md);
-  border-radius: var(--radius-circle);
+  border-radius: var(--radius-avatar);
   overflow: hidden;
 }
 

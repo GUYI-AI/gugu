@@ -37,7 +37,7 @@ export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, 
       onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
       onDragLeave={() => setDragging(false)}
       onDrop={(event) => { event.preventDefault(); setDragging(false); void handleAvatarFile(event.dataTransfer.files[0]) }}
-      className={`relative grid h-fit min-h-0 w-fit shrink-0 cursor-pointer max-[719px]:min-h-0 place-items-center overflow-hidden border-0 bg-transparent p-0 disabled:cursor-default ${square ? 'rounded-[var(--radius-2xl)]' : 'rounded-full'} ${dragging ? 'outline-1 outline-dashed outline-[var(--primary)]' : ''}`}>
+      className={`relative grid h-fit min-h-0 w-fit shrink-0 cursor-pointer max-[719px]:min-h-0 place-items-center overflow-hidden border-0 bg-transparent p-0 disabled:cursor-default ${square ? 'rounded-[var(--radius-2xl)]' : 'rounded-[var(--radius-avatar)]'} ${dragging ? 'outline-1 outline-dashed outline-[var(--primary)]' : ''}`}>
       {face}
       {avatarUploading && <span className="absolute inset-0 grid place-items-center bg-[var(--bg-overlay-modal)] text-[length:var(--font-caption)] text-[var(--color-white)]">{t('group.settings.uploading')}</span>}
     </Button>

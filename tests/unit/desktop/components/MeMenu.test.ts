@@ -57,7 +57,7 @@ it('draws each account from its own picture and follows the theme without borrow
     await render({ ...person, avatarUrl: 'https://example.test/storage/v1/object/public/avatars/other.png' })
     expect(image()?.src).toBe('https://example.test/storage/v1/object/public/avatars/other.png')
     await render(person)
-    expect(image()?.dataset.face).toBe('human')
+    expect(harness.container.querySelector('[data-face="human"]')).not.toBeNull()
     await render({ ...organization, logo: 'light.png', logoDark: 'dark.png' })
     expect(image()?.getAttribute('src')).toBe('light.png')
     await act(async () => { document.documentElement.dataset.theme = 'dark' })

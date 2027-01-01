@@ -9,7 +9,7 @@ export function OrganizationMark({ name, className = '', ...marks }: Organizatio
   const src = organizationLogo(marks)?.[theme]
   const [failed, setFailed] = useState<string>()
   const picture = src && src !== failed
-  return <span className={`gg-organization-mark ${className}`} data-logo={picture ? '' : undefined} aria-hidden="true">
+  return <span className={`gg-organization-mark gg-avatar-shape ${className}`} data-logo={picture ? '' : undefined} aria-hidden="true">
     {picture ? <img key={src} src={src} alt="" draggable={false} onError={() => setFailed(src)} /> : organizationInitial(name)}
   </span>
 }

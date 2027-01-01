@@ -1,8 +1,9 @@
 // One decision for Avatar and the image-only surfaces (poster, delivery, App pages and notifications).
 import { managedAgentAvatarPath } from '@gugu/core/cloud/agentAvatar'
-import { hash32 } from '@gugu/core/shared/ui/avatarPalette.mjs'
+import { hash32, type AvatarTheme } from '@gugu/core/shared/ui/avatarPalette.mjs'
 import { isLookAvatarUrl } from '@gugu/core/shared/ui/agentFace.mjs'
 import { normalizeAvatarUrl, reportInvalidAvatarUrl } from '@gugu/core/shared/ui/avatarUrl'
+import { personAvatarSvg } from '@gugu/core/shared/ui/personAvatar'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 
 type FaceIdentity = {
@@ -47,19 +48,29 @@ export function identityFace({ id: rawId, avatar: raw, type }: FaceIdentity): Fa
 // files: changing it or the hash would reassign existing accounts on every device.
 const ORIGINAL_FACE_COUNT = 224
 
-function bundledFace(kind: 'agent' | 'human', index: number) {
-  return publicAssetPath(`/assets/faces/${kind}/${String(index + 1).padStart(3, '0')}.webp`)
+function bundledFace(index: number) {
+  return publicAssetPath(`/assets/faces/agent/${String(index + 1).padStart(3, '0')}.webp`)
 }
 
 /** The creation picker uses the same artwork without inventing an account ID. */
-export const agentFaceChoices = Array.from({ length: ORIGINAL_FACE_COUNT }, (_, index) => bundledFace('agent', index))
+export const agentFaceChoices = Array.from({ length: ORIGINAL_FACE_COUNT }, (_, index) => bundledFace(index))
 
-/** Groups draw their own themed SVG. Other defaults depend only on the stable account id. */
-export function faceImageUrl(face: Face, surface: string): string | null {
+export const svgImageUrl = (svg: string) => `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+
+/** Edge of a name face as an image, px: what the largest surface that takes one draws. */
+const NAME_FACE_PX = 256
+
+/**
+ * A face as an image, a full square. An agent's default depends only on its id. A person's is their name on the colour of
+ * their id, so it needs `named`: their own name, never the viewer's alias for them. Groups draw their own themed SVG.
+ */
+export function faceImageUrl(face: Face, surface: string, named?: { name: string; theme: AvatarTheme; stacked?: boolean }): string | null {
   switch (face.kind) {
     case 'picture': return face.url
     case 'human':
-    case 'agent': return bundledFace(face.kind, hash32(face.id) % ORIGINAL_FACE_COUNT)
+      if (!named) throw new Error(`[Avatar] a person's default face needs their name (${surface})`)
+      return svgImageUrl(personAvatarSvg({ id: face.id, ...named, px: NAME_FACE_PX }))
+    case 'agent': return bundledFace(hash32(face.id) % ORIGINAL_FACE_COUNT)
     case 'group': throw new Error(`[Avatar] a default group face is drawn with the page's theme colours, not as an image (${surface})`)
     case 'unavailable':
       if (face.reason === 'invalid') reportInvalidAvatarUrl(face.avatar, surface)

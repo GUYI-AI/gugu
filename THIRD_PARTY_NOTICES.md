@@ -76,9 +76,9 @@ SOFTWARE.
 
 ## Default avatar images
 
-- Files: `apps/desktop/public/assets/faces/human/001.webp`–`224.webp` and `apps/desktop/public/assets/faces/agent/001.webp`–`224.webp` (448 images).
+- Files: `apps/desktop/public/assets/faces/agent/001.webp`–`224.webp` (224 images).
 - Origin: generated for Gugu with OpenAI image generation through the project's AI agents, then cropped, recoloured and resized. They are not photographs, and no third-party image library or artwork file is included.
-- Style reference: the flat-illustration look of the agent set grew out of a generated sample that referred to a flat illustration found on Pinterest (original author unknown). No figure, composition or pixels of that illustration are reused.
+- Style reference: the flat-illustration look grew out of a generated sample that referred to a flat illustration found on Pinterest (original author unknown). No figure, composition or pixels of that illustration are reused.
 - Rights and distribution: OpenAI's terms assign the user whatever rights OpenAI has in the output, to the extent the law allows. AI-generated images may resemble other output and may not be protected by copyright, so no exclusivity is claimed. The images are distributed with this repository and the installers under the repository `LICENSE`.
 
 ## Lucide 0.564.0

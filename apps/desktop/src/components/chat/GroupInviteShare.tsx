@@ -94,7 +94,9 @@ function useGroupInviteShare({ inviteLink, groupName, snapshot }: GroupInviteSha
       qrValue={inviteLink}
       memberAvatarUrls={unifiedMembers.slice(0, GROUP_FACES).map((m) => {
         const identity = identitiesById[m.id]
-        return identity ? faceImageUrl(identityFace({ id: m.id, avatar: identity.avatar ?? null, type: identity.type }), `poster member "${identity.display_name || m.id}"`) : null
+        return identity ? faceImageUrl(identityFace({ id: m.id, avatar: identity.avatar ?? null, type: identity.type }), `poster member "${identity.display_name || m.id}"`,
+          // The poster is dark whatever the app's theme (sharePosterCanvas).
+          { name: identity.display_name, theme: 'dark', stacked: true }) : null
       })}
       totalMemberCount={totalMembers}
       qrCaption={t('group.settings.posterQrCaption')}

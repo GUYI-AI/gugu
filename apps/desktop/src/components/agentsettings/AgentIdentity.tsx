@@ -39,7 +39,7 @@ export function AgentAvatarButton({ agentId, name, avatar, size, onPick, phone }
   }
   return (
     <AgentAvatarPicker testId="agent-details-avatar" phone={phone} face={index < 0 ? undefined : index}
-      className="relative block cursor-pointer rounded-full" busy={busy} onFace={change} onFile={change}>
+      className="relative block cursor-pointer rounded-[var(--radius-avatar)]" busy={busy} onFace={change} onFile={change}>
       <Avatar name={name} avatarUrl={preview ?? avatar} seed={agentId} size={size} isAgent />
     </AgentAvatarPicker>
   )

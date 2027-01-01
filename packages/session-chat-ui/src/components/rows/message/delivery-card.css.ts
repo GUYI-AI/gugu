@@ -65,7 +65,7 @@ export const deliveryAvatar = style({
   width: deliveryVars.avatar,
   height: deliveryVars.avatar,
   flexShrink: 0,
-  borderRadius: vars.radiusFull,
+  borderRadius: '28%',
   overflow: 'hidden',
 });
 

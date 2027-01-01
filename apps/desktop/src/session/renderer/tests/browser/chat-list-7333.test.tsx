@@ -196,8 +196,8 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
     const avatar = row.querySelector<HTMLElement>('.gg-avatar-unread')!.getBoundingClientRect();
     const badge = count.getBoundingClientRect();
     expect(Math.round(badge.height)).toBe(17);
-    expect(badge.right - avatar.right).toBeCloseTo(avatar.width * 0.0275, 1);
-    expect(avatar.top - badge.top).toBeCloseTo(avatar.height * 0.04, 1);
+    expect(badge.right - avatar.right).toBeCloseTo(5, 1);
+    expect(avatar.top - badge.top).toBeCloseTo(5, 1);
     expect(getComputedStyle(count).backgroundColor).toBe(token('--desktop-call'));
     expect(getComputedStyle(row).borderRadius, 'the row became a capsule').toBe('8px');
     expect(row.querySelector('.gg-list-row-leading img, .gg-list-row-leading svg, .gg-list-row-leading [class*="avatar"]'), 'the row lost its avatar').not.toBeNull();

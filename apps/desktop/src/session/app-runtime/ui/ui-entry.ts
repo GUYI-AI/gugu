@@ -133,8 +133,8 @@ class GuguIcon extends HTMLElement {
 const SIZES = new Set(['xs', 'sm', 'md', 'lg']);
 const avatarSheet = sheet(`
 :host { display: inline-flex; align-items: center; min-width: 0; }
-.face { position: relative; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--em-background-3); color: var(--em-foreground-passive); }
-.face img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.face { position: relative; flex: none; display: grid; place-items: center; border-radius: 28%; background: var(--em-background-3); color: var(--em-foreground-passive); }
+.face img { width: 100%; height: 100%; border-radius: 28%; object-fit: cover; display: block; }
 .face > svg { width: 62%; height: 62%; }
 .xs { width: var(--em-avatar-xs); height: var(--em-avatar-xs); }
 .sm { width: var(--em-avatar-sm); height: var(--em-avatar-sm); }
@@ -392,9 +392,9 @@ button { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-
 button:hover, button[aria-expanded='true'] { background: var(--em-hover); }
 button:active { background: var(--em-press); }
 button:focus-visible { outline: 2px solid var(--em-accent-9); outline-offset: 1px; }
-.face { flex: none; display: grid; place-items: center; width: var(--em-avatar-sm); height: var(--em-avatar-sm); border-radius: 50%;
+.face { flex: none; display: grid; place-items: center; width: var(--em-avatar-sm); height: var(--em-avatar-sm); border-radius: 28%;
   background: var(--em-background-3); color: var(--em-foreground-passive); }
-.face img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.face img { width: 100%; height: 100%; border-radius: 28%; object-fit: cover; display: block; }
 .face > svg { width: 62%; height: 62%; }
 .name { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .where { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--em-foreground-muted); }
