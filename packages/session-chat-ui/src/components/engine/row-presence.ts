@@ -103,10 +103,9 @@ export function createRowPresence(virt: Virtualizer, registry: TweenRegistry, ch
   indexOf: (id: string) => number) {
   let model: object | undefined;
   let gates = new Map<string, boolean>();
-  const heights = new Map<string, number>();
   const owned = new Set<string>();
   const owner = {};
-  const clear = () => { for (const id of owned) registry.unregister(id, owner); owned.clear(); heights.clear(); gates.clear(); };
+  const clear = () => { for (const id of owned) registry.unregister(id, owner); owned.clear(); gates.clear(); };
   const tween = (id: string, from: number, to: number) => {
     const at = () => indexOf(id);
     if (registry.heightOf(id) === undefined) registry.set(id, at, from, false, owner);
@@ -117,20 +116,18 @@ export function createRowPresence(virt: Virtualizer, registry: TweenRegistry, ch
     /** A virtualized row hands its in-flight tween back instead of abandoning a partial height. */
     release(unit: RenderUnit, target: number): boolean {
       if (indexOf(unit.id) < 0) return false;
-      if (target > 0) heights.set(unit.id, target);
       tween(unit.id, target, target);
       return true;
     },
     sync(current: object, units: UnitsView, lanes: readonly ActivityLane[], expanded: (id: string) => boolean,
-      estimate: (unit: RenderUnit) => number) {
+      measure: (index: number) => number | undefined) {
       if (current !== model) { clear(); model = current; }
       const next = new Map(lanes.map(lane => [lane.id, expanded(lane.id)]));
       // A new row with no component yet (out of view) opens all the same; a mounted one has taken its arrival already.
       for (const id of registry.arrivals.keys()) {
-        const unit = units.at(indexOf(id));
-        if (!unit) { registry.unregister(id); continue; }
-        const folded = unit.activityFold && !unit.activityPinned && !next.get(unit.activityFold);
-        registry.set(id, () => indexOf(id), folded ? 0 : estimate(unit), false, owner);
+        const index = indexOf(id);
+        if (index < 0) { registry.unregister(id); continue; }
+        registry.set(id, () => indexOf(id), measure(index) ?? 0, false, owner);
         owned.add(id);
       }
       for (const lane of lanes) {
@@ -141,8 +138,7 @@ export function createRowPresence(virt: Virtualizer, registry: TweenRegistry, ch
           const unit = units.at(index)!;
           if (unit.activityPinned || unit.leaving) continue;
           const before = virt.size(index);
-          if (!open && before > 0) heights.set(unit.id, before);
-          const target = open ? heights.get(unit.id) ?? estimate(unit) : 0;
+          const target = open ? measure(index) ?? 0 : 0;
           if (animate) tween(unit.id, before, target);
           else {
             const delta = virt.setSize(index, target);

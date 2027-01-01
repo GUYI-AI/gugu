@@ -98,7 +98,9 @@ it('closes the rows an event removes, as the rows themselves, without drawing an
   // Each row that went was still itself a frame in: the same words, drawn as before.
   const went = drawn.flatMap((row, i) => row.isConnected ? [] : [i]);
   expect(went.length).toBeGreaterThan(0);
-  expect(went.map(i => duringTexts[i])).toEqual(went.map(i => texts[i]));
+  // A live line's clock may pass a second meanwhile.
+  const words = (text: string | null | undefined) => text?.replace(/\d+s\b/g, 'Ns');
+  expect(went.map(i => words(duringTexts[i]))).toEqual(went.map(i => words(texts[i])));
   expect(went.map(i => during[i])).toEqual(went.map(i => looks[i]));
 });
 
@@ -161,4 +163,15 @@ it('draws an agent session delivery as activity from its first frame, before any
   await settle();
   expect(host.querySelector('[data-agent-activity]')).not.toBeNull();
   expect(host.querySelector('[data-user-card]')).toBeNull();
+});
+
+it('never grows a new row past its height and back', async () => {
+  const { state, settle, watch } = await mount();
+  state.transcript.history.seed(old(10, 20));
+  state.transcript.activeTurn.set(live([delivery]), 'generating');
+  await settle();
+  // The steps viewport arrives with the first step: a guess at its height is far above what it measures.
+  const { heights } = await watch(() => state.transcript.activeTurn.set(live([delivery, thought]), 'generating'));
+  expect(heights.length).toBeGreaterThan(2);
+  expect(heights).toEqual([...heights].sort((a, b) => a - b));
 });

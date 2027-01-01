@@ -79,7 +79,7 @@ import type { FrameState } from './chat-root/frame-state';
 import { createHeightCoalescer } from './chat-root/height-coalesce';
 import { genericEstimate } from './core/layout/generic-estimate';
 import { SCROLL_END_EPSILON_PX } from './core/stick-to-bottom';
-import { keepUnchangedUnits, unitContainsItem, unitItemIds, unitReservedHeight, type RenderUnit } from './core/units';
+import { keepUnchangedUnits, unitContainsItem, unitItemIds, unitReservedHeight } from './core/units';
 import { Virtualizer } from './core/virtualizer';
 import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
@@ -1023,13 +1023,6 @@ export function ChatRoot(props: ChatRootProps) {
 
   const bodySizeOf = (messageId: string) => state().session.state.bodySize(messageId);
   const quotedMessageOf = (messageId: string) => state().session.state.quotedMessage(messageId);
-  /** A row's height before it has a component: what it is seeded with, and what it opens to. */
-  const estimateHeight = (unit: RenderUnit, base: MeasureCtx): number => {
-    const def = UNIT_REGISTRY[unit.kind];
-    // Wrapped row labels need the real column even before their first mount.
-    const ctx = { ...base, width: Math.max(0, base.width - 2 * (unit.chrome?.insetX ?? 0)) };
-    return unitReservedHeight(unit, def.estimate?.(unit.data, ctx, def.vars ?? {}) ?? genericEstimate(unit.data as unknown as ChatItem, ctx));
-  };
   const estimateContext = (): MeasureCtx => ({
         theme: theme(),
         translate: props.context.translate,
@@ -1098,7 +1091,13 @@ export function ChatRoot(props: ChatRootProps) {
           const snapped = currentState.heightmap.get(u.id);
           if (snapped !== undefined) return snapped;
         }
-        return estimateHeight(u, estimateCtx);
+        const unitDef = UNIT_REGISTRY[u.kind];
+        // Wrapped row labels need the real column even before their first mount.
+        const unitCtx = { ...estimateCtx, width: Math.max(0, estimateCtx.width - 2 * (u.chrome?.insetX ?? 0)) };
+        const contentH =
+          unitDef.estimate?.(u.data, unitCtx, unitDef.vars ?? {}) ??
+          genericEstimate(u.data as unknown as ChatItem, unitCtx);
+        return unitReservedHeight(u, contentH);
       };
       // @@@sizes-follow-units (#2296) — virt keeps a size per index across setCount. A unit that moved to an
       // index another unit used to hold must not inherit that unit's size: a pending input pushed down by a
@@ -1694,8 +1693,7 @@ export function ChatRoot(props: ChatRootProps) {
   createEffect(() => {
     const us = units(), ranges = activityLaneRanges(), current = state();
     const open = new Map(ranges.map(range => [range.id, viewState().isCollapsed(range.id)]));
-    untrack(() => presence.sync(current, us, ranges, id => open.get(id) ?? false,
-      unit => estimateHeight(unit, estimateContext())));
+    untrack(() => presence.sync(current, us, ranges, id => open.get(id) ?? false, measuredHeightAt));
   });
 
   // ── Invalidation bridge — the single reactive input list ─────────────────
