@@ -64,6 +64,12 @@ vi.mock('../../../../apps/desktop/src/lib/groupJoinRequests', async (original) =
   ...await original<object>(), listManagedGroupJoinRequests: managedRequests,
 }))
 
+const { bots } = vi.hoisted(() => ({ bots: { held: [] as { id: string; name: string }[] } }))
+vi.mock('@gugu/core/cloud/groupBots', async (original) => ({
+  ...await original<object>(),
+  createGroupBots: () => ({ list: async () => [...bots.held], mine: async () => [...bots.held] }),
+}))
+
 const { setAliasMock } = vi.hoisted(() => ({ setAliasMock: vi.fn() }))
 const { renameOnHost, notify } = vi.hoisted(() => ({ renameOnHost: vi.fn(), notify: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {} }))
@@ -76,6 +82,7 @@ import { useReadContacts } from '../../../../apps/desktop/src/hooks/useReadConta
 import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
 import { ContactsProvider } from '../../../../apps/desktop/src/store/contacts'
 import { readPerfCounters } from '../../../../apps/desktop/src/lib/perfCounters'
+import { useGroupBots, useMyBots } from '../../../../apps/desktop/src/components/chat/useGroupBots'
 import { useContactsStore, type ContactsContextValue } from '../../../../apps/desktop/src/store/contactsContext'
 import { useSharedGroupAgents } from '../../../../apps/desktop/src/store/sharedGroupAgents'
 import { bindMembers } from '../../../support/rosterCells'
@@ -213,6 +220,38 @@ describe('agent rename has one path #6021', () => {
     try {
       await expect(store!.updateAgentProfile('agent-1', { name: 'New' })).rejects.toThrow('could not be reached')
       expect(contactsServiceMock.updateOwnedAgentProfile).not.toHaveBeenCalled()
+    } finally { harness.cleanup() }
+  })
+})
+
+// A bot is an owned agent: contacts renames and deletes it by the agent actions, and the held bot lists show the change.
+describe('an agent change made from contacts reaches the held bot lists', () => {
+  let group: string[] = []
+  let mine: string[] = []
+  function Bots() {
+    group = useGroupBots('group-1').bots?.map((bot) => bot.name) ?? []
+    mine = useMyBots().bots?.map((bot) => bot.name) ?? []
+    return null
+  }
+
+  it.each([
+    ['renamed', (actions: ContactsContextValue) => actions.updateAgentProfile('bot-1', { name: 'New' }), ['New']],
+    ['deleted', (actions: ContactsContextValue) => actions.removeOwnedAgent('bot-1'), []],
+  ])('a %s bot', async (_what, change, names) => {
+    bots.held = [{ id: 'bot-1', name: 'Old' }]
+    renameOnHost.mockResolvedValue(null)
+    contactsServiceMock.updateOwnedAgentProfile.mockImplementation(async () => {
+      bots.held = [{ id: 'bot-1', name: 'New' }]
+      return { ...sharedGroupAgent, id: 'bot-1', display_name: 'New' }
+    })
+    contactsServiceMock.removeOwnedAgent.mockImplementation(async () => { bots.held = [] })
+    const harness = await renderProvider(true, Bots)
+    try {
+      await flushReact()
+      expect([group, mine]).toEqual([['Old'], ['Old']])
+      await act(async () => { await change(store!) })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+      expect([group, mine]).toEqual([names, names])
     } finally { harness.cleanup() }
   })
 })
