@@ -125,7 +125,6 @@ interface DesktopAccountChangeEffects {
   notifyDevice: () => void
   notifyTunnels: () => void
   localDeviceId: () => Promise<unknown>
-  handOffWechat: () => void
   refreshPlatformCredentials: () => void
 }
 
@@ -158,7 +157,6 @@ export function createDesktopAccountChangeHandler(effects: DesktopAccountChangeE
     effects.notifyTunnels()
     // Resolve the local device after sign-in so the window refreshes its device list.
     void effects.localDeviceId()
-    void effects.handOffWechat()
     effects.refreshPlatformCredentials()
   }
 }

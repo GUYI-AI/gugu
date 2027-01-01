@@ -4,7 +4,7 @@ import { CloudComputerError } from '@gugu/core/cloud/cloudComputer'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { useToast } from '@/components/toastContext'
-import { formatDate } from '@/i18n/format'
+import { formatCalendarDay, formatDate } from '@/i18n/format'
 import type { CloudComputerSpec } from '@/lib/billing/myCloudComputer'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
@@ -23,6 +23,11 @@ export function usePlanWords() {
 
 export function day(value: string): string {
   return formatDate(value, { month: 'short', day: 'numeric' })
+}
+
+/** 说到几点的那种(试用按小时算)。 */
+export function moment(value: string): string {
+  return formatCalendarDay(value, { withTime: true })
 }
 
 /** 小时和积分都写到一位小数。 */

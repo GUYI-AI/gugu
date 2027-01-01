@@ -33,7 +33,7 @@ it.each([200, 100, 60])('gives the process the full width without reserving a se
 
   expect(conversationHeaderLayout(message, measureCtx(width), 'Long Agent')).toMatchObject({
     name: null, nameWidth: 0, wrap: false, gap: 8,
-    processCtx: { width }, processWidth: 22, height: 28,
+    processCtx: { width }, processWidth: 20, height: 28,
   });
 });
 

@@ -1,4 +1,10 @@
 export default {
+  "tryIt": "Free trial",
+  "entry": {
+    "from": "From ¥{{price}}",
+    "delivering": "Setting up",
+    "expired": "Expired"
+  },
   "title": "Cloud computer",
   "mine": "My cloud computers",
   "buy": "Buy",
@@ -8,6 +14,14 @@ export default {
   "loadFailed": "Could not read your cloud computer.",
   "actionFailed": "That did not work",
   "errors": {
+    "being_delivered": "A cloud computer you paid for is still being set up",
+    "has_other": "This account already has another cloud computer",
+    "trial_off": "The free trial is not open right now",
+    "trial_used": "This account has already had a trial or a cloud computer",
+    "trial_device_used": "A trial was already claimed on this device",
+    "trial_full_today": "Today’s trials are all taken. Try again tomorrow",
+    "not_confirmed": "Verify your email or phone number before starting a trial",
+    "not_on_sale": "Cloud computers are not on sale right now",
     "busy": "The cloud computer is busy. Try again in a moment.",
     "unavailable": "The cloud computer cannot be reached right now. Try again later.",
     "not_open": "Cloud computers are not available here yet.",
@@ -45,6 +59,9 @@ export default {
   "perDays": " / {{days}} days",
   "rate": "{{hours}} hours included, then about {{rate}} credits/hour",
   "status": {
+    "trial": "Trial, ends {{when}}",
+    "trialEnded": "Trial ended",
+    "trialEndedKept": "Trial ended, files kept until {{date}}",
     "paying": "Waiting for the payment",
     "delivering": "On its way: {{step}}",
     "failed": "Not delivered. You can retry",
@@ -74,6 +91,9 @@ export default {
     "stopped": "This step was interrupted"
   },
   "delivery": {
+    "trialFree": "Free trial",
+    "trialTitle": "Your trial",
+    "trialVoid": "If it is not ready within 30 minutes, this trial does not count and you can claim it again.",
     "heading": "Delivery",
     "waiting": "Waiting for the payment",
     "refunding": "We could not deliver it",
@@ -104,6 +124,9 @@ export default {
     "later": "Do something else"
   },
   "talk": {
+    "trialEnded": "The cloud computer trial has ended. Your messages are kept.",
+    "trialEndedKept": "The cloud computer trial has ended. Your messages are kept, and files until {{date}}. Buy it to go on.",
+    "trialEndedKeptNoBuy": "The cloud computer trial has ended. Your messages are kept, and files until {{date}}.",
     "gone": "The cloud computer has expired. Your message is kept, files are kept until {{date}}, and it continues after you renew.",
     "goneNoDate": "The cloud computer has expired. Your message is kept and it continues after you renew.",
     "goneNoBuy": "The cloud computer has expired. Your message is kept and files are kept until {{date}}.",
@@ -115,6 +138,9 @@ export default {
     "wakefail": "Could not wake the cloud computer. Your message is kept and it continues once it wakes."
   },
   "manage": {
+    "trialStops": "It stops at that time. Buy it to go on",
+    "trialStopsNoBuy": "It stops at that time",
+    "trialFiles": "Buy it to go on. Files are deleted after {{date}} and may not be recoverable",
     "lostTitle": "This cloud computer can no longer be used",
     "lostDesc": "The cloud provider took the machine back. This is not your fault. Choose what to do below.",
     "goneDesc": "Stopped. Files are kept until {{date}}",
@@ -154,6 +180,7 @@ export default {
     "machine": "This machine"
   },
   "lost": {
+    "swapTrial": "Free. The trial ends at the same time",
     "youCan": "You can",
     "swapKept": "A new one, with the files saved on {{date}}",
     "swapEmpty": "A new, empty one",
@@ -188,6 +215,10 @@ export default {
     "reopen": "Reopen for free"
   },
   "buyPage": {
+    "trial": "Try free for {{hours}} hours",
+    "payInstead": "Buy (opens the web)",
+    "trialTitle": "The trial stops {{hours}} hours after it starts",
+    "trialHint": "Time asleep counts. Once per account and per device",
     "title": "Buy a cloud computer",
     "choose": "Choose a configuration",
     "sleeps": "It sleeps when idle and wakes for new work. Sleeping uses no hours.",

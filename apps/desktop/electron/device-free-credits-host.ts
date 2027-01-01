@@ -2,7 +2,7 @@ import { app, ipcMain } from 'electron'
 import { resolveMachineHardwareId, type RuntimeAuthProvider } from '@gugu/core'
 import { billingSchema } from '@gugu/core/cloud/billingSchema'
 import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
-import { claimDeviceFreeCredits, readDeviceClaimStatus } from '../shared/device-free-credits'
+import { claimDeviceFreeCredits, deviceClaimHash, readDeviceClaimStatus } from '../shared/device-free-credits'
 import { fileDeviceClaimStore } from './device-free-credits'
 import { createLogger } from './lib/logger'
 import { makeIdentityClient } from './supabase'
@@ -37,6 +37,9 @@ export function registerDeviceFreeCreditsHost(currentAuthProvider: () => Runtime
       ? readDeviceClaimStatus(deviceClaimStore(), auth.userId)
       : null
   })
+
+  // The renderer claims the cloud computer trial itself; only the hash leaves main.
+  ipcMain.handle('device:claim-hash', async () => deviceClaimHash(await resolveMachineHardwareId()))
 
   return claimFreeCreditsForOwner
 }

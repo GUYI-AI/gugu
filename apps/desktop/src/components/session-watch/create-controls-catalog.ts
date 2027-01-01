@@ -2,7 +2,7 @@ import { registerLocaleNamespace } from '@/i18n/runtime'
 
 registerLocaleNamespace('mobileCreateControls', {
   'zh-CN': {
-    modelDevice: '工作', chooseComputer: '选择电脑', searchFolders: '搜索文件夹', searchComputers: '搜索电脑', noComputersMatch: '没有匹配的电脑',
+    modelDevice: '工作', chooseComputer: '选择电脑', searchFolders: '搜索文件夹', searchComputers: '搜索电脑', noComputersMatch: '没有匹配的电脑', retiringSoon: '即将停用',
     close: '关闭', back: '返回', device: '运行设备', agent: '智能体', agentAndModel: '智能体和模型', model: '模型', effort: '思考强度', permission: '权限',
     switchingFast: '切换中…',
     modelRecommended: '默认（推荐）',
@@ -56,7 +56,7 @@ registerLocaleNamespace('mobileCreateControls', {
     },
   },
   'en-US': {
-    modelDevice: 'Work', chooseComputer: 'Choose a computer', searchFolders: 'Search folders', searchComputers: 'Search computers', noComputersMatch: 'No matching computers',
+    modelDevice: 'Work', chooseComputer: 'Choose a computer', searchFolders: 'Search folders', searchComputers: 'Search computers', noComputersMatch: 'No matching computers', retiringSoon: 'Retiring soon',
     close: 'Close', back: 'Back', device: 'Run on', agent: 'Agent', agentAndModel: 'Agent and model', model: 'Model', effort: 'Reasoning effort', permission: 'Permissions',
     switchingFast: 'Switching…',
     modelRecommended: 'Default (recommended)',

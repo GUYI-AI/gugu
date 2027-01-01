@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { Device } from '@capacitor/device'
-import { redactReport } from '@gugu/session-shared/logger'
+import { isSecretName, redactReport } from '@gugu/session-shared/logger'
 import { platform } from '../../platform'
 import { appVersion } from '../appVersion'
 import { collectFeedbackDiagnostics, FEEDBACK_CONTENT_MAX } from './feedback'
@@ -23,14 +23,13 @@ const MAX_DEPTH = 6
 const MAX_VALUES = 2000
 /** A part of the report that has not answered by now is left out, with that said. */
 const READ_WITHIN_MS = 3000
-const SECRET_FIELD = /(?:token|secret|password|passwd|passphrase|authorization|cookie|credential|signature|api[_-]?key|private[_-]?key)/i
 
 function redact(value: unknown): unknown {
   if (typeof value === 'string') return redactReport(value)
   if (Array.isArray(value)) return value.map(redact)
   if (value === null || typeof value !== 'object') return value
   return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
-    [key, typeof entry === 'string' && SECRET_FIELD.test(key) ? '[REDACTED]' : redact(entry)]))
+    [key, typeof entry === 'string' && isSecretName(key) ? '[REDACTED]' : redact(entry)]))
 }
 
 const reason = (error: unknown) => error instanceof Error ? error.message : String(error)

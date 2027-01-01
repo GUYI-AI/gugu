@@ -20,6 +20,8 @@ import { freshReplicaAccount } from '../../support/replicaAccount'
 import { setLocalePreference } from '../../../apps/desktop/src/i18n'
 import { translateSessionMessage } from '../../../apps/desktop/src/session/renderer/localization/locale-store'
 
+// The cloud computer entry beside the folders reads billing; its own test is desktop/cloudComputerTrial.
+vi.mock('@/components/cloudComputer/entry', () => ({ useCloudComputerEntry: () => null, openCloudComputerOnPhone: vi.fn() }))
 vi.mock('@/lib/experts', async original => {
   const { replica } = await import('@/lib/replica')
   return {

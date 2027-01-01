@@ -24,7 +24,7 @@ import { ReadFailed } from '@/components/ui/ReadFailed'
 import { useContactsStore } from '../../store/contactsContext'
 import { Avatar } from '../Avatar'
 import { AgentMenu } from './AgentMenu'
-import { useOwnedAgents } from './channels/channelAgents'
+import { useOwnedAgents } from '@/hooks/useOwnedAgents'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './SettingsSelect'
 import { messageForUser } from '@/lib/userFacingError'
 
