@@ -79,7 +79,7 @@ export function nativeHomeRoot(
  * A best-effort scanner may report a missing default and keep its explicit candidate.
  */
 export function nativeHomeRoots(
-  nativeHome: NativeHome,
+  nativeHome: Pick<NativeHome, 'envVar' | 'userPath' | 'osHome'>,
   env: Record<string, string | undefined>,
   osHomeDir: string,
   onDefaultUnavailable?: (error: unknown) => void,

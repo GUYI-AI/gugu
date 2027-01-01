@@ -37,7 +37,7 @@ export type TokenScanStats = {
  * (用户自己环境里的覆盖、home 下的默认目录)。**全都扫** —— 改过配置目录的机器上默认目录里往往还留着旧会话。
  */
 export function configRootsFor(
-  nativeHome: NativeHome,
+  nativeHome: Pick<NativeHome, 'envVar' | 'userPath' | 'osHome'>,
   agentHome: { root: string; env: Record<string, string> }
 ): string[] {
   const processEnv = process.env;
@@ -96,21 +96,21 @@ export async function collectTokenEntries(options: {
     if (wanted.length === 0) continue;
     const located = [...await reader.locate(options.rootsByProvider[reader.provider] ?? [], new Set(wanted.filter((s) => !s.root).map((s) => s.providerSessionId)))];
     for (const { root, providerSessionId } of wanted) if (root) located.push(...await reader.locate([root], new Set([providerSessionId])));
-    const files: Array<{ path: string; providerSessionId: string }> = [];
+    const files = new Map<string, string[]>();
     for (const [providerSessionId, paths] of located) {
-      for (const path of paths) files.push({ path, providerSessionId });
+      for (const path of paths) files.set(path, [...files.get(path) ?? [], providerSessionId]);
     }
-    stats.files += files.length;
+    stats.files += files.size;
     const parsedFiles = new Map<string, ParsedLogFile>();
 
-    await mapWithConcurrency(files, 4, async ({ path, providerSessionId }) => {
+    await mapWithConcurrency([...files], 4, async ([path, providerSessionIds]) => {
       const known = memory.files.get(path);
       try {
-        const file = await reader.read(path, known, { providerSessionId, refreshSinceMs, stats });
+        const file = await reader.read(path, known, { providerSessionIds, refreshSinceMs, stats });
         if (file === known) stats.cacheHits += 1;
         else {
           memory.files.set(path, file);
-          options.onSave({ path, providerSessionId, provider: reader.provider, size: file.size,
+          options.onSave({ path, providerSessionId: providerSessionIds.length === 1 ? providerSessionIds[0] : '', provider: reader.provider, size: file.size,
             mtimeMs: file.mtimeMs, data: packParsedLogFile(file.parsed) });
         }
         parsedFiles.set(path, file.parsed);
@@ -121,11 +121,11 @@ export async function collectTokenEntries(options: {
       }
     });
     const canonical = reader.canonicalize?.([...parsedFiles].map(([path, parsed]) => ({ path, parsed })));
-    for (const { path, providerSessionId } of files) {
+    for (const [path, [providerSessionId]] of files) {
       const parsed = parsedFiles.get(path);
       if (!parsed) continue;
       for (const entry of canonical?.get(path) ?? parsed.entries) {
-        entries.push({ ...entry, provider: reader.provider, providerSessionId });
+        entries.push({ ...entry, provider: reader.provider, providerSessionId: entry.session ?? providerSessionId });
       }
     }
   }

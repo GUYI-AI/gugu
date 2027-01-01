@@ -36,7 +36,6 @@ const antigravityLines: LineReader = {
 
 export const antigravityTokenReader: TokenLogReader = {
   provider: 'antigravity',
-  roots: ({ root, env }) => [...new Set([env.GEMINI_HOME, join(root, '.gemini')].filter((path): path is string => !!path))],
   read: jsonlRecords(antigravityLines),
 
   async locate(roots, providerSessionIds) {

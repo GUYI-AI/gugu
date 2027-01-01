@@ -18,7 +18,7 @@ export type ParsedLogFile = {
 };
 
 type PackedEntry = [key: string, ts: number, model: number, input: number, output: number, cacheRead: number, cacheWrite: number,
-  complete?: boolean | null, fields?: number | null, legacyKey?: string | null];
+  complete?: boolean | null, fields?: number | null, legacyKey?: string | null, session?: string | null];
 
 type PackedLogFile = { v: 1 | 2; offset: number; state: ReaderState; models: string[]; entries: PackedEntry[] };
 
@@ -34,7 +34,7 @@ export function packParsedLogFile(parsed: ParsedLogFile): string {
       modelIndex.set(entry.model, index);
     }
     return [entry.key, entry.ts, index, entry.input, entry.output, entry.cacheRead, entry.cacheWrite,
-      entry.quality?.complete, entry.quality?.fields, entry.legacyKey];
+      entry.quality?.complete, entry.quality?.fields, entry.legacyKey, entry.session];
   });
   const packed: PackedLogFile = { v: parsed.v, offset: parsed.offset, state: parsed.state, models, entries };
   return JSON.stringify(packed);
@@ -51,7 +51,7 @@ export function unpackParsedLogFile(text: string): ParsedLogFile | null {
     v: packed.v,
     offset: packed.offset,
     state: packed.state ?? null,
-    entries: packed.entries.map(([key, ts, model, input, output, cacheRead, cacheWrite, complete, fields, legacyKey]) => ({
+    entries: packed.entries.map(([key, ts, model, input, output, cacheRead, cacheWrite, complete, fields, legacyKey, session]) => ({
       key,
       ts,
       model: models[model] ?? 'unknown',
@@ -62,6 +62,7 @@ export function unpackParsedLogFile(text: string): ParsedLogFile | null {
       ...(packed.v === TOKEN_CACHE_VERSION && typeof complete === 'boolean' && typeof fields === 'number'
         ? { quality: { complete, fields } } : {}),
       ...(packed.v === TOKEN_CACHE_VERSION && typeof legacyKey === 'string' ? { legacyKey } : {}),
+      ...(typeof session === 'string' ? { session } : {}),
     })),
   };
 }
@@ -125,7 +126,7 @@ export async function parseLogFile(
 
 /** {@link TokenLogReader.read} 的 JSONL 实现:没变用缓存,变长接着读。 */
 export function jsonlRecords(lines: LineReader): TokenLogReader['read'] {
-  return async (path, known, { providerSessionId, refreshSinceMs, stats }) => {
+  return async (path, known, { providerSessionIds: [providerSessionId], refreshSinceMs, stats }) => {
     const info = await stat(path);
     const size = info.size;
     const mtimeMs = Math.floor(info.mtimeMs);

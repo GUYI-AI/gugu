@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { collectTokenEntries, createParsedFileMemory } from '../token-scan';
-import { opencodeTokenReader } from './opencode';
+import { OPENCODE_TABLES, channelDbPaths } from '@gugu/session-core/session-record/opencode-store';
+import { opencodeTokenReader, repliesQuery } from './opencode';
 
 let dir: string;
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'local-usage-')); });
@@ -23,11 +24,13 @@ function database(name: string, schema: string) {
   return db;
 }
 const V1 = 'create table session (id text primary key, parent_id text);'
-  + 'create table message (id text primary key, session_id text, time_created integer, data text);';
+  + 'create index session_parent_idx on session (parent_id);'
+  + 'create table message (id text primary key, session_id text, time_created integer, data text);'
+  + 'create index message_session_time_created_id_idx on message (session_id, time_created, id);';
 
 async function scan(ids: string[], memory = createParsedFileMemory(), errors: unknown[] = []) {
   return (await collectTokenEntries({ providerSessions: ids.map((id) => ({ provider: 'opencode', providerSessionId: id })),
-    memory, readers: [opencodeTokenReader], rootsByProvider: { opencode: [join(dir, 'opencode.db')] },
+    memory, readers: [opencodeTokenReader], rootsByProvider: { opencode: [join(dir, 'opencode.db'), ...channelDbPaths({ app: 'opencode', dirs: [dir] })] },
     onSave: () => {}, onFileError: (_, error) => errors.push(error) })).entries;
 }
 
@@ -44,6 +47,9 @@ it('reads only the Gugu sessions and their subagents, as rows arrive in the WAL'
     { providerSessionId: 'mine', ts: 1000, input: 10, output: 5, cacheRead: 4, cacheWrite: 1 },
   ]);
   add.run('m5', 'sub', 2000, reply(2000));
+  // One database is one read, whatever number of sessions it holds, each entry under its own.
+  expect((await scan(['mine', 'theirs'], createParsedFileMemory())).map((entry) => [entry.providerSessionId, entry.ts]).sort())
+    .toEqual([['mine', 1000], ['mine', 2000], ['theirs', 1002]]);
   expect((await scan(['mine'], memory)).map((entry) => [entry.providerSessionId, entry.ts])).toEqual([['mine', 1000], ['mine', 2000]]);
   db.close();
 });
@@ -74,4 +80,15 @@ it('keeps the last read of a database that stops being readable', async () => {
   const errors: unknown[] = [];
   expect(await scan(['s'], memory, errors)).toHaveLength(1);
   expect(errors).toHaveLength(1);
+});
+
+it('reads all sessions in one pass that starts from them, never scanning the message table', async () => {
+  for (const [schema, tables] of [[V1, OPENCODE_TABLES.v1], [await readFile(V2_SCHEMA, 'utf8'), OPENCODE_TABLES.v2]] as const) {
+    const db = database(`${tables.messages}.db`, schema);
+    const plan = db.prepare(`explain query plan ${repliesQuery(tables)}`).all('[]') as { detail: string }[];
+    db.close();
+    const steps = plan.map((step) => step.detail);
+    expect(steps.filter((step) => /^SCAN (m|child|session)|AUTOMATIC/.test(step))).toEqual([]);
+    expect(steps).toContainEqual(expect.stringMatching(/^SEARCH m USING INDEX \S*session/));
+  }
 });

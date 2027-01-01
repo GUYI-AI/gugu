@@ -30,6 +30,8 @@ export type TokenEntry = {
   quality?: { complete: boolean; fields: number };
   /** Previous identity, used only for legacy history and verified Codex fork-prefix matching. */
   legacyKey?: string;
+  /** 一份记录装着多条会话时,这条属于哪一条。 */
+  session?: string;
 };
 
 /** 读取器在一份文件里逐行推进时带着的状态(codex 要记上一条累计值与当前模型;claude 不需要)。 */
@@ -38,16 +40,12 @@ export type ReaderState = Record<string, unknown> | null;
 /** 一份记录的缓存:`usage_token_file_cache` 的一行。 */
 export type CachedRecord = { size: number; mtimeMs: number; parsed: ParsedLogFile };
 
-export type ReadContext = { providerSessionId: string; refreshSinceMs: number; stats: TokenScanStats };
-
-/** 咕咕跑这一家用的配置根与环境,以及会话时间线找这一家记录的候选位置(`session-timeline/locate.ts`)。 */
-export type ReaderHome = { root: string; env: Record<string, string>; records: readonly string[] };
+/** `providerSessionIds`: 找到这份记录的那些会话(一份日志只有一条;一个库装着很多条)。 */
+export type ReadContext = { providerSessionIds: readonly string[]; refreshSinceMs: number; stats: TokenScanStats };
 
 export type TokenLogReader = {
   /** 与 `sessions.provider` 相同。 */
   provider: TokenUsageEngine;
-  /** 记录所在的根(目录或库文件),只在主进程调。不写 = 插件 `nativeHome` 声明的配置根。 */
-  roots?(home: ReaderHome): string[];
   /**
    * 在这些根下,找出属于这些会话的记录。返回 sessionId → 记录键列表(文件路径,或库里的一条会话)。
    * 一次扫描只列一遍目录,❌ 不按会话逐个 glob。

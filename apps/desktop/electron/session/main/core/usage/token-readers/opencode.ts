@@ -1,84 +1,72 @@
-import { readdirSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { stat } from 'node:fs/promises';
 import Database from 'better-sqlite3';
+import { OPENCODE_TABLES } from '@gugu/session-core/session-record/opencode-store';
 import { TOKEN_CACHE_VERSION } from '../token-cache-version';
 import type { TokenEntry, TokenLogReader } from './types';
 
 /**
- * OpenCode 把用量记在自己的 sqlite 库里(1.x:`session` / `message`;2.x:`session_v2` / `session_message`),
- * 和会话时间线读的是同一份库。只读打开,只取咕咕会话(连同它的子 agent 会话)里回复的时间和五个计数,❌ 别的列和别的表。
+ * OpenCode 把用量记在自己的 sqlite 库里,和会话时间线读的是同一份(表与通道库见 `opencode-store.ts`)。只读打开,
+ * 只取咕咕会话(连同它的子 agent 会话)里回复的时间和五个计数,❌ 别的列和别的表。
  *
  * `tokens.input` 不含缓存,`tokens.output` 不含 reasoning。分叉与 2.x 迁移会把回复换个 id 复制一份 ⇒
  * 键是「创建时刻 + 计数」,不用消息 id。
  */
 
-const GENERATIONS = [
-  { sessions: 'session', messages: 'message', reply: "json_extract(m.data, '$.role') = 'assistant'" },
-  { sessions: 'session_v2', messages: 'session_message', reply: "m.type = 'assistant'" },
-] as const;
+type Row = { session: string; ts: number; input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number };
 
-type Row = { ts: number; input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number };
+/**
+ * 一代表上的一次查询,查完所有会话(参数:会话 id 的 JSON 数组)。两处 `cross join` 把连接顺序钉成
+ * 「从咕咕会话出发走索引」:交给规划器,它会为每个会话扫整张消息表(500 个会话要一分钟)。
+ */
+export function repliesQuery({ sessions, messages, reply }: (typeof OPENCODE_TABLES)[keyof typeof OPENCODE_TABLES]): string {
+  const count = (field: string) => `coalesce(json_extract(m.data, '$.tokens.${field}'), 0)`;
+  return `
+    with recursive own(session, id) as (
+      select id, id from ${sessions} where id in (select value from json_each(?))
+      union select own.session, child.id from own cross join ${sessions} child on child.parent_id = own.id
+    )
+    select own.session as session, coalesce(json_extract(m.data, '$.time.created'), m.time_created) as ts,
+      ${count('input')} as input, ${count('output')} as output, ${count('reasoning')} as reasoning,
+      ${count('cache.read')} as cacheRead, ${count('cache.write')} as cacheWrite
+    from own cross join ${messages} m on m.session_id = own.id
+    where json_valid(m.data) and ${reply('m')}`;
+}
 
-function readReplies(path: string, sessionId: string): TokenEntry[] {
+function readReplies(path: string, sessionIds: readonly string[]): TokenEntry[] {
   const db = new Database(path, { readonly: true, fileMustExist: true });
   try {
     const tables = new Set(db.prepare("select name from sqlite_master where type = 'table'").pluck().all() as string[]);
-    const entries = new Map<string, TokenEntry>();
-    for (const { sessions, messages, reply } of GENERATIONS) {
-      if (!tables.has(sessions) || !tables.has(messages)) continue;
-      const count = (field: string) => `coalesce(json_extract(m.data, '$.tokens.${field}'), 0)`;
-      const rows = db.prepare(`
-        with recursive own(id) as (
-          select id from ${sessions} where id = ?
-          union select child.id from ${sessions} child join own on child.parent_id = own.id
-        )
-        select coalesce(json_extract(m.data, '$.time.created'), m.time_created) as ts,
-          ${count('input')} as input, ${count('output')} as output, ${count('reasoning')} as reasoning,
-          ${count('cache.read')} as cacheRead, ${count('cache.write')} as cacheWrite
-        from own join ${messages} m on m.session_id = own.id
-        where json_valid(m.data) and ${reply}`).all(sessionId) as Row[];
-      for (const { ts, input, output, reasoning, cacheRead, cacheWrite } of rows) {
+    const entries: TokenEntry[] = [];
+    for (const generation of Object.values(OPENCODE_TABLES)) {
+      if (!tables.has(generation.sessions) || !tables.has(generation.messages)) continue;
+      for (const row of db.prepare(repliesQuery(generation)).iterate(JSON.stringify(sessionIds)) as Iterable<Row>) {
+        const { session, ts, input, output, reasoning, cacheRead, cacheWrite } = row;
         if (input + output + reasoning + cacheRead + cacheWrite === 0) continue;
-        const key = `${ts}:${input}:${output}:${reasoning}:${cacheRead}:${cacheWrite}`;
-        entries.set(key, { key, ts, model: 'unknown', input, output: output + reasoning, cacheRead, cacheWrite });
+        entries.push({ key: `${ts}:${input}:${output}:${reasoning}:${cacheRead}:${cacheWrite}`, session, ts, model: 'unknown',
+          input, output: output + reasoning, cacheRead, cacheWrite });
       }
     }
-    return [...entries.values()];
+    return entries;
   } finally {
     db.close();
   }
 }
 
-/** 候选库,加上同目录里按安装通道分名的 `opencode-<通道>.db`。 */
-function databases(roots: readonly string[]): string[] {
-  const channel = roots.flatMap((root) => {
-    try {
-      return readdirSync(dirname(root)).filter((name) => /^opencode-.+\.db$/.test(name)).map((name) => join(dirname(root), name));
-    } catch {
-      return [];
-    }
-  });
-  return [...new Set([...roots, ...channel])].filter((path) => {
-    try {
-      return statSync(path).isFile();
-    } catch {
-      return false;
-    }
-  });
-}
-
 export const opencodeTokenReader: TokenLogReader = {
   provider: 'opencode',
-  roots: ({ records }) => [...records],
 
+  // 根就是库文件;哪个库装着哪条会话由查询自己说。
   async locate(roots, providerSessionIds) {
-    const found = databases(roots);
-    return new Map(found.length ? [...providerSessionIds].map((id) => [id, found.map((path) => `${path}#${id}`)]) : []);
+    const databases: string[] = [];
+    for (const path of new Set(roots)) {
+      if (await stat(path).then((info) => info.isFile(), () => false)) databases.push(path);
+    }
+    return new Map([...providerSessionIds].map((id) => [id, databases]));
   },
 
   // 库走 WAL,主文件的大小和时间说明不了有没有新行 ⇒ 每次都查。
-  async read(key, known, { providerSessionId }) {
-    const entries = readReplies(key.slice(0, key.lastIndexOf('#')), providerSessionId);
+  async read(path, known, { providerSessionIds }) {
+    const entries = readReplies(path, providerSessionIds);
     if (known && JSON.stringify(known.parsed.entries) === JSON.stringify(entries)) return known;
     return { size: 0, mtimeMs: 0, parsed: { v: TOKEN_CACHE_VERSION, offset: 0, state: null, entries } };
   },
