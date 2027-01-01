@@ -732,7 +732,7 @@ it('a file sent read-only keeps read_only in its durable commit and sends it wit
 })
 
 // A file over the size limit is over it again however often it is sent: its failed row offers only discard, even
-// though this run still holds the bytes. An upload the network failed is still resent.
+// though this run still holds the bytes, and still says why after a reload. An upload the network failed is still resent.
 it('an upload refused for its size offers no resend; one the network failed still does', async () => {
   const f = wiringHarness('large-1')
   const row = { ...optimisticMessage('large-1'), content_type: 'attachment' as const }
@@ -741,6 +741,13 @@ it('an upload refused for its size offers no resend; one the network failed stil
   await vi.waitFor(() => expect(f.messages().find(m => m.id === 'large-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: false, local_send_error: 'over the limit' }))
   expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'large-1', resendRefused: true })])
   f.wiring.dispose()
+  let restored: MessageItem[] = []
+  const after = createOutboxWiring({ getImRepository: () => f.repository, user: () => ({ id: 'owner-1', nickname: 'Owner', avatarUrl: null }), identity: () => undefined, chats: () => [],
+    chatShown: (id) => id === 'chat-1', setMessagesAndCache: (updater) => { restored = updater(restored) },
+    sent: f.sent, toast: f.toast, appendMessage: f.appendMessage })
+  after.restoreAndWatch()
+  await vi.waitFor(() => expect(restored.find(m => m.id === 'large-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: false, local_send_error: 'over the limit' }))
+  after.dispose()
 
   const g = wiringHarness('dropped-1')
   const other = { ...optimisticMessage('dropped-1'), content_type: 'attachment' as const }

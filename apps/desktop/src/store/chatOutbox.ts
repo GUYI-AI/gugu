@@ -39,6 +39,8 @@ export class UploadAgainError extends OutboxRejected {
 }
 
 const needsFile = (item: OutboxItem<ChatSend>) => item.state === 'failed' && item.failure?.reason === 'needs-file'
+/** Refused for what the file is, so why stays said and sending it again is not offered. */
+const refusedForGood = (item: OutboxItem<ChatSend>) => item.failure?.code === FOLDER_RULE || item.failure?.code === TOO_LARGE
 
 export function recordOf(item: OutboxItem<ChatSend>): OutboxRecord {
   const { uploading, ...payload } = item.payload
@@ -49,7 +51,7 @@ export function recordOf(item: OutboxItem<ChatSend>): OutboxRecord {
     clientMessageId: item.id,
     ...(item.dependsOn[0] ? { dependsOn: item.dependsOn[0] } : {}),
     ...(item.failure?.reason === 'dependency' ? { dependencyDiscarded: true } : {}),
-    ...(item.failure?.code === FOLDER_RULE || item.failure?.code === TOO_LARGE ? { resendRefused: true } : {}),
+    ...(refusedForGood(item) ? { resendRefused: true } : {}),
     state: item.state === 'failed' ? 'failed' : uploading ? 'uploading' : item.state === 'sending' ? 'sending' : 'pending',
     attempts: item.attempts,
     lastError: item.failure?.message ?? null,
@@ -216,9 +218,9 @@ async function restoreChatOutbox(outbox: Outbox, chatItem: ChatItemLookup): Prom
   for (const item of outbox.items() as OutboxItem<ChatSend>[]) {
     if (item.kind !== CHAT_MESSAGE) continue
     // An upload's bytes lived only in the run that was sending them: whatever it failed with then, now the file must
-    // be selected again.
+    // be selected again — unless the file itself was refused, which selecting it again would not change.
     const selectAgain = i18n.t('outbox.selectFileAgain', { ns: 'messaging' })
-    if ((item.payload.uploading || needsFile(item)) && item.failure?.message !== selectAgain) await outbox.fail(item.id, { reason: 'needs-file', message: selectAgain })
+    if (!refusedForGood(item) && (item.payload.uploading || needsFile(item)) && item.failure?.message !== selectAgain) await outbox.fail(item.id, { reason: 'needs-file', message: selectAgain })
     records.push(recordOf(chatItem(item.id) ?? item))
   }
   return records
