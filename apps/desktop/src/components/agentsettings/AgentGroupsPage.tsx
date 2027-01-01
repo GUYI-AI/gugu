@@ -5,6 +5,7 @@ import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ContactGroupChat, ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { chatService } from '../../lib/chat'
+import { confirmDanger } from '../../lib/confirmDanger'
 import { followLink } from '../../lib/guguLinks'
 import { rendererLogger } from '../../lib/log'
 import { useRosterCells } from '../../lib/rosterChanges'
@@ -21,7 +22,7 @@ import { Button } from '../ui/Button'
 import { ReadFailed } from '../ui/ReadFailed'
 import { groupRoster } from '../../hooks/useRoomCollab'
 import { Unknown } from '../ui/Unknown'
-import { useConfirmAgentRemoval } from './useConfirmAgentRemoval'
+import { useAgentRemovalPrompt } from './useAgentRemovalPrompt'
 
 const log = rendererLogger('agents/groups')
 
@@ -38,7 +39,7 @@ export function AgentGroupsPage({ agent, onBack, onOpened }: {
   const { t } = useTranslation('agents')
   const { t: messaging } = useTranslation('messaging')
   const { toast } = useToast()
-  const confirmRemoval = useConfirmAgentRemoval()
+  const removalPrompt = useAgentRemovalPrompt()
   const mobile = useMobileShell()
   const { groupChats } = useContactsStore()
   const { refreshChats } = useChatStore('refreshChats')
@@ -84,8 +85,8 @@ export function AgentGroupsPage({ agent, onBack, onOpened }: {
     (chatId) => chatService.setAgentListenMode(chatId, agent.id, nextMode))
 
   const remove = async () => {
-    const confirmed = await confirmRemoval({ id: agent.id, name: agent.display_name },
-      picked.map((group) => ({ id: group.id, name: groupDisplayName(group) })))
+    const confirmed = await confirmDanger(removalPrompt({ id: agent.id, name: agent.display_name },
+      picked.map((group) => ({ id: group.id, name: groupDisplayName(group) }))))
     if (confirmed) await run(picked, (chatId) => chatService.removeGroupMember(chatId, agent.id))
   }
 

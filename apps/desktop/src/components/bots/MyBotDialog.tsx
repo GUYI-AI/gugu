@@ -1,11 +1,11 @@
 import { useCallback, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Plus } from '@/lib/icons'
-import { MarketDetailDialog } from '@renderer/features/apps/panel/market-detail-dialog'
+import { MarketDetailDialog, useMarketDetailConfirmation } from '@renderer/features/apps/panel/market-detail-dialog'
 import { useChatStoreSelect } from '../../store/chatContext'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
-import { useConfirmAgentRemoval } from '../agentsettings/useConfirmAgentRemoval'
+import { useAgentRemovalPrompt } from '../agentsettings/useAgentRemovalPrompt'
 import { BotConnect, BotSettings } from '../chat/BotPages'
 import { WebhookDialog } from '../chat/GroupWebhookPages'
 import { IntegrationLink, IntegrationRow, IntegrationSection } from '../chat/IntegrationDetails'
@@ -48,12 +48,15 @@ function BotGroups({ bot, bots }: { bot: MyBot; bots: MyBotsState }) {
   const { t } = useTranslation('messaging')
   const chats = useChatStoreSelect((store) => store.chats)
   const [adding, setAdding] = useState(false)
-  const confirmRemoval = useConfirmAgentRemoval()
+  const removalPrompt = useAgentRemovalPrompt()
+  // This dialog's own question: the app-wide one opens underneath it.
+  const ask = useMarketDetailConfirmation()
   const nameOf = (chatId: string) => chats.find((chat) => chat.id === chatId)?.name ?? null
   const held = new Set(bot.groups.map((group) => group.chatId))
   const offered = chats.filter((chat) => chat.kind === 'group' && chat.name && !held.has(chat.id))
   const leave = async (chatId: string) => {
-    if (await confirmRemoval(bot, [{ id: chatId, name: nameOf(chatId) ?? '—' }])) await bots.removeFromGroup(bot, chatId)
+    const prompt = removalPrompt(bot, [{ id: chatId, name: nameOf(chatId) ?? '—' }])
+    if (await ask({ ...prompt, variant: 'destructive' })) await bots.removeFromGroup(bot, chatId)
   }
   return (
     <IntegrationSection title={t('group.bots.inGroup')}>
