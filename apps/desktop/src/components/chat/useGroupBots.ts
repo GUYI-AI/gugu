@@ -43,8 +43,8 @@ export const myBotList = replica({
 subscribeRosterChanges((_viewer, changes) => {
   const rooms = new Set(changes.map((change) => change.chatId))
   for (const chatId of rooms) if (groupBotList.entries(chatId).length) void groupBotList.refresh(chatId)
-  const mine = valueOf(myBotList.entries()[0]?.reading)
-  if (mine?.some((bot) => changes.some((change) => change.memberId === bot.id) || bot.groups.some((group) => rooms.has(group.chatId)))) void myBotList.refresh()
+  const [held] = myBotList.entries()
+  if (held && valueOf(held.reading)?.some((bot) => changes.some((change) => change.memberId === bot.id) || bot.groups.some((group) => rooms.has(group.chatId)))) void myBotList.refresh()
 })
 
 /** A topic's bots are its group's list. A DM has none, and is not asked. */
