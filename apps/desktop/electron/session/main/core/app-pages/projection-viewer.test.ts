@@ -110,4 +110,35 @@ describe('a viewer on another computer', () => {
     connection.close();
     expect(video.close).toHaveBeenCalledOnce();
   });
+
+  it('has several on their way: an ACK covers the pictures before it, and each says which it follows', async () => {
+    const resources = new AppProjections(() => {});
+    const resource = resources.open(owner, { input: async () => {}, disconnect: async () => {}, refresh() {}, close() {} });
+    const packets: ProjectionHostPacket[] = [];
+    const video = { encode: vi.fn(async () => ({ key: false, data: 'dmlkZW8=' })), close: vi.fn() };
+    const connection = resources.connect(owner, resource.id, { transport: 'device', video, send: packet => packets.push(packet), onClose: () => () => {} });
+    const paint = (sequence: number) => resource.publish({ sequence, width: 640, height: 480, mime: 'image/jpeg', data: 'aGVsbG8=' });
+    const frames = () => packets.flatMap(packet => packet.type === 'frame' && packet.frame.mime === 'video/h264'
+      ? [[packet.frame.sequence, packet.frame.follows]] : []);
+    paint(1);
+    await vi.waitFor(() => expect(frames()).toHaveLength(1));
+    paint(2);
+    await vi.waitFor(() => expect(frames()).toHaveLength(2));
+    // Two are on their way: the window is full and the next one waits, unencoded.
+    paint(3); paint(4);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(video.encode).toHaveBeenCalledTimes(2);
+    const generation = packets.find(packet => packet.type === 'state')!.generation;
+    await connection.receive({ type: 'ack', generation, frame: 2 });
+    await vi.waitFor(() => expect(frames()).toEqual([[1, 0], [2, 1], [4, 2]]));
+    // Input acts on a picture the person was shown: never on one still on its way.
+    const click = (frame: number, sequence: number) => connection.receive({ type: 'input', generation, frame, sequence,
+      input: { kind: 'text', text: 'a' } });
+    await click(2, 1);
+    await expect(click(4, 2)).rejects.toThrow('Stale projection input');
+    // The first one's ACK arrives late: the later one already covered it.
+    await connection.receive({ type: 'ack', generation, frame: 1 });
+    await expect(connection.receive({ type: 'ack', generation, frame: 9 })).rejects.toThrow('Stale projection frame');
+    connection.close();
+  });
 });

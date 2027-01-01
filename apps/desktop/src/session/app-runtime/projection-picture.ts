@@ -9,6 +9,7 @@ export function pictureDecoder() {
   let decoder: VideoDecoder | null = null;
   let waiting: { resolve(picture: VideoFrame): void; reject(error: Error): void } | null = null;
   let closed = false;
+  let last = 0;
   const fail = (error: Error) => { waiting?.reject(error); waiting = null; };
   const video = (next: ProjectionVideoFrame) => new Promise<VideoFrame>((resolve, reject) => {
     if (closed) throw new Error('The picture is closed');
@@ -20,6 +21,8 @@ export function pictureDecoder() {
         error: fail,
       });
     }
+    if (!next.key && next.follows !== last) throw new Error('A picture of the video was lost');
+    last = next.sequence;
     // A key picture starts the stream over, possibly at another size.
     if (next.key) decoder.configure({ codec: PROJECTION_VIDEO_CODEC, optimizeForLatency: true });
     waiting = { resolve, reject };

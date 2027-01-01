@@ -24,8 +24,12 @@ export type ProjectionFrame = {
 /** Constrained Baseline, level 5.2: every Chrome encodes it, and it decodes picture for picture, on iOS 16.4 up. */
 export const PROJECTION_VIDEO_CODEC = 'avc1.42E034';
 
-/** One picture of the stream another computer is sent: an Annex B H.264 access unit, which the one before it leads to. */
-export type ProjectionVideoFrame = Omit<ProjectionFrame, 'mime' | 'data'> & { mime: 'video/h264'; key: boolean; data: string };
+/**
+ * One picture of the stream another computer is sent: an Annex B H.264 access unit, which the one before it leads to.
+ * `follows` is that one's `sequence`: several are on their way at once, and one that does not follow the last decoded
+ * (a push was lost) cannot be decoded.
+ */
+export type ProjectionVideoFrame = Omit<ProjectionFrame, 'mime' | 'data'> & { mime: 'video/h264'; key: boolean; data: string; follows: number };
 
 /** Rejected means the driver did not apply it; unknown must never be automatically replayed. */
 export type ProjectionInputOutcome = { status: 'applied' } | { status: 'rejected' | 'unknown'; reason: string };

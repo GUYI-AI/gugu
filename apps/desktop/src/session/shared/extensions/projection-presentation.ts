@@ -68,19 +68,23 @@ export function sameProjectionPicture(a: ProjectionPicture, b: ProjectionPicture
 }
 
 /** Join only to an actually painted picture, never a packet receipt or a video `live` signal. */
+/** More than the pictures ever on their way at once (@@@picture-window). */
+const HELD = 16;
+
 export class ProjectionPresentationState {
   private generation = '';
   private revision = 0;
   private picture: ProjectionPicture | null = null;
-  private presentation: ProjectionPresentation | null = null;
-  private applied: ProjectionPresentation | null = null;
+  /** The decorations of the painted picture and of those still to come: several pictures can be on their way. */
+  private held: ProjectionPresentation[] = [];
 
   constructor(private readonly sourceId: string, private readonly changed: (value: ProjectionPresentation | null) => void) {}
 
   connect(generation: string): void {
     this.generation = generation;
     this.revision = 0;
-    this.picture = this.presentation = this.applied = null;
+    this.picture = null;
+    this.held = [];
     this.changed(null);
   }
 
@@ -89,7 +93,7 @@ export class ProjectionPresentationState {
       || !positive(packet.revision) || packet.revision <= this.revision) return;
     const admitted = projectionPresentation(packet.presentation);
     this.revision = packet.revision;
-    this.presentation = admitted;
+    this.held = admitted ? [...this.held.filter(one => one.frame.sequence !== admitted.frame.sequence), admitted].slice(-HELD) : [];
     this.apply();
   }
 
@@ -101,12 +105,9 @@ export class ProjectionPresentationState {
   close(): void { this.connect(''); }
 
   private apply(): void {
-    const { picture, presentation, applied } = this;
-    if (picture && presentation && sameProjectionPicture(picture, presentation.frame)) this.applied = presentation;
-    // A watched source sends its next picture as soon as one is shown, and that picture's decoration can arrive before
-    // the picture is painted: the painted picture keeps its own decoration until then.
-    else if (!(picture && presentation && applied && presentation.frame.sequence > picture.sequence
-      && sameProjectionPicture(picture, applied.frame))) this.applied = null;
-    this.changed(this.applied);
+    const { picture } = this;
+    // One for a picture that was painted over is of no use any more.
+    if (picture) this.held = this.held.filter(one => one.frame.sequence >= picture.sequence);
+    this.changed(picture && (this.held.find(one => sameProjectionPicture(picture, one.frame)) ?? null));
   }
 }
