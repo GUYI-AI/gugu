@@ -1025,13 +1025,10 @@ export class AppsService {
     if (this.origins()[appId] === 'preinstalled') {
       throw new Error(`"${appId}" is a preinstalled App and cannot be uninstalled.`);
     }
-    // Rename first so a partially deleted bundle can never be mistaken for an
-    // installed extension by a concurrent list().
-    // Before the bundle is touched, not after: reading this can throw, and a
-    // throw after the delete would leave the extension gone from disk while the
-    // caller sees a failure and skips the rest of its teardown — its cookies and
-    // localStorage would outlive it. Nothing is destroyed until every step that
-    // can fail has succeeded.
+    // The rename is the step that fails in practice (Windows, a file in use), so it goes first: when it does,
+    // no record has been touched and the App is as it was. Renaming also keeps a half deleted bundle out of list().
+    const trash = path.join(this.rootDir, `${TRASH_PREFIX}${appId}-${randomHex()}`);
+    fs.renameSync(target, trash);
     this.forgetAuthorities(appId);
     this.forgetConversationUnreadBindings(appId);
     this.forgetBindingAuthors(appId);
@@ -1054,12 +1051,10 @@ export class AppsService {
     delete variants[appId];
     this.variantsFile.write(variants);
     removeTreeSync(path.dirname(this.variantDirectory(appId, 'upstream')));
-    const previousOrigins = this.origins();
-    const { [appId]: origin, ...origins } = previousOrigins;
+    const { [appId]: origin, ...origins } = this.origins();
     const { [appId]: publisher, ...publishers } = this.publishers();
     if (publisher) this.publishersFile.write(publishers);
-    const previousSources = this.marketSourcesFile.read();
-    const { [appId]: marketSource, ...marketSources } = previousSources;
+    const { [appId]: marketSource, ...marketSources } = this.marketSourcesFile.read();
     // Same reason: "off" was a decision about something that no longer exists,
     // and a reinstall must not arrive switched off.
     // #6984 Pruned here, not through setEnabled / setDisclosure: those read the manifest first, and an App
@@ -1074,28 +1069,9 @@ export class AppsService {
     const autoUpdateOff = this.autoUpdateOffFile.read();
     if (autoUpdateOff.includes(appId)) this.autoUpdateOffFile.write(autoUpdateOff.filter((id) => id !== appId));
 
-    const trash = path.join(this.rootDir, `${TRASH_PREFIX}${appId}-${randomHex()}`);
-    // An App left in place by a failed rename must stay off if it was off, and keep its
-    // provenance so the next start can still tell a retired market copy from a local package.
-    const restore: (() => void)[] = [];
-    try {
-      if (origin) {
-        this.originsFile.write(origins);
-        restore.push(() => this.originsFile.write(previousOrigins));
-      }
-      if (marketSource) {
-        this.marketSourcesFile.write(marketSources);
-        restore.push(() => this.marketSourcesFile.write(previousSources));
-      }
-      if (disabled.includes(appId)) {
-        this.disabledFile.write(disabled.filter((id) => id !== appId));
-        restore.push(() => this.disabledFile.write(disabled));
-      }
-      fs.renameSync(target, trash);
-    } catch (error) {
-      for (const undo of restore) undo();
-      throw error;
-    }
+    if (origin) this.originsFile.write(origins);
+    if (marketSource) this.marketSourcesFile.write(marketSources);
+    if (disabled.includes(appId)) this.disabledFile.write(disabled.filter((id) => id !== appId));
     removeTreeSync(trash);
   }
 

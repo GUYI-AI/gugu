@@ -1078,6 +1078,7 @@ describe('Browser Use retirement at startup', () => {
 
   it('restores market provenance when a locked bundle cannot move and retries next start', async () => {
     install('market', source);
+    appsService().setDock([id]);
     const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
     vi.mocked(renameSync).mockImplementation((from, to) => {
       if (from === join(appsRoot(), id)) throw new Error('bundle busy');
@@ -1089,6 +1090,7 @@ describe('Browser Use retirement at startup', () => {
       expect(appsService().disabledIds()).toContain(id);
       expect(appsService().origins()[id]).toBe('market');
       expect(appsService().marketSource(id)).toEqual(source);
+      expect(appsService().dock()).toContain(id);
     } finally {
       vi.mocked(renameSync).mockReset();
     }
