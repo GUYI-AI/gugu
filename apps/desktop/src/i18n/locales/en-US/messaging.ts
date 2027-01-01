@@ -706,7 +706,7 @@ export default {
       "settings": "Settings",
       "runsOn": "Runs on",
       "external": "External",
-      "localAgents": "On this computer",
+      "localAgents": "Agents on your devices",
       "addToGroup": "Add to a group",
       "removeFromGroup": "Remove",
       "groupCount": "{{count}} groups",

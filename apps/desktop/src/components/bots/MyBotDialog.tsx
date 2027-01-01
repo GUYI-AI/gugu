@@ -5,6 +5,7 @@ import { MarketDetailDialog } from '@renderer/features/apps/panel/market-detail-
 import { useChatStoreSelect } from '../../store/chatContext'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
+import { useConfirmAgentRemoval } from '../agentsettings/useConfirmAgentRemoval'
 import { BotConnect, BotSettings } from '../chat/BotPages'
 import { WebhookDialog } from '../chat/GroupWebhookPages'
 import { IntegrationLink, IntegrationRow, IntegrationSection } from '../chat/IntegrationDetails'
@@ -47,9 +48,13 @@ function BotGroups({ bot, bots }: { bot: MyBot; bots: MyBotsState }) {
   const { t } = useTranslation('messaging')
   const chats = useChatStoreSelect((store) => store.chats)
   const [adding, setAdding] = useState(false)
+  const confirmRemoval = useConfirmAgentRemoval()
   const nameOf = (chatId: string) => chats.find((chat) => chat.id === chatId)?.name ?? null
   const held = new Set(bot.groups.map((group) => group.chatId))
   const offered = chats.filter((chat) => chat.kind === 'group' && chat.name && !held.has(chat.id))
+  const leave = async (chatId: string) => {
+    if (await confirmRemoval(bot, [{ id: chatId, name: nameOf(chatId) ?? '—' }])) await bots.removeFromGroup(bot, chatId)
+  }
   return (
     <IntegrationSection title={t('group.bots.inGroup')}>
       {bot.groups.map((group) => (
@@ -57,7 +62,7 @@ function BotGroups({ bot, bots }: { bot: MyBot; bots: MyBotsState }) {
           {group.pending ? <Chip appearance="filled">{t('groupInvite.pendingApproval', { ns: 'contacts' })}</Chip> : <>
             {t(group.listenMode === 'active' ? 'group.bots.listenActive' : 'group.bots.listenPassive')}
             <Button variant="secondary" size="sm" className="ms-2" data-testid="my-bot-leave-group"
-              onClick={() => { void bots.removeFromGroup(bot, group.chatId) }}>{t('group.bots.removeFromGroup')}</Button>
+              onClick={() => { void leave(group.chatId) }}>{t('group.bots.removeFromGroup')}</Button>
           </>}
         </IntegrationRow>
       ))}

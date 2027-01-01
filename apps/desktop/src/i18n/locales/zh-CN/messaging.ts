@@ -703,7 +703,7 @@ export default {
       "settings": "设置",
       "runsOn": "运行设备",
       "external": "外部接入",
-      "localAgents": "本机智能体",
+      "localAgents": "设备上的智能体",
       "addToGroup": "加到群",
       "removeFromGroup": "移出",
       "groupCount": "{{count}} 个群",
