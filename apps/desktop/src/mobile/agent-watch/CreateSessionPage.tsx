@@ -494,7 +494,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
         if (page.active) setPhoneAttempt(null)
       }
       // The remote host owns the agent address. Never use a local project lookup for a phone request.
-      if (!awaiting && !phoneAttempt && result.session.agent?.userId) void identity.savePhonePicture(result.session.agent.userId)
+      if (!awaiting && result.session.agent?.userId) void identity.savePhonePicture(result.session.agent.userId)
       let firstPrompt = request.initialMessageId ? { id: request.initialMessageId, text, sentAt } : undefined
       if (later) {
         const sent = await sendFirstTurnAfterCreation({ draftKey, deviceId: device.device_id, phone, request, result, files: originals, text })
