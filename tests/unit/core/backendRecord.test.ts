@@ -19,9 +19,23 @@ describe('the backend a build is made with', () => {
 
   it('does not let a global build fall back to a domestic address by omission', () => {
     expect(() => record({ GUGU_TIER: 'global' }, 'https://api.guguwork.ai')).toThrow('GUGU_SITE_ORIGIN')
-    const stated = { GUGU_TIER: 'global', GUGU_SITE_ORIGIN: 'https://guguwork.ai', GUGU_RELAY_URL: '', GUGU_GOOGLE_SIGN_IN: '0',
-      GUGU_SERVER_DOWNLOAD_BASE: 'https://download.guguwork.ai/releases/server' }
-    expect(record(stated, 'https://api.guguwork.ai')).toMatchObject({ site: 'https://guguwork.ai', serverDownload: stated.GUGU_SERVER_DOWNLOAD_BASE })
+  })
+
+  const stated = { GUGU_TIER: 'global', GUGU_SITE_ORIGIN: 'https://guguwork.ai', GUGU_RELAY_URL: '', GUGU_GOOGLE_SIGN_IN: '',
+    GUGU_SERVER_DOWNLOAD_BASE: 'https://download.guguwork.ai/releases/server' }
+
+  it('refuses a global build whose backend is not named as the production one: its server packages would be beta', () => {
+    expect(() => record(stated, 'https://api.guguwork.ai')).toThrow('GUGU_PRODUCTION_DB_HOST')
+  })
+
+  it('reads an empty Google declaration as none', async () => {
+    vi.stubEnv('GUGU_PRODUCTION_DB_HOST', 'api.guguwork.ai')
+    vi.resetModules()
+    const built = (await import('../../../scripts/build/backend-record.mts')).backendRecord(stated, 'https://api.guguwork.ai', 'anon')
+    vi.unstubAllEnvs()
+    expect(built).toMatchObject({ site: 'https://guguwork.ai', serverDownload: stated.GUGU_SERVER_DOWNLOAD_BASE, siteSharesLogin: true })
+    expect(built.google).toBeUndefined()
+    expect(record({ GUGU_GOOGLE_SIGN_IN: '' }).google).toBeUndefined()
   })
 })
 

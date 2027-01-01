@@ -14,6 +14,12 @@ export function backendRecord(env: Record<string, string | undefined>, url: stri
     if (unsaid.length) throw new Error(`A global build states every address (empty: none). Missing: ${unsaid.join(', ')}`)
   }
   const channel = serverChannelForDb(env.VITE_SUPABASE_URL || url || null)
+  // The global app names its server as stable (server-names.ts), so its packages and downloads must be stable too.
+  if (env.GUGU_TIER === 'global' && channel !== 'stable') {
+    throw new Error('A global build is on the stable server channel: set GUGU_PRODUCTION_DB_HOST to the host of its backend')
+  }
+  // Unset is the official default (on); a build that states it empty or "0" has no Google sign-in.
+  const google = env.GUGU_GOOGLE_SIGN_IN ?? '1'
   const site = env.GUGU_SITE_ORIGIN === undefined ? OFFICIAL_SITE_ORIGIN : siteOriginSetting(env.GUGU_SITE_ORIGIN)
   const serverDownload = env.GUGU_SERVER_DOWNLOAD_BASE || (hasOfficialServerPackages(url) ? OFFICIAL_SERVER_DOWNLOAD_BASE : '')
   return {
@@ -21,7 +27,7 @@ export function backendRecord(env: Record<string, string | undefined>, url: stri
     ...(anonKey ? { anonKey } : {}),
     ...(site ? { site } : {}),
     ...(env.GUGU_RELAY_URL ? { relay: env.GUGU_RELAY_URL } : {}),
-    ...(env.GUGU_GOOGLE_SIGN_IN === '0' ? {} : { google: true as const }),
+    ...(google === '' || google === '0' ? {} : { google: true as const }),
     ...(serverDownload ? { serverDownload } : {}),
     ...(env.GUGU_CLOUD_COMPUTER_URL ? { cloudComputer: env.GUGU_CLOUD_COMPUTER_URL } : {}),
     ...(env.GUGU_ERROR_REPORTING_ENDPOINT ? { errorReporting: env.GUGU_ERROR_REPORTING_ENDPOINT } : {}),
