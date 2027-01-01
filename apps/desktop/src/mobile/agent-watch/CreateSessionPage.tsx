@@ -49,7 +49,7 @@ import { connectionStateOf } from '@/components/connection/connectionState'
 import { cloudComputerRetryHelps } from '@gugu/core/cloud/cloudComputer'
 import { CloudWakeAction } from '../../components/session-watch/CloudWakeAction'
 import { useCloudComputerWake } from '../../hooks/useWakeCloudComputer'
-import { guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-record/contract'
+import { guguReasonDetailInText, guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-record/contract'
 import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { guguReasonText } from '@renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
@@ -532,7 +532,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
         : code === 'local_taskRecordIncomplete' ? tFlow('errors.sessionRecordIncomplete')
         : code === 'harness_install_failed' ? t('agentWatch.create.failure.agent-install-failed')
         : code === 'harness_runtime_missing' ? t('agentWatch.create.failure.agent-runtime-missing')
-        : gugu ? guguReasonText(gugu, translateSessionMessage)
+        : gugu ? guguReasonText(gugu, translateSessionMessage, null, guguReasonDetailInText(code))
         : files.length ? t('agentWatch.composer.sendFailed') : t(`agentWatch.create.failure.${remoteFailureKind(code)}`)
       setCreateError(messageForUser(err, { fallback }))
       // 把那句话还回去。assistant-ui 发送时已经清空了输入框,这一步不做就等于吞掉用户输入。

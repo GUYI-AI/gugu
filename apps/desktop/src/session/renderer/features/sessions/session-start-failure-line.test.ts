@@ -76,3 +76,16 @@ describe('a failure nobody can explain', () => {
     expect(failureText('gugu-models:refused:429', translate)).toBe('guguCatalog.reason.refused-uncoded{"code":"429"}');
   });
 });
+
+describe('this machine failing', () => {
+  it('asks to retry on the start page, where that is the button, and to resend elsewhere', () => {
+    for (const reason of ['local-failure', 'host-failure']) {
+      expect(startFailureText(`gugu-models:${reason}`, translate)).toBe(`guguCatalog.reason.${reason}-start`);
+      expect(failureText(`gugu-models:${reason}`, translate)).toBe(`guguCatalog.reason.${reason}`);
+    }
+  });
+
+  it('a refusal that arrived without its status says so without empty brackets', () => {
+    expect(failureText('gugu-models:refused', translate)).toBe('guguCatalog.reason.refused-bare');
+  });
+});

@@ -1269,6 +1269,8 @@ export type GuguCatalogReason =
   | 'refused'
   /** This computer failed before Gugu was asked, or could not read the answer. */
   | 'local-failure'
+  /** Something failed on the agent's own machine, other than getting its model credential. */
+  | 'host-failure'
   | 'conversion-add-provider-timeout'
   | 'conversion-switch-provider-timeout'
   | 'conversion-listen-timeout'
@@ -1304,7 +1306,7 @@ export function guguReasonDetailInText(text: string | null | undefined): string 
 
 const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
   'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'previous-terminal-stopped', 'runtime-not-connected', 'host-not-ready',
-  'none-for-agent', 'signed-out', 'service-unavailable', 'refused', 'local-failure', 'unreachable', 'membership-required', 'model-unavailable',
+  'none-for-agent', 'signed-out', 'service-unavailable', 'refused', 'local-failure', 'host-failure', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
   'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing', 'key-unreadable', 'connection-removed',
 ]);

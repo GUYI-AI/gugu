@@ -73,7 +73,7 @@ import { quoteShellArg } from '../foundation/shell-escape'
 import { serverNow } from '@gugu/core/shared/serverClock'
 import { processAlive } from '@gugu/session-core/exec'
 
-import { presentedRelayCredentials, proxyPlatformCredentialRequest, withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
+import { presentedRelayCredentials, proxyPlatformCredentialRequest, withinCredentialDeadline, CredentialDeadlineError } from '../foundation/platform-credential/platform-credential-proxy'
 import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/review-routes'
 import { previousModelCompaction, rewriteForSwitchedModel } from '../session/main/core/agents/model-switch-request'
 import { sessionPlatformModel } from '../session/main/core/sessions/platform-model-selection'
@@ -452,7 +452,8 @@ async function proxyPlatformRequest(
       return await withinCredentialDeadline(credentialForRuntimeRequest(sessionId))
     } catch (error) {
       if (error instanceof PlatformCredentialUnavailableError) throw error
-      throw new PlatformCredentialUnavailableError('service-unavailable', error)
+      const reason = error instanceof CredentialDeadlineError ? 'service-unavailable' : modelAccessFailureReason(error)
+      throw new PlatformCredentialUnavailableError(reason === 'local-failure' ? 'host-failure' : reason, error)
     }
   }
   const refusal = (error: unknown) => edition.funding.refusal(error)

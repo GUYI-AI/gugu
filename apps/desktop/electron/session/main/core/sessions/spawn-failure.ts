@@ -22,6 +22,24 @@ export function getRuntimeUpgradeRequirement(sessionId: string): RuntimeUpgradeR
   return runtimeUpgradeRequirements.get(sessionId) ?? null;
 }
 
+/** Files, processes and the local database. Network codes are left out: they do not say which side failed. */
+const LOCAL_FAULT_CODE = /^(E(ACCES|PERM|NOENT|NOSPC|ROFS|MFILE|NFILE|BUSY|EXIST|NOTDIR|ISDIR|DQUOT|IO|NOMEM|ADDRINUSE)|SQLITE_\w+|ERR_SQLITE\w*)$/;
+
+function isLocalFault(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  const queue: unknown[] = [error];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+    const { code, cause } = current as { code?: unknown; cause?: unknown };
+    if (typeof code === 'string' && LOCAL_FAULT_CODE.test(code)) return true;
+    queue.push(cause);
+    if (current instanceof AggregateError) queue.push(...current.errors);
+  }
+  return false;
+}
+
 /** 沿 `cause` / `AggregateError.errors` 找「版本低于下界」那一个;启动失败被包过几层(describeCodexStartFailure)。 */
 function findRuntimeVersionUnsupported(error: unknown): SessionRuntimeCompatibilityError | null {
   const seen = new Set<unknown>();
@@ -66,10 +84,11 @@ export function startupFailureForUser(error: unknown): unknown {
     queue.push((current as { cause?: unknown }).cause);
     if (current instanceof AggregateError) queue.push(...current.errors);
   }
-  log.error('SessionSpawn: 咕咕这一侧的启动故障,界面只说「咕咕这边出错了」', {
+  log.error('SessionSpawn: 认不出的启动故障,界面只交原因码', {
     error: error instanceof Error ? error.message : String(error),
   });
-  return new Error(guguCatalogReasonCode('service-unavailable'), { cause: error });
+  // Cloud calls fail through here too: only a failure the operating system or the local database named is this machine's.
+  return new Error(guguCatalogReasonCode(isLocalFault(error) ? 'host-failure' : 'service-unavailable'), { cause: error });
 }
 
 function toRuntimeUpgradeRequirement(error: SessionRuntimeCompatibilityError): RuntimeUpgradeRequirement | null {

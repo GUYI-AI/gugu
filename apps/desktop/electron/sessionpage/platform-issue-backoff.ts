@@ -17,6 +17,7 @@ const CREDENTIAL_UNAVAILABLE_COPY: Record<ModelAccessFailureReason, PlatformCred
   'service-unavailable': 'serviceUnavailable',
   'refused': 'refused',
   'local-failure': 'localFailure',
+  'host-failure': 'hostFailure',
   // The edition that stopped the allowance says why (`funding.stop`); this is only what is left without it.
   'team-monthly-cap-reached': 'serviceUnavailable',
   'team-credits-exhausted': 'serviceUnavailable',

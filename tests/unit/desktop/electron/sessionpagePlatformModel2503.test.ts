@@ -791,7 +791,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
       expect(response.status).toBe(402)
       const body = await response.json() as { type: string; error: { type: string; code: string; message: string } }
       expect(body).toMatchObject({ type: 'error', error: { type: 'permission_error', code: 'gugu_credential_unavailable' } })
-      expect(body.error.message).toMatch(/^咕咕:当前使用的咕咕模型需要开通会员/)
+      expect(body.error.message).toMatch(/^当前使用的咕咕模型需要开通会员/)
       // 退避窗口内的第二个请求不再打控制面。
       expect((await send()).status).toBe(402)
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
@@ -1863,8 +1863,8 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     expect(heldPlatformModelForSession(SESSION)?.accessSessionId).toBe('sess-1')
   })
   it.each([
-    ['membership', new ModelAccessHttpError('model glm-5.2 requires a membership', 403, 'membership_required'), '咕咕:当前使用的咕咕模型需要开通会员'],
-    ['signed out', new ModelAccessHttpError('unauthorized', 401), '咕咕:登录已失效'],
+    ['membership', new ModelAccessHttpError('model glm-5.2 requires a membership', 403, 'membership_required'), '当前使用的咕咕模型需要开通会员'],
+    ['signed out', new ModelAccessHttpError('unauthorized', 401), '登录已失效'],
     ['model gone', new ModelAccessHttpError('no channel sells it', 409, 'model_unavailable'), '咕咕:该模型当前不可用'],
     ['service down', new ModelAccessHttpError('boom', 503, 'internal'), '咕咕服务出错'],
     // #7103 不带 reason 的(老服务端的 429)❌ 猜成「额度用完」。
@@ -1925,12 +1925,12 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       issuePlatformModelAccess.mockRejectedValue(new ModelAccessHttpError('model glm-5.2 requires a membership', 403, 'membership_required'))
       const failure = helperFailure(helper)
       await called.promise
-      const membership = { code: 'gugu-models:membership-required', said: expect.stringMatching(/^咕咕:当前使用的咕咕模型需要开通会员/) }
+      const membership = { code: 'gugu-models:membership-required', said: expect.stringMatching(/^当前使用的咕咕模型需要开通会员/) }
       expect(told).toEqual([membership])
       expect(statuses, '递送还挂着,403 不能先出去').toEqual([])
       held.resolve({ delivered: true })
       const failed = await failure
-      expect(failed.stderr.trim()).toMatch(/^咕咕:当前使用的咕咕模型需要开通会员/)
+      expect(failed.stderr.trim()).toMatch(/^当前使用的咕咕模型需要开通会员/)
       expect(statuses).toEqual([403])
       // 同一轮里后来签出来了(窗口过了、原因没了):先撤掉,再交票。
       called = deferred<void>()
@@ -1967,7 +1967,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       await vi.advanceTimersByTimeAsync(1_999)
       expect(statuses).toEqual([])
       await vi.advanceTimersByTimeAsync(1)
-      await expect(failure).resolves.toMatchObject({ code: 1, stderr: expect.stringMatching(/^咕咕:登录已失效/) })
+      await expect(failure).resolves.toMatchObject({ code: 1, stderr: expect.stringMatching(/^登录已失效/) })
       expect(statuses).toEqual([403])
       expect(logged.mock.calls.some(([, message]) => String(message).includes('没递进会话'))).toBe(true)
     } finally {
@@ -1983,9 +1983,9 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       vi.setSystemTime(Date.now() + TTL_MS + 1)
       issuePlatformModelAccess.mockRejectedValue(new ModelAccessHttpError('unauthorized', 401))
       configurePlatformCredentialRefusalSink(async () => ({ delivered: false }))
-      await expect(helperFailure(helper)).resolves.toMatchObject({ code: 1, stderr: expect.stringMatching(/^咕咕:登录已失效/) })
+      await expect(helperFailure(helper)).resolves.toMatchObject({ code: 1, stderr: expect.stringMatching(/^登录已失效/) })
       configurePlatformCredentialRefusalSink(async () => { throw new Error('acp runtime is gone') })
-      await expect(helperFailure(helper)).resolves.toMatchObject({ code: 1, stderr: expect.stringMatching(/^咕咕:登录已失效/) })
+      await expect(helperFailure(helper)).resolves.toMatchObject({ code: 1, stderr: expect.stringMatching(/^登录已失效/) })
     } finally {
       configurePlatformCredentialRefusalSink(null)
       logged.mockRestore()
