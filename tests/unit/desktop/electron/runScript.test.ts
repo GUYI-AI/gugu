@@ -36,15 +36,21 @@ describe('where an approved script runs (API 82)', () => {
 })
 
 describe('running one with bash -s on this computer', () => {
+  const windows = process.platform === 'win32'
   it('feeds the script on stdin and returns its output and exit code', async () => {
-    expect(await runScript(null, 'printf "rule\\t%s\\n" "$0"; echo warn >&2; exit 3\n')).toEqual({ code: 3, stdout: 'rule\tbash\n', stderr: 'warn\n', ended: 'exit' })
-  })
+    const run = await runScript(null, 'printf "rule\\t%s\\n" "$0"; echo warn >&2; exit 3\n')
+    expect(run).toEqual({ code: 3, stdout: windows ? expect.stringMatching(/^rule\t.*bash(?:\.exe)?\n$/) : 'rule\tbash\n', stderr: 'warn\n', ended: 'exit' })
+  }, 25_000)
 
-  it('stops one that runs too long, and what it started with it', async () => {
+  it.each(['timeout', 'too-much-output'] as const)('stops the background process on %s', async (ended) => {
+    // MSYS replaces processes during fork. Test the Windows PID of Git's sleep, not its MSYS job number.
+    const pidCommand = windows ? 'cat /proc/$!/winpid' : 'echo $!'
+    const script = 'sleep 31 & ' + pidCommand + '\n' + (ended === 'timeout' ? 'wait\n' : 'yes 0 >&2\n')
     const started = Date.now()
-    const run = await runScript(null, 'sleep 31 & echo $!; sleep 30\n', 300)
-    expect(run.ended).toBe('timeout')
-    expect(Date.now() - started).toBeLessThan(5_000)
+    const timeout = windows ? 10_000 : 300
+    const run = await runScript(null, script, ended === 'timeout' ? timeout : 20_000)
+    expect(run.ended).toBe(ended)
+    expect(Date.now() - started).toBeLessThan(windows ? 25_000 : 5_000)
     const pid = Number(run.stdout)
     expect(Number.isSafeInteger(pid) && pid > 1).toBe(true)
     // The shell can close before its child exits. On Linux, kill(pid, 0) also succeeds for an unreaped zombie.
@@ -58,21 +64,29 @@ describe('running one with bash -s on this computer', () => {
         return (error as NodeJS.ErrnoException).code === 'ESRCH'
       }
     }, { timeout: 2_000 }).toBe(true)
-  })
+  }, 30_000)
 
   it('answers `timeout` when the script exited and left something holding its output, without throwing', async () => {
     const started = Date.now()
     // Job control gives the background job its own process group, on Linux and macOS alike (macOS has no `setsid`):
     // killing the script's group (already gone) finds nothing (ESRCH) and the job keeps the output open.
-    const run = await runScript(null, 'set -m\nsleep 4 &\necho left\n', 400)
+    const run = windows
+      ? await runScript(null, 'sleep 31 &\necho left\n', 10_000)
+      : await runScript(null, 'set -m\nsleep 4 &\necho left\n', 400)
     expect(run).toMatchObject({ ended: 'timeout', stdout: 'left\n' })
-    expect(Date.now() - started).toBeLessThan(3_000)
-  })
+    expect(Date.now() - started).toBeLessThan(windows ? 15_000 : 3_000)
+  }, 20_000)
 
-  it('runs nothing on a Windows computer', async () => {
+  it('asks for Git for Windows when only the WSL launcher is on PATH', async () => {
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
-    await expect(runScript(null, 'echo wsl\n')).rejects.toMatchObject({ code: 'unavailable' })
-    platform.mockRestore()
+    try {
+      for (const name of ['ProgramFiles', 'ProgramW6432', 'ProgramFiles(x86)', 'LOCALAPPDATA']) vi.stubEnv(name, undefined)
+      vi.stubEnv('Path', 'C:\\Windows\\System32')
+      await expect(runScript(null, 'echo wsl\n')).rejects.toMatchObject({ code: 'unavailable', message: expect.stringContaining('Git for Windows') })
+    } finally {
+      vi.unstubAllEnvs()
+      platform.mockRestore()
+    }
   })
 
   it('stops one that prints too much', async () => {
@@ -80,5 +94,5 @@ describe('running one with bash -s on this computer', () => {
     expect(run.ended).toBe('too-much-output')
     expect(run.stdout.length).toBeGreaterThan(SCRIPT_OUTPUT_MAX)
     expect(run.stdout.length).toBeLessThan(SCRIPT_OUTPUT_MAX * 2)
-  })
+  }, 25_000)
 })

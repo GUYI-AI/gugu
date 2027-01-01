@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { resolveTerminalShell } from './resolver';
+import { findWindowsGitBash, resolveTerminalShell } from './resolver';
 
 // The lookup is synchronous on the main thread; a PATH entry on a network share that does not answer blocked it for
 // 20.3 s in a Windows CPU profile.
 describe('resolveTerminalShell on Windows', () => {
+  it('skips WSL launchers even when they exist and finds a later portable Git Bash', () => {
+    const Path = 'C:\\Windows\\System32;C:\\Windows\\Sysnative;C:\\Windows\\SysWOW64';
+    expect(findWindowsGitBash({ Path }, () => true)).toBeUndefined();
+    expect(findWindowsGitBash({ Path: Path + ';D:\\PortableGit\\bin' }, () => true)).toBe('D:\\PortableGit\\bin\\bash.exe');
+  });
+
   it('never stats a PATH entry on a network share', async () => {
     const touched: string[] = [];
     const installed = 'C:\\Tools\\pwsh.exe';

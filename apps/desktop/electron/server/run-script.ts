@@ -2,7 +2,8 @@
  * API 82 `gugu.runScript`: one script the person approved, fed to `bash -s` on this computer or over the SSH path it has
  * to another machine. The script never says where it runs. Neither its text nor its output is logged.
  */
-import { spawn } from '@gugu/core/local/childProcess'
+import { spawnOwnedChild } from '@gugu/session-core/exec'
+import { windowsScriptJob } from './windows-script-job'
 import { SCRIPT_OUTPUT_MAX, SCRIPT_TIMEOUT_MS, type AppScriptRun } from '../../src/session/shared/extensions/bridge-protocol'
 import { appDeviceId } from '../../src/session/shared/extensions/machine-call'
 import { sshBatchArgs } from './ssh-batch'
@@ -32,32 +33,42 @@ export async function scriptTarget(on: string | null, isThisDevice: (deviceId: s
 }
 
 export function runScript(target: SshTarget | null, script: string, timeoutMs = SCRIPT_TIMEOUT_MS): Promise<AppScriptRun> {
-  // This computer's bash on Windows would be WSL's, another system: a Windows computer runs no script.
-  if (!target && process.platform === 'win32') return Promise.reject(refuse('unavailable', 'Running a script on a Windows computer is not supported'))
+  const windows = process.platform === 'win32'
+  const job = windows && !target ? windowsScriptJob() : undefined
+  if (job === null) return Promise.reject(refuse('unavailable', 'Install Git for Windows to run scripts on this computer.'))
   return new Promise((resolve, reject) => {
-    const [command, args] = target ? ['ssh', sshBatchArgs(target, 'bash -s', null)] as const : ['bash', ['-s']] as const
-    // Its own process group here: stopping it stops what it started on this computer. Over SSH only the connection is cut.
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' })
+    const fail = (error: Error) => reject(refuse('unavailable', error.message))
+    const command = target ? 'ssh' : job?.command ?? 'bash'
+    const args = target ? sshBatchArgs(target, 'bash -s', null) : job?.args ?? ['-s']
+    const owned = spawnOwnedChild(command, args, {
+      stdio: 'pipe', detached: true, onError: fail, env: job?.env,
+    })
+    const { child } = owned
     const run: AppScriptRun = { code: null, stdout: '', stderr: '', ended: 'exit' }
     const stop = (ended: AppScriptRun['ended']) => {
       if (run.ended !== 'exit') return
       run.ended = ended
-      // No group once the script itself exited (and none on Windows); what it left may still hold the pipes.
-      try { process.kill(-child.pid!, 'SIGKILL') } catch { child.kill('SIGKILL') }
+      clearTimeout(timer)
+      if (job) child.kill('SIGKILL')
+      else owned.kill('SIGKILL')
       child.stdout.destroy()
       child.stderr.destroy()
     }
     const timer = setTimeout(() => stop('timeout'), timeoutMs)
     for (const name of ['stdout', 'stderr'] as const) {
       child[name].setEncoding('utf8').on('data', (chunk: string) => {
+        if (run.ended !== 'exit') return
         run[name] += chunk
         if (run.stdout.length + run.stderr.length > SCRIPT_OUTPUT_MAX) stop('too-much-output')
       })
     }
     child.stdin.on('error', () => undefined)
-    child.on('error', (error) => reject(refuse('unavailable', error.message)))
-    child.on('close', (code) => resolve({ ...run, code }))
-    child.on('close', () => clearTimeout(timer)).on('error', () => clearTimeout(timer))
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      resolve({ ...run, code })
+    })
+    // Prefer Git's find over System32's find.exe and wait for background work until the same deadline.
+    if (job) child.stdin.write('export PATH=/usr/bin:$PATH\ntrap wait EXIT\n')
     child.stdin.end(script)
   })
 }

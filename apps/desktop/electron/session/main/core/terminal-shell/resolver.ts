@@ -184,7 +184,7 @@ function windowsGitBashCandidates(env: NodeJS.ProcessEnv): string[] {
   return candidates;
 }
 
-function findWindowsGitBash(
+export function findWindowsGitBash(
   env: NodeJS.ProcessEnv,
   fileExists: FileExists = isExecutable
 ): string | undefined {
