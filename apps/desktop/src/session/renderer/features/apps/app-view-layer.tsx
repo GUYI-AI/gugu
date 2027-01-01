@@ -1,6 +1,7 @@
 import { observer } from 'mobx-react-lite';
 import { reaction } from 'mobx';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { auxPagesLayerOf, readAuxLayers, subscribeAuxLayers } from '@renderer/app/aux-layers';
 import { rpc } from '@renderer/lib/ipc';
@@ -22,6 +23,7 @@ import { pageCorners } from './page-corners';
 import { ancestorsOf, followBox } from '@renderer/lib/layout/follow-box';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
 import { bindAppPageZoom } from '@/components/preview/file-content-zoom';
+import { useNoteAppOpened } from '@/components/appSlot/useNoteAppOpened';
 import { clippedElementBox, elementBox, isElementVisible, type ElementBox as Box } from '@/lib/elementVisibility';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { useTheme } from '@/store/theme';
@@ -210,6 +212,7 @@ export const AppPage = observer(function AppPage({
   /** 每次指向的序号:A→B→A 快速切换时,晚落地的 B 那次不许再往登记表里写。 */
   const aimSeqRef = useRef(0);
   const { theme } = useTheme();
+  const { i18n } = useTranslation();
   const themeRef = useRef(theme);
   themeRef.current = theme;
   const paintedRef = useRef(false);
@@ -221,6 +224,8 @@ export const AppPage = observer(function AppPage({
   /** The document this page is drawn in: the main window's, or a pop-out's (@@@page-window). */
   const ownDocument = () => boxRef.current?.ownerDocument ?? document;
   const manifest = installed.state === 'value' ? installed.value.manifestFor(appId) : undefined;
+  // A widget in a message and an App's settings page are not opening the App.
+  useNoteAppOpened(isInline || managed ? undefined : manifest, i18n.language);
   // @@@widget-ready - a widget whose App declares this interface says itself when its content is drawn (gugu.ready()):
   // its snapshot stays over it until then, and the snapshot is taken again at that moment.
   const waitsForReadyRef = useRef(false);

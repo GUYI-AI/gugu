@@ -9,6 +9,7 @@ import {
   APP_SHOW_SESSION_EVENT,
   type AppOpenWithDetail, type AppShowMessageDetail, type AppShowSessionDetail,
 } from '../../session/shared/extensions/app-runtime-protocol'
+import { useNoteAppOpened } from './useNoteAppOpened'
 import type { ExtensionCapability } from '../../session/shared/extensions/manifest'
 import { appProgramNotifiedChannel } from '../../session/shared/extensions/marketEvents'
 import { listedSession, liveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
@@ -91,6 +92,8 @@ export function PhoneAppFrame({
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
 
   const { installed, app, missing } = usePhoneAppPage(appId, tabName)
+  // A widget in a message is not opening the App, and a frame kept hidden has not been opened yet.
+  useNoteAppOpened(app && !widget && !hidden && installed.state === 'value' ? installed.value.manifestFor(appId) : undefined, i18n.language)
 
   // What the host is told about where it is; read when the host starts and on every change.
   const bindingRef = useRef<Omit<PhoneAppBinding, 'capabilities'>>({ extensionId: appId, tabId, tabName, chatId, locale: i18n.language, themeMode: 'light' })

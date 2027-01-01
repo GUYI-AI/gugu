@@ -28,6 +28,7 @@ import { ChatStoreProvider, useChatStoreHandle, type ChatContextValue, type Send
 import { attachChatLine } from '../lib/chatLineChannel'
 import { publishShellStores } from '../lib/shellStores'
 import { conversationShown } from '../lib/conversationChannel'
+import { edition } from '@gugu/edition/renderer'
 import { keepOpenPreflighted, prepareUnreadOpen, type OpeningRead } from '../lib/conversationReads'
 import { clearUnreadReminder, useUnreadReminders } from '../lib/messages/unreadReminder'
 import { isChatShown, isAppActive, onChatsSeen } from '../lib/onScreenChat'
@@ -311,6 +312,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const markMessageVisible = useCallback((message: MessageItem) => {
     const chatId = message.chat_id
     if (!userId || !isAppActive() || !cache.isObserved(chatId)) return
+    edition.shell.noteUse?.({ kind: 'read' })
     const receipts = cache.readReceipts(chatId)
     if (message.seq > 0 && !message.is_mine && !message.thread_root_id && !unreadNavigationRef.current?.ownsChat(chatId)
       && cache.rows(chatId).some((row) => row.id === message.id)) accountRef.current?.saw(chatId, message.seq)
