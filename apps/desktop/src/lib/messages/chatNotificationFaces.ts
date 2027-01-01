@@ -3,17 +3,17 @@
 // and directly for groups — it only picks the group face's theme and rasterizes what the OS cannot read (SVG).
 import type { AvatarTheme } from '@gugu/core/shared/ui/avatarPalette.mjs'
 import { groupAvatarColors, groupAvatarSvg, topicBadgeMarkup } from '@gugu/core/shared/ui/groupAvatar'
-import { GROUP_MOSAIC_FROM, GROUP_MOSAIC_MEMBERS, groupMosaicSvg } from '@gugu/core/shared/ui/groupMosaic'
+import { GROUP_MOSAIC_FROM, groupMosaicSvg } from '@gugu/core/shared/ui/groupMosaic'
 import { readAvatarTheme } from '../avatarTheme'
 import { readChatSummaries, topicSourceOf } from '../chatSummariesBridge'
 import type { PresentationSources } from '../chatNotificationPresentation'
+import { groupFirstSeats } from '../groups/groupFirstSeats'
 import { groupMosaicTile } from '../groups/groupMosaic'
 import { faceImageUrl, identityFace, svgImageUrl } from '../identityFace'
 import type { Identity } from '../displayIdentity'
 import { readIdentityDirectoryBridge } from '../identityDirectoryBridge'
 import { memberFace } from '../memberFaces'
 import { redrawImage } from '../redrawImage'
-import { heldFirstSeats } from '../rosterChanges'
 
 /** Edge of a drawn face, px: sharp as a conversation icon, a few KB as PNG/WebP. */
 const FACE_PX = 192
@@ -26,7 +26,7 @@ const IDENTITY_WAIT_MS = 4000
  */
 async function groupMosaicFaceSvg(group: { id: string; name: string }, theme: AvatarTheme): Promise<string | null> {
   const people = readIdentityDirectoryBridge()?.getSnapshot()
-  const seats = heldFirstSeats(group.id, GROUP_MOSAIC_MEMBERS)
+  const seats = groupFirstSeats.peekValue(group.id) ?? []
   if (seats.length < GROUP_MOSAIC_FROM) return null
   const tiles = await Promise.all(seats.map(async (id) => {
     const member = people?.[id]

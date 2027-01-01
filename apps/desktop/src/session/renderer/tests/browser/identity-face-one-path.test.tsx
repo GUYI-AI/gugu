@@ -14,7 +14,8 @@ import { installShellIdentityBridge, publishShellIdentity } from '@/lib/shellIde
 import { faceImageUrl, identityFace } from '@/lib/identityFace'
 import { installIdentityDirectoryBridge, publishIdentityDirectory, readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { memberFace } from '@/lib/memberFaces'
-import { announceRosterCells, bindRosters } from '@/lib/rosterChanges'
+import { groupFirstSeats } from '@/lib/groups/groupFirstSeats'
+import { followRendererSession } from '@/lib/replica'
 import { ChatBlockHead } from '@/components/chat/ChatBlockHead'
 import { ChatSummaryAvatar } from '@renderer/features/chats/chat-tabs/chat-summary-avatar'
 import { AutomationAgentAvatar } from '@renderer/features/automations/components/AutomationAgentAvatar'
@@ -232,48 +233,34 @@ it('draws the same group initials after a failed image and accepts a replacement
 
 describe('a group without a picture', () => {
   const room = { id: 'room', kind: 'group', name: '研发群', first_unread: null, calls: 0 }
-  const seats = (...ids: string[]) => ({ chat_id: 'room', v: 1, seats: ids.map(user_id => ({ user_id, role: null, type: 'human', listen_mode: null })) })
-  const looked: string[][] = []
-  const rosters = (held: () => ReturnType<typeof seats> | undefined) => bindRosters('me', {
-    get: () => held(), read: async () => held() ?? null, failed: () => false, stop: () => undefined,
-    look: (ids: readonly string[]) => { looked.push([...ids]); return () => undefined },
-  } as never)
   const mosaic = () => host.querySelector('[data-group-face=members]')
   const group = <Avatar name="研发群" seed="room" variant="group" size={40} />
-  afterEach(() => { act(() => publishChatSummaries([])); looked.length = 0 })
+  beforeEach(() => followRendererSession('SIGNED_IN', 'me'))
+  afterEach(() => { act(() => publishChatSummaries([])); followRendererSession('SIGNED_OUT', null) })
 
-  it('shows its name until its members are known, then the four who joined first', async () => {
-    const held: { seats?: ReturnType<typeof seats> } = {}
+  it('shows its name until its members are known, then the ones who joined first', async () => {
     publishChatSummaries([room])
-    const stop = rosters(() => held.seats)
     await drawn(group)
     expect(host.querySelector('[data-group-face=name] text')?.textContent).toBe('研发')
-    expect(looked).toEqual([['room']])
-    held.seats = seats('human-plain', 'agent-plain', 'human-with-look', 'agent-with-look', 'agent-assistant')
-    await act(async () => announceRosterCells('me', ['room']))
+    await act(async () => groupFirstSeats.set(['room'], ['human-plain', 'agent-plain', 'human-with-look', 'agent-with-look']))
+    await vi.waitFor(() => expect(mosaic()).not.toBeNull())
     expect([...mosaic()!.querySelectorAll('image')].map(image => image.getAttribute('href'))).toEqual([face('agent-plain'), face('agent-with-look')])
     expect([...mosaic()!.querySelectorAll('text')].map(text => text.textContent)).toEqual(['H', 'H'])
     expect(await createNotificationFaceSources().groupFace({ id: 'room', name: '研发群', avatar: null })).toMatch(/^data:image\/png;base64,/)
-    stop()
   })
 
   it('keeps its name with one member, with someone not known yet, and where I have no seat', async () => {
     publishChatSummaries([room])
-    for (const held of [seats('human-plain'), seats('human-plain', 'stranger')]) {
-      const stop = rosters(() => held)
-      await drawn(group)
-      expect(mosaic()).toBeNull()
-      stop()
-    }
-    const stop = rosters(() => seats('human-plain', 'agent-plain'))
     await drawn(group)
-    expect(mosaic()).not.toBeNull()
-    looked.length = 0
+    for (const held of [['human-plain'], ['human-plain', 'stranger']]) {
+      await act(async () => { groupFirstSeats.set(['room'], held); await new Promise(resolve => setTimeout(resolve, 20)) })
+      expect(mosaic()).toBeNull()
+    }
+    await act(async () => groupFirstSeats.set(['room'], ['human-plain', 'agent-plain']))
+    await vi.waitFor(() => expect(mosaic()).not.toBeNull())
     await act(async () => publishChatSummaries([]))
     await drawn(<Avatar key="found" name="研发群" seed="room" variant="group" size={40} />)
     expect(mosaic()).toBeNull()
-    expect(looked).toEqual([])
-    stop()
   })
 })
 

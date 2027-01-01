@@ -19,14 +19,22 @@ export function useAvatarIdentity(id: string, { ask = true }: { ask?: boolean } 
   return identity
 }
 
+/** Whom rows drawn in one moment do not know is one question, not one per row. */
+const unknown = new Set<string>()
+function askTogether(ids: readonly string[]): void {
+  if (ids.length && !unknown.size) setTimeout(() => {
+    const asked = [...unknown]
+    unknown.clear()
+    readIdentityDirectoryBridge()?.ensure(asked)
+  }, 50)
+  for (const id of ids) unknown.add(id)
+}
+
 /** The same for several people, in the order asked; null: not known yet. */
 export function useAvatarIdentities(ids: readonly string[]): readonly (Identity | null)[] {
   const bridge = readIdentityDirectoryBridge()
   const directory = useMemo(() => ({ get: () => bridge?.getSnapshot() ?? null, subscribe: bridge?.subscribe ?? noopSubscribe }), [bridge])
   const people = useSelect(directory, snapshot => ids.map(id => snapshot?.[id] ?? null))
-  useEffect(() => {
-    const unknown = ids.filter((_, index) => !people[index])
-    if (unknown.length) bridge?.ensure(unknown)
-  }, [bridge, ids, people])
+  useEffect(() => askTogether(ids.filter((_, index) => !people[index])), [ids, people])
   return people
 }

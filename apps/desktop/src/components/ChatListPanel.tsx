@@ -1,4 +1,3 @@
-import { useGroupMosaicRosters } from '@/lib/groups/groupMosaic'
 import { RESTORE_FLASH_MS, useRestoredAgents } from '@/lib/messages/restoredAgents'
 import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { rankPickMatches } from '@/lib/pick/rankMatches'
@@ -200,7 +199,6 @@ export function ChatListPanel({
   }, [highlight, devices, sessions])
   const filters = useSidebarFilters()
   const grouped = useGroupAgentRows(chats, filters, oneList)
-  useGroupMosaicRosters(chats)
   const [runningOnly, setRunningOnly] = useState(false)
   const owned = useReplica(ownedAgents, mobile ? [] : null)
   const mine = useMemo(() => new Set(valueOf(owned) ?? []), [owned])

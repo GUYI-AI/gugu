@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { labelOfDisplayStatus } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
@@ -10,6 +10,7 @@ import { MessageSquare } from '../lib/icons'
 import { faceImageUrl, identityFace } from '../lib/identityFace'
 import { useAvatarTheme } from '../lib/avatarTheme'
 import { useGroupMosaic } from '../lib/groups/groupMosaic'
+import { useSeenAtRest } from '../lib/groups/useSeenAtRest'
 import { AgentContactStatusMark } from './AgentContactStatusMark'
 import { agentStatusHasMark } from '@/lib/agentStatusMark'
 import { useAvatarIdentity } from '../lib/avatarIdentity'
@@ -174,12 +175,13 @@ type DefaultFaceProps = { id: string; name: string; px: number; theme: ReturnTyp
 const faceBox = (px: number): React.CSSProperties => ({ width: px, height: px, flexShrink: 0, display: 'block' })
 
 function DefaultGroupFace({ id, name, px, theme }: DefaultFaceProps) {
-  const tiles = useGroupMosaic(id, theme)
+  const ref = useRef<HTMLSpanElement>(null)
+  const tiles = useGroupMosaic(id, theme, useSeenAtRest(ref))
   // Replacing the SVG during a press loses the click.
   const markup = useMemo(() => ({
     __html: tiles ? groupMosaicSvg({ tiles, px, label: name }) : groupAvatarSvg({ ...groupAvatarColors(id, theme), text: name, px, label: name }),
   }), [id, name, px, theme, tiles])
-  return <span data-group-face={tiles ? 'members' : 'name'} className={tiles ? 'gg-avatar-shape' : undefined} style={faceBox(px)} dangerouslySetInnerHTML={markup} />
+  return <span ref={ref} data-group-face={tiles ? 'members' : 'name'} className={tiles ? 'gg-avatar-shape' : undefined} style={faceBox(px)} dangerouslySetInnerHTML={markup} />
 }
 
 function DefaultPersonFace({ id, name, label, px, theme }: DefaultFaceProps & { label: string }) {
