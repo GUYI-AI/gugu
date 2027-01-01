@@ -154,7 +154,7 @@ describe('read receipt list', () => {
 
   it('says on its own row which agent the message never reached', async () => {
     await open([member(1)], [{ ...member(2, 'offline'), undelivered: true }, member(3)]);
-    const rows = [...panel()!.querySelectorAll('.gg-list-row')].map((row) => row.textContent);
+    const rows = [...panel()!.querySelectorAll('.gg-list-row-body')].map((row) => row.textContent);
     expect(rows).toEqual(['成员 1', '成员 3', '成员 2所在实例未运行、未送达']);
   });
 
