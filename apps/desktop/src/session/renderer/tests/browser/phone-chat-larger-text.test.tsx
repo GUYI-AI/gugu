@@ -77,7 +77,8 @@ it.each([1, 1.25, 1.5, 2])('at %sx system text nothing in the phone chat is cut 
   expect(notice.bottom).toBeLessThanOrEqual(bar.bottom)
   expect(notice.left).toBeGreaterThanOrEqual(bar.left)
   expect(notice.right).toBeLessThanOrEqual(keys.left)
-  if (scale <= 1.25) expect(notice.height).toBe(24)
+  // One line in its 24px capsule, or two where long words or larger text need them beside the keys.
+  expect(notice.height).toBeLessThanOrEqual(Math.max(24, 2 * parseFloat(getComputedStyle(of('.composer-notification-label')).lineHeight)) + 1)
   if (scale <= 1.25) expect(of('.composer-notification-label').scrollWidth).toBeLessThanOrEqual(of('.composer-notification-label').clientWidth)
 })
 
@@ -182,7 +183,7 @@ it('a room whose own members are not read, or cannot be, still says who is notif
 it('in full-screen editing the line stands in the key row, between the editor key and the microphone', async () => {
   lookup.active = TEAM.map(agent => agent.id)
   const { of, notice } = await mountRoom('full')
-  await userEvent.keyboard('k'.repeat(50))
+  await userEvent.keyboard('k'.repeat(125))
   await until('who is notified', () => !!notice()?.includes('Notify 16 agents'))
   const place = () => {
     const line = of('.composer-notification').getBoundingClientRect(), keys = of('[data-slot="composer-phone-chat-tools"]').getBoundingClientRect(), editor = of('[data-phone-editor-toggle]').getBoundingClientRect()
@@ -230,6 +231,31 @@ it('in full-screen editing the line stands in the key row, between the editor ke
   expect(textTop()).toBe(twoLines)
   await userEvent.click(of('[data-phone-editor-toggle]'))
   await follow('down', () => expect(of('[data-phone-editor-toggle]')).toBeNull())
+})
+
+it.each([
+  { width: 320, scale: 1, locale: 'zh-CN', says: '通知 16 个智能体' }, { width: 320, scale: 1, locale: 'en-US', says: 'Notify 16 agents' },
+  { width: 320, scale: 1.25, locale: 'zh-CN', says: '通知 16 个智能体' }, { width: 320, scale: 1.25, locale: 'en-US', says: 'Notify 16 agents' },
+  { width: 360, scale: 1.25, locale: 'en-US', says: 'Notify 16 agents' }, { width: 375, scale: 1.25, locale: 'en-US', says: 'Notify 16 agents' },
+] as const)('at $width px and $scale× a long draft cuts no word of "$says", on the card and full screen', async ({ width, scale, locale, says }) => {
+  lookup.active = TEAM.map(agent => agent.id)
+  const { of, notice } = await mountRoom(`narrow-${width}-${scale}-${locale}`, { scale, locale })
+  // The App holds the composer 12px in from each side of the screen.
+  harness.container.style.padding = '0 12px'
+  await page.viewport(width, 817)
+  await userEvent.keyboard('k'.repeat(125))
+  await until('who is notified', () => !!notice()?.includes(says))
+  const whole = async (where: string) => {
+    await untilStable('the card settles', () => of('[data-slot="composer-bar"]').getBoundingClientRect().height)
+    const label = of('.composer-notification-label')
+    expect(label.scrollWidth, where).toBeLessThanOrEqual(label.clientWidth)
+    expect(label.scrollHeight, where).toBeLessThanOrEqual(label.clientHeight)
+    expect(of('.composer-notification').getBoundingClientRect().right, where).toBeLessThanOrEqual(of('[data-slot="composer-phone-chat-tools"]').getBoundingClientRect().left)
+  }
+  await whole('on the card')
+  await userEvent.click(of('[data-phone-editor-toggle]'))
+  await until('full screen', () => !!of('[data-phone-expanded]') && of('[data-slot="composer"]').getAnimations({ subtree: true }).every(one => one.playState === 'finished'))
+  await whole('full screen')
 })
 
 it('a phone draft in a room without agents keeps its one-line card', async () => {

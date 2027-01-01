@@ -16,8 +16,8 @@ export function PhoneBackButton({ conversationId, label, onBack, ...rest }: {
   const elsewhere = useChatStoreSelect(({ chats }) =>
     badgeOf(chats.filter((chat) => (chat.kind === 'topic' ? chat.source_chat_id : chat.id) !== conversationId)))
   return (
-    <IconButton {...rest} data-phone-header-round="" size="lg" aria-label={elsewhere > 0 ? t('chatArea.backToListUnread', { count: elsewhere }) : label} title={t('common.back')} onClick={onBack}>
-      <PhoneChatChevronLeft />
+    <IconButton {...rest} data-phone-header-round="" data-conversation-back="" size="lg" aria-label={elsewhere > 0 ? t('chatArea.backToListUnread', { count: elsewhere }) : label} title={t('common.back')} onClick={onBack}>
+      <PhoneChatChevronLeft strokeWidth={1.2} />
     </IconButton>
   )
 }

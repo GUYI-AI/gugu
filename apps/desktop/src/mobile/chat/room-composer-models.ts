@@ -1,3 +1,4 @@
+import { isTransientAgentConversationStatus } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import type { ChatItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chatAttention, compareAskingYouFirst, compareByRecentActivity, compareChatsByActivityDesc } from '@gugu/core/shared/ui/chatModels'
 import { chatLineNews } from '@/lib/chatLineUnread'
@@ -33,12 +34,10 @@ export function roomAgentEntry(profile: Pick<MemberProfileCardModel, 'type' | 'o
   return profile.type === 'agent' && !!userId && profile.ownerUserId === userId && hasSession ? 'session' : 'profile'
 }
 
-/**
- * The Agents menu's order, the same as the desktop Agents column, chats and topics (compareByRecentActivity): the last
- * session activity first, else when the agent was made, then id (`activityMs`, useAgentActivityMs). No status tiers:
- * status is the avatar badge and the row text, never the position.
- */
-export function roomAgentsByRecentActivity<T extends { id: string }>(agents: readonly T[], activityMs: (id: string) => number): T[] {
-  const stamp = (agent: T) => ({ id: agent.id, activityMs: activityMs(agent.id) })
-  return [...agents].sort((a, b) => compareByRecentActivity(stamp(a), stamp(b)))
+// Match the status shown on the row. Within each group use the session's last activity, then creation time and id.
+export function roomAgentsByRecentActivity<T extends Pick<MemberProfileCardModel, 'id' | 'agentStatus'>>(agents: readonly T[], activityMs: (id: string) => number): T[] {
+  return agents.map(agent => ({
+    agent, id: agent.id, activityMs: activityMs(agent.id),
+    working: isTransientAgentConversationStatus(agent.agentStatus ?? 'offline'),
+  })).sort((a, b) => Number(b.working) - Number(a.working) || compareByRecentActivity(a, b)).map(row => row.agent)
 }

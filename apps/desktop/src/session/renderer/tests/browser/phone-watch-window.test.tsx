@@ -8,6 +8,11 @@ import type { LiveWindowContext, LiveWindowSource } from '@renderer/features/liv
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 
+const canOrient = vi.hoisted(() => vi.fn(() => false))
+vi.mock('@/platform/phoneWatchOrientation', async original => ({
+  ...await original<typeof import('@/platform/phoneWatchOrientation')>(), phoneWatchCanOrient: canOrient,
+}))
+
 const labels = vi.hoisted((): Record<string, string> => ({}))
 vi.mock('react-i18next', async original => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => labels[key] ?? key }) }))
 
@@ -70,7 +75,8 @@ it('reveals the central action on a first tap and enlarges on its button without
   const conversation = host.querySelector('[data-chat-viewport]')!.getBoundingClientRect()
   expect(conversation.top).toBeGreaterThanOrEqual(frame.bottom)
   expect(conversation.height).toBeGreaterThan(0)
-  expect(host.querySelectorAll('[data-phone-watch-toolbar] button')).toHaveLength(2)
+  expect(host.querySelectorAll('[data-phone-watch-toolbar] button')).toHaveLength(1)
+  expect(host.querySelector('[aria-label="controlWatch.landscape"]')).toBeNull()
   await page.getByRole('textbox', { name: 'Reply', exact: true }).click()
   expect(model.getSnapshot().presentation!.mode).toBe('floating')
   expect(host.querySelector('[data-testid="picture-web"]')).toBe(picture)
@@ -100,7 +106,7 @@ it.each([320, 360, 390])('keeps the tabs clear of the buttons over a tall, narro
   const { host, model } = await mount(true, width, { width: 400, height: 1200 })
   await act(async () => { model.dispatch({ type: 'enlarge' }); model.dispatch({ type: 'select-source', sourceId: 'desktop' }) })
   const controls = [...host.querySelectorAll<HTMLElement>('[data-phone-watch-switch] [role=tab], [data-phone-watch-toolbar] button')]
-  expect(controls).toHaveLength(4)
+  expect(controls).toHaveLength(3)
   for (const control of controls) {
     const box = control.getBoundingClientRect()
     for (const x of [box.left + 1, box.left + box.width / 2, box.right - 1]) {
@@ -109,6 +115,14 @@ it.each([320, 360, 390])('keeps the tabs clear of the buttons over a tall, narro
   }
   await page.getByRole('button', { name: 'controlWatch.shrink', exact: true }).click()
   expect(model.getSnapshot().presentation!.mode).toBe('floating')
+})
+
+it('retains the rotation control on tablets that support it', async () => {
+  canOrient.mockReturnValue(true)
+  cleanups.push(() => { canOrient.mockReturnValue(false) })
+  const { host, model } = await mount(true, 768)
+  await act(async () => model.dispatch({ type: 'enlarge' }))
+  expect(host.querySelector('[aria-label="controlWatch.landscape"]')).not.toBeNull()
 })
 
 it('fills the screen in landscape instead of collapsing to a line', async () => {
