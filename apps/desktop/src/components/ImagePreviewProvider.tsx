@@ -16,7 +16,7 @@ import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
 import { DUR_SLOW_MS, EASE } from '@/styles/motion'
 import { useToast } from './toastContext'
 import { useBackLayer } from './ui/sheetStack'
-import { DropdownMenu, MenuItem } from './ui/Menu'
+import { DropdownMenu } from './ui/Menu'
 import { IconButton } from './ui/IconButton'
 import { Button } from './ui/Button'
 import { MobileFileContextMenu } from './preview/MobileFileContextMenu'
@@ -607,7 +607,7 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
                 <DesktopFileMenu source={current.fileSource} items={[
                   { key: 'copy', icon: Copy, label: t('shell.imagePreview.copy'), onSelect: () => void handleCopy() },
                   { key: 'download', icon: Download, label: t('shell.imagePreview.download'), onSelect: () => void handleDownload() },
-                ]}>{items => items.map(item => <MenuItem key={item.key} onClick={item.onSelect}>{item.label}</MenuItem>)}</DesktopFileMenu>
+                ]} />
               </DropdownMenu.Content>
             </DropdownMenu.Root>
           </UiPortalContainerProvider>}
