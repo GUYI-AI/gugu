@@ -47,7 +47,7 @@ type DevtoolsLockInputs = {
  */
 function resolveDevtoolsLocked({ isPackaged, tier, env }: DevtoolsLockInputs): boolean {
   if (!isPackaged) return false
-  if (tier === 'production') return true
+  if (tier === 'production' || tier === 'global') return true
   if (env.GUGU_DEBUG_PORT) return false
   return env.GUGU_DEVTOOLS === '0'
 }

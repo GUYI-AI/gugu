@@ -12,7 +12,7 @@ const IOS = 'https://site.test/help/release-notes/ios/changelog.json'
 const fetchFeed = vi.fn(async () => new Response(JSON.stringify([{ version: '0.3.23', url: 'https://site.test/x/#v0.3.23' }])))
 
 beforeEach(() => {
-  vi.stubGlobal('__GUGU_CHANGELOG_URLS__', { android: ANDROID, ios: IOS })
+  vi.stubGlobal('__GUGU_BACKEND__', { site: 'https://site.test' })
   vi.stubGlobal('fetch', fetchFeed)
   fetchFeed.mockClear()
 })
@@ -29,8 +29,8 @@ it('the Android shell and the web read the Android feed', () => {
   expect(phoneChangelogUrl('web')).toBe(ANDROID)
 })
 
-it('a build without the feed addresses has none', () => {
-  vi.stubGlobal('__GUGU_CHANGELOG_URLS__', undefined)
+it('a build without a site has no feed', () => {
+  vi.stubGlobal('__GUGU_BACKEND__', {})
   expect(phoneChangelogUrl('ios')).toBe('')
 })
 

@@ -1,23 +1,19 @@
-import { ownServer } from '@gugu/core/cloud/ownServer'
+import { backend } from '@gugu/core/cloud/backend'
 import { egress } from '@gugu/core/shared/egress'
 import { createHash, randomUUID } from 'node:crypto'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { cleanProductEvent, productEventRequest, productEventsDestination } from '../shared/product-events'
-
-declare const __GUGU_PRODUCT_EVENTS_HOST__: string | undefined
-declare const __GUGU_PRODUCT_EVENTS_KEY__: string | undefined
 
 /**
  * Follows the same "Help improve Gugu" choice as error summaries, asked again before every event. An event is sent once, as
  * it happens, and nobody waits for it: one the receiver does not take is lost, ❌ kept on disk or tried again.
  */
 export function registerProductEvents(deps: { serverMode: boolean; tier: string; distribution: string }): void {
-  const eligible = !deps.serverMode && (deps.tier === 'beta' || deps.tier === 'production') && deps.distribution === 'published'
-  const destination = productEventsDestination(
-    typeof __GUGU_PRODUCT_EVENTS_HOST__ === 'string' ? __GUGU_PRODUCT_EVENTS_HOST__ : '',
-    typeof __GUGU_PRODUCT_EVENTS_KEY__ === 'string' ? __GUGU_PRODUCT_EVENTS_KEY__ : '')
-  // Community and local builds, and an official app connected to a person's own server: no listener and no request.
-  if (!eligible || !destination || ownServer()) return
+  const eligible = !deps.serverMode && (deps.tier === 'beta' || deps.tier === 'production' || deps.tier === 'global') && deps.distribution === 'published'
+  const { host = '', key = '' } = backend().productEvents ?? {}
+  const destination = productEventsDestination(host, key)
+  // A backend that names no receiver (community builds, a server a person typed): no listener and no request.
+  if (!eligible || !destination) return
 
   /** Who is signed in (hashed; undefined while nobody is, or it is not known yet) and whether they allow sending. */
   const reading = () => {

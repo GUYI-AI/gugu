@@ -7,6 +7,12 @@
 export interface OwnServer {
   url: string
   anonKey: string
+  /** What the server says about itself, asked with its key (shared/own-server.ts). Absent: it has none. */
+  site?: string
+  relay?: string
+  google?: true
+  /** Where server packages built for this server are published. */
+  serverDownload?: string
 }
 
 export const OWN_SERVER_ENV = 'GUGU_OWN_SERVER'
@@ -24,7 +30,11 @@ export function parseOwnServer(text: string | null | undefined): OwnServer | nul
   if (!value || typeof value.url !== 'string' || typeof value.anonKey !== 'string' || !value.url || !value.anonKey) {
     throw new Error('The saved server is missing its address or key')
   }
-  return { url: value.url, anonKey: value.anonKey }
+  return {
+    url: value.url, anonKey: value.anonKey,
+    ...(value.site ? { site: value.site } : {}), ...(value.relay ? { relay: value.relay } : {}), ...(value.google ? { google: true as const } : {}),
+    ...(value.serverDownload ? { serverDownload: value.serverDownload } : {}),
+  }
 }
 
 export function ownServer(): OwnServer | null {

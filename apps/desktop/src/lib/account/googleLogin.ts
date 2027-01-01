@@ -1,3 +1,4 @@
+import { backend } from '@gugu/core/cloud/backend'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { platform } from '../../platform'
 import { googleAuthorizationUrl } from '../../../shared/google-authorization-url'
@@ -73,7 +74,7 @@ function prepare(): Promise<GoogleLoginFlow | null> {
 export const googleLogin = {
   // Google sign-in returns through the site's handoff page: a build without a site offers email only (#5209 keeps
   // this decided at build time, with no request to the backend before the first frame).
-  available: Boolean(platform.authCallbacks && platform.oauthBrowser && oauthHandoffUrl()),
+  available: Boolean(platform.authCallbacks && platform.oauthBrowser && oauthHandoffUrl() && backend().google),
   subscribe: (listener: () => void): (() => void) => { listeners.add(listener); return () => listeners.delete(listener) },
   getSnapshot: (): GoogleLoginState => snapshot,
   initialize(): void {

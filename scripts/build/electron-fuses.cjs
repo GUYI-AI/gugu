@@ -39,7 +39,7 @@ function resolveElectronFuses({ tier }) {
     //     咕咕代码里没有人发 SIGUSR1;同用户本来就能 SIGKILL,所以不是新能力,但别拿 SIGUSR1 当「重载日志」类信号用。
     //   · 管不到 ELECTRON_RUN_AS_NODE 模式:拿同一个二进制当 node 跑,`--inspect` 照样挂得上
     //     (runAsNode 必须开着,见上)。所以它只挡「调试真正的 Electron 主进程」,不挡「当 node 用」。
-    enableNodeCliInspectArguments: tier !== 'production',
+    enableNodeCliInspectArguments: tier !== 'production' && tier !== 'global',
   }
 }
 

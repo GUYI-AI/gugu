@@ -2,7 +2,7 @@
 // `ownServer()` reads it, and handed to native code that calls the backend. Changing the server reloads the page and
 // signs nobody out: each server's sign-ins are kept (lib/account/phonePageSignIns.ts).
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { PHONE_OWN_SERVER_KEY as STORAGE_KEY, type OwnServer } from '@gugu/core/cloud/ownServer'
+import { ownServer, parseOwnServer, PHONE_OWN_SERVER_KEY as STORAGE_KEY, type OwnServer } from '@gugu/core/cloud/ownServer'
 import { readServerAnswer } from '@gugu/core/cloud/optionalServices'
 import { keepServerAnswer, SERVER_ANSWER_KEY, type ServerAnswer } from '@gugu/core/cloud/serverAnswer'
 import { openCarriedLink } from '@/platform/capacitorOpenedLinks'
@@ -112,7 +112,17 @@ export function openCarriedOverLink(): void {
   openCarriedLink(link)
 }
 
+/** What a server declares can change: asked again at each start, saved for the next one. */
+export async function askServerAgain(): Promise<void> {
+  const current = ownServer()
+  if (!current) return
+  const answer = await probe(current.url)
+  // The person may have moved on while it was answering.
+  if (answer.ok && parseOwnServer(localStorage.getItem(STORAGE_KEY))?.url === current.url) localStorage.setItem(STORAGE_KEY, JSON.stringify(answer.server))
+}
+
 if (Capacitor.isNativePlatform()) {
+  void askServerAgain().catch((error: unknown) => { rendererLogger('own-server').warn({ error: String(error) }, 'the server was not asked again') })
   Object.assign(globalThis, { guguOwnServerHost: phoneOwnServerHost })
   openCarriedOverLink()
 }

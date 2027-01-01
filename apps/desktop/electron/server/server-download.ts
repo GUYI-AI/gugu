@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
+import { backend, builtBackend } from '@gugu/core/cloud/backend'
 import { backendIdentity, ownPackageIdentity } from './server-package-environment.mts'
 
 /**
@@ -13,27 +14,19 @@ import { backendIdentity, ownPackageIdentity } from './server-package-environmen
  */
 const SERVER_DOWNLOAD_BASE_FILE = 'download-base'
 export const OFFICIAL_SERVER_DOWNLOAD_BASE = 'https://download.gugu.nextmind.space/releases/server'
-declare const __GUGU_SERVER_DOWNLOAD_BASE__: string | undefined
-
-/** The site this build's server packages are published on (baked with the backend; official when unset). */
-function builtServerDownloadBase(): string {
-  const baked = typeof __GUGU_SERVER_DOWNLOAD_BASE__ === 'string' ? __GUGU_SERVER_DOWNLOAD_BASE__.trim() : ''
-  return (baked || OFFICIAL_SERVER_DOWNLOAD_BASE).replace(/\/$/, '')
-}
 
 export function serverDownloadBase(env: NodeJS.ProcessEnv = process.env): string {
-  return (env.GUGU_SERVER_DOWNLOAD_BASE?.trim() || recordedDownloadBase(env) || builtServerDownloadBase()).replace(/\/$/, '')
+  return (env.GUGU_SERVER_DOWNLOAD_BASE?.trim() || recordedDownloadBase(env) || backend().serverDownload || OFFICIAL_SERVER_DOWNLOAD_BASE).replace(/\/$/, '')
 }
-
-declare const __GUGU_OFFICIAL_SERVER_PACKAGES__: boolean | undefined
 
 /** Use the current desktop backend for every installation, including a manual reinstall after a failed upgrade. */
 export function serverInstallTarget() {
-  const backend = backendIdentity(getSupabaseUrl())
+  const backendUrl = backendIdentity(getSupabaseUrl())
   const downloadBase = backendIdentity(serverDownloadBase())
-  const official = typeof __GUGU_OFFICIAL_SERVER_PACKAGES__ !== 'undefined' && __GUGU_OFFICIAL_SERVER_PACKAGES__
-    && backend === ownPackageIdentity().backendUrl
-  return { backend, downloadBase: downloadBase === OFFICIAL_SERVER_DOWNLOAD_BASE && !official ? null : downloadBase }
+  // The official packages serve the backend the build names them for, and no other.
+  const record = builtBackend()
+  const official = record.serverDownload === OFFICIAL_SERVER_DOWNLOAD_BASE && backendUrl === ownPackageIdentity().backendUrl
+  return { backend: backendUrl, downloadBase: downloadBase === OFFICIAL_SERVER_DOWNLOAD_BASE && !official ? null : downloadBase }
 }
 
 function recordedDownloadBase(env: NodeJS.ProcessEnv): string | null {

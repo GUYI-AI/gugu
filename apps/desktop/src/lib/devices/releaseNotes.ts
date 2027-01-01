@@ -13,9 +13,8 @@
 import { Capacitor } from '@capacitor/core'
 import { platform } from '../../platform'
 import { replica } from '../replica'
-import { siteOrigin } from '@gugu/core/shared/siteOrigin'
+import { siteOrigin, sitePage } from '@gugu/core/shared/siteOrigin'
 
-declare const __GUGU_CHANGELOG_URLS__: { android: string; ios: string }
 
 const RELEASE_NOTES_SEEN_KEY = 'gugu:releaseNotes:lastSeenVersion'
 
@@ -152,8 +151,7 @@ function parseChangelog(raw: unknown): ChangelogEntry[] {
  * 两个壳装的是同一份 web 产物,所以按运行时的 Capacitor 平台挑,❌ 不在构建期定。
  */
 export function phoneChangelogUrl(capacitorPlatform: string): string {
-  if (typeof __GUGU_CHANGELOG_URLS__ !== 'object' || __GUGU_CHANGELOG_URLS__ === null) return ''
-  return capacitorPlatform === 'ios' ? __GUGU_CHANGELOG_URLS__.ios : __GUGU_CHANGELOG_URLS__.android
+  return sitePage(`help/release-notes/${capacitorPlatform === 'ios' ? 'ios' : 'android'}/changelog.json`) ?? ''
 }
 
 /** 去官网取一次 feed;取不到就抛错(❌ 吞成 null / 空表:「这次没取到」≠「没有更新说明」)。 */

@@ -2,6 +2,7 @@ import { observedCapability } from '../installationCapabilities'
 import { accountCanPurchase } from '../billing/purchaseFact'
 import { Capacitor } from '@capacitor/core'
 import { OFFICIAL_SITE_ORIGIN, siteOrigin, sitePage } from '@gugu/core/shared/siteOrigin'
+import { backend } from '@gugu/core/cloud/backend'
 
 // @@@app-links - shared deploy-time download links. QR codes and share links point at the build's site instead (qrPayload.ts @@@short-qr).
 
@@ -38,7 +39,7 @@ function panelHasOtherAccounts(): boolean {
  * 其它构建带过去的登录面板认不了(每次都落到「登录已失效」),还把那套库的凭据送去了别处。
  */
 export function dashboardSharesLogin(): boolean {
-  return typeof __GUGU_SERVER_CHANNEL__ === 'string' && __GUGU_SERVER_CHANNEL__ === 'stable'
+  return backend().siteSharesLogin === true
 }
 
 /**

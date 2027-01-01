@@ -152,7 +152,7 @@ describe('help improve Gugu consent', () => {
     { screen: 'none', tier: 'production', distribution: 'published' },
     { screen: 'here', tier: 'acceptance-test', distribution: 'published' },
   ] as const)('does not start a reporting host for $tier / $distribution / screen=$screen', build => {
-    vi.stubGlobal('__GUGU_ERROR_REPORTING_ENDPOINT__', 'https://errors.example.test/v1/beta-errors')
+    vi.stubGlobal('__GUGU_BACKEND__', { errorReporting: 'https://errors.example.test/v1/beta-errors' })
     start()
     const before = process.listeners('uncaughtExceptionMonitor')
     registerErrorSummaryReporting({ ...build, owner: () => owner, toWindow })
@@ -162,7 +162,7 @@ describe('help improve Gugu consent', () => {
   })
 
   it.each(['', 'http://errors.example.test/v1/beta-errors', 'https://errors.example.test/other'])('does not start a published production reporter without a valid endpoint: %s', endpoint => {
-    vi.stubGlobal('__GUGU_ERROR_REPORTING_ENDPOINT__', endpoint)
+    vi.stubGlobal('__GUGU_BACKEND__', { errorReporting: endpoint })
     start()
     const before = process.listeners('uncaughtExceptionMonitor')
     registerErrorSummaryReporting({ screen: 'here', tier: 'production', distribution: 'published', owner: () => owner, toWindow })
@@ -172,7 +172,7 @@ describe('help improve Gugu consent', () => {
   })
 
   it.each(['beta', 'production'])('lets published %s use the same choice, then stop after it is turned off', async tier => {
-    vi.stubGlobal('__GUGU_ERROR_REPORTING_ENDPOINT__', 'https://errors.example.test/v1/beta-errors')
+    vi.stubGlobal('__GUGU_BACKEND__', { errorReporting: 'https://errors.example.test/v1/beta-errors' })
     const fetch = vi.fn(async () => ({ ok: true, body: null }))
     vi.stubGlobal('fetch', fetch)
     const before = process.listeners('uncaughtExceptionMonitor')
@@ -209,7 +209,7 @@ describe('help improve Gugu consent', () => {
   }
 
   it('hands what the account process catches to the window, and reads nothing for a person who turned it off', () => withProcessListeners(added => {
-    vi.stubGlobal('__GUGU_ERROR_REPORTING_ENDPOINT__', 'https://errors.example.test/v1/beta-errors')
+    vi.stubGlobal('__GUGU_BACKEND__', { errorReporting: 'https://errors.example.test/v1/beta-errors' })
     const sink = vi.fn()
     vi.stubEnv('GUGU_SERVER_ACCOUNT', 'u1')
     vi.mocked(app.getPath).mockReturnValue(join(root, 'accounts', 'u1'))
@@ -237,7 +237,7 @@ describe('help improve Gugu consent', () => {
   }))
 
   it('reports what the account process hands over as the signed-in account\'s, not another\'s nor after it is turned off', () => withProcessListeners(async () => {
-    vi.stubGlobal('__GUGU_ERROR_REPORTING_ENDPOINT__', 'https://errors.example.test/v1/beta-errors')
+    vi.stubGlobal('__GUGU_BACKEND__', { errorReporting: 'https://errors.example.test/v1/beta-errors' })
     const fetch = vi.fn(async () => ({ ok: true, body: null }))
     vi.stubGlobal('fetch', fetch)
     start()

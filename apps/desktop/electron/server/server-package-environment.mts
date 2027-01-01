@@ -2,6 +2,7 @@
 import { currentDirectory } from './server-boot.cjs'
 import fs from 'node:fs'
 import path from 'node:path'
+import { builtBackend } from '../../../../packages/core/src/cloud/backend.ts'
 
 type ServerPackageIdentity = { schema: 1; backendUrl: string; channel: string }
 type ServerInstallation = ServerPackageIdentity & { updateOwner: 'controller' | 'server' }
@@ -22,11 +23,10 @@ export function packageIdentity(value: unknown): ServerPackageIdentity {
   return { schema: 1, backendUrl: backendIdentity(identity.backendUrl), channel: identity.channel }
 }
 
-declare const __GUGU_DEFAULT_SUPABASE_URL__: string | undefined
 declare const __GUGU_SERVER_CHANNEL__: string | undefined
 export function ownPackageIdentity(): ServerPackageIdentity {
   return packageIdentity({ schema: 1,
-    backendUrl: typeof __GUGU_DEFAULT_SUPABASE_URL__ === 'string' ? __GUGU_DEFAULT_SUPABASE_URL__ : undefined,
+    backendUrl: builtBackend().url,
     channel: typeof __GUGU_SERVER_CHANNEL__ === 'string' ? __GUGU_SERVER_CHANNEL__ : undefined })
 }
 

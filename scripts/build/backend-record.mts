@@ -1,0 +1,32 @@
+import { OFFICIAL_SITE_ORIGIN, type BackendRecord } from '../../packages/core/src/cloud/backend.ts'
+import { hasOfficialServerPackages, serverChannelForDb } from './build-env-preflight.mts'
+import { siteOriginSetting } from './site-origin.mts'
+
+export const OFFICIAL_SERVER_DOWNLOAD_BASE = 'https://download.gugu.nextmind.space/releases/server'
+
+/** The global app is a second official product: nothing may reach it from the official defaults by omission. */
+const GLOBAL_DECLARES = ['GUGU_SITE_ORIGIN', 'GUGU_SERVER_DOWNLOAD_BASE', 'GUGU_RELAY_URL', 'GUGU_GOOGLE_SIGN_IN']
+
+/** The backend record a build is made with. */
+export function backendRecord(env: Record<string, string | undefined>, url: string, anonKey: string): BackendRecord {
+  if (env.GUGU_TIER === 'global') {
+    const unsaid = GLOBAL_DECLARES.filter(name => env[name] === undefined)
+    if (unsaid.length) throw new Error(`A global build states every address (empty: none). Missing: ${unsaid.join(', ')}`)
+  }
+  const channel = serverChannelForDb(env.VITE_SUPABASE_URL || url || null)
+  const site = env.GUGU_SITE_ORIGIN === undefined ? OFFICIAL_SITE_ORIGIN : siteOriginSetting(env.GUGU_SITE_ORIGIN)
+  const serverDownload = env.GUGU_SERVER_DOWNLOAD_BASE || (hasOfficialServerPackages(url) ? OFFICIAL_SERVER_DOWNLOAD_BASE : '')
+  return {
+    ...(url ? { url } : {}),
+    ...(anonKey ? { anonKey } : {}),
+    ...(site ? { site } : {}),
+    ...(env.GUGU_RELAY_URL ? { relay: env.GUGU_RELAY_URL } : {}),
+    ...(env.GUGU_GOOGLE_SIGN_IN === '0' ? {} : { google: true as const }),
+    ...(serverDownload ? { serverDownload } : {}),
+    ...(env.GUGU_CLOUD_COMPUTER_URL ? { cloudComputer: env.GUGU_CLOUD_COMPUTER_URL } : {}),
+    ...(env.GUGU_ERROR_REPORTING_ENDPOINT ? { errorReporting: env.GUGU_ERROR_REPORTING_ENDPOINT } : {}),
+    ...(env.GUGU_PRODUCT_EVENTS_HOST && env.GUGU_PRODUCT_EVENTS_KEY
+      ? { productEvents: { host: env.GUGU_PRODUCT_EVENTS_HOST, key: env.GUGU_PRODUCT_EVENTS_KEY } } : {}),
+    ...(channel === 'stable' ? { siteSharesLogin: true as const } : {}),
+  }
+}
