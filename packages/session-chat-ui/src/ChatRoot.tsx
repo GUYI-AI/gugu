@@ -1572,7 +1572,7 @@ export function ChatRoot(props: ChatRootProps) {
     if (scrollEl) frame.shadowScrollTop = scrollEl.scrollTop;
   }
 
-  const rowTransitions = createRowTransitions({ rows: rowEls, canvas: () => canvasEl, viewport: () => scrollEl, shown: () => viewShown() && !frame.skipped });
+  const rowTransitions = createRowTransitions({ rows: rowEls, viewport: () => scrollEl, shown: () => viewShown() && !frame.skipped });
   const writePhase = (): boolean => {
     if (frame.skipped) return false; // @@@skipped-scroller
     publishDirtyHeight();

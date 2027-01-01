@@ -48,7 +48,7 @@ async function mount() {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       for (const animation of host.getAnimations({ subtree: true })) {
         const effect = animation.effect as KeyframeEffect;
-        const rowish = effect.target instanceof HTMLElement && effect.target.matches('[data-index], [data-row-leaving]');
+        const rowish = effect.target instanceof HTMLElement && effect.target.matches('[data-index]');
         if (rowish) seen.add(animation);
       }
     }
@@ -58,24 +58,24 @@ async function mount() {
   return { host, state, view, settle, started };
 }
 
-it('plays for rows that appear and leave under a live turn, and leaves no copy behind', async () => {
-  const { host, state, settle, started } = await mount();
+it('plays for rows that move or appear under a live turn, and fades none in where another gave way', async () => {
+  const { state, settle, started } = await mount();
   state.transcript.history.seed(old(10, 20));
+  await settle();
+
+  const arrived = await started(() => state.transcript.activeTurn.set(live([delivery]), 'generating'));
+  expect(arrived.faded).toBeGreaterThan(0);
+
   state.transcript.activeTurn.set(live([delivery, tool('running')]), 'generating');
   await settle();
-
+  // The process line gives way to the send, which is there at once instead of fading in from nothing.
   const sent = await started(() => state.transcript.activeTurn.set(live([delivery, tool('done'), send]), 'generating'));
   expect(sent.moved).toBeGreaterThan(0);
-  expect(sent.faded).toBeGreaterThan(0);
-  await until('leaving copies removed', () => !host.querySelector('[data-row-leaving]'));
-
-  await settle();
-  const spoken = await started(() => state.transcript.activeTurn.set(live([delivery, tool('done'), send, say]), 'generating'));
-  expect(spoken.faded).toBeGreaterThan(0);
+  expect(sent.faded).toBe(0);
 });
 
 it('plays nothing for a first load, an older page, scrolling or a streamed token', async () => {
-  const { host, state, view, settle, started } = await mount();
+  const { state, view, settle, started } = await mount();
   expect(await started(() => state.transcript.history.seed(old(10, 20)))).toEqual({ moved: 0, faded: 0 });
   await settle();
   expect(await started(() => view.scrollToTop())).toEqual({ moved: 0, faded: 0 });
@@ -86,7 +86,6 @@ it('plays nothing for a first load, an older page, scrolling or a streamed token
   state.transcript.activeTurn.set(live([say]), 'generating');
   await settle();
   expect(await started(() => state.transcript.activeTurn.set(live([{ ...say, text: `${say.text} More.` }]), 'generating'))).toEqual({ moved: 0, faded: 0 });
-  expect(host.querySelector('[data-row-leaving]')).toBeNull();
 });
 
 it('plays nothing while a running turn is scrolled out of view and back, or an older page arrives', async () => {
@@ -99,6 +98,39 @@ it('plays nothing while a running turn is scrolled out of view and back, or an o
   expect(await started(() => state.transcript.history.prepend(old(0, 10)))).toEqual({ moved: 0, faded: 0 });
   await settle();
   expect(await started(() => view.scrollToBottom())).toEqual({ moved: 0, faded: 0 });
+});
+
+it('shows every row as itself on every frame of a change: no stand-in, and no style but translate and opacity', async () => {
+  const { host, state, settle } = await mount();
+  state.transcript.history.seed(old(10, 20));
+  state.transcript.activeTurn.set(live([delivery, tool('done')]), 'generating');
+  await settle();
+  const layer = host.querySelector<HTMLElement>('[data-chat-rows]')!;
+  const look = () => new Map([...layer.querySelectorAll<HTMLElement>('[data-index] *')].map(node => {
+    const style = getComputedStyle(node);
+    return [node, [style.color, style.backgroundColor, style.font, style.borderColor].join('|')];
+  }));
+  expect(layer.querySelector('[data-user-card]')).not.toBeNull();
+  state.transcript.activeTurn.set(live([delivery, tool('done'), send]), 'generating');
+  const frames: Map<HTMLElement, string>[] = [], properties = new Set<string>();
+  for (let i = 0; i < 20; i++) {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    expect([...layer.children].filter(child => !child.hasAttribute('data-index'))).toEqual([]);
+    frames.push(look());
+    for (const animation of layer.getAnimations({ subtree: true })) {
+      const effect = animation.effect as KeyframeEffect;
+      if (!(effect.target instanceof HTMLElement) || !effect.target.matches('[data-index]')) continue;
+      for (const frame of effect.getKeyframes()) for (const key of Object.keys(frame)) {
+        if (!['offset', 'computedOffset', 'easing', 'composite'].includes(key)) properties.add(key);
+      }
+    }
+  }
+  expect([...properties].sort()).toEqual(['translate']);
+  await settle();
+  const settledLook = look();
+  for (const frame of frames) for (const [node, style] of frame) {
+    if (settledLook.has(node)) expect(style, node.outerHTML.slice(0, 200)).toBe(settledLook.get(node));
+  }
 });
 
 it('never counts a send as a tool step, not even before its receipt', async () => {

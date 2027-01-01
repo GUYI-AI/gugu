@@ -71,8 +71,8 @@ describe('一轮开始了、还没有可折的过程:头占位', () => {
 
       state.transcript.activeTurn.set({ ...ONLY_PROMPT, items: [...ONLY_PROMPT.items, thinking] } as TranscriptTurn);
       await until('thinking row mounts', () => thinkingRow() != null);
-      // The placeholder stays for its fade-out as an inert copy before it is gone.
-      await until('pending turn header leaves', () => header() == null);
+      await settled(host);
+      expect(header()).toBeNull();
     } finally {
       view.dispose();
       ctx.dispose();
