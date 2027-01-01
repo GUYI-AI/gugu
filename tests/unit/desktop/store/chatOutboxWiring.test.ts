@@ -11,6 +11,7 @@ import { chatService } from '../../../../apps/desktop/src/lib/chat'
 import { ingestMessages, readMessagePage } from '../../../../apps/desktop/src/lib/messageIngest'
 import { createLocalMessageStore } from '../../../../apps/desktop/src/lib/messages/localMessageStore'
 import { bindMessageWindows } from '../../../../apps/desktop/src/store/chatDiskWindow'
+import { MESSAGE_WINDOW } from '../../../../apps/desktop/src/store/chatMessageWindow'
 import { ChatWindowCache } from '../../../../apps/desktop/src/store/chatWindowCache'
 import { topicService } from '../../../../apps/desktop/src/lib/topics'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
@@ -265,6 +266,36 @@ describe('committed outbound reconciliation', () => {
 
     await expect(enqueue).rejects.toThrow(/disposed before durable enqueue/i)
     expect(box.items().filter((item) => item.kind === 'chatMessage')).toEqual([]) // the read position a send advances is its own write
+  })
+
+  it.each([0, MESSAGE_WINDOW, MESSAGE_WINDOW + 1])('reuses an unchanged send only within the tail bound (%i other rows)', async count => {
+    const id = 'pending-text'
+    const reply = deferred<MessageItem>()
+    const send = vi.spyOn(chatService, 'sendMessage').mockReturnValue(reply.promise)
+    const history = Array.from({ length: count }, (_, i) => ({ ...persistedMessage(String(i)), seq: i + 1 }))
+    const initial = [...history, optimisticMessage(id)]
+    const updates: MessageItem[][] = []
+    const harness = wiringHarness(id, {
+      setMessagesAndCache: update => { updates.push(update(updates.at(-1) ?? initial)) },
+    })
+    try {
+      await harness.wiring.enqueue(enqueueInput(id))
+      await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+      expect(updates).toHaveLength(2)
+      const [queued, sending] = updates
+      expect(queued).not.toBe(initial)
+      expect(queued!.at(-1)).toMatchObject({
+        local_timeline: { afterSeq: 0 }, local_send_state: 'sending', local_send_error: null, local_send_retryable: true,
+      })
+      expect(sending).toEqual(queued)
+      expect(sending === queued).toBe(count <= MESSAGE_WINDOW)
+    } finally {
+      reply.resolve(persistedMessage(id))
+      await box.settled(id)
+      harness.wiring.dispose()
+      const repository = await harness.repository
+      repository.close()
+    }
   })
 
   it('commits the RPC row directly without a getMessageById round trip', async () => {
