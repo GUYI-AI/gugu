@@ -66,9 +66,8 @@ import { DebugContext } from './components/contexts/debug-context';
 import { chatThemeStyle, ThemeContext } from './components/contexts/ThemeContext';
 import { TurnStateContext } from './components/contexts/TurnStateContext';
 import { createFrameScheduler } from './components/engine/frame-scheduler';
-import { createTweenRegistry } from './components/engine/tween-registry';
-import { createActivityGeometry } from './components/engine/activity-geometry';
-import { createRowTransitions } from './components/engine/row-transitions';
+import { createTweenRegistry, type TweenRegistry } from './components/engine/tween-registry';
+import { createRowPresence, presentTiers, type Presented } from './components/engine/row-presence';
 import { SEGMENTERS, UNIT_REGISTRY } from './components/engine/unit-registry';
 import { CONVERSATION_PREVIEW_MAX_H } from './components/engine/row-metrics';
 import { UnitRow } from './components/engine/UnitRow';
@@ -612,7 +611,6 @@ export function ChatRoot(props: ChatRootProps) {
     units: ReturnType<typeof flattenTier>;
     indexById: ReadonlyMap<string, number>;
     dayKey: string | undefined;
-    reseed: boolean;
   };
 
   const planCache = createMemo(() => {
@@ -646,43 +644,9 @@ export function ChatRoot(props: ChatRootProps) {
     return {
       state: s, groups, units, indexById,
       dayKey: announcedDayKey(units),
-      // Folding, prepending and tail replacement can all move units between numeric slots.
-      reseed: prevUnits.some((unit, index) => units[index]?.id !== unit.id),
     };
   });
-  const committedUnits = () => committedBuild()!.units;
 
-  // ── Committed tier: virtualizer / heightmap side effects ───────────────────
-  // A computation, not an effect: it runs in the same synchronous update as the
-  // memo above, before any render effect mounts or places a row, and before the
-  // count-sync effect seeds the virtualizer from the new units(). The outgoing
-  // build is still at hand as `previous`, so heights are snapshotted against
-  // the unit ids they were measured for:
-  //  - model swap: snapshot the outgoing model's heights, then reset the
-  //    virtualizer (@@@swap-reseeds-virt (#6578) — setCount keeps existing rows:
-  //    without this the incoming model inherits the outgoing one's row heights);
-  //  - reseeding rebuild: preserve measured heights by identity before reseeding.
-  createComputed(on(committedBuild, (build, previous) => {
-    if (!build) return;
-    if (previous?.state === build.state && !build.reseed) return;
-    if (previous?.state !== build.state) itemScrollGeneration++;
-    else {
-      keepReadingAnchor(previous, build);
-      const m = untrack(anchor);
-      let at = m.kind === 'anchor' && build.indexById.has(m.itemId) ? previous.indexById.get(m.itemId) : undefined;
-      // A reader at the tail, or reading the live turn, is below every committed row: they move with the last one.
-      if (at === undefined) {
-        at = previous.units.length - 1;
-        while (at >= 0 && !build.indexById.has(previous.units[at]!.itemId)) at--;
-      }
-      // A collapse in flight projects its shrinking geometry and the viewport together (see applyAboveCompensation).
-      const collapsing = frame.activityCollapse?.model === build.state && m.kind === 'anchor' && frame.activityCollapse.itemId === m.itemId;
-      rebuiltUnder = at >= 0 && !collapsing ? { itemId: previous.units[at]!.itemId, top: virt.top(at) } : null;
-    }
-    if (previous) snapshotInto(previous.state, previous.units);
-    virt.setCount(0, () => 0);
-    frame.pendingSizeDeltas = [];
-  }));
   // ── Older page in flight ───────────────────────────────────────────────────
   // The host's page request, as returned by onReachStart. A request that settles within OLDER_PAGE_LOADING_DELAY_MS
   // (a local read) shows nothing: dots that flash for a frame or two are noise.
@@ -763,7 +727,7 @@ export function ChatRoot(props: ChatRootProps) {
   };
 
   const activeLayoutNow = () => {
-    committedBuild();
+    const settledUnits = () => committedBuild()!.units;
     const at = projectedInputs().active;
     const pendingPrompt = state().session.state.pendingPrompt;
     const pendingMessages = projectedInputs().waiting;
@@ -773,8 +737,8 @@ export function ChatRoot(props: ChatRootProps) {
     const sessions = state().session.state.backgroundTasks;
     const background = sessions.commands.length > 0 || sessions.subagents.length > 0;
     const prevKind =
-      committedUnits().length > 0
-        ? committedUnits()[committedUnits().length - 1].kind
+      settledUnits().length > 0
+        ? settledUnits()[settledUnits().length - 1].kind
         : undefined;
     const build = (withBackground: boolean) => {
       const full = segmentCtx(true);
@@ -783,13 +747,13 @@ export function ChatRoot(props: ChatRootProps) {
         ?? (state().session.state.turnStarting ? startingInsert(projectedCommitted().at(-1)) : null);
       if (!activeTurn) {
         if (!condition && !withBackground) return [] as ReturnType<typeof flattenTier>;
-        return flattenTier([], ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1));
+        return flattenTier([], ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(settledUnits()), trailingActivity(settledUnits()), settledUnits().at(-1));
       }
       // An incoming delivery the host settled as failed or unknown is not here: it is a committed turn at its send time.
       // Reserve the same process row from send to startup: adding it at acknowledgement scrolls a long transcript.
       const pending = [...(pendingPrompt ? [pendingPrompt] : []), ...pendingMessages];
       const failedPending = !at && pending.length > 0 && pending.every(input => input.stopped || input.delivery?.state === 'waiting' || input.delivery?.state === 'awaiting-choice' || endedDelivery(input));
-      const body = flattenTier([activeTurn], failedPending ? { ...ctx, active: false } : ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1));
+      const body = flattenTier([activeTurn], failedPending ? { ...ctx, active: false } : ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(settledUnits()), trailingActivity(settledUnits()), settledUnits().at(-1));
       // A held input has no running process row, but it cannot hide the host's compression/stop/failure state.
       if (!failedPending) return body;
       return [...body, ...flattenTier([], ctx, SEGMENTERS, UNIT_REGISTRY, body.at(-1)?.kind ?? prevKind, committedBuild()!.dayKey, lastConversationMessage(body), trailingActivity(body), body.at(-1))];
@@ -798,7 +762,7 @@ export function ChatRoot(props: ChatRootProps) {
     if (!background) return { units, backgroundOwner: null as string | null };
     // ⚠️ 不能写 `??`:这一档末尾是别的行(人刚说了话)返回的是 null,它的意思是「别挂」,❌ 接着去已提交那一档找。
     const activeOwner = backgroundOwnerIn(units);
-    const owner = activeOwner === undefined ? backgroundOwnerIn(committedUnits()) ?? null : activeOwner;
+    const owner = activeOwner === undefined ? backgroundOwnerIn(settledUnits()) ?? null : activeOwner;
     if (owner) return { units, backgroundOwner: owner as string | null };
     // 没有可挂的过程行:后台单独一行贴在最后(轮早就收口了、命令还在跑,这一档也不能空手返回)。
     return { units: build(true), backgroundOwner: BACKGROUND_TASKS_ID as string | null };
@@ -808,7 +772,74 @@ export function ChatRoot(props: ChatRootProps) {
     const next = activeLayoutNow();
     return { ...next, units: keepUnchangedUnits(previous?.units ?? [], next.units) };
   });
-  const activeUnits = () => activeLayout().units;
+
+  // ── Rows coming and going (@@@row-presence) ───────────────────────────────
+  // Assigned below, once the virtualizer's writers exist. A first build compares nothing and asks nothing of it.
+  let tweens: TweenRegistry | undefined = undefined;
+  const drawn = (id: string) => {
+    const height = tweens?.heightOf(id) ?? 0;
+    return height > 0 || tweens?.animating(id) ? height : undefined;
+  };
+  const [closed, setClosed] = createSignal(0);
+  const presented = createMemo<{ tiers: Presented; build: CommittedBuild; reseed: boolean }>((previous) => {
+    closed();
+    const build = committedBuild()!, active = activeLayout().units;
+    // A view nobody sees, or another conversation, takes its rows as they are.
+    const before = previous?.build.state === build.state && viewShown() ? previous : undefined;
+    const tiers = untrack(() => presentTiers(before?.tiers, { committed: build.units, active }, drawn));
+    const last = previous?.build;
+    if (last && last.state === build.state && last.units === tiers.committed) return { tiers, build: last, reseed: false };
+    let shownCommitted = build;
+    if (tiers.committed !== build.units) {
+      // A row on its way out answers for its item only when nothing else does.
+      const indexById = new Map<string, number>();
+      indexCommittedUnits(tiers.committed.map(unit => unit.leaving ? { ...unit, itemId: '', children: undefined } : unit), indexById);
+      shownCommitted = { ...build, units: tiers.committed, indexById };
+    }
+    // Folding, prepending and tail replacement can all move units between numeric slots.
+    const reseed = !!last && last.units.some((unit, index) => tiers.committed[index]?.id !== unit.id);
+    return { tiers, build: shownCommitted, reseed };
+  });
+  const claimEntrance = (id: string) => {
+    const { entering } = untrack(presented).tiers, from = entering.get(id);
+    entering.delete(id);
+    return from;
+  };
+  const shownBuild = createMemo(() => presented().build);
+  const committedUnits = () => shownBuild().units;
+  const activeUnits = () => presented().tiers.active;
+
+  // ── Committed tier: virtualizer / heightmap side effects ───────────────────
+  // A computation, not an effect: it runs in the same synchronous update as the
+  // memo above, before any render effect mounts or places a row, and before the
+  // count-sync effect seeds the virtualizer from the new units(). The outgoing
+  // build is still at hand as `previous`, so heights are snapshotted against
+  // the unit ids they were measured for:
+  //  - model swap: snapshot the outgoing model's heights, then reset the
+  //    virtualizer (@@@swap-reseeds-virt (#6578) — setCount keeps existing rows:
+  //    without this the incoming model inherits the outgoing one's row heights);
+  //  - reseeding rebuild: preserve measured heights by identity before reseeding.
+  createComputed(on(shownBuild, (build, previous) => {
+    if (!build) return;
+    if (previous?.state === build.state && !untrack(presented).reseed) return;
+    if (previous?.state !== build.state) itemScrollGeneration++;
+    else {
+      keepReadingAnchor(previous, build);
+      const m = untrack(anchor);
+      let at = m.kind === 'anchor' && build.indexById.has(m.itemId) ? previous.indexById.get(m.itemId) : undefined;
+      // A reader at the tail, or reading the live turn, is below every committed row: they move with the last one.
+      if (at === undefined) {
+        at = previous.units.length - 1;
+        while (at >= 0 && !build.indexById.has(previous.units[at]!.itemId)) at--;
+      }
+      // A collapse in flight projects its shrinking geometry and the viewport together (see applyAboveCompensation).
+      const collapsing = frame.activityCollapse?.model === build.state && m.kind === 'anchor' && frame.activityCollapse.itemId === m.itemId;
+      rebuiltUnder = at >= 0 && !collapsing ? { itemId: previous.units[at]!.itemId, top: virt.top(at) } : null;
+    }
+    if (previous) snapshotInto(previous.state, previous.units);
+    virt.setCount(0, () => 0);
+    frame.pendingSizeDeltas = [];
+  }));
 
   /**
    * 量高要知道的那一份:后台挂在哪条回复上、挂的是什么、单子开着没有。挂在回复上时那条回复照它多量出单子的高度
@@ -837,7 +868,7 @@ export function ChatRoot(props: ChatRootProps) {
   });
 
   const units = createMemo<UnitsView>(() => {
-    committedBuild();
+    shownBuild();
     return makeUnitsView(committedUnits(), activeUnits());
   });
 
@@ -879,7 +910,7 @@ export function ChatRoot(props: ChatRootProps) {
     const us = units();
     for (let i = us.length - 1; i >= 0; i--) {
       const u = us.at(i);
-      if (!u || u.kind === 'day-separator' || u.kind === 'background-tasks') continue;
+      if (!u || u.leaving || u.kind === 'day-separator' || u.kind === 'background-tasks') continue;
       if (u.kind !== 'message') return null;
       const m = u.data as ChatMessage;
       return m.role === 'assistant' && !m.hookNotice ? u.itemId : null;
@@ -1051,6 +1082,9 @@ export function ChatRoot(props: ChatRootProps) {
         // then the persisted heightmap (no scrollbar drift on remount), then the cheap estimate.
         const live = tweenRegistry.heightOf(u.id);
         if (live !== undefined) return live;
+        // A row coming in has no height yet; one going has none left.
+        const from = u.leaving ? 0 : presented().tiers.entering.get(u.id);
+        if (from !== undefined) return from;
         if (u.activityFold && !viewState().isCollapsed(u.activityFold)) return 0;
         if (hasHeightmapSnapshot) {
           const snapped = currentState.heightmap.get(u.id);
@@ -1084,7 +1118,7 @@ export function ChatRoot(props: ChatRootProps) {
       refreshTotal();
       const moved = rebuiltUnder;
       rebuiltUnder = null;
-      const now = moved ? committedBuild()!.indexById.get(moved.itemId) : undefined;
+      const now = moved ? shownBuild().indexById.get(moved.itemId) : undefined;
       // A scroller that is not drawn keeps the offset the browser froze (@@@skipped-scroller); its next drawn frame
       // projects the anchor, which names a surviving row.
       if (moved && now !== undefined && !frame.skipped) shiftScrollBy(virt.top(now) - moved.top);
@@ -1256,12 +1290,12 @@ export function ChatRoot(props: ChatRootProps) {
   // lastUserUnitIdx. Declared as a function (not const) so it is hoisted and
   // accessible from memos created earlier in the component body.
   function firstUnitIndexOf(id: string): number {
-    const committedIdx = committedBuild()!.indexById.get(id);
+    const committedIdx = shownBuild().indexById.get(id);
     if (committedIdx !== undefined) return committedIdx;
     const active = untrack(activeUnits);
     const base = committedUnits().length;
     for (let i = 0; i < active.length; i++) {
-      if (unitContainsItem(active[i], id)) return base + i;
+      if (!active[i].leaving && unitContainsItem(active[i], id)) return base + i;
     }
     return -1;
   }
@@ -1376,7 +1410,7 @@ export function ChatRoot(props: ChatRootProps) {
     const u = units().at(ui);
     // A folded activity owns zero height (or its in-flight closing tween). Idle
     // prefetch must not reserve the hidden bubble's full measured height again.
-    if (!u || (u.activityFold && !viewState().isCollapsed(u.activityFold))) return undefined;
+    if (!u || u.leaving || (u.activityFold && !viewState().isCollapsed(u.activityFold))) return undefined;
     const unitDef = UNIT_REGISTRY[u.kind];
     return unitReservedHeight(u, unitDef.measure(u.data, measureContext(u.chrome?.insetX ?? 0), unitDef.vars ?? {}));
   };
@@ -1533,7 +1567,12 @@ export function ChatRoot(props: ChatRootProps) {
     schedulePrefetch();
   };
 
-  const animatePhase = (): boolean => tweenRegistry.advance(performance.now());
+  const animatePhase = (): boolean => {
+    const active = tweenRegistry.advance(performance.now());
+    // A row that reached no height leaves the list.
+    if ([...untrack(presented).tiers.leaving].some(id => drawn(id) === undefined)) setClosed(count => count + 1);
+    return active;
+  };
 
   // ── commit() — single-owner geometry committer ────────────────────────────
   //
@@ -1573,7 +1612,6 @@ export function ChatRoot(props: ChatRootProps) {
     if (scrollEl) frame.shadowScrollTop = scrollEl.scrollTop;
   }
 
-  const rowTransitions = createRowTransitions({ rows: rowEls, viewport: () => scrollEl, shown: () => viewShown() && !frame.skipped });
   const writePhase = (): boolean => {
     if (frame.skipped) return false; // @@@skipped-scroller
     publishDirtyHeight();
@@ -1630,10 +1668,6 @@ export function ChatRoot(props: ChatRootProps) {
     commit(next, nextVisible);
     emitViewportProtection(nextVisible);
     seeRows();
-    rowTransitions.frame({
-      model: state(), settled: committedBuild()!, settledUnits: committedUnits(), live: activeUnits(),
-      folded: (unit) => !!unit.activityFold && unit.kind !== 'agent-activity' && !viewState().isCollapsed(unit.activityFold),
-    });
 
     // With nothing below the fold there is no bottom to go to, wherever the reader's anchor sits.
     emitAtBottom((anchor().kind === 'tail' || maxScrollTop() <= SCROLL_END_EPSILON_PX) && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
@@ -1663,12 +1697,14 @@ export function ChatRoot(props: ChatRootProps) {
     requestFrame: () => scheduler.request(),
   });
 
-  const activityGeometry = createActivityGeometry(virt, tweenRegistry, onHeightChanged);
-  onCleanup(() => activityGeometry.dispose());
+  tweens = tweenRegistry;
+
+  const presence = createRowPresence(virt, tweenRegistry, onHeightChanged, id => untrack(() => unitIndexById(id)));
+  onCleanup(() => presence.dispose());
   createEffect(() => {
-    const us = units(), ranges = activityLaneRanges(), current = state();
+    const us = units(), ranges = activityLaneRanges(), current = state(), entering = presented().tiers.entering;
     const open = new Map(ranges.map(range => [range.id, viewState().isCollapsed(range.id)]));
-    untrack(() => activityGeometry.sync(current, us, ranges, id => open.get(id) ?? false, unit => {
+    untrack(() => presence.sync(current, us, ranges, id => open.get(id) ?? false, entering, unit => {
       const def = UNIT_REGISTRY[unit.kind];
       const ctx = estimateContext();
       ctx.width = Math.max(0, ctx.width - 2 * (unit.chrome?.insetX ?? 0));
@@ -2276,10 +2312,10 @@ export function ChatRoot(props: ChatRootProps) {
             rowWidth={containerWidth()}
             theme={theme()}
             viewState={viewState()}
-            virt={virt}
-            onHeightChanged={onHeightChanged}
             tweenRegistry={tweenRegistry}
-            onActivityTweenReleased={activityGeometry.release}
+            onTweenReleased={presence.release}
+            claimEntrance={claimEntrance}
+            folds={committedFolds()}
             isActiveTurn={isActiveTurn()}
             caches={caches()}
             measureEpoch={measureEpoch()}

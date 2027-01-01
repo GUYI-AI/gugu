@@ -11,7 +11,7 @@ export function isConversationMessage(item: ChatMessage, ctx: Pick<MeasureCtx, '
 export function latestConversationBubbleId(units: UnitsView, ctx: Pick<MeasureCtx, 'theme'>): string | null {
   for (let i = units.length - 1; i >= 0; i--) {
     const unit = units.at(i);
-    if (unit?.kind !== 'message') continue;
+    if (unit?.kind !== 'message' || unit.leaving) continue;
     const item = unit.data as ChatMessage;
     if (!isConversationMessage(item, ctx) || item.conversationPart === 'head'
       || item.conversationNarration || !hasConversationBody(item)) continue;

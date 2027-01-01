@@ -191,11 +191,11 @@ export function trailingActivity(units: readonly RenderUnit[]): AgentActivityGro
 /** The preceding tier owns the only header. Its summary changes in place, not its DOM identity. */
 const tailHeaderIndices = new WeakMap<readonly RenderUnit[], { id: string; index: number } | null>();
 export function continuedActivityHeader(prefix: readonly RenderUnit[], tail: readonly RenderUnit[]): { index: number; unit: RenderUnit } | null {
-  const first = tail.at(0);
+  const first = tail.find(unit => !unit.leaving);
   if (!first?.activityFold || first.kind === 'agent-activity') return null;
   let data = first.activityGroup!;
   for (const child of tail) {
-    if (child.activityPinned) continue;
+    if (child.activityPinned || child.leaving) continue;
     if (child.activityFold !== data.id) break;
     data = child.activityGroup!;
   }

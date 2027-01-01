@@ -4,7 +4,7 @@
  * Replaces per-row createHeightTween rAF loops with a single registry that is
  * advanced once per frame in the scheduler's animate phase. All tween logic
  * (easing, shouldAnimate gate, reduced-motion snap, retarget mid-flight) is
- * preserved from create-height-tween.ts.
+ * the same as a single row tween.
  *
  * Key design points:
  * - Entries are keyed by the **unique unit key** — `unit.id`, not the row index
@@ -30,8 +30,7 @@
 import type { Virtualizer } from '@session-chat/core/virtualizer';
 import { createRoot, createSignal, untrack } from 'solid-js';
 import type { Accessor, Setter } from 'solid-js';
-import { collapseAnimationDefaults } from './create-height-tween';
-import { defaultReducedMotion, easeOutCubic } from './tween-defaults';
+import { collapseAnimationDefaults, defaultReducedMotion, easeOutCubic } from './tween-defaults';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -115,6 +114,8 @@ export type TweenRegistry = {
    * re-seed keep the height a mounted row already reported (#6578).
    */
   heightOf(key: string): number | undefined;
+  /** True while the row registered under `key` is mid-tween. */
+  animating(key: string): boolean;
 };
 
 // ── createTweenRegistry ───────────────────────────────────────────────────────
@@ -244,7 +245,8 @@ export function createTweenRegistry(
     // a duplicated key into a renderer-killing recursion (#5332), so the writer
     // must not hand out subscriptions at all.
     const currentH = untrack(() => existing.height());
-    const noMotion = reducedMotionCache || !shouldAnim;
+    // A tween in flight keeps going when its target is measured again: the row is still arriving or leaving.
+    const noMotion = reducedMotionCache || !(shouldAnim || existing.active);
 
     if (noMotion || currentH === target) {
       // Snap immediately.
@@ -318,7 +320,9 @@ export function createTweenRegistry(
     return entry ? untrack(entry.height) : undefined;
   };
 
-  return { set, unregister, advance, heightOf };
+  const animating = (key: string): boolean => entries.get(key)?.active === true;
+
+  return { set, unregister, advance, heightOf, animating };
 }
 
 // ── makeHandle — reactive accessor bundle for UnitRow ─────────────────────────

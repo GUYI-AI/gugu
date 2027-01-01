@@ -19,9 +19,9 @@
  * and stamps it onto the lower unit's gapBefore. No trailing bottom padding is
  * added — each seam is owned by exactly one side.
  *
- * Collapse/expand animation:
+ * Coming, going and folding:
  *   The LOGICAL reserved height is the exact value returned by measure() for
- *   the current collapse state. A createHeightTween tracks this target and
+ *   the current state. The tween registry tracks this target and
  *   interpolates toward it over ~200ms; the virtualizer is driven from the
  *   animated value so rows below reposition in lockstep.
  *
@@ -48,7 +48,6 @@ import type { MeasureCtx, RenderCtx } from '@session-chat/core/define';
 import type { ChatTheme } from '@session-chat/core/theme';
 import type { RenderUnit } from '@session-chat/core/units';
 import { unitContainsItem, unitReservedHeight } from '@session-chat/core/units';
-import type { Virtualizer } from '@session-chat/core/virtualizer';
 import type { ViewState } from '@session-chat/state/view-state';
 import {
   Show,
@@ -61,7 +60,6 @@ import {
   type Accessor,
 } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
-import { createHeightTween } from './create-height-tween';
 import type { TweenHandle, TweenRegistry } from './tween-registry';
 import { UNIT_REGISTRY } from './unit-registry';
 import { paragraphAttributes } from '@session-chat/state/rv-marker';
@@ -126,16 +124,14 @@ type UnitRowProps = {
   rowWidth: number;
   theme: ChatTheme;
   viewState: ViewState;
-  virt: Virtualizer;
-  onHeightChanged: (index: number, delta: number) => void;
-  /**
-   * Central tween registry from ChatRoot. When provided, height tweens are
-   * managed centrally (Phase 2). When absent, falls back to a local
-   * createHeightTween (legacy path for isolated stories / tests).
-   */
-  tweenRegistry?: TweenRegistry;
-  /** Keep an A2A height tween alive when virtualization removes its original bubble DOM. */
-  onActivityTweenReleased?: (unit: RenderUnit, target: number) => boolean;
+  /** ChatRoot's tween store, advanced by the frame scheduler: the one tween every row height change uses. */
+  tweenRegistry: TweenRegistry;
+  /** Keep a height tween alive when virtualization removes the row that started it. */
+  /** Every fold switch as it stands; a new object each time one flips. */
+  folds?: object;
+  /** The height to open from, once, for a row that arrived on a page already on screen (@@@row-presence). */
+  claimEntrance?: (id: string) => number | undefined;
+  onTweenReleased?: (unit: RenderUnit, target: number) => boolean;
   /** True when the unit's source item is in activeTurn (currently streaming). */
   isActiveTurn?: boolean;
   /** Per-instance cache bundle from ChatRoot. */
@@ -167,6 +163,7 @@ type UnitRowProps = {
 /** Whether this row is on screen from behind a fold, or is drawn from an item its page held back (`onHeldShown`). */
 function shownFromFold(unit: RenderUnit, viewState: ViewState): boolean {
   // A row of an exchange is mounted while the exchange is folded, at no height: it counts once the exchange is open.
+  if (unit.leaving) return false;
   if (unit.activityFold && unit.kind !== 'agent-activity') return viewState.isCollapsed(unit.activityFold);
   return unit.kind === 'conversation-process-steps' || (unit.data as { held?: true } | null | undefined)?.held === true;
 }
@@ -207,11 +204,12 @@ export function UnitRow(props: UnitRowProps) {
     // Stop tracking changing row data while hidden; showing reads the latest inputs once.
     if (!shown()) return lastContentH;
     const d = def();
-    lastContentH = d.measure(renderUnit()!.data, measureContext(id => props.viewState.isCollapsed(id)), d.vars ?? {});
+    lastContentH = d.measure(renderUnit()!.data, measureContext(props.viewState.isCollapsed), d.vars ?? {});
     return lastContentH;
   });
 
-  const activityOpen = () => !props.unit.activityFold || props.viewState.isCollapsed(props.unit.activityFold);
+  const activityOpen = () => !props.unit.leaving
+    && (!props.unit.activityFold || props.viewState.isCollapsed(props.unit.activityFold));
   const logicalReserved = createMemo(() => activityOpen() ? unitReservedHeight(props.unit, contentH()) : 0);
 
   const tweenHandle = createRowTween(props, activityOpen, logicalReserved);
@@ -266,7 +264,7 @@ export function UnitRow(props: UnitRowProps) {
   const renderCtx: RenderCtx = {
     viewState: displayViewState,
     measureCtx: displayMeasureCtx,
-    clipHeight: () => tweenHandle.clipHeight(props.unit.activityFold ? Math.min(props.unit.gapBefore, animatedReserved()) : props.unit.gapBefore),
+    clipHeight: () => tweenHandle.clipHeight(Math.min(props.unit.gapBefore, animating() ? animatedReserved() : Infinity)),
   };
 
   return (
@@ -274,7 +272,7 @@ export function UnitRow(props: UnitRowProps) {
       ref={rowEl}
       style={{ position: 'relative' }}
     >
-      <Show when={(activityOpen() || animating()) && renderDef()}>
+      <Show when={(activityOpen() || animatedReserved() > 0) && renderDef()}>
         {(d) => {
           return (
             <div
@@ -286,7 +284,7 @@ export function UnitRow(props: UnitRowProps) {
               {...paragraphAttributes(props.unit.rvParagraph)}
               data-utterance-hovered={props.utteranceHovered || undefined}
               style={{
-                'padding-top': `${props.unit.activityFold ? Math.min(props.unit.gapBefore, animatedReserved()) : props.unit.gapBefore}px`,
+                'padding-top': `${Math.min(props.unit.gapBefore, animating() || !activityOpen() ? animatedReserved() : Infinity)}px`,
                 'padding-bottom': '0px',
                 'padding-left': `${insetX()}px`,
                 'padding-right': `${insetX()}px`,
@@ -295,7 +293,7 @@ export function UnitRow(props: UnitRowProps) {
               {/* Clip wrapper — active while animating or during one-frame hold */}
               <div
                 style={{
-                  opacity: props.unit.activityFold ? Math.min(1, animatedReserved() / Math.max(1, unitReservedHeight(props.unit, contentH()))) : undefined,
+                  opacity: props.unit.activityFold || props.unit.leaving ? Math.min(1, animatedReserved() / Math.max(1, unitReservedHeight(props.unit, contentH()))) : undefined,
                   height: !clipReleased()
                     ? `${Math.max(0, animatedReserved() - props.unit.gapBefore)}px`
                     : 'auto',
@@ -363,83 +361,51 @@ function createRowContent(props: UnitRowProps, shown: Accessor<boolean>) {
 
 function createRowTween(
   props: UnitRowProps,
-  activityOpen: Accessor<boolean>,
+  open: Accessor<boolean>,
   logicalReserved: Accessor<number>,
 ): TweenHandle {
-  // ── Height tween ───────────────────────────────────────────────────────────
-  //
-  // Only genuine collapse/expand toggles should animate. Layout settling on
-  // mount (width measurement, font-load re-measure) and streaming growth all
-  // change `logicalReserved` too, but must SNAP — otherwise the reserved height
-  // animates during initial layout and the scrollbar jumps.
-  //
-  // We detect a real toggle by comparing the row's expand signature to the value
-  // captured at the previous target change. `shouldAnimate` is invoked untracked
-  // exactly once per target change so lastExpandSig stays in lockstep.
-  // Inverted semantics throughout: `isCollapsed(id) === true` means "expanded".
-  const rowExpanded = (): boolean =>
-    activityOpen() && (props.unit.activityFold !== undefined || props.viewState.isCollapsed(props.unit.itemId) || props.expandedId === props.unit.itemId);
-
-  let lastExpandSig = untrack(rowExpanded);
+  // Only a change of state animates: the row coming or going, or a fold switch flipping, whoever flipped it. Layout
+  // settling on mount, width or font re-measures and streaming growth change the height too and must snap.
+  const state = () => [open(), props.expandedId === props.unit.itemId, props.folds] as const;
+  let last = untrack(state);
   const shouldAnimate = (): boolean => {
-    const cur = rowExpanded();
-    const changed = cur !== lastExpandSig;
-    lastExpandSig = cur;
+    const next = state(), changed = next.some((value, i) => value !== last[i]);
+    last = next;
     return changed;
   };
 
-  // Tween handle: reactive height/animating/clipHeight accessors.
-  // Uses the central registry when available; falls back to a local rAF tween
-  // for isolated stories and tests that don't wire up a ChatRoot.
-  let tweenHandle: TweenHandle;
+  const reg = props.tweenRegistry;
+  const getIndex = () => props.index;
 
-  if (props.tweenRegistry) {
-    const reg = props.tweenRegistry;
-    const getIndex = () => props.index;
+  // ChatRoot keys rows by unit id, so this row's key is fixed for its lifetime.
+  // `unit.id` rather than `unit.itemId`: an item may be cut into several units
+  // (core/units.ts) and only `id` is unique; the heightmap keys on it too.
+  const key = untrack(() => props.unit.id);
 
-    // ChatRoot keys rows by unit id, so this row's key is fixed for its lifetime.
-    // `unit.id` rather than `unit.itemId`: an item may be cut into several units
-    // (core/units.ts) and only `id` is unique; the heightmap keys on it too.
-    const key = untrack(() => props.unit.id);
+  // Ownership token: a row that unmounts mid-tween hands the entry to row-presence (onTweenReleased), and the row that
+  // mounts for that unit later claims it back. `unregister` must not delete an entry another claimant holds.
+  const owner = {};
+  let armedUnit = untrack(() => props.unit);
+  let armedTarget = untrack(logicalReserved);
+  // A row new to the page opens from the height it arrives at, once: a later remount of it is not an arrival.
+  const from = untrack(() => props.claimEntrance?.(key));
+  if (from !== undefined && reg.heightOf(key) === undefined) reg.set(key, getIndex, from, false, owner);
+  const handle = reg.set(key, getIndex, armedTarget, from !== undefined, owner);
 
-    // Ownership token: when an activity-fold row unmounts mid-tween it hands the
-    // entry to activity-geometry (onActivityTweenReleased), and the row that
-    // mounts for that unit later claims it back. `unregister` must not delete an
-    // entry another claimant holds.
-    const owner = {};
-    let armedUnit = untrack(() => props.unit);
-    let armedTarget = untrack(logicalReserved);
-    tweenHandle = reg.set(key, getIndex, armedTarget, !!armedUnit.activityFold, owner);
+  createEffect(() => {
+    const target = logicalReserved();
+    // A flip that leaves this row's height alone is still seen, so it does not animate a later change.
+    void props.folds;
+    // Ownership metadata must not resubscribe the tween to every streamed
+    // data object. Off-screen rows keep their previous renderer inputs.
+    armedUnit = untrack(() => props.unit);
+    armedTarget = target;
+    reg.set(key, getIndex, target, untrack(shouldAnimate), owner);
+  });
 
-    createEffect(() => {
-      const target = logicalReserved();
-      // Ownership metadata must not resubscribe the tween to every streamed
-      // data object. Off-screen rows keep their previous renderer inputs.
-      armedUnit = untrack(() => props.unit);
-      armedTarget = target;
-      reg.set(key, getIndex, target, untrack(shouldAnimate), owner);
-    });
+  onCleanup(() => {
+    if (!reg.animating(key) || !props.onTweenReleased?.(armedUnit, armedTarget)) reg.unregister(key, owner);
+  });
 
-    onCleanup(() => {
-      if (!armedUnit.activityFold || !props.onActivityTweenReleased?.(armedUnit, armedTarget)) reg.unregister(key, owner);
-    });
-  } else {
-    // Legacy path: per-row rAF tween (for stories / tests without ChatRoot).
-    const localTween = createHeightTween(logicalReserved, { shouldAnimate });
-
-    // Drive the virtualizer from the animated height so rows below reposition.
-    createEffect(() => {
-      const delta = props.virt.setSize(props.index, localTween.height());
-      if (delta !== 0) props.onHeightChanged(props.index, delta);
-    });
-
-    tweenHandle = {
-      height: localTween.height,
-      animating: localTween.animating,
-      clipHeight: (gapBefore: number) =>
-        localTween.animating() ? localTween.height() - gapBefore : null,
-    };
-  }
-
-  return tweenHandle;
+  return handle;
 }
