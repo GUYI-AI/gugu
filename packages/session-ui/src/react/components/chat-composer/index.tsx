@@ -975,7 +975,7 @@ function renderComposerEditorArea(props: ChatComposerProps, state: ComposerInter
 }
 
 function renderComposerPhoneToggle(phoneCapsule: boolean, phoneEditor: ComposerPhoneEditor, translate: Translate, chatDraft: boolean) {
-  const key = phoneCapsule && ((chatDraft ? phoneEditor.multiline : phoneEditor.attachmentRow) || phoneEditor.expanded) && <Button variant="ghost" size="base" icon
+  const key = phoneCapsule && ((chatDraft ? phoneEditor.canExpand : phoneEditor.attachmentRow) || phoneEditor.expanded) && <Button variant="ghost" size="base" icon
     data-phone-editor-toggle="" aria-expanded={phoneEditor.expanded && !phoneEditor.folding}
     aria-label={translate(phoneEditor.expanded && !phoneEditor.folding ? 'composer.collapseEditor' : 'composer.expandEditor')}
     onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}

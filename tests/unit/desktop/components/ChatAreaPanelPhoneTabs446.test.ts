@@ -176,7 +176,7 @@ describe('shared group topic navigation (#446, #837, #2797)', () => {
     } finally { topicRows = {} }
   })
 
-  it('picking a topic opens it as the main conversation; inside it, Group chat closes it onto the group', async () => {
+  it('picking a topic opens it as the main conversation; inside it the header offers no second topic menu', async () => {
     await render('g1')
     await openTopics()
     await selectChoice(choice('t1')!)
@@ -185,14 +185,9 @@ describe('shared group topic navigation (#446, #837, #2797)', () => {
     harness.cleanup()
     harness = createReactHarness()
     await render('t1', true, 'topic')
-    await openTopics()
-    expect(choice('t1')?.getAttribute('aria-checked')).toBe('true')
-    expect(choice('t2')?.getAttribute('aria-checked')).toBe('false')
-    expect(mainChoice()?.getAttribute('role')).toBe('menuitem')
-    expect(mainChoice()?.textContent?.trim()).toBe(i18n.t('groupDetails.backToGroup', { ns: 'messaging' }))
-    await selectChoice(mainChoice()!)
-    expect(opened.chatIds).toEqual(['t1', 'g1'])
-    expect(opened.closed).toEqual(['t1'])
+    // The way back is the drawer's pull-down and the system back; the header keeps the agents control only.
+    await vi.waitFor(() => expect(q('[data-testid="phone-room-agents"]')).not.toBeNull())
+    expect(topicsTrigger()).toBeNull()
   })
 
   it('a group without topics still has the main conversation and Agent controls', async () => {

@@ -3,13 +3,25 @@
 /* On the phone it is a 24px capsule in the key row, between the editor key and the microphone, as on the desktop:
    the input area plus the keyboard stays within 5/9 of the screen. The composer gives a one-line draft that row too. */
 [data-phone-capsule] .composer-notification {
-  position: absolute; z-index: 2; left: 12px; bottom: 6px; min-height: 24px;
-  max-width: calc(100% - 12px - var(--gg-phone-draft-inline-end, 44px) - 8px);
+  position: absolute; z-index: 2; left: calc(12px + var(--gg-phone-notice-shift, 0px)); bottom: 6px; min-height: 24px;
+  max-width: calc(100% - 12px - var(--gg-phone-notice-shift, 0px) - var(--gg-phone-draft-inline-end, 44px) - 8px);
   padding: 0 2px; border-radius: 12px; background: var(--bg);
 }
-[data-phone-capsule][data-phone-multiline] .composer-notification { left: 44px; max-width: calc(100% - 44px - var(--gg-phone-draft-inline-end, 44px) - 8px); }
+[data-phone-capsule][data-phone-multiline] .composer-notification { left: calc(44px + var(--gg-phone-notice-shift, 0px)); max-width: calc(100% - 44px - var(--gg-phone-notice-shift, 0px) - var(--gg-phone-draft-inline-end, 44px) - 8px); }
 /* Full-screen editing has its keys in the same row, higher up and 12px further in on both sides. */
-[data-phone-capsule][data-phone-expanded] .composer-notification { left: 56px; bottom: calc(6px + var(--gg-phone-editor-under)); max-width: calc(100% - 68px - var(--gg-phone-draft-inline-end, 44px) - 8px); }
+[data-phone-capsule][data-phone-expanded] .composer-notification { left: calc(56px + var(--gg-phone-notice-shift, 0px)); bottom: calc(6px + var(--gg-phone-editor-under)); max-width: calc(100% - 68px - var(--gg-phone-notice-shift, 0px) - var(--gg-phone-draft-inline-end, 44px) - 8px); }
+/* Where the attach key is inside the card it has the start of the key row, and the editor key stands after it. */
+[data-phone-capsule][data-phone-inline-tools] { --gg-phone-notice-shift: 40px; }
+/* That row is 40px shorter for the line: the words give up most of their side padding so they stay whole. */
+[data-slot='composer'][data-phone-capsule][data-phone-inline-tools] .composer-notification button.composer-notification-label {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-box-pack: center; -webkit-line-clamp: 2;
+  padding: 0 2px; white-space: normal; text-align: start;
+}
+/* Beside five keys long words or a larger system text take a second line. The line is held by its middle, so one line
+   stands where it did and two grow both ways; the key row grows only where two lines are taller than it. */
+[data-phone-capsule][data-phone-inline-tools] .composer-notification { bottom: var(--lh-caption); translate: 0 50%; }
+[data-phone-capsule][data-phone-inline-tools][data-phone-expanded] .composer-notification { bottom: calc(var(--lh-caption) + var(--gg-phone-editor-under)); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-inline-tools][data-phone-notice] { --gg-phone-key-band: max(38px, calc(2 * var(--lh-caption) + 2px)); }
 /* Its keys are the 24px capsule itself, as drawn, not the composer's 44px toolbar keys. */
 [data-slot='composer'][data-phone-capsule] .composer-notification button.composer-notification-label {
   min-width: 0; border: 0;
@@ -79,3 +91,8 @@
   .composer-notification-row:hover:not([data-disabled]) .composer-notification-at { display: block; }
 }
 @media (prefers-reduced-motion: reduce) { .composer-notification-avatar { transform: none; } }
+/* A narrow phone's key row has no room for faces and words: the words give the number and open the same list.
+   The screen's width, not the composer's container: full-screen editing takes that container away. */
+@media (max-width: 360px) {
+  [data-phone-inline-tools] .composer-notification-stack { display: none; }
+}

@@ -245,8 +245,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
               {expressionPicker}
             </Popover.Root>}
           </>}
-          phoneChatActions={mobile && isGroupChat ? () => tray.actions(props.roomControls) : undefined}
-          phoneInlineTools={mobile && !isGroupChat && tray.keys()}
+          phoneChatActions={mobile && props.roomControls ? () => tray.actions(props.roomControls) : undefined}
+          phoneInlineTools={mobile && !props.roomControls && tray.keys()}
           toolbarExtra={!mobile && <ComposerAttachButton disabled={disabled} onPickFile={() => fileInputRef.current?.click()} />}
           className={[!mobile && 'agent-chat-editor', inChatSlot && sessionComposerDockedWidthClassName].filter(Boolean).join(' ')} />
         {draftPreview.panel}

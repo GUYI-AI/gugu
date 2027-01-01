@@ -305,19 +305,18 @@ it.each([['before', 'group'], ['after', 't1']])('the group\'s details page, open
   await until('closed', () => !details())
 })
 
-it('names the topic over the conversation it came from, and its ⋯ and ✕ are 44px keys', async () => {
+it('shows the topic without its source between two 44px keys', async () => {
   const { draw } = await mountPhone('t1')
   const head = () => find('[data-phone-topic-header]')!
   expect(head().querySelector('.gg-phone-topic-head-name')?.textContent).toBe('冷链排期核对')
-  expect(head().querySelector('[data-phone-header-source]')?.textContent).toBe('供应链协同组')
+  expect(head().querySelector('[data-phone-header-source]')).toBeNull()
   const keys = [...head().querySelectorAll<HTMLElement>('.gg-icon-btn')].map(key => key.getBoundingClientRect())
-  expect(keys.map(key => [key.width, key.height, key.right])).toEqual([[44, 44, 303], [44, 44, 347]])
+  expect(keys.map(key => [key.width, key.height, key.right])).toEqual([[44, 44, 52], [44, 44, 339]])
   await draw('t3')
-  expect(head().querySelector('[data-phone-header-source]')?.textContent).toBe('林澈')
+  expect(head().querySelector('[data-phone-header-source]')).toBeNull()
 })
 
 it.each([
-  ['its ✕', async () => { await page.getByRole('button', { name: '关闭话题' }).click() }],
   ['a press above it', async () => { await page.getByTestId('phone-topic-gap').click({ position: { x: 170, y: 4 } }) }],
   ['a pull on its head', async () => { (await pull([20, 60, 120], { pauseMs: 40 }))() }],
   ['a short flick of its head', async () => { (await pull([10, 24, 46], { pauseMs: 8 }))() }],
@@ -612,7 +611,8 @@ it('without its conversation in reach, closing it leaves the page as before', as
   const { onBack } = await mountPhone('t1', { listed: false })
   expect(panel('group')).toBeNull()
   expect(find('[data-phone-header-source]')).toBeNull()
-  await page.getByRole('button', { name: '关闭话题' }).click()
+  await still()
+  await page.getByTestId('phone-topic-gap').click({ position: { x: 170, y: 4 } })
   expect(onBack).toHaveBeenCalledOnce()
   expect(opened.chatIds).toEqual([])
 })

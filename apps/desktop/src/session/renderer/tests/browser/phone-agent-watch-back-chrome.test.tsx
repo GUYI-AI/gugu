@@ -65,6 +65,7 @@ it('omits the visible unread count on Back of an agent chat', async () => {
   const screen = page.getByTestId('agent-watch-timeline-page')
   await expect.element(screen).toBeVisible()
   const back = screen.element().querySelector<HTMLElement>('[data-phone-page-back]')!
+  expect(getComputedStyle(back, '::before').display).toBe('none')
   expect(back.querySelector('.gg-phone-back-count')).toBeNull()
   expect(back.getBoundingClientRect().width).toBe(44)
 })
@@ -78,6 +79,7 @@ it.each([[320, 'Codex'], [320, long], [390, 'Codex'], [390, long]])('at %ipx kee
   const screen = page.getByTestId('agent-watch-timeline-page')
   await expect.element(screen).toBeVisible()
   const back = screen.element().querySelector<HTMLElement>('[data-phone-page-back]')!
+  expect(getComputedStyle(back, '::before').display).toBe('none')
   expect(back.querySelector('.gg-phone-back-count')).toBeNull()
   // The words themselves, not their box: a box as wide as its column says nothing about where the name starts.
   const title = page.getByText(name).element()
