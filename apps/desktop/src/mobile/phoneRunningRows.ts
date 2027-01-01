@@ -20,20 +20,21 @@ export function useGroupAgentSeats<T extends Pick<ChatItem, 'id' | 'kind'>>(chat
 }
 
 /**
- * The phone's running count and filter: each working agent once, over what the listed conversations show as running —
- * a group's running bar (every agent seated there, a sub-agent like any other) and a private chat's own agent.
+ * The phone's running count and filter: each working agent of mine once, over the listed conversations — those seated in
+ * a group (a sub-agent like any other) and a private chat's agent. Other people's agents are not counted.
  */
 export function phoneRunningRows(
   visible: readonly Row[],
   status: Readonly<Record<string, AgentDisplayStatus>>,
   seats: Readonly<Record<string, readonly string[]>>,
+  mine: ReadonlySet<string>,
 ) {
   const agents = new Set<string>()
   const rows = new Set<string>()
   for (const row of visible) {
     const here = row.kind === 'group' ? seats[row.id] ?? [] : row.kind === 'dm' && row.peer_user_id ? [row.peer_user_id] : []
     for (const agent of here) {
-      if (!isTransientAgentConversationStatus(status[agent] ?? 'offline')) continue
+      if (!mine.has(agent) || !isTransientAgentConversationStatus(status[agent] ?? 'offline')) continue
       agents.add(agent)
       rows.add(row.id)
     }

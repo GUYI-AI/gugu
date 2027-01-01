@@ -695,6 +695,15 @@ describe('a first turn with files', () => {
     probe.fast = false; probe.efforts = []; probe.modelEfforts = {};
   });
   const initial = () => (state.createParams[0] as unknown as { sessionConfig: { initialSession: Record<string, unknown> } }).sessionConfig.initialSession;
+  it('creates a named resident from a phone without queuing a blank message', async () => {
+    const request = { projectId: 'proj-1', harness: 'codex', title: '小河', prompt: '' };
+    expect((await createSession(request)).ok).toBe(false);
+    expect((await createSession({ ...request, resident: true })).ok).toBe(true);
+    expect(initial()).toMatchObject({ title: '小河', origin: { kind: 'resident' } });
+    expect(initial()).not.toHaveProperty('initialQueue');
+    expect(initial()).not.toHaveProperty('initialPrompt');
+    expect(state.lifeEnqueued).toEqual([]);
+  });
   it('files for the DM: created with no first turn, the file names its first utterance; the caller sends the turn', async () => {
     expect((await createSession({ projectId: 'proj-1', harness: 'codex', prompt: '', initialMessageId: messageId, fileNames: ['photo.png', 'notes.txt'] })).ok).toBe(true);
     expect(initial()).toMatchObject({ initialMessageId: messageId, origin: { kind: 'create', firstUtterance: 'photo.png notes.txt' } });

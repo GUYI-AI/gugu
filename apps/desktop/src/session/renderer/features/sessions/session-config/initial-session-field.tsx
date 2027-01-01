@@ -1,3 +1,6 @@
+import { SessionExpressionButton } from '@/components/chat/SessionExpressionPicker';
+import { CreationSetting, type CreationHosts } from '../agent-creation-body';
+import { createPortal } from 'react-dom';
 import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import { composerPermissionModeOptions } from './initial-session-derive';
@@ -88,6 +91,7 @@ export interface ComposerVerbLook {
 }
 
 interface InitialSessionFieldProps {
+  selectorHost?: CreationHosts;
   state: InitialSessionState;
   enableMentions?: boolean;
   onPromptBlur?: () => void;
@@ -356,8 +360,7 @@ function initialSessionToolbar(
     </span>
   ) : undefined;
 
-  // 「终端 | 通用」经 toolbarExtra 进底排(给不给见 `sessionViewOffered`)。选不了的那一头留在原地、
-  // 灰掉并说明原因(`sessionViewLock`),❌ 凭空消失(owner 2026-08-21)。
+  // 继续使用原有模式可用性和锁定原因。
   const sessionViewControl = state.sessionViewOffered ? (
     <SessionViewControl
       value={state.sessionView}
@@ -368,12 +371,7 @@ function initialSessionToolbar(
     />
   ) : undefined;
 
-  return sessionViewControl || grokPermissionNotice ? (
-    <>
-      {sessionViewControl}
-      {grokPermissionNotice}
-    </>
-  ) : undefined;
+  return { sessionViewControl, grokPermissionNotice };
 }
 
 function useInitialSessionAttachments(
@@ -506,6 +504,7 @@ function useInitialSessionLastShown(
 
 export function InitialSessionField({
   state,
+  selectorHost,
   enableMentions = true,
   onPromptBlur,
   placeholder,
@@ -614,7 +613,9 @@ export function InitialSessionField({
   const { attachInputRef, handleAttachPicked, handleFiles, attachmentProps, viewerProps } = useInitialSessionAttachments(
     state, remoteMachine, editorApiRef, translate, enableAttachments,
   );
-  const toolbarExtra = initialSessionToolbar(state, selectedAgentName, translate);
+  const { sessionViewControl, grokPermissionNotice } = initialSessionToolbar(state, selectedAgentName, translate);
+  const toolbarExtra = selectorHost ? grokPermissionNotice : sessionViewControl || grokPermissionNotice
+    ? <>{sessionViewControl}{grokPermissionNotice}</> : undefined;
 
   return (
     <Field>
@@ -634,7 +635,19 @@ export function InitialSessionField({
         className={nativeComposerAppearance}
         onBlur={onPromptBlur}
       >
+        {/* 单行输入框只为加号预留了左侧宽度。可展开的终端切换器单独占一行。 */}
+        {selectorHost && sessionViewControl && <div className="mb-2 flex justify-center">{sessionViewControl}</div>}
         <ChatComposer
+          compactDesktop={selectorHost !== undefined}
+          inlineImages={selectorHost !== undefined}
+          renderSelectors={selectorHost === undefined ? undefined : ({ agent, model, permission }) =>
+            <>
+              {selectorHost.primary && createPortal(<>
+                <CreationSetting field="harness" missing={!state.provider}>{agent}</CreationSetting>
+                <CreationSetting field="model" missing={!composerSelectedOptionId(state) && (!state.provider || !state.modelKnown || !modelOptions)}>{model}</CreationSetting>
+              </>, selectorHost.primary)}
+              {selectorHost.access && createPortal(<CreationSetting field="access">{permission}</CreationSetting>, selectorHost.access)}
+            </>}
           editorOptions={{ clearOnSubmit: false }}
           canSubmit={canSubmit}
           showSubmitButton={!!onSubmit}
@@ -662,6 +675,9 @@ export function InitialSessionField({
           dataDropTypes={dataDropTypes}
           onDataDropped={onDataDropped}
           toolbarExtra={toolbarExtra}
+          beforeSubmit={selectorHost &&
+            <SessionExpressionButton editor={editorApiRef} addFiles={handleFiles}
+              attachable={enableAttachments && state.acceptsImageAttachments !== false} />}
         />
         <AttachmentViewerDialog {...viewerProps} />
 

@@ -21,7 +21,8 @@ const machine = vi.hoisted(() => ({ away: null as string | null }));
 const ask = vi.hoisted(() => vi.fn((_name: string, _props: { onSuccess: () => void; onClose: () => void }) => {}));
 vi.mock('@renderer/features/sessions/machine-unavailable-label', async (original) => ({ ...(await original<object>()), machineUnavailableLabel: () => machine.away }));
 vi.mock('@renderer/lib/modal/modal-provider', async (original) => ({ ...(await original<object>()), showModal: ask }));
-vi.mock('@renderer/features/sessions/session-view-context', () => ({
+vi.mock('@renderer/features/sessions/session-view-context', async () => ({
+  SessionViewContext: (await import('react')).createContext(null),
   useSessionViewContext: () => ({ projectId: 'p1' }),
   useWorkspaceViewModel: () => ({ paneLayout: { openBeside: () => undefined } }),
 }));
@@ -98,12 +99,32 @@ async function mount(agentUserId: string, tab = props) {
       <TabContent {...tab} />
     </ScreenBlockContext.Provider>
   );
-  await expect.element(page.getByTestId(loaded.session ? 'session-details-search' : 'session-details')).toBeVisible();
+  await expect.element(page.getByTestId('session-details')).toBeVisible();
 }
+
+it('shows the creation avatar picker before saving a picture in details', async () => {
+  vi.mocked(model.changePicture).mockClear();
+  await mount('mine');
+  await page.getByTestId('agent-details-avatar').click();
+  const picker = page.getByTestId('agent-details-avatar-picker');
+  await expect.element(picker).toBeVisible();
+  const choices = () => picker.element().querySelectorAll<HTMLButtonElement>('button[aria-pressed]');
+  expect(choices()).toHaveLength(16);
+  expect(model.changePicture).not.toHaveBeenCalled();
+  await page.elementLocator(choices()[0]!).click();
+  await expect.poll(() => vi.mocked(model.changePicture).mock.calls.length).toBe(1);
+  expect(vi.mocked(model.changePicture).mock.calls[0]![0].type).toBe('image/webp');
+  await expect.element(picker).not.toBeInTheDocument();
+});
 
 it('draws what changes my agent, and hands 指令 to the shell to draw', async () => {
   await mount('mine');
   await expect.element(page.getByTestId('agent-details-bio')).toHaveTextContent('看测试的');
+  const name = page.getByTestId('session-details-name').element().getBoundingClientRect();
+  const local = page.getByTestId('session-details-local').element().getBoundingClientRect();
+  expect(local.left).toBeGreaterThanOrEqual(name.right);
+  expect(local.top + local.height / 2).toBeCloseTo(name.top + name.height / 2, 0);
+  expect(page.getByTestId('agent-details-bio').element().getBoundingClientRect().top).toBeGreaterThanOrEqual(local.bottom);
   await expect.element(page.getByTestId('session-details-groups')).toHaveTextContent('暂无');
 
   await page.getByTestId('session-details-more').click();

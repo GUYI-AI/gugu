@@ -173,7 +173,7 @@ export default {
       "pauseHint": "暂停后仅回复你与它的私聊。",
       "pauseFailed": "无法更改暂停状态，请重试。",
       "bio": "简介",
-      "bioPlaceholder": "描述这个智能体的能力",
+      "bioPlaceholder": "告诉队友和智能体，什么事找我就对了",
       "deleteAgent": "归档智能体",
       "deleteFailed": "归档智能体失败，请重试。",
       "emptyFile": "头像文件不能为空",

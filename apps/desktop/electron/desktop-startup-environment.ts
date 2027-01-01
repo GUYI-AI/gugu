@@ -109,6 +109,10 @@ export function configureDesktopRuntimeEnvironment(
   // rollout tracking (#966). Override stale parent values; other account hosts inherit these variables.
   env.GUGU_APP_VERSION = app.getVersion()
   env.GUGU_BUILD_DISTRIBUTION = distribution
+  // Use the resolved window profile, including --user-data-dir. Account processes inherit it.
+  if (window && isLocalBetaProfile(distribution, env)) {
+    env.GUGU_USER_DATA_DIR = app.getPath('userData')
+  }
 }
 
 export function configureDesktopLaunchSwitches(devtoolsLockLogger: Pick<ReturnType<typeof createLogger>, 'warn'>): void {
@@ -140,4 +144,8 @@ export function configureDesktopLaunchSwitches(devtoolsLockLogger: Pick<ReturnTy
   // @@@no-renderer-ax Avoid background accessibility-tree work at the cost of screen-reader access to web content.
   // A platform accessibility client can leave the Chromium tree enabled after one read. Even an idle animated window then recalculates and serializes the tree every frame.
   app.commandLine.appendSwitch('disable-renderer-accessibility')
+}
+
+function isLocalBetaProfile(distribution: string, env: NodeJS.ProcessEnv) {
+  return distribution === 'local' && env.GUGU_TIER === 'beta' && env.GUGU_DB_TARGET === 'shared-test'
 }

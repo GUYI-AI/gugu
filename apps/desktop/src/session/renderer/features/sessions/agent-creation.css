@@ -1,0 +1,237 @@
+/* Scroll the full form on shorter desktops instead of clipping the identity. */
+.creation-desktop { overflow-y: auto; justify-content: safe center; }
+.creation-desktop > div { flex-shrink: 0; }
+.creation-desktop .agent-creation-settings { max-width: 480px; }
+.creation-desktop .agent-creation-editor { max-width: 570px; margin-inline: auto; }
+.agent-creation-settings {
+  width: calc(100% - min(8%, 48px));
+  margin-inline: auto;
+}
+/* The five top-level pickers share menuSurface; keep their own list, search and footer. */
+.creation-picker-popup:is([data-slot='combobox-content'], [data-slot='dropdown-menu-content']) {
+  width: min(360px, var(--available-width));
+  min-width: 0;
+  max-width: var(--available-width);
+  max-height: min(344px, var(--available-height, 344px));
+}
+.creation-field {
+  --row-height: 41px;
+  --row-pad: 12px;
+  --row-icon: 15px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  min-height: var(--row-height);
+  font-size: var(--font-body);
+  border-radius: 9px;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.creation-field[data-field='expert'] { margin-top: 15px; }
+.creation-field[data-field='expert']::before {
+  content: '';
+  position: absolute;
+  inset-inline: var(--row-pad);
+  top: -7.5px;
+  height: 1px;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.creation-field-label {
+  position: absolute;
+  inset-inline-start: calc(var(--row-pad) + var(--row-icon) + 9px);
+  z-index: 1;
+  color: var(--muted-fg);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.creation-required { color: var(--warn-fg); margin-inline-start: 5px; font-size: 12px; }
+.creation-field[data-required] .creation-field-label { color: var(--text-secondary); }
+.creation-field[data-field='role'] { opacity: .5; }
+.creation-field:has(button:enabled:is(:hover,:focus-visible:not([data-pointer-focus]),[aria-expanded=true])) {
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+.creation-field:has(button:enabled:active) { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+.creation-field :is(button:not([data-testid='phone-create-expert-clear']), [data-testid='composer-agent-loading']) {
+  display: flex;
+  position: static;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+  min-height: var(--row-height);
+  height: auto;
+  padding: 4px var(--row-pad) 4px calc(var(--row-pad) + 11em);
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fg);
+  font-size: inherit;
+  font-weight: 400;
+}
+.creation-field[data-required] button { font-weight: 500; }
+.creation-field button > svg:last-child:not(:first-child) { display: none; }
+.creation-field [data-slot='composer-permission-mode'] { gap: 0; margin-inline-start: auto; }
+.creation-field [data-slot="composer-permission-mode"] svg { display: block; }
+.creation-field button:not([data-testid='phone-create-expert-clear']) > svg:first-child,
+.creation-field [data-slot='composer-permission-mode'] svg,
+.creation-field :is([data-testid='composer-agent-trigger'],[data-testid='composer-model-trigger'],[data-testid='composer-expert-trigger'],[data-testid='phone-create-expert']) > :first-child:not(svg) {
+  position: absolute;
+  inset-inline-start: var(--row-pad);
+  top: 50%;
+  translate: 0 -50%;
+  width: var(--row-icon) !important;
+  height: var(--row-icon) !important;
+  color: var(--muted-fg);
+  pointer-events: none;
+}
+.creation-phone-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Anchor the form to the top while the keyboard resizes the dock. */
+  padding: 48px 20px 8px;
+  overflow-anchor: none;
+}
+.creation-phone-scroll > .gg-aw-thread-extras {
+  margin-top: 16px;
+}
+.gg-aw-create-host [data-testid='creation-avatar'] { width: 82px; height: 82px; }
+.gg-aw-create-host [data-testid='creation-avatar'] img { width: 72px; height: 72px; }
+.gg-aw-create-host .agent-creation-name input { font-size: 21px; line-height: 28px; }
+.creation-phone-scroll .agent-creation-settings {
+  width: min(calc(100% - 48px), 548px);
+}
+.creation-phone-scroll .creation-field {
+  --row-height: max(44px, var(--control-h-touch, 44px));
+  --row-pad: 4px;
+  --row-icon: 16px;
+}
+.creation-phone-scroll .creation-field button:not([data-testid='phone-create-expert-clear']) {
+  padding-inline-start: min(48%, 11em);
+}
+.creation-phone-scroll [data-field='place'] button:not([data-collision-path]) {
+  flex-wrap: wrap;
+  row-gap: 0;
+  align-content: center;
+}
+.creation-phone-scroll [data-field='place'] button > .truncate {
+  min-width: 0;
+  max-width: 100%;
+  line-height: 18px;
+}
+.creation-phone-scroll [data-collision-path] > .truncate { overflow-wrap: anywhere; white-space: normal; }
+.creation-phone-scroll .gg-phone-target-expert { min-width: 0; }
+.creation-phone-scroll [data-field='access'] .full-access { color: var(--foreground-warning); }
+
+.agent-creation-editor [data-slot='prompt-editor-placeholder'][aria-hidden='true'] {
+  color: var(--faint-fg);
+}
+
+.agent-creation-editor [data-slot='composer-bar'] {
+  position: relative;
+  box-shadow: 0 6px 22px -4px color-mix(in srgb, var(--fg) 5%, transparent);
+}
+
+.agent-creation-editor [data-slot='composer-bar']:not([data-drag-active]) {
+  border-color: color-mix(in srgb, var(--em-foreground) 13%, transparent);
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.agent-creation-editor [data-slot='composer-bar']:focus-within:not([data-drag-active]) {
+  border-color: color-mix(in srgb, var(--em-foreground) 23%, transparent);
+}
+
+.agent-creation-editor [data-slot='composer-toolbar'] {
+  padding-inline: 12px;
+}
+
+.agent-creation-editor :is([data-slot='composer-actions-start'], [data-slot='composer-actions-end']) {
+  gap: 8px;
+}
+
+.agent-creation-editor [data-slot='composer-actions-start'] > button {
+  border-radius: 999px;
+}
+
+.agent-creation-name {
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.agent-creation-name:hover {
+  border-color: color-mix(in srgb, var(--em-foreground) 16%, transparent);
+}
+
+.agent-creation-name:focus-within {
+  border-color: color-mix(in srgb, var(--em-foreground) 32%, transparent);
+}
+
+.agent-creation-editor [data-slot='composer-bar'] [data-slot='composer-input'] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-block: 8px;
+  padding-inline-start: 53px;
+  padding-inline-end: 133px;
+}
+
+.agent-creation-editor [data-slot='composer-input'] > div {
+  width: 100%;
+  min-width: 0;
+  flex: none;
+}
+
+.agent-creation-editor [data-slot='composer-bar'] [data-slot='composer-toolbar'] {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 7px;
+  padding-bottom: 0;
+  pointer-events: none;
+}
+
+.agent-creation-editor [data-slot='composer-toolbar'] button {
+  pointer-events: auto;
+}
+
+
+.agent-creation-settings .gg-composer-permission-trigger > span { flex: 1 1 0; justify-content: center; }
+
+[data-voice-state] .gg-composer-expressions { display: none; }
+
+/* Match the text edge of the plain detail values, keeping the trigger clickable. */
+.agent-detail-settings :is(.gg-composer-permission-trigger, [data-testid='composer-model-trigger'], [data-testid='composer-model-last']) {
+  padding-inline-end: 0;
+  border-inline-end-width: 0;
+  gap: 4px;
+}
+
+.agent-detail-settings :is([data-testid='composer-model-trigger'], [data-testid='composer-model-last']) > svg:last-child {
+  display: none;
+}
+
+.agent-creation-editor [data-inline-voice][data-voice-state]:not([data-draft-stacked]) [data-slot='composer-bar'] [data-slot='composer-input'] {
+  padding-inline-end: 53px;
+}
+
+@media (max-width: 359px) {
+  .creation-phone-scroll .agent-creation-settings { width: calc(100% - 32px); }
+}
+.gg-aw-create-host [data-slot='composer'][data-phone-chat-draft][data-phone-multiline][data-phone-chat-actions]:not([data-phone-expanded]) [data-slot='composer-input'] {
+  max-height: calc(8px + var(--gg-phone-key-band) + min(7 * var(--lh-prose), max(48px, 100dvh - 200px)));
+}
+
+/* Only the phone's create → conversation replacement shares these three snapshots. */
+:root[data-creating-agent] [data-phone-layer][data-open] {
+  & :is(.gg-aw-create-host .agent-creation-name input, [data-testid="agent-watch-hero"] .gg-aw-title-copy) { view-transition-name: created-agent-name; }
+  & :is(.gg-aw-create-host [data-testid="creation-avatar"] img, [data-testid="agent-watch-hero"] .gg-aw-title-avatar) { view-transition-name: created-agent-face; }
+  & :is(.gg-aw-create-host, [data-testid="agent-watch-timeline-page"]) [data-slot="composer-bar"] { view-transition-name: created-agent-input; }
+}
+::view-transition-group(created-agent-name),
+::view-transition-group(created-agent-face),
+::view-transition-group(created-agent-input) {
+  animation-duration: 620ms;
+  animation-timing-function: cubic-bezier(.32,.06,.2,1);
+}

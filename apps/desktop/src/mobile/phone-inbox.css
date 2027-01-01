@@ -24,16 +24,14 @@
 [data-phone-shell] .gg-phone-inbox-title {
   display: flex;
   min-width: 0;
-  align-items: baseline;
+  align-items: center;
+  min-height: var(--phone-header-hit-size);
   gap: 8px;
 }
-/* The title takes the height of the running button's hit area whether or not the button is there: ❌ only when it is
-   (the title jumped up by 12px while an agent ran). */
-[data-phone-shell] .gg-phone-inbox-title > :first-child { flex: none; margin-block: calc((var(--phone-header-hit-size) - 1lh) / 2); }
 [data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down {
   min-inline-size: 10px;
   font-size: calc(var(--phone-meta) * .9);
-  transform: translateY(-2.3px);
+
   line-height: var(--phone-label-line);
   height: var(--phone-label-line);
   color: var(--muted-fg);
@@ -44,13 +42,6 @@
   [data-phone-shell] .gg-phone-inbox-title:has(> .gg-phone-link-down) { gap: 4px; }
   [data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down { min-inline-size: 8px; }
   [data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down > :first-child { flex-basis: 8px; }
-  [data-phone-shell] .gg-phone-inbox-title > :first-child:has(+ .gg-phone-link-down) {
-    flex: 0 1 auto;
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 }
 
 [data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down > :first-child > span {
@@ -83,7 +74,7 @@
 [data-phone-shell] .gg-phone-running-only[aria-pressed='true'] > span { background: var(--fg); color: var(--bg); }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions { gap: 0; }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions .gg-icon-btn { color: var(--fg); }
-[data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only)::before,
+[data-phone-shell] .gg-phone-filters button::before,
 [data-phone-shell] [data-phone-notification-pill]::before {
   content: '';
   position: absolute;
@@ -106,7 +97,7 @@
   flex: none;
   padding: 0 16px 4px;
 }
-[data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only) {
+[data-phone-shell] .gg-phone-filters button {
   display: inline-flex;
   position: relative;
   align-items: center;
@@ -124,31 +115,11 @@
   border: 0;
   box-shadow: none;
 }
-[data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only)::before { inset: 2.5px 0; }
+[data-phone-shell] .gg-phone-filters button::before { inset: 2.5px 0; }
 [data-phone-shell] .gg-phone-filters button[data-filter] { font-weight: 600; padding-inline-end: 8px; }
-[data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only) svg { width: 16px; height: 16px; }
+[data-phone-shell] .gg-phone-filters button svg { width: 16px; height: 16px; }
 @media (min-width: 331px) {
   [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters { padding-block-end: 0; }
-}
-/* @@@filter-row-running — in the compact inbox the running count sits beside the filter pill. Its box is the pill row's
-   (33 px, face centred like the trigger's), so the row keeps its height. The 44 px hit area grows only up, into the
-   empty title space, never over the first conversation row below. */
-[data-phone-shell] .gg-phone-filters > .gg-phone-running-only {
-  position: relative;
-  z-index: 1;
-  min-inline-size: 0;
-  min-block-size: 0;
-  block-size: 33px;
-  border: 0;
-}
-[data-phone-shell] .gg-phone-filters > .gg-phone-running-only::after {
-  content: '';
-  position: absolute;
-  inset-block-end: 0;
-  /* Reach left no further than the 8 px gap, so the filter trigger keeps all of its own hit area. */
-  inset-inline-start: max(-8px, (100% - var(--phone-header-hit-size)) / 2);
-  inline-size: max(100%, var(--phone-header-hit-size));
-  block-size: var(--phone-header-hit-size);
 }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-list-row[data-mobile] {
   min-height: 64px;
@@ -265,4 +236,21 @@
   :root[data-phone-root] .gg-phone-plus-menu:not([data-keyboard-menu]) [role='menuitem'][data-highlighted] {
     background-color: transparent;
   }
+}
+
+[data-phone-shell] .gg-phone-inbox-title .gg-phone-filters {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+}
+[data-phone-shell] .gg-phone-inbox-title [data-phone-filter-trigger] {
+  min-width: 0;
+  height: var(--phone-header-hit-size);
+  max-width: 100%;
+}
+[data-phone-shell] .gg-phone-inbox-title [data-phone-filter-trigger]::before { inset: 8px 0; }
+[data-phone-shell] .gg-phone-inbox-title [data-phone-filter-trigger] span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }

@@ -5,7 +5,7 @@ import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimit
 import { provisionCloudComputer } from '@/lib/billing/myCloudComputer'
 import { daysLeft, type CloudComputerData } from './data'
 import { Hero, Page } from './parts'
-import { day, tenth, useAction, usePlanWords } from './words'
+import { day, moment, tenth, useAction, usePlanWords } from './words'
 
 export function SparePage({ data, onBack }: { data: CloudComputerData; onBack: () => void }) {
   const { t } = useTranslation('cloudComputers')
@@ -18,10 +18,10 @@ export function SparePage({ data, onBack }: { data: CloudComputerData; onBack: (
   return (
     <Page back={onBack} title={t('title')}
       foot={<Button variant="primary" disabled={busy} onClick={() => run(() => provisionCloudComputer(period.planId))}>{t('spare.reopen')}</Button>}>
-      <Hero title={t('spare.title')} description={t('spare.sub', { date, count: daysLeft(period) ?? 0 })} />
+      <Hero title={t('spare.title')} description={period.trial ? t('status.trial', { when: moment(period.endsAt) }) : t('spare.sub', { date, count: daysLeft(period) ?? 0 })} />
       <SettingsGroup title={t('spare.period')}>
-        {usage && <SettingsRow title={t('spare.hoursLeft')} description={t('spare.hours', { hours: tenth(usage.remainingHours) })} />}
-        <SettingsRow title={t('spare.expires', { date })} description={t('spare.expiresAnyway')} />
+        {usage && !period.trial && <SettingsRow title={t('spare.hoursLeft')} description={t('spare.hours', { hours: tenth(usage.remainingHours) })} />}
+        <SettingsRow title={t('spare.expires', { date: period.trial ? moment(period.endsAt) : date })} description={t('spare.expiresAnyway')} />
       </SettingsGroup>
       <SettingsGroup title={t('spare.after')}>
         <SettingsRow title={t('spare.empty')} description={`${words.name(period.planId)} · ${words.spec(period)}`} />

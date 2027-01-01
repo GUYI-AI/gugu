@@ -1,3 +1,4 @@
+import { observable } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { PageSessionsStore } from '@renderer/features/sessions/page-sessions-store';
@@ -11,13 +12,16 @@ import type { WorkspaceViewModel } from '@renderer/features/sessions/stores/work
 import type { WorkspaceSurface, WorkspaceSurfaceWorkspace } from './workspace-backend/workspace-surface';
 
 interface SessionViewContext {
+  summaryHosts?: Map<string, HTMLElement>;
+  usageHosts?: Map<string, HTMLElement>;
+  settingsHosts: Map<string, HTMLElement>;
   projectId: string;
   sessionId: string;
   /** The workspace ID for this task, or null when not yet registered. */
   workspaceId: string | null;
 }
 
-const SessionViewContext = createContext<SessionViewContext | null>(null);
+export const SessionViewContext = createContext<SessionViewContext | null>(null);
 
 export const SessionViewWrapper = observer(function SessionViewWrapper({
   children,
@@ -35,7 +39,7 @@ export const SessionViewWrapper = observer(function SessionViewWrapper({
   // per render re-rendered all of them for nothing — most only read `projectId` / `sessionId`,
   // which never change. The three inputs are the whole value.
   const value = useMemo(
-    () => ({ projectId, sessionId, workspaceId }),
+    () => ({ projectId, sessionId, workspaceId, summaryHosts: observable.map<string, HTMLElement>(undefined, { deep: false }), usageHosts: observable.map<string, HTMLElement>(undefined, { deep: false }), settingsHosts: observable.map<string, HTMLElement>(undefined, { deep: false }) }),
     [projectId, sessionId, workspaceId],
   );
   return (

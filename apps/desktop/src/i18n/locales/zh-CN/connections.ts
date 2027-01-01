@@ -43,7 +43,6 @@ export default {
       "results": "搜索结果",
       "backToAll": "返回全部应用"
     },
-    "wechatDescription": "在微信里和咕咕聊天",
     "paused": "已暂停",
     "retrying": "正在恢复",
     "unverified": "尚未验证",

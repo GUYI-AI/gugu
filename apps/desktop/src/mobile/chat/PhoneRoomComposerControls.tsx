@@ -26,6 +26,7 @@ import './room-composer-catalog'
 import { phoneMenuBar } from '../composer/phone-menu-bar'
 
 type PhoneRoomComposerControlsProps = {
+  inHeader?: boolean
   chatId: string
   topics: readonly TopicSummary[]
   topicsReady: boolean
@@ -43,7 +44,7 @@ export function PhoneRoomComposerControls(props: PhoneRoomComposerControlsProps)
   return <RoomComposerControls key={`${props.chatId}:${props.current?.chatId ?? ''}`} {...props} />
 }
 
-function RoomComposerControls({ chatId, topics, topicsReady, topicRead, current, onPick, members, roster, userId, profileOpener, onOpenAgent }: PhoneRoomComposerControlsProps) {
+function RoomComposerControls({ inHeader, chatId, topics, topicsReady, topicRead, current, onPick, members, roster, userId, profileOpener, onOpenAgent }: PhoneRoomComposerControlsProps) {
   const { t } = useTranslation('mobileRoomControls')
   const { t: tm } = useTranslation('messaging')
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
@@ -55,7 +56,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, topicRead, current,
   const roomAgents = members.filter(member => member.type === 'agent' && member.membership !== 'former')
   const activityMs = useAgentActivityMs(roomAgents.map(agent => agent.id), identitiesById)
   const agents = roomAgentsByRecentActivity(roomAgents, activityMs)
-  const menu = phoneMenuBar('room', { topics: true, agents: true })
+  const menu = phoneMenuBar('room', { topics: !(inHeader && current), agents: true })
   // The profile card is the host's one card; its Trigger here outlives the menu row that asked for it.
   const profileTrigger = useId()
   const [profile, setProfile] = useState<MemberProfileCardModel | null>(null)
@@ -67,10 +68,9 @@ function RoomComposerControls({ chatId, topics, topicsReady, topicRead, current,
     const topic = topics.find(one => one.chat_id === id)
     if (topic && id !== current?.chatId) onPick(topic)
   }
-  return <div className="gg-phone-room-controls" data-testid="phone-room-composer-controls">
-    <PhoneComposerControlRow hideWithKeyboard>
+  const controls = <>
       {menu.includes('topics') && <PhoneRoomMenu open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
-        control={<PhoneComposerControl label={t('topics')} icon={<PhoneTopicsGlyph />} menuExpanded={view === 'topics'} active={!!current} mark={roomTopicsMark(chatId, rows, chats)} testId="phone-room-topics" />}>
+        control={<PhoneComposerControl inHeader={inHeader} label={t('topics')} icon={<PhoneTopicsGlyph />} menuExpanded={view === 'topics'} active={!!current} mark={roomTopicsMark(chatId, rows, chats)} testId="phone-room-topics" />}>
         {topicRead?.failed ? <PhoneMenuState kind="failed" title={t('topicsFailed')} onRetry={topicRead.retry} />
           : !topicsReady && rows.length === 0 ? <PhoneMenuState kind="loading" title={t('loadingTopics')} /> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic} list={PhoneMenuList}
           empty={<PhoneMenuState kind="empty" title={tm('history.empty.topics')} hint={tm('topic.menu.emptyHint')} />}
@@ -80,7 +80,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, topicRead, current,
           </>} />}
       </PhoneRoomMenu>}
       {menu.includes('agents') && <PhoneRoomMenu open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')}
-        control={<PhoneComposerControl label={t('agents')} icon={<PhoneAgentsGlyph />} menuExpanded={view === 'agents'} testId="phone-room-agents" />}>
+        control={<PhoneComposerControl inHeader={inHeader} label={t('agents')} icon={<PhoneAgentsGlyph />} menuExpanded={view === 'agents'} testId="phone-room-agents" />}>
         {roster.failed ? <PhoneMenuState kind="failed" title={t('failed')} onRetry={roster.retry} />
           : !roster.ready ? <PhoneMenuState kind="loading" title={t('loading')} />
           : agents.length === 0 ? <PhoneMenuState kind="empty" title={t('noAgents')} />
@@ -89,14 +89,16 @@ function RoomComposerControls({ chatId, topics, topicsReady, topicRead, current,
             onOpen={onOpenAgent ? target => { if (!target.session || !openPhoneSidebarSession(target.session.sessionId, `chat:${chatId}`)) onOpenAgent(target) } : undefined} />}
         </PhoneMenuRows>}
       </PhoneRoomMenu>}
-    </PhoneComposerControlRow>
+  </>
+  return <div className="gg-phone-room-controls" data-testid="phone-room-composer-controls">
+    {inHeader ? controls : <PhoneComposerControlRow hideWithKeyboard>{controls}</PhoneComposerControlRow>}
     <Popover.Trigger handle={profileOpener.handle} id={profileTrigger} nativeButton={false} render={<span hidden />}
       payload={profile ? { member: profile, closeForMention: () => setView(null) } : undefined} />
   </div>
 }
 
 /** An agent of the room. A press: your own with a session you can open goes to that session, any other shows its profile
- * card. A long press: the @ goes into the draft of the chat on screen, as a tap on its running pill does, and the menu closes. */
+ * card. A long press: the @ goes into the draft of the chat on screen, and the menu closes. */
 function RoomAgentRow({ profile, userId, openProfile, onOpen, draftChatId, close }: {
   profile: MemberProfileCardModel; userId: string | null
   draftChatId: string; close: () => void

@@ -444,7 +444,7 @@ export default {
     },
     "create": {
       "pickMachine": "Choose machine",
-      "placeholder": "Describe the task…",
+      "placeholder": "Optional message",
       "harness": "Agent type",
       "model": "Model",
       "permission": {
@@ -494,6 +494,7 @@ export default {
         "agent-not-found": "The device does not have this agent. Choose another agent.",
         "model-unavailable": "The selected model is not available on the device. Choose another model.",
         "option-rejected": "The agent on the device does not support one of the settings. Change it and try again.",
+        "first-message-required": "The selected device requires a first message. Update the desktop app or enter a message to create the agent.",
         "folder-unavailable": "Could not open the folder on the device. Check that it exists, or choose another folder.",
         "machine-unreachable": "The device did not respond. Check that it is online and try again.",
         "start-failed": "Could not start the agent. Try again."

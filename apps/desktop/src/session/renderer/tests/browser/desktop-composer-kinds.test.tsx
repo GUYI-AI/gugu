@@ -2,6 +2,8 @@ import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { commands, page, userEvent } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
+import { SessionExpressionButton } from '@/components/chat/SessionExpressionPicker'
+import { pigeonPackItems } from '@/components/chat/sticker-library/pigeonPack'
 import { SessionConversation } from '@/components/session-watch/SessionConversation'
 import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
 import { publishRendererSession } from '@/lib/sessionPublication'
@@ -74,6 +76,9 @@ for (const kind of kinds) it(`${kind.name}: the desktop composer attaches, picks
     if (capture) await page.screenshot({ path: `__screenshots__/desktop-composer-kinds/${capture}/${kind.name}-${name}.png` })
   }
   await step('empty')
+  await still()
+  const bar = composer.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
+  expect(bar.getBoundingClientRect().height).toBeCloseTo(48, 0)
 
   const pickedFiles: string[] = []
   for (const input of root.querySelectorAll<HTMLInputElement>('input[type="file"]')) input.addEventListener('click', event => { event.preventDefault(); pickedFiles.push(input.accept || '*') })
@@ -81,7 +86,7 @@ for (const kind of kinds) it(`${kind.name}: the desktop composer attaches, picks
   facts.attachPicks = [...pickedFiles]
   await step('attach')
 
-  await userEvent.click(root.querySelector<HTMLButtonElement>('[data-testid="chat-composer-expressions"]')!)
+  await userEvent.click(root.querySelector<HTMLButtonElement>('[data-slot="composer-actions-end"] [data-testid="chat-composer-expressions"]')!)
   await until('the expression popover', () => !!document.querySelector('[role="dialog"]'))
   await step('expressions')
   await userEvent.keyboard('{Escape}')
@@ -94,6 +99,11 @@ for (const kind of kinds) it(`${kind.name}: the desktop composer attaches, picks
 
   await act(async () => writeComposer(editor, 'A desktop draft'))
   await step('draft')
+  await act(async () => writeComposer(editor, 'wrapped draft '.repeat(100)))
+  await until('the tools below the wrapped draft', () => !!composer.querySelector('[data-draft-stacked]'))
+  expect(editor.getBoundingClientRect().top).toBeLessThan(bar.querySelector('button')!.getBoundingClientRect().top)
+  await act(async () => writeComposer(editor, 'A desktop draft'))
+  await until('the single row restored', () => !composer.querySelector('[data-draft-stacked]'))
 
   await userEvent.click(editor)
   await userEvent.keyboard('{Enter}')
@@ -104,7 +114,7 @@ for (const kind of kinds) it(`${kind.name}: the desktop composer attaches, picks
   expect(facts.sent).toHaveLength(1)
 })
 
-// An agent session's composer has no expressions on the desktop, and Enter is a new line: Send is its button.
+// Enter adds a line in an agent draft. Only Send submits it.
 it('agent: the desktop composer attaches, drafts and sends', async () => {
   await page.viewport(1280, 800)
   setLocalePreference('en-US')
@@ -132,6 +142,12 @@ it('agent: the desktop composer attaches, drafts and sends', async () => {
     if (capture) await page.screenshot({ path: `__screenshots__/desktop-composer-kinds/${capture}/agent-${name}.png` })
   }
   await step('empty')
+  await userEvent.click(composer.querySelector<HTMLButtonElement>('[data-slot="composer-actions-end"] [data-testid="chat-composer-expressions"]')!)
+  await until('the agent expression picker', () => !!document.querySelector('[role="dialog"]'))
+  await userEvent.keyboard('{Escape}')
+  await until('the agent picker closed', () => !document.querySelector('[role="dialog"]'))
+  expect(onSend).not.toHaveBeenCalled()
+
   const pickedFiles: string[] = []
   for (const input of root.querySelectorAll<HTMLInputElement>('input[type="file"]')) input.addEventListener('click', event => { event.preventDefault(); pickedFiles.push(input.accept || '*') })
   await act(async () => composer.querySelector<HTMLButtonElement>('button[aria-label="File"]')!.click())
@@ -147,4 +163,31 @@ it('agent: the desktop composer attaches, drafts and sends', async () => {
   await step('after-send')
   if (capture) await commands.writeFile(`__screenshots__/desktop-composer-kinds/${capture}/agent.facts.json`, JSON.stringify(facts))
   expect(facts.sent).toHaveLength(1)
+})
+
+it('adds the selected sticker to the agent draft once, without submitting', async () => {
+  await page.viewport(1280, 800)
+  setLocalePreference('en-US')
+  harness = createReactHarness()
+  const addFiles = vi.fn<(files: File[]) => void>()
+  const submit = vi.fn()
+  await renderWithAppProviders(harness, <LocalizationProvider>
+    <form data-slot="composer" style={{ position: 'fixed', bottom: 16, left: 16 }}
+      onSubmit={event => { event.preventDefault(); submit() }}>
+      <SessionExpressionButton editor={{ current: null }} addFiles={addFiles} />
+    </form>
+  </LocalizationProvider>)
+  const sticker = pigeonPackItems[0]!
+  await page.getByTestId('chat-composer-expressions').click()
+  const dialog = page.getByRole('dialog', { name: 'Emoji & stickers' })
+  await dialog.getByRole('tab', { name: 'Gugu stickers' }).click()
+  await dialog.getByRole('button', { name: 'Send ' + sticker.name, exact: true }).click()
+  await until('the picker closed after adding the file', () => !document.querySelector('[role="dialog"]'))
+  expect(addFiles).toHaveBeenCalledTimes(1)
+  const files = addFiles.mock.calls[0]![0]
+  expect(files).toHaveLength(1)
+  expect(files[0]!.name).toBe(sticker.name + '.png')
+  expect(files[0]!.type).toBe('image/png')
+  expect(files[0]!.size).toBeGreaterThan(0)
+  expect(submit).not.toHaveBeenCalled()
 })

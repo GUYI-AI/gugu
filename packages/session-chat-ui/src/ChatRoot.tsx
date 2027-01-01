@@ -110,6 +110,7 @@ import {
   contentOverlaySlotClass,
   defaultContentClass,
   heroSlotClass,
+  heroAboveComposerClass,
   heroSlotHiddenClass,
   heroSlotVisibleClass,
   outerClip,
@@ -164,7 +165,7 @@ const USER_SCROLL_EPSILON = 0.5;
 // and let projectAnchor jump the thumb forward. Tunable.
 const SCROLL_SETTLE_MS = 120;
 
-export type ComposerPlacement = 'bottom' | 'center';
+export type ComposerPlacement = 'bottom' | 'center' | 'bottom-with-hero';
 
 export type ComposerPlacementOptions = {
   animate?: boolean;
@@ -2382,13 +2383,13 @@ export function ChatRoot(props: ChatRootProps) {
                       composerSlotLayerEl = el;
                     }}
                     data-chat-composer-placement={effectiveComposerPlacement()}
-                    class={`${effectiveComposerPlacement() === 'center' ? composerSlotCenteredClass : composerSlotClass}${composerAnimating() ? ` ${composerSlotAnimatingClass}` : ''}`}
+                    class={`${effectiveComposerPlacement() === 'bottom' ? composerSlotClass : composerSlotCenteredClass}${composerAnimating() ? ` ${composerSlotAnimatingClass}` : ''}`}
                   >
                     <div
                       ref={(el) => {
                         heroSlotEl = el;
                       }}
-                      class={`${heroSlotClass} ${effectiveComposerPlacement() === 'center' ? heroSlotVisibleClass : heroSlotHiddenClass}`}
+                      class={`${heroSlotClass} ${effectiveComposerPlacement() === 'bottom' ? heroSlotHiddenClass : heroSlotVisibleClass} ${effectiveComposerPlacement() === 'bottom-with-hero' ? heroAboveComposerClass : ''}`}
                     />
                     <div
                       ref={(el) => {

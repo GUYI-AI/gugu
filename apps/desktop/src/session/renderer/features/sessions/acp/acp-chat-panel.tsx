@@ -173,7 +173,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   // click aborts the one before, which also drops it from the render queue.
   const mermaidViewerRender = useRef<AbortController | null>(null);
   const placementSessionRef = useRef<string | null>(null);
-  const placementWasEmptyRef = useRef<boolean | null>(null);
+  const placementHadWelcomeRef = useRef<boolean | null>(null);
   // True while the scroll viewport is at the tail. Defaults to true so the
   // button does not flash on mount before the first frame fires.
   /** 「这个模型要会员」那一行:由输入框那一格判出来报上来(它手上有目录),面板只负责挂条件行(#7056)。 */
@@ -222,7 +222,10 @@ export const AcpChatPanel = observer(function AcpChatPanel({
    */
   const handleReachStart = useCallback(() => sourceMessage.loadOlder(), [sourceMessage.loadOlder]);
 
-  const isSessionEmpty = useObserver(() => store?.isEmpty ?? false);
+  const showWelcome = useObserver(() => store?.showWelcome ?? false);
+  // Dock immediately after creation. Loading history can flip isEmpty
+  // twice before the first message, so only the welcome should move in the main chat.
+  const placement = !showWelcome ? 'bottom' : tabKind === 'side-chat' ? 'center' : 'bottom-with-hero';
   const activeSessionId = store?.sessionId ?? null;
   // Keyed on the conversation too: switching conversation re-runs an open query in the new one.
   const findBackend = useMemo<FindBackend | null>(
@@ -243,14 +246,13 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   useEffect(() => {
     if (!store || !chatView) return;
     const sameSession = placementSessionRef.current === store.sessionId;
-    const wasEmpty = placementWasEmptyRef.current === true;
-    const placement = isSessionEmpty ? 'center' : 'bottom';
+    const hadWelcome = placementHadWelcomeRef.current === true;
     chatView.setComposerPlacement(placement, {
-      animate: sameSession && wasEmpty && !isSessionEmpty,
+      animate: tabKind === 'side-chat' && sameSession && hadWelcome && !showWelcome,
     });
     placementSessionRef.current = store.sessionId;
-    placementWasEmptyRef.current = isSessionEmpty;
-  }, [store, activeSessionId, isSessionEmpty, chatView]);
+    placementHadWelcomeRef.current = showWelcome;
+  }, [store, activeSessionId, showWelcome, chatView, placement, tabKind]);
 
   // State-driven notification clearing: mark the active conversation as seen
   // immediately when the panel is showing it. This covers the split-pane case
@@ -848,7 +850,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   //    分叉失败时那条会话压根不存在 —— 摆一个发不出去的输入框比不摆更坏。
   //    真实会话不适用这条:它们的记录在库里,输入进队列等引擎就绪即可。
   const showComposer = !store.isTransient || store.loadError === null;
-  const showHero = showComposer && store.isEmpty;
+  const showHero = showComposer && showWelcome;
 
   return (
     <div
@@ -872,7 +874,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             composer="slot"
             onHistorySyncCommit={onHistorySyncCommit}
             historySyncLabel={syncing ? translate('session.syncingHistory') : undefined}
-            composerPlacement={store.isEmpty ? 'center' : 'bottom'}
+            composerPlacement={placement}
             stickToBottom
             onReady={handleReady}
             onDisposed={handleTranscriptGone}

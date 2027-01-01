@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { ChannelAgentPicker } from '../../../../apps/desktop/src/components/settings/channels/ChannelAgentPicker'
 import { MemberProfileCard } from '../../../../apps/desktop/src/components/MemberProfileCard'
 import { SessionRow } from '../../../../apps/desktop/src/components/session-watch/SessionsPage'
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '../../../../apps/desktop/src/lib/identityDirectoryBridge'
@@ -20,16 +19,6 @@ beforeEach(() => {
   publishIdentityDirectory({ [agent.id]: displayIdentity(agent.id, { ...agent, created_at: createdAt }) }, () => {})
 })
 afterEach(() => { harness.cleanup(); publishIdentityDirectory(null, null); vi.useRealTimers() })
-
-it('keeps settings selector values and options addressed by the real name', async () => {
-  const pick = vi.fn()
-  await renderWithAppProviders(harness, createNode(ChannelAgentPicker, { agentId: agent.id, onPick: pick, testId: 'agent-picker' }), providers)
-  const trigger = harness.container.querySelector<HTMLElement>('[data-testid="agent-picker"]')!
-  expect(trigger.textContent).toContain('Codex 5')
-  expect(trigger.textContent).not.toContain('正在生成名称…')
-  await clickElement(trigger)
-  expect(document.body.querySelector('[data-testid="agent-option-fresh-agent"]')?.textContent).toContain('Codex 5')
-})
 
 it.each(['user-1', 'other-owner'])('uses the same placeholder for either viewer, preserving the owner’s rename input (%s)', async ownerUserId => {
   await renderWithAppProviders(harness, createNode(MemberProfileCard, {

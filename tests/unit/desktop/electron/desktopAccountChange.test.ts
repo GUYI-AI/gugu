@@ -19,7 +19,6 @@ function handler() {
     notifyDevice: vi.fn(),
     notifyTunnels: vi.fn(),
     localDeviceId: vi.fn(async () => undefined),
-    handOffWechat: vi.fn(),
     refreshPlatformCredentials: vi.fn(),
   }
   return { account, effects, changed: createDesktopAccountChangeHandler(effects) }

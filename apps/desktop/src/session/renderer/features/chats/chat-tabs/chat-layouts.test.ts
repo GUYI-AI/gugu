@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { folderItem, groupPageSlot, type PanelItem } from './chat-panel-item';
-import { askChat, forgetChatLayouts, chatPageOrigin, chatAlone, chatTabShown, chatLayoutOf, chatPaneOf, closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, openPanelItem, panelFull, panelTabsOf, setPanelFull, showChatOnly, showChatTab, takeChatAsk, updateFileNames } from './chat-layouts';
+import { askChat, forgetChatLayouts, chatPageOrigin, chatAlone, chatTabShown, chatLayoutOf, chatPaneOf, closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, toggleRoomDetails, openPanelItem, panelFull, panelTabsOf, setPanelFull, showChatOnly, showChatTab, takeChatAsk, updateFileNames } from './chat-layouts';
 import { openChatWorkspaceNewTab } from '../../tabs/chat-workspace-new-tab';
 import { browserSessionStore } from '../../browser/browser-session-store';
 import type { BrowserState } from '../../browser/browser-tab-provider';
@@ -248,6 +248,24 @@ describe('a chat\'s Details open as the right card\'s peer: half each (界面减
 });
 
 describe('chat tool state is scoped to the conversation ID', () => {
+  it('hides the side pane on a second title click without losing the other tabs', () => {
+    const id = 'room-title-toggle';
+    const layout = chatLayoutOf(id);
+    const detach = layout.attachChatWorkspace();
+    try {
+      const fileTab = openPanelItem(id, file('notes'))!;
+      toggleRoomDetails(id);
+      expect(infoTabOf(id)?.shown).toBe(true);
+      toggleRoomDetails(id);
+      expect(infoTabOf(id)).toBeNull();
+      expect(layout.chatToolLayout).toBe('hidden');
+      expect(panelTabsOf(id).some(tab => tab.tabId === fileTab)).toBe(true);
+      toggleRoomDetails(id);
+      expect(layout.chatToolLayout).toBe('split');
+      expect(infoTabOf(id)?.shown).toBe(true);
+    } finally { detach(); }
+  });
+
   it('reveals explicitly opened files in mounted private and group chats', () => {
     for (const id of ['layout-private-chat', 'layout-group-chat']) {
       const layout = chatLayoutOf(id);

@@ -11,7 +11,7 @@ function isCurrentComposerControl(control: HTMLElement, context: HTMLElement | n
   return block.dataset.screenBlock === (origin && isElementVisible(origin) ? origin.dataset.screenBlock : screenLayout.focusedBlockId);
 }
 
-export function registerComposerModelCommand(trigger: HTMLButtonElement, open: () => void): () => void {
+export function registerComposerModelCommand(trigger: HTMLElement, open: () => void): () => void {
   return commandRegistry.register({
     scopeId: 'session-sub',
     isActive: context => isCurrentComposerControl(trigger, context),

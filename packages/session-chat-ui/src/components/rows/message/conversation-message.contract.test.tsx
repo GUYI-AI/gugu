@@ -148,7 +148,7 @@ it('draws the reader\'s own delivered message with a file and words once each, a
 });
 
 describe('agent-centered conversation bubbles', () => {
-  it('keeps the same static brain from the first desktop frame through completion', () => {
+  it('keeps the same static bulb from the first desktop frame through completion', () => {
     const host = document.createElement('div');
     const caches = createChatCaches();
     const ctx: MeasureCtx = { theme: buildChatTheme(DEFAULT_CONFIG), caches, width: 320, isCollapsed: () => false, expanded: () => false };
@@ -156,11 +156,11 @@ describe('agent-centered conversation bubbles', () => {
     const dispose = render(() => <ConversationProcess measureCtx={() => ctx} anchorId="p" expanded={false}
       process={{ id: 'p', live: phase() !== 'done', sending: phase() === 'sending', startedAt: 0, endedAt: 3000 }} />, host);
     try {
-      const brain = host.querySelector('svg');
-      expect(brain).not.toBeNull();
+      const bulb = host.querySelector('svg');
+      expect(bulb).not.toBeNull();
       for (const next of ['working', 'done'] as const) {
         setPhase(next);
-        expect(host.querySelector('svg')).toBe(brain);
+        expect(host.querySelector('svg')).toBe(bulb);
         expect(host.querySelector('[data-slot="running-glyph"]')).toBeNull();
       }
       expect(host.textContent).toBe('3s');
@@ -438,23 +438,23 @@ describe('agent-centered conversation bubbles', () => {
     } finally { view.dispose(); }
   });
 
-  it('updates the existing bubble in place while keeping its brain control without a name', async () => {
+  it('updates the existing bubble in place while keeping its bulb control without a name', async () => {
     const initial: ChatMessage = { kind: 'message', id: 'stable-reply', role: 'assistant', text: '我现在去查一查。', streaming: true,
       conversationProcess: { id: 'weather:process', live: true, startedAt: Date.now() - 5000 } };
     const view = await mount(initial);
     try {
       const bubble = view.host.querySelector('[data-user-card]')!;
-      const brain = view.host.querySelector('[data-conversation-process]')!;
+      const bulb = view.host.querySelector('[data-conversation-process]')!;
       expect(view.host.querySelector('span[title="Codex 11"]')).toBeNull();
       view.update({ ...initial, text: '北京今天晴，气温适宜。' });
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       expect(view.host.querySelectorAll('[data-user-card]')).toHaveLength(1);
       expect(view.host.querySelector('[data-user-card]')).toBe(bubble);
-      expect(view.host.querySelector('[data-conversation-process]')).toBe(brain);
+      expect(view.host.querySelector('[data-conversation-process]')).toBe(bulb);
       expect(bubble.textContent).toContain('北京今天晴');
       expect(bubble.textContent).not.toContain('我现在去查一查');
       expect(view.host.querySelector('span[title="Codex 11"]')).toBeNull();
-      expect(brain.getBoundingClientRect().bottom).toBeLessThanOrEqual(bubble.getBoundingClientRect().top);
+      expect(bulb.getBoundingClientRect().bottom).toBeLessThanOrEqual(bubble.getBoundingClientRect().top);
     } finally { view.dispose(); }
   });
 

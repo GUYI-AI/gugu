@@ -1351,7 +1351,9 @@ export type SessionpageSessionCreateRequest = {
   model?: string;
   /** Run it in the sandbox; absent = not. */
   sandbox?: boolean;
-  /** 第一句话。空的不建 —— 一条没有开场白的会话建出来就是个空壳。 */
+  /** Explicitly create an idle, named agent without submitting a turn. */
+  resident?: boolean;
+  /** Empty only for a resident or when files follow creation. */
   prompt: string;
   /**
    * 发起方给第一句铸的 client message id:宿主以它收下首句(待发行、原生消息都是这个身份),

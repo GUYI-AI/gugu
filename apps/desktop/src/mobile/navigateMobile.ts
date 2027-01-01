@@ -8,7 +8,7 @@ export function skipMobileTransition() {
 }
 
 /** Animate the existing page; content commits without waiting for data or the animation. */
-export function navigateMobile(update: () => void, direction: 'push' | 'pop' | 'replace') {
+export function navigateMobile(update: () => void, direction: 'push' | 'pop' | 'replace', creatingAgent = false) {
   if (!document.startViewTransition || !document.querySelector('[data-mobile-tab-pager]')
     || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     update()
@@ -17,6 +17,7 @@ export function navigateMobile(update: () => void, direction: 'push' | 'pop' | '
   skipMobileTransition()
   const root = document.documentElement
   root.dataset.mobileDirection = direction
+  root.toggleAttribute('data-creating-agent', creatingAgent)
   delete root.dataset.mobileArrived
   // data-mobile-arrived marks the destination capture: what is named only under it (the phone tab bar, tokens.css)
   // takes part in the transition where it arrives and never where it leaves.
@@ -29,6 +30,7 @@ export function navigateMobile(update: () => void, direction: 'push' | 'pop' | '
   void transition.finished.finally(() => {
     if (running !== transition) return
     running = undefined
+    root.removeAttribute('data-creating-agent')
     delete root.dataset.mobileDirection
     delete root.dataset.mobileArrived
   })

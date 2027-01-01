@@ -43,6 +43,25 @@ afterEach(() => {
   host = null
 })
 
+it('a direct message draft keeps the keys inline and leaves room for Expand after wrapping', async () => {
+  await page.viewport(320, 640)
+  host = document.body.appendChild(document.createElement('div'))
+  host.setAttribute('data-phone-shell', '')
+  root = createRoot(host)
+  root.render(<LocalizationProvider><ChatMessageComposer onSend={vi.fn(async () => {})} /></LocalizationProvider>)
+  await until('inline draft mounted', () => !!host?.querySelector('[data-phone-inline-tools] [contenteditable]'))
+  const bar = host.querySelector('[data-slot="composer-bar"]')!
+  const rect = (key: string) => bar.querySelector(key)!.getBoundingClientRect()
+  expect(bar.querySelector('[data-phone-send]')!.matches(':disabled,[data-disabled]')).toBe(true)
+  expect(rect('[data-phone-attachment]').right).toBeLessThanOrEqual(rect('[contenteditable]').left)
+  expect(rect('[contenteditable]').right).toBeLessThanOrEqual(rect('[data-phone-expressions]').left)
+  expect(rect('[data-phone-expressions]').right).toBeLessThanOrEqual(rect('[data-voice-microphone]').left)
+  await page.getByTestId('chat-composer').fill('自动换行后超过三行才显示放大按钮。'.repeat(5))
+  await until('expanded tools', () => !!bar.querySelector('[data-phone-editor-toggle]'))
+  expect(rect('[data-phone-attachment]').right).toBeLessThanOrEqual(rect('[data-phone-editor-toggle]').left)
+  expect(rect('[contenteditable]').bottom).toBeLessThanOrEqual(rect('[data-phone-send]').top)
+})
+
 // owner 10-28 手机试用:多打几行,输入框被 9999px 圆角压成了一个圆。
 it('a multi-line phone composer grows into a rounded rectangle, not a circle', async () => {
   await page.viewport(390, 844)

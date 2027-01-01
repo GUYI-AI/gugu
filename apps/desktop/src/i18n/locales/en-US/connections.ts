@@ -43,7 +43,6 @@ export default {
       "results": "Search results",
       "backToAll": "Back to all apps"
     },
-    "wechatDescription": "Talk to Gugu in WeChat",
     "paused": "Paused",
     "retrying": "Reconnecting",
     "unverified": "Not yet verified",

@@ -20,6 +20,8 @@ const leaks = [
   `Authorization: Token ${V}`,
   `postgres://fixture:${V}@db.example.invalid/x`,
   `apiKey: '${V}'`,
+  `EXAMPLE_ROLE_KEY=${V}`,
+  `"EXAMPLE_ROLE_KEY":"${V}"`,
 ]
 const kept = [
   'GET /callback?access_token=X&page=2&tab=chats',
@@ -27,6 +29,7 @@ const kept = [
   'Basic authentication failed; bearer credentials missing',
   'at useSessionToken (gugu-app://app/assets/secret-AbC123.js:1:200)',
   "TypeError: Cannot read property 'token' of undefined",
+  'cache_key=chats primary_key: id',
 ]
 
 describe('report redaction', () => {
@@ -44,7 +47,7 @@ describe('report redaction', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
     installErrorRingBuffer()
     for (const line of [...leaks, ...kept]) console.error(line)
-    const error = Object.assign(new Error([...leaks, ...kept].join('\n')), { sessionToken: V, request: { headers: { cookie: V } } })
+    const error = Object.assign(new Error([...leaks, ...kept].join('\n')), { sessionToken: V, env: { EXAMPLE_ROLE_KEY: V }, request: { headers: { cookie: V } } })
     const text = JSON.stringify(await buildCrashReport({ error, componentStack: '', time: '2026-01-01T00:00:00Z', boundary: 'app', attempt: 0 }))
     quiet.mockRestore()
     expect(text).not.toContain(V)

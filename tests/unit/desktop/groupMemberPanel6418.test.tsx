@@ -751,9 +751,9 @@ describe('a topic open as the main conversation', () => {
   it.each([false, true])('its Details read the topic roster, not the source group (mobile=%s)', async (mobile) => {
     await renderTopicSettings(mobile)
     if (!mobile) {
-      expect(q('[data-testid="chat-details-search"]')?.textContent).toBe('搜索')
-      expect(q('[data-testid="chat-details-back-to-group"]')).not.toBeNull()
-      expect(q('[data-testid="chat-details-topics"]')).toBeNull()
+      for (const key of ['search', 'folder', 'apps', 'back-to-group', 'topics']) {
+        expect(q(`[data-testid="chat-details-${key}"]`)).toBeNull()
+      }
     }
     expect(q('[data-testid="member-list-panel"]')).toBeNull()
     await click(q('[data-testid="group-settings-members"]'))

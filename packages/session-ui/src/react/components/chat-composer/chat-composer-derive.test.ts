@@ -85,6 +85,11 @@ describe('composerPlaceholder', () => {
   it('a running agent asks for a follow-up, over the host text', () => {
     expect(composerPlaceholder({ ...base, isWorking: true, placeholder: 'Ask' }, translate)).toBe('<composer.followUpPlaceholder>');
   });
+  it('keeps the first-message hint while binding an empty agent, without masking a closed session', () => {
+    const starting = { ...base, isWorking: true, workingPlaceholder: '输入消息' };
+    expect(composerPlaceholder(starting, translate)).toBe('输入消息');
+    expect(composerPlaceholder({ ...starting, disabled: true }, translate)).toBe('<composer.sessionClosed>');
+  });
   it('otherwise the host text, then the default', () => {
     expect(composerPlaceholder({ ...base, placeholder: 'Ask' }, translate)).toBe('Ask');
     expect(composerPlaceholder(base, translate)).toBe('<composer.messagePlaceholder>');

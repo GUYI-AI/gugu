@@ -4,6 +4,11 @@ import { sessionRuntimeOfView, type SessionView } from '@shared/core/sessions/se
 
 type FirstTurnTransport = 'startup' | 'local-session';
 
+// A terminal without a first turn may have no provider record to resume.
+export function canCreateWithoutTurn(name: string | undefined, view: SessionView): boolean {
+  return Boolean(name?.trim()) && sessionRuntimeOfView(view) === 'acp';
+}
+
 /**
  * 会话页新建任务的首轮**这一条消息**走哪个 transport —— 这是唯一一处定义它的地方。
  * - `startup` = provider 的启动 prompt(argv/stdin 或 ACP session/prompt);

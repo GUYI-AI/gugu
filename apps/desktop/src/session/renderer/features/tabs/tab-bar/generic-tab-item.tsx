@@ -1,3 +1,4 @@
+import { Hint } from '@/components/ui/Tooltip';
 import { useScreenBlock } from '@renderer/app/screen-block-context';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
@@ -49,6 +50,10 @@ interface GenericTabItemProps {
   renameOnDoubleClick?: boolean;
   closeDisabled?: boolean;
   /** The conversation's card (第 16 版名片): clicking its tab once it is showing opens this beside the tab. */
+  capsuleHint?: ReactNode;
+  capsuleEnd?: React.ReactNode;
+  capsuleRef?: React.Ref<HTMLDivElement>;
+  onDetails?: () => void;
   card?: (close: () => void) => ReactNode;
   /** The conversation's own face where its tab sits in a shared strip (第 16 版 convTab: avatar + name, ❌ harness mark). */
   conversationMark?: ReactNode;
@@ -81,6 +86,10 @@ export const GenericTabItem = observer(function GenericTabItem({
   renameMaxLength,
   renameOnDoubleClick,
   closeDisabled,
+  onDetails,
+  capsuleHint,
+  capsuleEnd,
+  capsuleRef,
   card,
   conversationMark,
 }: GenericTabItemProps) {
@@ -117,7 +126,7 @@ export const GenericTabItem = observer(function GenericTabItem({
 
   const [cardOpen, setCardOpen] = useState(false);
   // 第 16 版:有名片的页签(我的 agent),它的动作在名片和详情里;页签菜单(⋯ / 右键)只留单独成窗、关闭页签这些页签自己的事。
-  const menuCommands = card ? [] : kindCommands;
+  const menuCommands = card || onDetails ? [] : kindCommands;
   // @@@card-trigger - The card opens from a Popover.Trigger, as the group's capsule does (ChatBlockHead): Base UI then
   // owns the toggle and does not count a press on the trigger as a press outside. A plain onClick toggle did: pressing
   // the capsule of an open card closed it on pointerdown and the click reopened it, so it flashed instead of closing.
@@ -137,7 +146,7 @@ export const GenericTabItem = observer(function GenericTabItem({
     <Popover.Trigger nativeButton={false} tabIndex={-1} render={<div className="contents" />}
       onClick={(event) => { if (!tab.isActive) event.preventBaseUIHandler(); }}>{chip}</Popover.Trigger>
   ) : chip;
-  const selectUnlessCard = (select: () => void) => (card && tab.isActive ? undefined : select);
+  const selectUnlessCard = (select: () => void) => (tab.isActive && onDetails ? onDetails : card && tab.isActive ? undefined : select);
 
   const handleSelect = () => {
     host.setActiveTab(tab.tabId);
@@ -197,6 +206,16 @@ export const GenericTabItem = observer(function GenericTabItem({
       />
     ) : undefined;
 
+  const detailTrigger = onDetails && !isEditing ? {
+    role: 'button', tabIndex: 0, onClick: onDetails,
+    onKeyDown: (event: React.KeyboardEvent) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        onDetails();
+      }
+    },
+  } : undefined;
+
   if (workspaceRole === 'capsule') {
     return (
       // 第 16 版:胶囊栏里只有这一颗胶囊(❌ ⋯):它的动作在名片和详情里(单独成窗是详情的一格);页签自己的事(单独成窗、
@@ -205,11 +224,14 @@ export const GenericTabItem = observer(function GenericTabItem({
       <TabContextMenu tab={tab} host={host} ctx={ctx} kindCommands={menuCommands}>
         {/* 按整张卡居中(设计稿 .capbar 整卡宽):相对页签条的 padding box 绝对居中,左边留白、右边按钮都不挤偏它。 */}
         <div className={CONVERSATION_CAPSULE_LAYER_CLASS}>
-          {cardTrigger(<div role="button" tabIndex={0} data-testid="conversation-capsule" data-chat-workspace-title="" data-tabid={tab.tabId} title={tooltip ?? label}
+          {cardTrigger(<div role="button" tabIndex={0} ref={capsuleRef} {...detailTrigger} data-testid="conversation-capsule" data-chat-workspace-title="" data-tabid={tab.tabId} title={capsuleHint ? undefined : tooltip ?? label}
             className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto`}
-            onDoubleClick={renameOnDoubleClick && !isEditing && !card ? startRename : undefined}>
-            {editableTitle ?? <span className="truncate">{label}</span>}
-            {card && <CapsuleHalo key={tab.tabId} />}
+            onDoubleClick={renameOnDoubleClick && !isEditing && !card && !onDetails ? startRename : undefined}>
+            {editableTitle ?? <Hint label={capsuleHint} side="bottom" sideOffset={12}>
+              <span className="truncate">{label}</span>
+            </Hint>}
+            {!isEditing && capsuleEnd}
+            {(card || onDetails) && <CapsuleHalo key={tab.tabId} />}
           </div>)}
         </div>
       </TabContextMenu>)
@@ -220,8 +242,8 @@ export const GenericTabItem = observer(function GenericTabItem({
     return (
       withCard(
       <TabContextMenu tab={tab} host={host} ctx={ctx} kindCommands={menuCommands} titleMenu>
-        {cardTrigger(<div className="flex h-full min-w-0 flex-1 items-center gap-2 px-1 text-sm font-medium" data-chat-workspace-title="" data-tabid={card ? tab.tabId : undefined}
-          onDoubleClick={renameOnDoubleClick && !isEditing ? startRename : undefined}>
+        {cardTrigger(<div className="flex h-full min-w-0 flex-1 items-center gap-2 px-1 text-sm font-medium" data-chat-workspace-title="" data-tabid={card || onDetails ? tab.tabId : undefined} {...detailTrigger}
+          onDoubleClick={renameOnDoubleClick && !isEditing && !onDetails ? startRename : undefined}>
           {preSlot}
           {editableTitle ?? <span className="truncate" title={tooltip ?? label}>{label}</span>}
           {statusSlot}
@@ -234,10 +256,10 @@ export const GenericTabItem = observer(function GenericTabItem({
     const select = () => { workspace.layout.showChatWorkspaceConversation(); pane.focusActiveContent(); };
     return withCard(<TabSlot data-chat-workspace-conversation-tab="" data-tabid={tab.tabId}>
       {/* With a card its actions are in the card and Details: a plain tab, ❌ the ⋯ of a title menu. */}
-      <TabContextMenu tab={tab} host={host} ctx={ctx} kindCommands={menuCommands} titleMenu={!card}>
+      <TabContextMenu tab={tab} host={host} ctx={ctx} kindCommands={menuCommands} titleMenu={!card && !onDetails}>
         {chipCardTrigger(<TabChip isActive={tab.isActive} isFocusedPane={isFocusedPane} label={label} title={tooltip ?? label}
           preSlot={conversationMark ?? preSlot} labelSlot={editableTitle} statusSlot={statusSlot} onClick={selectUnlessCard(select)}
-          onDoubleClick={renameOnDoubleClick && !isEditing ? startRename : undefined}
+          onDoubleClick={renameOnDoubleClick && !isEditing && !onDetails ? startRename : undefined}
           onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); } }} />)}
       </TabContextMenu>
     </TabSlot>);

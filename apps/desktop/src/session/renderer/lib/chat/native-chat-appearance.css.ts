@@ -104,7 +104,7 @@ globalStyle(`${desktopComposerColumn} > [data-composer-band]::before`, {
 });
 
 // The input card clips its contents, so the composer backs the card and the keys below it.
-// Its negative margin puts the full-width fade immediately above the card.
+// Stop the transcript at the top edge of the input card.
 const phoneComposer = `${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"]:not([data-phone-expanded])`;
 globalStyle(`${phoneComposer}[data-phone-chat-draft]`, { position: 'relative' });
 globalStyle(`${phoneComposer}::before`, {
@@ -114,8 +114,8 @@ globalStyle(`${phoneComposer}::before`, {
   left: '50%',
   width: '100vw',
   height: '100vh',
-  marginTop: -CHAT_COMPOSER_EDGE_FADE_PX,
+  top: 0,
   transform: 'translateX(-50%)',
-  background: `linear-gradient(to bottom, transparent, var(--chat-bg) ${CHAT_COMPOSER_EDGE_FADE_PX}px)`,
+  background: 'var(--chat-bg)',
   pointerEvents: 'none',
 });

@@ -14,9 +14,9 @@ function useWebhookCountText(chatId: string) {
 }
 
 /** A chat's webhook row in the desktop details, opening the list. */
-export function WebhookRow({ chatId, onOpen, testId }: { chatId: string; onOpen: () => void; testId: string }) {
+export function WebhookRow({ chatId, onOpen, testId, chevron = true }: { chevron?: boolean; chatId: string; onOpen: () => void; testId: string }) {
   const { t } = useTranslation('messaging')
-  return <DetailsRow icon={<Plug />} label={t('group.webhooks.title')} testId={testId} chevron onClick={onOpen} end={useWebhookCountText(chatId)} />
+  return <DetailsRow icon={<Plug />} label={t('group.webhooks.title')} testId={testId} chevron={chevron} onClick={onOpen} end={useWebhookCountText(chatId)} />
 }
 
 /** The same row on a phone's details page, drawn as that page draws its other rows. */

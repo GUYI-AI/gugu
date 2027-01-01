@@ -15,7 +15,8 @@ export function readPhoneSessionCreate(ownerId: string, deviceId: string, storag
     // 值坏了(手改/跨版本脏数据)按同一条「记录不完整」处理,❌ 漏出原生 SyntaxError。
     throw new Error(sessionFlowText('errors.createRecordIncomplete'))
   }
-  if (!request.clientRequestId || !request.prompt?.trim() || request.harness !== 'pi') throw new Error(sessionFlowText('errors.createRecordIncomplete'))
+  const resident = request.resident === true && request.prompt === '' && request.title?.trim()
+  if (!request.clientRequestId || (!resident && !request.prompt?.trim() && !request.fileNames?.length) || request.harness !== 'pi') throw new Error(sessionFlowText('errors.createRecordIncomplete'))
   return request
 }
 

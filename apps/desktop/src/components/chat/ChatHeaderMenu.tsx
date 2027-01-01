@@ -36,6 +36,9 @@ export function ChatHeaderMenu({
 }) {
   const { t } = useTranslation('messaging')
   const folderName = useChatFolderName()
+  const trigger = mobile
+    ? { 'data-phone-header-round': '', children: <PhoneChatEllipsis /> }
+    : { children: <MoreHorizontal /> }
   // #2609 The search item names the shortcut that runs it (app.find with the user's binding) in this platform's keys:
   // ⌘F on macOS, Ctrl+F elsewhere. Read when the menu renders; ❌ a literal.
   const findHotkey = getEffectiveHotkey('app.find', getAppSettingValueSnapshot('keyboard'))
@@ -45,7 +48,7 @@ export function ChatHeaderMenu({
   return <DropdownMenu.Root open={open} modal={false} onOpenChange={onOpenChange}>
     <DropdownMenu.Trigger ref={buttonRef} data-testid={AUTOMATION_TEST_IDS.chatHeaderMoreButton}
       title={t('header.more')} aria-pressed={open}
-      render={<IconButton size={compactButton ? 'sm' : undefined} on={open || undefined} aria-label={t('header.more')}>{mobile ? <PhoneChatEllipsis /> : <MoreHorizontal />}</IconButton>} />
+      render={<IconButton {...trigger} size={compactButton ? 'sm' : undefined} on={open} aria-label={t('header.more')} />} />
     {open && <DropdownMenu.Content data-testid={AUTOMATION_TEST_IDS.groupHeaderMenu} className={mobile ? 'gg-room-more' : undefined}
       side="bottom" align="end" sideOffset={mobile ? 8 : 4}>
       {children}
@@ -55,7 +58,7 @@ export function ChatHeaderMenu({
       </MenuItem>
       <MenuItem data-pane-opener="" onClick={onOpenFolder} icon={<Folder size={16} />}>{folderName}</MenuItem>
       {onCreateAgent && <MenuItem onClick={onCreateAgent} icon={<SquarePen size={16} />}>{t('chatList.createAgent')}</MenuItem>}
-      <ChatDetailsMenuItems isGroupChat={isGroupChat} onOpenInfo={onOpenInfo} />
+      {(!mobile || !isRoomChat) && <ChatDetailsMenuItems isGroupChat={isGroupChat} onOpenInfo={onOpenInfo} />}
       {canAddMembers && <MenuItem icon={<UserPlus size={16} />} data-testid="group-add-members" onClick={() => openGroupMemberPicker(chatId)}>
         {t('group.memberList.addMembers')}
       </MenuItem>}

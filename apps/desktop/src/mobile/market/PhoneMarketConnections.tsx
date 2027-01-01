@@ -1,13 +1,9 @@
 import { useState } from 'react'
 import '@/lib/connection-copy'
-import { useReplica } from '@/lib/replica'
-import { chatChannels } from '@/components/connections/connection-replicas'
-import { WechatAppConnection } from '@/components/settings/channels/WechatAppConnection'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { ConnectionRoute } from '@gugu/core/cloud/connectionRouting'
 import { connectedApps, type ConnectedApp } from '@/components/connections/connected-apps'
-import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon'
 import { builtinConnectionCatalog } from '@/components/connections/builtin-connection-catalog'
 import { ConnectionRouteBoundary } from '@/components/connections/ConnectionRouteBoundary'
 import { SettingsNote } from '@/components/settings/SettingsPrimitives'
@@ -58,26 +54,13 @@ function OwnerMarketConnections({ route, mode, devices, installedDeviceId }: Pro
   </div>
 }
 
-/** Without the owner's connection route the phone has no machine of its own to connect on: the catalog is read-only,
- * except a connected WeChat, which is the account's (useWechatApp) and is managed from the installed list. */
+/** Without the owner's connection route the phone has no machine of its own to connect on: the catalog is read-only. */
 function LegacyMarketConnections({ mode }: Props) {
   const { t, i18n } = useTranslation('main')
-  const { t: assistant } = useTranslation('connections')
-  const { t: settings } = useTranslation('settings')
-  const channels = useReplica(chatChannels, [])
-  const all = connectedApps(builtinConnectionCatalog(i18n.language, useCapability('cloud_computer')), channels,
-    id => settings(`channels.${id}`), assistant('connectors.wechatDescription'))
-  // A market is for adding connections, and WeChat takes no new ones.
-  const apps = mode === 'market' ? all.filter(app => app.id !== 'wechat') : all
-  const [open, setOpen] = useState(false)
-  const wechat = open ? apps.find(app => app.id === 'wechat') : undefined
-  useSettingsDetail(wechat ? 'market-connector:wechat' : null, wechat?.name ?? t('phoneMarket.connectors'), () => setOpen(false))
-  if (wechat) return <div className="phone-market"><WechatAppConnection /></div>
+  const apps = connectedApps(builtinConnectionCatalog(i18n.language, useCapability('cloud_computer')))
   return <div className="phone-market">
     <SettingsNote role="status">{t('phoneMarket.connectOnComputer')}</SettingsNote>
     <PhoneMarketConnectorCatalog mode={mode} apps={apps} connectionKnown
-      open={() => setOpen(true)} openable={app => app.id === 'wechat'}
-      icon={(app, size) => app.integration ? (app.integration.icon ? <PluginIcon id={app.integration.id} icon={app.integration.icon} size={size} /> : null)
-        : <ChannelBrandIcon kind="wechat" size={size} />} />
+      icon={(app, size) => app.integration?.icon ? <PluginIcon id={app.integration.id} icon={app.integration.icon} size={size} /> : null} />
   </div>
 }

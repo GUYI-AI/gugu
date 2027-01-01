@@ -52,7 +52,7 @@ final class GuguIOSProvisioner {
                                 let group = try result.get(); try self.check()
                                 let saved = try self.store.admit("requests", id: key, fingerprint: fingerprint) {
                                     ["kind": "spawn", "operationId": UUID().uuidString.lowercased(), "provisionId": UUID().uuidString.lowercased(),
-                                     "displayName": validated["title"]!, "modelId": model, "prompt": validated["prompt"]!, "locale": GuguPhoneText.current, "firstTurnLater": validated["fileNames"] != nil,
+                                     "displayName": validated["title"]!, "modelId": model, "prompt": validated["prompt"]!, "locale": GuguPhoneText.current, "firstTurnLater": validated["fileNames"] != nil, "resident": validated["resident"] as? Bool == true,
                                      "birthGroupChatId": group as Any? ?? NSNull(), "status": "pending"]
                                 }
                                 self.start(key, saved, done)
@@ -162,7 +162,7 @@ final class GuguIOSProvisioner {
                 let id = try GuguIOSStableID.strings(saved["operationId"] as! String, "initial-task")
                 // A first turn with files is sent by the caller once they are in the agent's DM (`fileNames`, as on Android).
                 let admitFirst: (@escaping (Result<Void, Error>) -> Void) -> Void = { done in
-                    saved["firstTurnLater"] as? Bool == true ? done(.success(())) : self.admit(agent, saved["prompt"] as! String, id, done)
+                    (saved["firstTurnLater"] as? Bool == true || saved["resident"] as? Bool == true) ? done(.success(())) : self.admit(agent, saved["prompt"] as! String, id, done)
                 }
                 admitFirst { result in self.queue.async {
                     do {
@@ -177,7 +177,7 @@ final class GuguIOSProvisioner {
             } catch { done(.failure(error)) }
         }
         if let group = saved["birthGroupChatId"] as? String, agent["birthGroup"] == nil {
-            perform(.joinBirthGroup(chatId: group, agentId: agentId)) { result in
+            perform(.joinBirthGroup(chatId: group, agentId: agentId, asTask: saved["resident"] as? Bool != true)) { result in
                 do {
                     guard let row = Self.first(try result.get()), ["joined", "pending_approval"].contains(row["status"] as? String ?? "") else { throw Self.failure("birth_group_failed", "Birth group returned no membership result") }
                     try self.store.update("agents", id: agentId) { $0["birthGroup"] = ["chatId": group, "status": row["status"]!] }
@@ -227,7 +227,9 @@ final class GuguIOSProvisioner {
         let fileNames = input["fileNames"]
         if let fileNames { guard let names = fileNames as? [String], !names.isEmpty, names.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { throw Self.failure("invalid_args", "fileNames must name the first turn's files") } }
         let prompt = (input["prompt"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard fileNames != nil || !prompt.isEmpty,
+        let resident = input["resident"] as? Bool == true && input["prompt"] as? String == "" && fileNames == nil
+            && (input["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        guard resident || fileNames != nil || !prompt.isEmpty,
               (input["harness"] as? String ?? "pi") == "pi", (input["transport"] as? String ?? "acp") == "acp",
               (input["sessionView"] as? String ?? "general") == "general", input["permissionMode"] == nil, input["effort"] == nil else { throw Self.failure("unsupported", "Unsupported phone task input or runtime options") }
         for key in ["projectId", "project_id"] { if let value = input[key] as? String, value != projectId { throw Self.failure("invalid_args", "Task belongs to another phone project") } }
@@ -238,6 +240,7 @@ final class GuguIOSProvisioner {
         let name = (input["title"] as? String ?? input["displayName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         var validated: [String: Any] = ["prompt": prompt, "title": (name?.isEmpty == false ? name! : GuguPhoneText.say("newAgentName")),
             "model": input["model"] ?? NSNull(), "chatId": input["chat_id"] ?? input["chatId"] ?? NSNull()]
+        if resident { validated["resident"] = true }
         if let fileNames { validated["fileNames"] = fileNames }
         return validated
     }

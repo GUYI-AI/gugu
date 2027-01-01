@@ -1,7 +1,9 @@
-import { useRef, useState, type ComponentProps } from 'react';
-import { menuShowsSearch } from '@gugu/session-ui/react/primitives';
+import { useContext, useRef, useState, type ComponentProps } from 'react';
+import { Combobox, menuShowsSearch } from '@gugu/session-ui/react/primitives';
 import { observer } from 'mobx-react-lite';
-import { Folder, Monitor, Plus } from '@/lib/icons';
+import { Cloud, Folder, Monitor, Plus } from '@/lib/icons';
+import { useCloudComputerEntry } from '@/components/cloudComputer/entry';
+import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { cn } from '@/lib/cn';
 import { DropdownMenu, MenuItem, MenuRowName, MenuSearch, MenuSeparator, MenuSubmenu, menuRowStateClassName, pinnedMenuFooterClassName, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { rpc } from '@renderer/lib/ipc';
@@ -44,8 +46,8 @@ function useComposerDeviceLabel() {
 
 /**
  * My computers as menu rows, this one first: every device on the account is listed, and one that is not online right now
- * reads dimmed and says so. Then 「添加新设备…」 (Settings → Devices, straight to the add step), hidden where this build
- * cannot add one.
+ * reads dimmed and says so. The cloud computer there is not yet one of them closes the list. Then 「添加新设备…」 (Settings →
+ * Devices, straight to the add step), hidden where this build cannot add one.
  */
 const ComposerMachineRows = observer(function ComposerMachineRows({ ids, unavailable, onPick, onAdd }: {
   ids: readonly (string | null)[];
@@ -83,6 +85,7 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, unavail
         </MenuItem>
         );
       })}
+      <CloudComputerMenuItem />
       {remoteHostsStore.canAddMachine ? (
         <>
           <MenuSeparator />
@@ -92,6 +95,20 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, unavail
     </>
   );
 });
+
+/** 通到市场里的「云电脑」;不该给时什么都不画。还没有能用的那台,所以画得比旁边的行暗。 */
+function CloudComputerMenuItem() {
+  const cloud = useCloudComputerEntry();
+  if (!cloud) return null;
+  return (
+    <MenuItem icon={<Cloud size={14} className="text-(--em-foreground-muted)" />} data-testid="folder-menu-cloud-computer" onClick={() => openAppsLocation({ tab: 'computer' })}>
+      <span className="flex items-baseline justify-between gap-3">
+        <span className="text-(--em-foreground-muted)">{cloud.label}</span>
+        {cloud.hint && <span className="text-[length:var(--font-caption)] text-(--em-foreground-muted)">{cloud.hint}</span>}
+      </span>
+    </MenuItem>
+  );
+}
 
 export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastUsedLabel, available, onPick, onRemove, onBrowse, onAddMachine, canBrowse, disabled, open, onOpenChange, needsFolder, unread, finalFocus }: {
   /** The folders offered, on any of my computers. */
@@ -122,6 +139,7 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
   onOpenChange?: (open: boolean) => void;
 }) {
   const { translate, locale } = useSessionMessages();
+  const layout = useContext(Combobox.Layout);
   const labelOf = useComposerDeviceLabel();
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
@@ -142,7 +160,8 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
       >
         <AgentPlaceTriggerContent label={label} />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="top" align="start" className={cn(searchableMenuClassName, 'flex flex-col overflow-clip')} finalFocus={finalFocus}>
+      <DropdownMenu.Content side={layout?.side ?? 'top'} align={layout?.align ?? 'start'} sideOffset={layout?.sideOffset}
+        className={cn(searchableMenuClassName, 'flex flex-col overflow-clip', layout?.className)} finalFocus={finalFocus}>
         {menuShowsSearch(folders.length) && <MenuSearch
           className="static shrink-0"
           value={search}
