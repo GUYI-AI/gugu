@@ -99,6 +99,8 @@ export type RenderUnit<D = unknown> = {
   children?: readonly RenderUnit[];
   /** The fold toggles this unit is emitted behind, outermost first (set only under `revealAllFolds`). */
   folds?: readonly FoldGate[];
+  /** Dropped by projection and still closing (@@@row-presence). */
+  leaving?: true;
   /** Flat children keep the original renderers/virtualization behind one activity header. */
   activityFold?: string;
   /** A row of the exchange that stays on screen while it is folded (a reply's outputs to the viewer): not behind its gate. */

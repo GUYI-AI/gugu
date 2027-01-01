@@ -254,7 +254,10 @@ it.skipIf(import.meta.env.VITE_RV_REPLAY)('R8: what the reader opened stays open
       let after = false;
       const at = scenario.steps.findIndex((s) => s.note === 'H');
       scenario.steps.splice(at, 0, { note: 'open', frames: 8, apply: (m) => {
+        console.log('OPEN', [...m.host.querySelectorAll<HTMLElement>('[data-row-kind]')].map(r => r.dataset.rowKind + ':' + r.dataset.itemId + ':' + Math.round(r.getBoundingClientRect().height) + (r.querySelector('[data-expand-user-card]') ? ':BTN' : '')).join(' | '));
         for (const b of m.host.querySelectorAll<HTMLElement>('[data-expand-user-card]')) { open.add(b.dataset.expandUserCard!); b.click(); }
+        // A long answer the reader was on when a line arrived under it is still open without a click: it counts too.
+        for (const card of m.host.querySelectorAll<HTMLElement>('[data-user-card]')) if (card.getBoundingClientRect().height > 600) open.add(card.dataset.userCard!);
       } });
       await runScenario(scenario, '.report/shots-fold', (host, step, frame, state) => {
         watch?.(host, step, frame, state);
