@@ -64,21 +64,21 @@ export async function restoreAgentInCloud(agentUserId: string): Promise<void> {
     intervals: [{ id: open.id, archivedAt: open.archived_at, restoredAt: new Date().toISOString() }] }, 'restored_at')
 }
 
-type ArchivedRow = { id: string; display_name: string; device_id: string | null; session_archived_at: string }
-export type CloudArchivedAgent = { agentUserId: string; name: string; deviceId: string; archivedAt: string }
+type ArchivedRow = { id: string; display_name: string; session_archived_at: string }
+export type CloudArchivedAgent = { agentUserId: string; name: string; archivedAt: string }
 
-/** My archived agents as the cloud holds them: what can still be listed of a computer that is away. */
-export async function listArchivedAgentsInCloud(): Promise<CloudArchivedAgent[]> {
+/** A computer's archived agents of mine as the cloud holds them: what can still be listed of one that is away. */
+export async function listArchivedAgentsInCloud(deviceId: string): Promise<CloudArchivedAgent[]> {
   const owner = await getCurrentAuthUserId()
   const { data: binding, error: bindingError } = await assistantBindingQuery()
   if (bindingError) throw bindingError
   const assistant = pickAssistant(binding)?.agentId
-  // All of them: an away computer's rows are filtered from this list. Read by id, so a restore meanwhile shifts no page,
+  // All of them: a row left out here is gone from history. Read by id, so a restore meanwhile shifts no page,
   // until an answer is empty, so a server that gives fewer rows at a time cuts nothing off.
   const data: ArchivedRow[] = []
   for (;;) {
-    let page = identityDb.from('users').select('id,display_name,device_id,session_archived_at')
-      .eq('owner_user_id', owner).eq('type', 'agent').is('removed_at', null).not('session_archived_at', 'is', null)
+    let page = identityDb.from('users').select('id,display_name,session_archived_at')
+      .eq('owner_user_id', owner).eq('device_id', deviceId).eq('type', 'agent').is('removed_at', null).not('session_archived_at', 'is', null)
       .order('id').limit(1000)
     const last = data.at(-1)
     if (last) page = page.gt('id', last.id)
@@ -87,6 +87,6 @@ export async function listArchivedAgentsInCloud(): Promise<CloudArchivedAgent[]>
     if (!rows.length) break
     data.push(...rows)
   }
-  return data.flatMap((agent) => agent.device_id && agent.id !== assistant
-    ? [{ agentUserId: agent.id, name: agent.display_name, deviceId: agent.device_id, archivedAt: agent.session_archived_at }] : [])
+  return data.flatMap((agent) => agent.id !== assistant
+    ? [{ agentUserId: agent.id, name: agent.display_name, archivedAt: agent.session_archived_at }] : [])
 }
