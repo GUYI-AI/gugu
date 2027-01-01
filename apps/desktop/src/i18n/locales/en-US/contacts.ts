@@ -101,7 +101,10 @@ export default {
     "again": " before creating another. ",
     "moreGroups": "For more groups, ",
     "team": "learn about the {{label}}",
-    "end": "."
+    "end": ".",
+    "membersFull": "This group is full ({{used}}/{{limit}}). Remove a member before adding another",
+    "membersUnlimited": ". Pro and Max groups have no member limit. ",
+    "membersUpgrade": "Upgrade your membership"
   },
   "createGroup": {
     "invitesSent": "Group created; {{count}} invitations are awaiting acceptance.",

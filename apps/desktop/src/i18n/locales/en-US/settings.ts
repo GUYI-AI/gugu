@@ -1164,7 +1164,7 @@ export default {
       "pooledExisting": "Existing resources remain available. You can’t add more at the limit.",
       "sharedStorageHint": "Shared by the team. Multiple references to one file count once.",
       "uploadHint": "The limit applies to each upload.",
-      "storageHint": "Uploads by you and your digital employees",
+      "storageHint": "Uploads by you and your agents",
       "storageFull": "Uploads paused. You can still view your files. ",
       "manageFiles": "Manage files",
       "downloadFull": "Limit reached. Downloads resume {{time}}.",

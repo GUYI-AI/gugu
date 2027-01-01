@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import '@/i18n/registerContactsCatalog'
+import { GroupCapacity } from '@/components/chat/GroupCapacity'
 import { AgentCapacity } from '@/components/usage/AgentCapacity'
 import { CreateGroupChatSheet } from '@/components/CreateGroupChatModal'
 import { dismissNotice, persistentNotices } from '@/lib/notices'
@@ -166,6 +167,30 @@ it('keeps existing groups available and omits an upgrade without room for anothe
   expect(notice.textContent).toContain('自己建的群 38 个，上限 17 个。已有的照常用，暂时不能新建。')
   expect(notice.querySelector('a')?.textContent).toBe('了解团队版')
   expect(testId('upgrade-groups')).toBeNull()
+})
+
+const members = { ...agent, key: 'group_members', used: 200, limit: 200, action: 'Plan advice.', message: 'Server sentence.' }
+
+it.each([
+  ['its owner', true, false, members.action, '群已满（200/200）。移除成员后再添加；Pro 和 Max 的群不限人数，升级会员。'],
+  ['its owner on a phone', true, true, members.action, '群已满（200/200）。移除成员后再添加。'],
+  ['anybody else', false, false, members.action, 'Server sentence.'],
+  ['its owner under the group’s own number', true, false, null, 'Server sentence.'],
+])('tells %s how a full group can grow', async (_, owner, mobile, action, sentence) => {
+  fixture.mobile = mobile
+  const { data } = answer({ ...members, action })
+  fixture.rpc.mockResolvedValue({ error: null, data: { ...data, group_id: 'room' } })
+  await renderWithAppProviders(view, <GroupCapacity chatId="room" owner={owner} />, providers)
+  expect(testId('group-capacity').textContent).toBe(sentence)
+  const upgrade = testId('upgrade-group-members')
+  expect(!!upgrade).toBe(sentence.includes('升级会员'))
+  if (!upgrade) return
+  const open = vi.fn()
+  window.addEventListener(UI_EVENTS.openSettings, open)
+  try {
+    await clickElement(upgrade)
+    expect(open.mock.calls[0]![0].detail.section).toBe('subscriptions')
+  } finally { window.removeEventListener(UI_EVENTS.openSettings, open) }
 })
 
 it('preserves the refusal if capacity changes during the group picker', async () => {

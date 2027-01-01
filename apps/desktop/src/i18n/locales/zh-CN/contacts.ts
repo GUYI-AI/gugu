@@ -101,7 +101,10 @@ export default {
     "again": "再新建。",
     "moreGroups": "要更多群，",
     "team": "了解{{label}}",
-    "end": "。"
+    "end": "。",
+    "membersFull": "群已满（{{used}}/{{limit}}）。移除成员后再添加",
+    "membersUnlimited": "；Pro 和 Max 的群不限人数，",
+    "membersUpgrade": "升级会员"
   },
   "createGroup": {
     "invitesSent": "群已创建，{{count}} 个邀请等待对方接受。",

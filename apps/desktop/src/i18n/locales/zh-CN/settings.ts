@@ -1164,7 +1164,7 @@ export default {
       "pooledExisting": "已有的不受影响，只是不能再加。",
       "sharedStorageHint": "全队的文件共用，重复引用只算一次",
       "uploadHint": "上限按单个上传文件计算",
-      "storageHint": "你和你的数字员工上传的",
+      "storageHint": "你和你的智能体上传的",
       "storageFull": "新文件传不上去，已有的照常看。",
       "manageFiles": "管理文件",
       "downloadFull": "已用完，{{time}} 恢复",

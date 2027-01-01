@@ -371,7 +371,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
         })}
 
         {memberListSearch(snapshot, mobile, chatKind, query, setQuery, t)}
-        {chatKind === 'group' && snapshot && <GroupCapacity chatId={chatId} />}
+        {chatKind === 'group' && snapshot && <GroupCapacity chatId={chatId} owner={settings?.my_role === 'owner'} />}
 
         {settingsError ? <div role="alert" style={MEMBER_LIST_ERROR_STYLE}>{settingsError}</div> : null}
         {group.errorLine}
