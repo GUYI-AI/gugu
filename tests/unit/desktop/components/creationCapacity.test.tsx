@@ -76,7 +76,7 @@ it.each([[false, 'subscriptions'], [true, 'account']] as const)('claims only the
   expect(fixture.rpc).not.toHaveBeenCalled()
   await home(true)
   expect(fixture.rpc).toHaveBeenCalledWith('resource_usage', { p_group: null, p_scope: 'all', p_claim: true, p_keys: ['agent_total'] })
-  expect(warning()?.title).toContain('数字员工快到上限了（12/15）')
+  expect(warning()?.title).toContain('智能体快到上限了（12/15）')
   expect(warning()?.action?.label).toBe('查看上限')
   const open = vi.fn()
   window.addEventListener(UI_EVENTS.openSettings, open)
@@ -93,7 +93,7 @@ it('warns without a button where there is no billing and so no limits section', 
   fixture.billing = false
   fixture.rpc.mockResolvedValue(answer({ ...agent, warning: true }))
   await renderWithAppProviders(view, <Composer />, providers)
-  expect(warning()?.title).toContain('数字员工快到上限了（12/15）')
+  expect(warning()?.title).toContain('智能体快到上限了（12/15）')
   expect(warning()?.action).toBeUndefined()
 })
 
@@ -101,7 +101,7 @@ it('offers the team plan on desktop when the digital employee limit is reached',
   fixture.rpc.mockResolvedValue(answer({ ...agent, used: 15 }))
   await renderWithAppProviders(view, <Composer />, providers)
   const notice = testId('agent-capacity')
-  expect(notice.textContent).toBe('数字员工已到上限（15/15）。归档不用的，或了解团队版。')
+  expect(notice.textContent).toBe('智能体已到上限（15/15）。归档不用的，或了解团队版。')
   expect(notice.querySelector('a')?.textContent).toBe('了解团队版')
   expect(notice.textContent).not.toContain('Sample')
 })
@@ -112,7 +112,7 @@ it('archives only own agents, keeps a cancellation and waits for an actual free 
     .mockResolvedValue(answer({ ...agent, used: 14 }))
   fixture.confirm.mockResolvedValueOnce(null).mockResolvedValue({ archived: [{ id: 'mine' }], failed: [] })
   await renderWithAppProviders(view, <Composer />, providers)
-  expect(testId('agent-capacity').textContent).toContain('数字员工 16 个，上限 15 个。已有的照常用，暂时不能新建。')
+  expect(testId('agent-capacity').textContent).toContain('智能体 16 个，上限 15 个。已有的照常用，暂时不能新建。')
   expect(view.container.querySelector('a')).toBeNull()
   await clickElement(testId('open-agent-archive'))
   expect(document.querySelectorAll('[data-testid="archive-one"]')).toHaveLength(1)
@@ -165,7 +165,7 @@ it('keeps existing groups available and omits an upgrade without room for anothe
   fixture.rpc.mockResolvedValue(answer({ ...group, used: 38 }))
   await renderWithAppProviders(view, <CreateGroupChatSheet open onClose={vi.fn()} onCreated={vi.fn()} />, providers)
   const notice = testId('group-creation-limit')
-  expect(notice.textContent).toContain('自己建的群 38 个，上限 17 个。已有的照常用，暂时不能新建。')
+  expect(notice.textContent).toContain('我是群主的群 38 个，上限 17 个。已有的照常用，暂时不能新建。')
   expect(notice.querySelector('a')?.textContent).toBe('了解团队版')
   expect(testId('upgrade-groups')).toBeNull()
 })
@@ -176,7 +176,7 @@ it.each([[false, 'subscriptions'], [true, 'account']] as const)('warns at home t
   await renderWithAppProviders(view, <GroupWarning />, providers)
   expect(fixture.rpc).toHaveBeenCalledWith('resource_usage', { p_group: null, p_scope: 'all', p_claim: true, p_keys: ['groups_per_user'] })
   const card = () => persistentNotices.read().find(row => row.testId === 'group-limit-warning' && !row.deferred)
-  expect(card()?.title).toBe('自己建的群快到上限了（14/17）。解散不用的就能腾出来。')
+  expect(card()?.title).toBe('我是群主的群快到上限了（14/17）。解散不用的就能腾出来。')
   expect(card()?.action?.label).toBe('查看上限')
   const open = vi.fn()
   window.addEventListener(UI_EVENTS.openSettings, open)
@@ -212,7 +212,7 @@ it.each([
 })
 
 it('preserves the refusal if capacity changes during the group picker', async () => {
-  const denial = '自己建的群已到上限（17/17）。请解散不用的群。'
+  const denial = '我是群主的群已到上限（17/17）。请解散不用的群。'
   fixture.rpc.mockResolvedValueOnce(answer({ ...group, warning: true, used: 14 })).mockResolvedValue(answer({ ...group, message: denial }))
   const create = vi.fn().mockRejectedValue(new Error(denial))
   await renderWithAppProviders(view, <CreateGroupChatSheet open onClose={vi.fn()} onCreated={vi.fn()} />,

@@ -23,10 +23,10 @@ type Upgrade = ResourceUsageData['upgrade']
 type Meter = ResourceItem & { limit: number }
 type Capacity = { near: boolean; full: boolean; excess: number }
 
-function AgentAdvice({ near, full, excess }: Capacity) {
+function AgentAdvice({ shared, near, full, excess }: Capacity & { shared: boolean }) {
   const { t } = useTranslation('settings')
   const [archiving, setArchiving] = useState(false)
-  if (!near) return t('usage.resources.agentsHint')
+  if (!near) return t(shared ? 'usage.resources.agentsHint' : 'usage.resources.ownAgentsHint')
   const archive = t('usage.resources.archive')
   return <>{excess ? t('usage.resources.existing', { amount: excess }) : full && t('usage.resources.full')}
     <Button variant="ghost" size="sm" className="gg-resource-action" aria-expanded={archiving}
@@ -71,7 +71,7 @@ function Advice({ row, upgrade, near, full }: { row: Meter; upgrade: Upgrade; ne
   const capacity = { near, full, excess }
   switch (row.key) {
     case 'agent_total':
-      return <AgentAdvice {...capacity} />
+      return <AgentAdvice shared={row.shared} {...capacity} />
     case 'groups_per_user':
       return <GroupAdvice row={row} upgrade={upgrade} {...capacity} />
     case 'friends':
@@ -112,7 +112,9 @@ function Cell({ row, upgrade }: { row: Meter; upgrade: Upgrade }) {
   const unavailable = cap === 0 && used === 0
   const full = !unavailable && used >= cap
   const near = full || (cap > 1 && used >= cap * 0.8)
-  const label = t(`usage.resources.names.${row.key}`, { defaultValue: row.label })
+  // An agent counted in an organization's pool keeps the organization's word for it.
+  const names = row.key === 'agent_total' && row.shared ? 'labels' : 'names'
+  const label = t(`usage.resources.${names}.${row.key}`, { defaultValue: row.label })
   return (
     <div className="gg-resource-cell" data-resource={row.key} data-level={full && !row.observe_only ? 'full' : near ? 'near' : undefined}>
       <div className="gg-resource-pair">

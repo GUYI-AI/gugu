@@ -96,6 +96,15 @@ describe('resource usage', () => {
     expect(text()).toContain('12 / 30')
   })
 
+  it('names a personal agent 智能体 and keeps the organization’s word for a pooled one', async () => {
+    rpc.mockResolvedValueOnce(answer([row({ used: 3 })])).mockResolvedValueOnce(answer([row({ used: 3, shared: true })]))
+    await render({ overview: true })
+    expect(text()).toContain('智能体3 / 15含下属智能体和机器人，归档的不算')
+    expect(text()).not.toContain('数字员工')
+    await act(async () => link.appReturned())
+    expect(text()).toContain('数字员工3 / 15含下属数字员工和机器人，归档的不算')
+  })
+
   it('claims only the visible subset and separates overages, reservations and unlimited usage', async () => {
     const file = row({ key: 'file_bytes', unit: 'bytes', used: 413, limit: null })
     const download = row({ key: 'download_bytes', unit: 'bytes', used: 71, reserved: 7, limit: 68, observe_only: true,

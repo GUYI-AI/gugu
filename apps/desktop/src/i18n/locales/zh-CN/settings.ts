@@ -1134,9 +1134,9 @@ export default {
       "noFileLimit": "单个文件大小不限。",
       "compare": "比较版本",
       "names": {
-        "agent_total": "数字员工",
+        "agent_total": "智能体",
         "storage_bytes": "文件存储",
-        "groups_per_user": "自己建的群",
+        "groups_per_user": "我是群主的群",
         "download_bytes": "本月下载",
         "friends": "好友",
         "devices": "接入设备",
@@ -1148,6 +1148,7 @@ export default {
       "existing": "超出 {{amount}} 个，已有的照常用。",
       "existingAlone": "超出 {{amount}} 个，已有的照常用",
       "agentsHint": "含下属数字员工和机器人，归档的不算",
+      "ownAgentsHint": "含下属智能体和机器人，归档的不算",
       "archive": "归档不用的",
       "freeSpace": "就能腾出来",
       "groupsHint": "加入别人的群不算",
@@ -1199,7 +1200,7 @@ export default {
       "reset": "{{time}} 重置",
       "labels": {
         "agent_total": "数字员工",
-        "groups_per_user": "我创建的群",
+        "groups_per_user": "我是群主的群",
         "friends": "好友",
         "devices": "接入设备",
         "tunnels": "其中远程隧道",
