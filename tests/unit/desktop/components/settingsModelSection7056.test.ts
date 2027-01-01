@@ -29,8 +29,8 @@ vi.mock('../../../../apps/desktop/src/lib/agentModelSelection', async () => {
     setPlatformModelHidden: (...args: unknown[]) => setPlatformModelHidden(...args),
   }
 })
-const openDashboard = vi.fn()
-vi.mock('../../../../apps/desktop/src/lib/session/openDashboard', () => ({ openDashboard: (...args: unknown[]) => openDashboard(...args) }))
+const openPurchase = vi.fn()
+vi.mock('../../../../apps/desktop/src/lib/billing/openPurchase', () => ({ openPurchase: (...args: unknown[]) => openPurchase(...args) }))
 
 import { ModelSection } from '../../../../apps/desktop/src/components/settings/ModelSection'
 // Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
@@ -51,7 +51,7 @@ beforeEach(() => { readModelNotify.setScheduler((callback) => { callback() }); q
     model('retired', 'Retired', { enabled: false }),
   ])
   setPlatformModelHidden.mockReset().mockResolvedValue(undefined)
-  openDashboard.mockReset()
+  openPurchase.mockReset()
 })
 afterEach(() => { harness.cleanup() })
 
@@ -74,14 +74,14 @@ describe('设置「模型」页', () => {
     await loaded()
     expect(switchOf('glm-5.3-flash')).not.toBeNull()
   })
-  it('opens billing from the members-only part of the Gugu model list', async () => {
+  it('opens the payment sheet from the members-only part of the Gugu model list', async () => {
     await harness.render(createNode(ModelSection))
     await loaded()
     const findUpgrade = () => document.querySelector<HTMLElement>('[data-testid="settings-model-provided-upgrade"]')
     await waitForCondition(() => !!findUpgrade(), 'upgrade button did not appear')
     await clickElement(findUpgrade()!)
-    expect(openDashboard).toHaveBeenCalledTimes(1)
-    expect(openDashboard).toHaveBeenCalledWith()
+    expect(openPurchase).toHaveBeenCalledTimes(1)
+    expect(openPurchase).toHaveBeenCalledWith()
   })
   it('lists usable models with switches reflecting what he hid, and members-only ones apart without switches', async () => {
     await harness.render(createNode(ModelSection))

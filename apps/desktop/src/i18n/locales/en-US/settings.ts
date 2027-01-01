@@ -1299,8 +1299,7 @@ export default {
       "sourceAll": "All",
       "sourceGugu": "Gugu models",
       "sourceByok": "Own account",
-      "deviceFull": "5 accounts on this device have already claimed free credits",
-      "openWebBilling": "Top up on the web"
+      "deviceFull": "5 accounts on this device have already claimed free credits"
     },
     "noCompare": "Nothing to compare with",
     "parallelHint": "Time with two or more agents running",

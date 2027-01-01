@@ -4,12 +4,13 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { claimCloudComputerTrial, type CloudComputerOffer, type MyCloudComputer } from '@/lib/billing/myCloudComputer'
-import { ArrowUpRight, Clock, Coins, Files, Moon, ShieldCheck, SquareTerminal } from '@/lib/icons'
+import { Clock, Coins, Files, Moon, ShieldCheck, SquareTerminal } from '@/lib/icons'
 import { SearchField } from '@/components/ui/SearchField'
 import { useToast } from '@/components/toastContext'
 import { useAuth } from '@/store/auth'
-import { billingLinksAvailable } from '@/lib/session/appLinks'
-import { checkComputerOrder, offersComputerPurchase, payComputerOnWeb, submitComputerOrder, usePendingComputer } from '@/lib/billing/cloudComputerCheckout'
+import { canPurchaseHere } from '@/lib/session/appLinks'
+import { checkComputerOrder, offersComputerPurchase, submitComputerOrder, usePendingComputer } from '@/lib/billing/cloudComputerCheckout'
+import { openPurchase } from '@/lib/billing/openPurchase'
 import { computerRefusal, computerTarget, prepareComputerOrder, type ComputerOrder, type ComputerRefusal } from '@/lib/billing/cloudComputerOrder'
 import { trialOffer } from './entry'
 import { Hero, Page } from './parts'
@@ -143,16 +144,16 @@ function NoOffer({ canChooseMember, members, memberId, refusal }: { canChooseMem
     : <p role="status">{t(`checkout.errors.${computerRefusal(refusal) ?? 'unknown'}`)}</p>
 }
 
-/** 团队账号在这儿核对后扣积分;个人账号去网页扫码。 */
+/** 团队账号在这儿核对后扣积分;个人账号在付款面板里付。 */
 function BuyActions({ shared, tried, disabled, onClaimed, onBuy }: {
   shared: boolean; tried: ReturnType<typeof trialOffer>; disabled: boolean; onClaimed: () => void; onBuy: () => void
 }) {
   const { t } = useTranslation('cloudComputers')
   return <>
     {tried && <TrialButton hours={tried.hours} onClaimed={onClaimed} />}
-    {(shared || billingLinksAvailable()) && (
+    {(shared || canPurchaseHere()) && (
       <Button variant={tried ? 'secondary' : 'primary'} size="xl" disabled={disabled} data-testid="cloud-computer-pay" onClick={onBuy}>
-        {shared ? t('checkout.review') : <>{t(tried ? 'buyPage.payInstead' : 'buyPage.pay')}<ArrowUpRight className="size-3" aria-hidden /></>}
+        {shared ? t('checkout.review') : t(tried ? 'buyPage.payInstead' : 'buyPage.pay')}
       </Button>
     )}
   </>
@@ -192,8 +193,7 @@ function Shop({ billing, renewOwn, onBack, onPurchased }: Props) {
   const actions = <BuyActions shared={shared} tried={tried} disabled={!user} onClaimed={onPurchased} onBuy={() => {
     if (!user) return
     if (shared) { setOrder(prepareComputerOrder(user.id, billing, memberId, offer.planId)); return }
-    payComputerOnWeb(offer.planId)
-    onPurchased()
+    openPurchase({ computer: offer.planId, onPaid: onPurchased })
   }} />
 
   return (

@@ -10,7 +10,7 @@ registerLocaleNamespace('resourceOffer', { 'zh-CN': { label: '团队版' }, 'en-
 
 const fixture = vi.hoisted(() => ({ phone: false, billing: true, notify: vi.fn(), dismiss: vi.fn(), settings: vi.fn() }))
 vi.mock('@/hooks/useMobileShell', () => ({ readMobileShell: () => fixture.phone }))
-vi.mock('@/lib/appLinks', () => ({ billingLinksAvailable: () => fixture.billing }))
+vi.mock('@/lib/appLinks', () => ({ canPurchaseHere: () => fixture.billing }))
 vi.mock('@/lib/notices', () => ({ notify: fixture.notify, dismissNotice: fixture.dismiss }))
 vi.mock('@renderer/lib/open-shell-settings', () => ({ openShellSettings: fixture.settings }))
 const t = i18n.getFixedT(null, 'messaging') as unknown as Parameters<typeof chatSendFailureNotice>[2]

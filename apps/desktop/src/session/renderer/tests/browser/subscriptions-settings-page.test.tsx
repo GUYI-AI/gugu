@@ -421,10 +421,9 @@ it.each([390, 720, 1120])('Gugu credits are settings rows in a %s px container: 
   // Same body size as every other settings value: no oversized total.
   const sizes = figures.map(f => getComputedStyle(f.querySelector('.subscription-figure')!).fontSize);
   expect(new Set(sizes).size).toBe(1);
-  const recharge = row.querySelector<HTMLElement>('[data-testid="membership-open-web"]')!;
-  expect(recharge.getAttribute('href')).toBe('https://gugu.nextmind.space/dashboard/#topup');
-  expect(row.querySelector('a')?.getAttribute('href')).toBe('https://gugu.nextmind.space/dashboard/');
-  expect(recharge.getBoundingClientRect().width).toBeLessThan(host.clientWidth * 0.7);
+  const buy = row.querySelector<HTMLElement>('[data-testid="membership-buy-credits"]')!;
+  expect(row.querySelector('[data-testid="membership-bills"]')?.getAttribute('href')).toBe('https://gugu.nextmind.space/dashboard/');
+  expect(buy.getBoundingClientRect().width).toBeLessThan(host.clientWidth * 0.7);
   expect(row.querySelector('[data-testid="subscription-billing-copy"]')).toBeNull();
   expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
 });

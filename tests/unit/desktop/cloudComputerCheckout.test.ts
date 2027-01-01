@@ -1,23 +1,21 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { computerReceipt, computerTarget, parseMyCloudComputer, prepareComputerOrder, type MyCloudComputer } from '@/lib/billing/cloudComputerOrder'
-import { checkComputerOrder, offersComputerPurchase, payComputerOnWeb, submitComputerOrder } from '@/lib/billing/cloudComputerCheckout'
+import { checkComputerOrder, offersComputerPurchase, submitComputerOrder } from '@/lib/billing/cloudComputerCheckout'
 
 const mock = vi.hoisted(() => ({
-  actor: 'buyer', links: true, open: vi.fn(), paying: vi.fn(), current: null as MyCloudComputer | null,
+  actor: 'buyer', links: true, current: null as MyCloudComputer | null,
   rpc: vi.fn(), refresh: vi.fn(), tag: vi.fn(), signal: vi.fn(),
 }))
 vi.mock('@gugu/core/cloud/billingSchema', () => ({ billingSchema: async () => ({ rpc: mock.rpc }) }))
 vi.mock('@/lib/supabase', () => ({ dataClient: {} }))
 vi.mock('@/lib/sessionPublication', async load => ({ ...await load<typeof import('@/lib/sessionPublication')>(), getRendererSession: () => ({ user: { id: mock.actor } }) }))
-vi.mock('@/lib/session/appLinks', () => ({ billingLinksAvailable: () => mock.links }))
-vi.mock('@/lib/session/openDashboard', () => ({ openDashboard: mock.open }))
+vi.mock('@/lib/session/appLinks', () => ({ canPurchaseHere: () => mock.links }))
 vi.mock('@/lib/replica', async original => ({ ...await original<object>(), refreshTag: mock.tag }))
 vi.mock('@/lib/devices/cloudComputer', () => ({ cloudComputer: { refresh: vi.fn() } }))
 vi.mock('@/lib/billing/myCloudComputer', () => ({
   myCloudComputer: { peek: () => ({ state: 'value', value: mock.current }), refresh: mock.refresh },
   cloudComputerUsage: { refresh: vi.fn() },
-  setPayingCloudComputer: mock.paying,
 }))
 
 const spec = { plan_id: 'fixture', cpu_cores: 3, memory_gb: 7, disk_gb: 19 }
@@ -45,7 +43,7 @@ describe('cloud computer credit checkout', () => {
     mock.rpc.mockReturnValue({ abortSignal: mock.signal })
   })
 
-  it('sends a personal account to the web to pay in CNY, never to the credit order', () => {
+  it('prices a personal account in CNY and never sends it to the credit order', () => {
     const value = parseMyCloudComputer(personal)
     expect(value.onSale[0]!.price).toBe(quote.price_cny)
     expect(parseMyCloudComputer(team).onSale[0]!.price).toBe(quote.price_credits)
@@ -53,14 +51,6 @@ describe('cloud computer credit checkout', () => {
     mock.links = false
     expect(offersComputerPurchase(value)).toBe(false)
     expect(() => draft(personal, null)).toThrow()
-    // 开不了付款页:不记等账。
-    payComputerOnWeb(spec.plan_id)
-    expect(mock.paying).not.toHaveBeenCalled()
-    expect(mock.open).not.toHaveBeenCalled()
-    mock.links = true
-    payComputerOnWeb(spec.plan_id)
-    expect(mock.paying).toHaveBeenCalledWith(spec.plan_id)
-    expect(mock.open).toHaveBeenCalledWith({ computer: spec.plan_id })
     expect(mock.rpc).not.toHaveBeenCalled()
   })
 

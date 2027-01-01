@@ -3,13 +3,12 @@
 import type { TFunction } from 'i18next'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { payComputerOnWeb } from '@/lib/billing/cloudComputerCheckout'
+import { openPurchase } from '@/lib/billing/openPurchase'
 import { myCloudComputer } from '@/lib/billing/myCloudComputer'
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/devices/cloudComputer'
 import { useCapability } from '@/lib/installationCapabilities'
 import { useReplica, valueOf } from '@/lib/replica'
-import { billingLinksAvailable } from '@/lib/session/appLinks'
-import { openDashboard } from '@/lib/session/openDashboard'
+import { canPurchaseHere } from '@/lib/session/appLinks'
 import '@/i18n/registerCloudComputersCatalog'
 import { cloudComputerView, wakeTrouble, type CloudComputerTrouble } from './view'
 import { day } from './words'
@@ -51,18 +50,18 @@ function goneText(t: Words, { mine }: Bought, links: boolean): string {
 
 /** 挡着它的那件事;账号的事(blocked)照设备那句原因原样说,这里不另说。 */
 function troubleTalk(t: Words, trouble: CloudComputerTrouble, held: Bought, { wake, manage }: Ways): CloudComputerTalk | null {
-  const links = !held.shared && billingLinksAvailable()
+  const links = !held.shared && canPurchaseHere()
   const handle = manage && { label: t('talk.handle'), run: manage }
   const said = (text: string, action?: CloudComputerTalk['action']): CloudComputerTalk => ({ text, action })
   switch (trouble) {
     // 个人账号直接去扫码付;团队账号进它那一页。
     case 'gone': {
       const label = held.price === undefined ? t(held.mine.trial ? 'buy' : 'manage.renew') : t('manage.renewPrice', { price: held.price })
-      const renew = links ? { label, run: () => payComputerOnWeb(held.mine.planId) } : handle
+      const renew = links ? { label, run: () => openPurchase({ computer: held.mine.planId }) } : handle
       return said(goneText(t, held, !!renew && (links || held.renewable)), renew)
     }
     case 'lost': return said(t('talk.lost'), handle)
-    case 'out': return said(t(held.shared ? 'checkout.sharedOut' : links ? 'talk.out' : 'talk.outNoBuy'), links ? { label: t('manage.topup'), run: () => openDashboard('topup') } : handle)
+    case 'out': return said(t(held.shared ? 'checkout.sharedOut' : links ? 'talk.out' : 'talk.outNoBuy'), links ? { label: t('manage.topup'), run: () => openPurchase({ tab: 'topup' }) } : handle)
     case 'wakefail': return said(t('talk.wakefail'), { label: t('retry'), run: wake })
     case 'blocked': return null
   }

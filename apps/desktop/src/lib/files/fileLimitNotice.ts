@@ -4,7 +4,7 @@ import { sitePage } from '@gugu/core/shared/siteOrigin'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { readMobileShell } from '@/hooks/useMobileShell'
 import { i18n } from '@/i18n/runtime'
-import { billingLinksAvailable } from '../appLinks'
+import { canPurchaseHere } from '../appLinks'
 import { notify, type TransientNoticeSpec } from '../notices'
 
 export function manageFilesAction() {
@@ -30,13 +30,13 @@ export function fileLimitNotice(operation: 'send' | 'download', name: string, er
     ? i18n.t('attachmentView.notSent', { ns: 'messaging', name, usage })
     : i18n.t('attachmentView.notDownloaded', { ns: 'messaging', name, usage })
   if (personal) return { tier: 'error', title, action: manageFilesAction() }
-  const pricing = /^(?:文件 |单个文件|本月下载)/.test(line) && !readMobileShell() && billingLinksAvailable()
+  const pricing = /^(?:文件 |单个文件|本月下载)/.test(line) && !readMobileShell() && canPurchaseHere()
     ? sitePage(i18n.language.startsWith('zh') ? 'zh/pricing' : 'en/pricing') : null
   return {
     tier: 'error', title,
     action: pricing ? {
       label: i18n.t('capacity.team', { ns: 'messaging', label: resourceOfferLabel() }),
-      onClick: () => { if (!readMobileShell() && billingLinksAvailable()) window.open(pricing, '_blank', 'noopener,noreferrer') },
+      onClick: () => { if (!readMobileShell() && canPurchaseHere()) window.open(pricing, '_blank', 'noopener,noreferrer') },
     } : undefined,
   }
 }

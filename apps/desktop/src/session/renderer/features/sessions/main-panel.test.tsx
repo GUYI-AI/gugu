@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({ kind: 'project-error', reach: 'Lab Mac is offl
 const ensureMounted = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const fill = vi.hoisted(() => vi.fn());
 const wake = vi.hoisted(() => ({ code: null as string | null, retry: vi.fn(), recharge: vi.fn(), billingAllowed: true }));
-vi.mock('@/lib/appLinks', () => ({ billingLinksAvailable: () => wake.billingAllowed }));
+vi.mock('@/lib/appLinks', () => ({ canPurchaseHere: () => wake.billingAllowed }));
 vi.mock('@/lib/billing/settingsDestination', () => ({ openCreditSettings: wake.recharge }));
 vi.mock('react-i18next', async importOriginal => ({ ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string, args?: {device: string}) => key + (args?.device ? ': ' + args.device : '') }) }));
 vi.mock('./open-session-in-session', () => ({ openSessionInSessionWhenReady: fill }));

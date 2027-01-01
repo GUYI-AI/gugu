@@ -11,9 +11,9 @@ import { useReplica, retryOf } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { billingLinksAvailable } from '../../lib/appLinks'
+import { canPurchaseHere } from '../../lib/appLinks'
 import { accountCannotPurchase, useAccountCanPurchase } from '../../lib/billing/purchaseFact'
-import { openDashboard } from '../../lib/session/openDashboard'
+import { openPurchase } from '../../lib/billing/openPurchase'
 import { setPlatformModelHidden, type PlatformCatalogModel } from '../../lib/agentModelSelection'
 import { platformModels } from '../../lib/agentModelReplicas'
 import { rendererLogger } from '../../lib/log'
@@ -131,8 +131,8 @@ function ProvidedModelCatalog() {
                 control={<Toggle checked={!model.hidden} onChange={shown => toggle(model, shown)} ariaLabel={t('model.toggleAria', { model: model.displayName })} />} />)}
             </div>
             {groups.locked.length > 0 && <div data-testid="settings-model-locked">
-              <SettingsRow description={accountCannotPurchase() ? translate('cannotBuy.feature') : t('model.membersOnly')} control={billing && billingLinksAvailable() ? <Button size="sm" variant="secondary"
-                data-testid="settings-model-provided-upgrade" onClick={() => openDashboard()}>{translate('composer.platformModelUpgrade')}</Button> : undefined} />
+              <SettingsRow description={accountCannotPurchase() ? translate('cannotBuy.feature') : t('model.membersOnly')} control={billing && canPurchaseHere() ? <Button size="sm" variant="secondary"
+                data-testid="settings-model-provided-upgrade" onClick={() => openPurchase()}>{translate('composer.platformModelUpgrade')}</Button> : undefined} />
               {groups.locked.map(model => <SettingsRow key={model.id} data-model-id={model.id} title={model.displayName} />)}
             </div>}
           </div>

@@ -5,23 +5,14 @@ import { getRendererSession } from '../sessionPublication'
 import { refreshTag } from '../replica'
 import { createSelectStore, useSelect } from '../selectStore'
 import { cloudComputer } from '../devices/cloudComputer'
-import { billingLinksAvailable } from '../session/appLinks'
-import { openDashboard } from '../session/openDashboard'
-import { cloudComputerUsage, myCloudComputer, setPayingCloudComputer } from './myCloudComputer'
+import { canPurchaseHere } from '../session/appLinks'
+import { cloudComputerUsage, myCloudComputer } from './myCloudComputer'
 import { computerReceipt, computerRefusal, computerTarget, type ComputerOrder, type ComputerRefusal, type MyCloudComputer } from './cloudComputerOrder'
 
-// 个人账号在网页上扫码付,不问会员;团队账号在这儿用共享积分买。
+// 个人账号在付款面板里付现金,不问会员;团队账号在这儿用共享积分买。
 export function offersComputerPurchase(billing: MyCloudComputer) {
   if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios') return false
-  return !billing.purchaseBlocked && billing.onSale.length > 0 && (billing.ownerKind === 'shared' ? billing.members.length > 0 : billingLinksAvailable())
-}
-
-/** 个人账号付款:去网页扫码,回来等账到。 */
-export function payComputerOnWeb(planId: string): void {
-  // 开不了付款页就没有可等的账。
-  if (!billingLinksAvailable()) return
-  setPayingCloudComputer(planId)
-  openDashboard({ computer: planId })
+  return !billing.purchaseBlocked && billing.onSale.length > 0 && (billing.ownerKind === 'shared' ? billing.members.length > 0 : canPurchaseHere())
 }
 
 type Pending = { order: ComputerOrder; busy: boolean }

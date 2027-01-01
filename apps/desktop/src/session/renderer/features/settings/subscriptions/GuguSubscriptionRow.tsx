@@ -8,7 +8,8 @@ import { formatCredits, quotaWindowViews, refreshSpendingPower, useSpendingPower
 import { compareCreditAmounts } from '@gugu/core/billing/creditAmount';
 import { creditRatio } from '@/lib/billing/creditGeometry';
 import { platform } from '@/platform';
-import { billingLinksAvailable, GUGU_BILLING_URL, GUGU_TOPUP_URL } from '@/lib/appLinks';
+import { billingPanelAvailable, canPurchaseHere, GUGU_BILLING_URL } from '@/lib/appLinks';
+import { openPurchase } from '@/lib/billing/openPurchase';
 import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
 import { openDashboard } from '@/lib/session/openDashboard';
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages';
@@ -80,6 +81,28 @@ function reservedCredits(power: ReturnType<typeof useSpendingPower>['power'], tr
     : undefined;
 }
 
+function PlanAction({ free }: { free: boolean }) {
+  const { translate } = useSessionMessages();
+  return (
+    <Button variant="secondary" size="sm" onClick={() => openPurchase({ tab: 'plans' })} data-testid="membership-plans">
+      {translate(free ? 'subscriptions.gugu.join' : 'subscriptions.gugu.renew')}
+    </Button>
+  );
+}
+
+/** Buying credits in the app; bills and refunds stay records of the web panel. */
+function PurchaseRow({ actions }: { actions?: ReactNode }) {
+  const { translate } = useSessionMessages();
+  return <SettingsRow
+    title={billingPanelAvailable() ? <a className="gg-resource-action" href={GUGU_BILLING_URL} target="_blank" rel="noreferrer"
+      onClick={(e) => { e.preventDefault(); openDashboard(); }} data-testid="membership-bills">
+      {translate('subscriptions.gugu.bills')}<ArrowUpRight className="ml-1 inline size-3" />
+    </a> : undefined}
+    control={<>{actions}{canPurchaseHere() && <Button variant="secondary" size="sm" onClick={() => openPurchase({ tab: 'topup' })} data-testid="membership-buy-credits">
+      {translate('subscriptions.gugu.buyCredits')}
+    </Button>}</>} />;
+}
+
 /** Gugu membership: the plan on a summary surface, then its credits as rows. `actions` sit beside top-up (the Settings page's refresh). */
 export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
   const { translate, locale } = useSessionMessages();
@@ -107,11 +130,7 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
           leading={<img className="subscription-gugu-icon" src={APP_ICON_URL} alt="" width={24} height={24} />}
           title={<>{translate('subscriptions.gugu.name')}{badge && <span className="subscription-plan-badge">{badge}</span>}</>}
           description={accountError ? identity : <>{identity} · {translate('subscriptions.gugu.shared')}</>}
-          control={billingLinksAvailable() ? (
-            <Button variant="secondary" size="sm" nativeButton={false} render={<a href={GUGU_BILLING_URL} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openDashboard(); }} />}>
-              {translate('subscriptions.gugu.manage')}<ArrowUpRight className="ml-1 size-3" />
-            </Button>
-          ) : undefined}
+          control={canPurchaseHere() ? <PlanAction free={plan?.tier === 'free'} /> : undefined}
         />
       </SettingsGroup>
       <SettingsGroup footer={subscriptionFooter(deviceFull, plan, () => t('usage.na.deviceFull'))}>
@@ -123,11 +142,7 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
         {renderSubscriptionPeriod(period, unknown, amount, date, translate)}
         <SettingsRow title={translate('subscriptions.gugu.wallet')} data-testid="subscription-wallet"
           control={<span className="subscription-figure" data-testid="subscription-wallet-credits">{amount(power && formatCredits(power.walletCredits))}</span>} />
-        {(billingLinksAvailable() || actions) && <SettingsRow
-          control={<>{actions}{billingLinksAvailable() && <Button variant="secondary" size="sm" nativeButton={false}
-            render={<a href={GUGU_TOPUP_URL} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openDashboard('topup'); }} />} data-testid="membership-open-web">
-            {t('usage.na.openWebBilling')}<ArrowUpRight className="ml-1 size-3" />
-          </Button>}</>} />}
+        {(canPurchaseHere() || actions) && <PurchaseRow actions={actions} />}
       </SettingsGroup>
       <ResourceUsage overview />
     </div>
