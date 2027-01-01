@@ -32,13 +32,17 @@ class MacWindow {
     }
   }
   setFullScreen = vi.fn()
+  getNativeWindowHandle = () => Buffer.alloc(8)
   /** The person drags the window's edge. */
   drag = (bounds: Rect) => { this.frame = { ...bounds }; this.zoomed = false }
   /** The person double-clicks the title bar. */
   zoom = () => { this.frame = { ...ZOOMED }; this.zoomed = true }
 }
 
-const env = vi.hoisted(() => ({ created: [] as ((event: unknown, contents: unknown) => void)[], window: null as unknown }))
+const env = vi.hoisted(() => ({ created: [] as ((event: unknown, contents: unknown) => void)[], window: null as unknown, rebuilt: [] as boolean[] }))
+vi.mock('./mac-native', () => ({
+  windowControls: () => ({ rebuildTrackingAreas: () => env.rebuilt.push((env.window as MacWindow).simple) }),
+}))
 vi.mock('electron', () => ({
   app: { on: (_name: string, listener: (event: unknown, contents: unknown) => void) => env.created.push(listener) },
   BrowserWindow: { fromWebContents: () => env.window },
@@ -53,6 +57,7 @@ installPageFullscreen()
 let win: MacWindow
 let page: EventEmitter & { focus: () => void }
 beforeEach(() => {
+  env.rebuilt = []
   win = new MacWindow()
   env.window = win
   page = Object.assign(new EventEmitter(), { focus: vi.fn() })
@@ -84,4 +89,9 @@ it('puts a zoomed window back zoomed, not at the frame it had before it was zoom
   const before = videoFullscreen()
   expect(win.getBounds()).toEqual(before)
   expect(win.isMaximized()).toBe(true)
+})
+
+it('restores pointer tracking after each change of the window, going in and coming out', () => {
+  videoFullscreen()
+  expect(env.rebuilt).toEqual([true, false])
 })

@@ -50,6 +50,33 @@ static napi_value SetSpacing(napi_env env, napi_callback_info info) {
   return nullptr;
 }
 
+// AppKit stops delivering mouse moves to a tracking area once NSWindowStyleMaskTitled has been removed or put back
+// with the pointer over the window (electron/electron#54816). A new area in its place restores them; adding the same
+// object back does not. Chromium keeps one on the content view and more on each page's views.
+static void ReplaceTrackingAreas(NSView* view) {
+  for (NSTrackingArea* area in [view.trackingAreas copy]) {
+    [view removeTrackingArea:area];
+    [view addTrackingArea:[[NSTrackingArea alloc] initWithRect:area.rect options:area.options owner:area.owner userInfo:area.userInfo]];
+  }
+  for (NSView* child in view.subviews) ReplaceTrackingAreas(child);
+}
+
+static napi_value RebuildTrackingAreas(napi_env env, napi_callback_info info) {
+  napi_value arg;
+  size_t count = 1;
+  void* data;
+  size_t length;
+  if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) != napi_ok || count != 1 ||
+      napi_get_buffer_info(env, arg, &data, &length) != napi_ok || length != sizeof(void*)) return nullptr;
+
+  @autoreleasepool {
+    void* handle;
+    memcpy(&handle, data, sizeof(handle));
+    ReplaceTrackingAreas((__bridge NSView*)handle);
+  }
+  return nullptr;
+}
+
 // A dispatch process source delivers the kqueue EVFILT_PROC / NOTE_EXIT event.
 // Cancellation waits for the event handler before releasing its thread-safe function.
 struct Observer {
@@ -210,6 +237,8 @@ static napi_value Init(napi_env env, napi_value exports) {
   napi_set_named_property(env, exports, "setApplicationIcon", setter);
   napi_create_function(env, "setSpacing", NAPI_AUTO_LENGTH, SetSpacing, nullptr, &setter);
   napi_set_named_property(env, exports, "setSpacing", setter);
+  napi_create_function(env, "rebuildTrackingAreas", NAPI_AUTO_LENGTH, RebuildTrackingAreas, nullptr, &setter);
+  napi_set_named_property(env, exports, "rebuildTrackingAreas", setter);
   napi_value observer;
   napi_create_function(env, "observeExit", NAPI_AUTO_LENGTH, ObserveExit, nullptr, &observer);
   napi_set_named_property(env, exports, "observeExit", observer);

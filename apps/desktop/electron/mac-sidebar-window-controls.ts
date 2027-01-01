@@ -1,6 +1,5 @@
 import { app, type BrowserWindow } from 'electron'
-import { createRequire } from 'node:module'
-import { windowControlsPath } from './foundation/mac-native'
+import { windowControls } from './foundation/mac-native'
 import { SIDEBAR_TRAFFIC_LIGHT_POSITION, sidebarTrafficLightPosition } from '@shared/window-chrome-native'
 import { createLogger } from './lib/logger'
 
@@ -10,7 +9,7 @@ let nativeControls: NativeControls | null | undefined
 function loadNativeControls(): NativeControls | null {
   if (nativeControls !== undefined) return nativeControls
   try {
-    nativeControls = createRequire(import.meta.url)(windowControlsPath(app)) as NativeControls
+    nativeControls = windowControls<NativeControls>(app)
   } catch (error) {
     nativeControls = null
     createLogger('window-chrome').warn({ error }, 'Native window spacing unavailable')
