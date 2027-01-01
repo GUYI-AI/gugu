@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { sitePage } from '@gugu/core/shared/siteOrigin'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { billingLinksAvailable } from '../appLinks'
+import { canPurchaseHere } from '../appLinks'
 import { useAccountCanPurchase } from '../billing/purchaseFact'
 import { useCapability } from '../installationCapabilities'
 
@@ -11,6 +11,6 @@ export function useResourcePricing() {
   const mobile = useMobileShell()
   const billing = useCapability('billing')
   const canBuy = useAccountCanPurchase()
-  return !mobile && billing && canBuy && billingLinksAvailable()
+  return !mobile && billing && canBuy && canPurchaseHere()
     ? sitePage(i18n.language.startsWith('zh') ? 'zh/pricing' : 'en/pricing') : null
 }

@@ -39,7 +39,7 @@ import { microphoneDeniedNotice } from '@/lib/voice/use-voice-input'
 import { platform } from '@/platform'
 import { i18n } from '@/i18n'
 import { notify, dismissNotice, type NoticeSpec } from '@/lib/notices'
-import { billingLinksAvailable } from '@/lib/appLinks'
+import { canPurchaseHere } from '@/lib/appLinks'
 import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion'
 import { openMembershipPage } from '../session-config/use-composer-model-options'
 import { appState } from '@renderer/lib/stores/app-state-ref';
@@ -153,7 +153,7 @@ function refusalNotice(reason: string | null, translate: SessionTranslate): Pick
     return { title: text, action }
   }
   if (reason === 'membership_required') return { description: () => translate('composer.platformModelUpgradeTitle'),
-    action: billingLinksAvailable() ? { label: () => translate('chat.membershipJoin'), onClick: openMembershipPage } : undefined }
+    action: canPurchaseHere() ? { label: () => translate('chat.membershipJoin'), onClick: openMembershipPage } : undefined }
   return reason === 'forbidden' ? { description: () => translate('voice.call.accountRefused') } : {}
 }
 

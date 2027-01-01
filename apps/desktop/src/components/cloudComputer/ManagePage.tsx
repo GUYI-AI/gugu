@@ -9,13 +9,14 @@ import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimit
 import { serverNow } from '@gugu/core/shared/serverClock'
 import { formatCalendarDay, formatRelativeTime } from '@/i18n/format'
 import { provisionCloudComputer, removeCloudComputer, sleepCloudComputer, type CloudComputerOffer, type CloudComputerPeriod } from '@/lib/billing/myCloudComputer'
-import { offersComputerPurchase, payComputerOnWeb } from '@/lib/billing/cloudComputerCheckout'
+import { offersComputerPurchase } from '@/lib/billing/cloudComputerCheckout'
+import { openPurchase } from '@/lib/billing/openPurchase'
 import { MoveOut } from './MoveOut'
 import { formatCredits } from '@/lib/billing'
 import { wakeCloudComputer } from '@/lib/devices/cloudComputer'
 import { useSpendingPower } from '@/lib/billing/useSpendingPower'
 import { ArrowUpRight, ChevronRight } from '@/lib/icons'
-import { billingLinksAvailable } from '@/lib/session/appLinks'
+import { billingPanelAvailable, canPurchaseHere } from '@/lib/session/appLinks'
 import { openDashboard } from '@/lib/session/openDashboard'
 import { useAuth } from '@/store/auth'
 import { useAgentsOn, type AgentOnComputer } from './agents'
@@ -50,7 +51,7 @@ function Hours({ data }: { data: CloudComputerData }) {
   // 试用按开通起的钟点算,不按醒着的时长。
   if (!usage || view.kind !== 'computer' || billing.mine?.trial) return null
   const rate = offerOf(billing, view.planId)?.overageCreditsPerHour
-  const links = !shared && billingLinksAvailable()
+  const links = !shared && canPurchaseHere()
   const over = usage.overageHours > 0
   const credit = view.trouble === 'out' ? t(shared ? 'checkout.sharedOut' : links ? 'manage.noCredits' : 'manage.noCreditsNoBuy')
     : balance !== null && rate ? t('manage.balance', { credits: formatCredits(balance), hours: Math.floor(Number(balance) / rate) }) : null
@@ -62,7 +63,7 @@ function Hours({ data }: { data: CloudComputerData }) {
     <SettingsRow
       title={t('manage.awake')}
       description={line}
-      control={over && view.trouble !== 'out' && links ? <Button size="sm" onClick={() => openDashboard('topup')}>{t('manage.topup')}</Button> : undefined}
+      control={over && view.trouble !== 'out' && links ? <Button size="sm" onClick={() => openPurchase({ tab: 'topup' })}>{t('manage.topup')}</Button> : undefined}
     >
       <div className="my-2 max-w-[320px]"><Progress value={Math.min(100, usage.includedHours ? (usage.usedHours / usage.includedHours) * 100 : 100)} label={t('manage.awake')} /></div>
     </SettingsRow>
@@ -110,7 +111,7 @@ function Lost({ data }: { data: CloudComputerData }) {
   const planId = billing.mine!.planId
   const saved = snapshot.archivedAt ? day(snapshot.archivedAt) : null
   const trial = billing.mine!.trial
-  const links = billing.ownerKind === 'personal' && billingLinksAvailable()
+  const links = billing.ownerKind === 'personal' && billingPanelAvailable()
   return (
     <>
       <SettingsGroup title={t('lost.youCan')}>
@@ -142,7 +143,7 @@ function useHero({ trouble, power }: ComputerView, period: CloudComputerPeriod, 
   switch (trouble) {
     case 'lost': return { title: t('manage.lostTitle'), description: t('manage.lostDesc') }
     case 'gone': return { title: t(period.trial ? 'status.trialEnded' : 'status.gone'), description: period.filesUntil ? t('manage.goneDesc', { date: day(period.filesUntil) }) : t('manage.goneDescPlain') }
-    case 'out': return { title: t('status.out'), description: t(shared ? 'checkout.sharedOut' : billingLinksAvailable() ? 'manage.outDesc' : 'manage.outDescNoBuy') }
+    case 'out': return { title: t('status.out'), description: t(shared ? 'checkout.sharedOut' : canPurchaseHere() ? 'manage.outDesc' : 'manage.outDescNoBuy') }
     case 'blocked': return { title: t('status.blocked'), description: common(`cloudComputer.reason.${reason as 'account_banned'}`) }
     case 'wakefail': return { title: t('status.wakefail'), description: common('cloudComputer.reason.timeout') }
     case null: break
@@ -165,12 +166,12 @@ function Nap({ power }: { power: ComputerView['power'] }) {
 function useFoot({ trouble }: ComputerView, shared: boolean, price: number | undefined, onRenew?: () => void, onNewAgent?: () => void): ReactNode {
   const { t } = useTranslation('cloudComputers')
   const { busy, run } = useAction()
-  const links = !shared && billingLinksAvailable()
+  const links = !shared && canPurchaseHere()
   switch (trouble) {
     case 'lost':
     case 'blocked': return undefined
     case 'gone': return onRenew ? <Button variant="primary" onClick={onRenew}>{price === undefined ? t('manage.renew') : t('manage.renewPrice', { price })}</Button> : undefined
-    case 'out': return links ? <Button variant="primary" onClick={() => openDashboard('topup')}>{t('manage.topup')}</Button> : undefined
+    case 'out': return links ? <Button variant="primary" onClick={() => openPurchase({ tab: 'topup' })}>{t('manage.topup')}</Button> : undefined
     case 'wakefail': return <Button variant="primary" disabled={busy} onClick={() => run(() => wakeCloudComputer())}>{t('retry')}</Button>
     case null: return onNewAgent ? <Button variant="primary" onClick={() => onNewAgent()}>{t('delivery.newAgent')}</Button> : undefined
   }
@@ -214,7 +215,7 @@ function Delete({ target, endsAt }: { target: CloudComputerDeleteTarget; endsAt:
 
 /** 续费走哪儿:个人账号直接去网页扫码;团队账号在这儿给那个成员下单。null = 这里没有这条路。 */
 function renewal({ billing }: CloudComputerData, view: ComputerView, period: CloudComputerPeriod, onRenew: () => void): (() => void) | undefined {
-  if (billing.ownerKind === 'personal') return billingLinksAvailable() ? () => payComputerOnWeb(period.planId) : undefined
+  if (billing.ownerKind === 'personal') return canPurchaseHere() ? () => openPurchase({ computer: period.planId }) : undefined
   const renewable = period.machineId && !period.canReopen && offersComputerPurchase(billing)
     && offerOf(billing, view.planId) && billing.members.some(row => row.mine?.machineId === period.machineId)
   return renewable ? onRenew : undefined

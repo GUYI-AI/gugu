@@ -1,0 +1,16 @@
+// The one way into buying for a personal account: every upgrade, top-up and cloud computer entry asks for the payment
+// sheet here (components/billing/PurchaseHost). The web panel keeps bills, refunds and gift codes.
+import { canPurchaseHere } from '../session/appLinks'
+import { UI_EVENTS } from '../uiEvents'
+
+export type PurchaseTarget =
+  | { tab: 'plans' | 'topup' }
+  /** Buying or renewing a cloud computer goes straight to paying; `onPaid` once the payment has arrived. */
+  | { computer: string; onPaid?: () => void }
+
+export function openPurchase(target: PurchaseTarget = { tab: 'plans' }): void {
+  if (!canPurchaseHere()) return
+  // The settings dialog is a sibling focus layer: leave it, as feedback does.
+  window.dispatchEvent(new CustomEvent(UI_EVENTS.closeSettings))
+  window.dispatchEvent(new CustomEvent(UI_EVENTS.openPurchase, { detail: target }))
+}

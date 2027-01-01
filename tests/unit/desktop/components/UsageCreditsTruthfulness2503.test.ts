@@ -287,7 +287,7 @@ describe('#2503 用量与订阅积分的诚实性', () => {
       expect(document.querySelector('[data-testid="subscription-credits-balance"]')?.textContent?.trim()).toBe('0')
       expect(document.querySelector('[data-testid="subscription-period-credits"]')?.textContent).toBe('0')
       expect(document.querySelector('[data-testid="subscription-wallet-credits"]')?.textContent).toBe('0')
-      expect(document.querySelector('a[data-testid="membership-open-web"]')?.getAttribute('href')).toMatch(/^https:/)
+      expect(document.querySelector('[data-testid="membership-buy-credits"]')).not.toBeNull()
       expect(document.body.textContent).not.toContain('最多可用')
     } finally { harness.cleanup() }
   })
@@ -317,7 +317,7 @@ describe('#2503 用量与订阅积分的诚实性', () => {
     const harness = await render()
     try {
       expect(document.querySelector('[data-testid="usage-credits-balance"]')).toBeNull()
-      expect(document.querySelector('a[data-testid="membership-open-web"]')).toBeNull()
+      expect(document.querySelector('[data-testid="membership-buy-credits"]')).toBeNull()
     } finally { harness.cleanup() }
   })
 

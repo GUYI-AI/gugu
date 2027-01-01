@@ -1,7 +1,7 @@
 import { atCapacity, useLimitItems } from '@/lib/usage/useLimitItems'
 import { resourceUsage } from '@/lib/usage/resources'
 import { notifyCopied } from '@/lib/copyFeedback'
-import { billingLinksAvailable } from '../../lib/appLinks'
+import { canPurchaseHere } from '../../lib/appLinks'
 import { useAccountCanPurchase } from '../../lib/billing/purchaseFact'
 import { refreshFailure, useReplica, type Reading, retryOf } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
@@ -85,7 +85,7 @@ export function DevicesSection({
   onUpgrade?: () => void
 } = {}) {
   const { t } = useTranslation('settings')
-  // The upgrade offered at the machine limit follows it (billingLinksAvailable).
+  // The upgrade offered at the machine limit follows it (canPurchaseHere).
   useAccountCanPurchase()
   const mobile = useMobileShell()
   const presentation = deviceListPresentation(mobile)
@@ -276,7 +276,7 @@ export function DevicesSection({
           onMethodChange={setAddingServer}
           onClose={() => { setAddingServer(null); setRelogin(null) }}
           onAdded={(added) => { setRelogin(null); onServerAdded(added) }}
-          onUpgrade={!mobile && billingLinksAvailable() ? onUpgrade : undefined}
+          onUpgrade={!mobile && canPurchaseHere() ? onUpgrade : undefined}
           relogin={relogin ?? undefined}
         />
       )}

@@ -1299,8 +1299,7 @@ export default {
       "sourceAll": "全部",
       "sourceGugu": "咕咕模型",
       "sourceByok": "自己账号",
-      "deviceFull": "这台设备已有 5 个账号领过免费额度",
-      "openWebBilling": "在网页充值"
+      "deviceFull": "这台设备已有 5 个账号领过免费额度"
     },
     "noCompare": "上一时段无可比数据",
     "parallelHint": "两个及以上智能体同时运行的时长",

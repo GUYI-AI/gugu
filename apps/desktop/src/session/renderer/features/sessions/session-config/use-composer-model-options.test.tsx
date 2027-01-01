@@ -25,8 +25,8 @@ vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessag
 vi.mock('@renderer/localization/locale-store', () => ({ translateSessionMessage: (key: string) => key }));
 vi.mock('@/i18n/vendorName', () => ({ vendorName: (name: string) => name }));
 vi.mock('./model-provider-icon', () => ({ modelProviderIcon: () => undefined }));
-vi.mock('@/lib/appLinks', () => ({ billingLinksAvailable: () => false }));
-vi.mock('@/lib/session/openDashboard', () => ({ openDashboard: vi.fn() }));
+vi.mock('@/lib/appLinks', () => ({ canPurchaseHere: () => false }));
+vi.mock('@/lib/billing/openPurchase', () => ({ openPurchase: vi.fn() }));
 vi.mock('@/platform', () => ({ platform: { capabilities: { modelSettings: true } } }));
 vi.mock('@renderer/lib/open-shell-settings', () => ({ openShellSettings: vi.fn() }));
 

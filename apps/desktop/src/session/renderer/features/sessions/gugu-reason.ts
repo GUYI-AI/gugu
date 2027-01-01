@@ -4,7 +4,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { guguReasonDetailInText, guguReasonInText, type GuguCatalogReason } from '@gugu/session-core/session-record/contract';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import { assistantFileFailure, type AssistantFileOperation } from '@gugu/core/shared/assistantFileError';
-import { billingLinksAvailable } from '@/lib/appLinks';
+import { canPurchaseHere } from '@/lib/appLinks';
 import { errorSentence } from '@gugu/session-shared';
 
 /** 原因上的那一个按钮(规格原因表的按钮列);`null` = 只说一句(没有动作能改变它)。 */
@@ -57,7 +57,7 @@ const GUGU_REASONS: Record<GuguCatalogReason, GuguReasonCopy> = {
 };
 
 export function guguReasonCopy(kind: GuguCatalogReason): GuguReasonCopy {
-  if (kind === 'membership-required' && !billingLinksAvailable()) {
+  if (kind === 'membership-required' && !canPurchaseHere()) {
     return { ...GUGU_REASONS[kind], copy: 'guguCatalog.reason.membership-required-readonly',
       named: 'guguCatalog.namedReason.membership-required-readonly' };
   }
@@ -73,7 +73,7 @@ export function guguReasonText(kind: GuguCatalogReason, translate: Translate, mo
     const shown = detail.replace('/', ' / ');
     return translate(detail.includes('/') ? 'guguCatalog.reason.refused' : 'guguCatalog.reason.refused-uncoded', { code: shown });
   }
-  if (kind === 'membership-required' && !billingLinksAvailable()) {
+  if (kind === 'membership-required' && !canPurchaseHere()) {
     return modelName
       ? translate('guguCatalog.namedReason.membership-required-readonly', { model: translate('composer.platformModelShortName', { model: modelName }) })
       : translate('guguCatalog.reason.membership-required-readonly');
@@ -105,7 +105,7 @@ export function reasonActions(kind: GuguCatalogReason, handlers: GuguReasonHandl
   const { retry, switchModel, joinMembership, openModelSettings } = handlers;
   switch (GUGU_REASONS[kind].action) {
     case 'join-membership':
-      if (!billingLinksAvailable()) {
+      if (!canPurchaseHere()) {
         return retry ? [{ kind: 'retry', label: translate('sessionError.sessionStartRetry'), run: retry }] : [];
       }
       return [
