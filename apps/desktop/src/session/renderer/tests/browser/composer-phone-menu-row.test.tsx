@@ -2,7 +2,6 @@ import { mountComposerBandFrame } from '../../../../../../../tests/fixtures/comp
 import { afterEach, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
 import { PhoneComposerControl, PhoneComposerControlRow } from '@/mobile/composer/PhoneComposerControls'
-import { CHAT_COMPOSER_EDGE_FADE_PX } from '@session-chat/layout-geometry'
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 
 let fixture: ReturnType<typeof mountComposerBandFrame> | undefined
@@ -15,7 +14,7 @@ const menuRow = () => <PhoneComposerControlRow>
   <PhoneComposerControl label="Skills" menuExpanded={false} testId="fixture-skills" onClick={() => {}} />
 </PhoneComposerControlRow>
 
-it('fades messages out over the composer, backing the session row below the card and keeping jump-to-latest above it', async () => {
+it('cuts messages at the composer edge with a solid backing over the session row below the card and keeping jump-to-latest above it', async () => {
   await page.viewport(390, 844)
   host = document.body.appendChild(document.createElement('div'))
   host.style.cssText = 'position:fixed;top:120px;left:0;width:390px'
@@ -30,9 +29,10 @@ it('fades messages out over the composer, backing the session row below the card
   expect(getComputedStyle(layer, '::before').content, 'no fade hangs off the layer top (the menu row top)').toBe('none')
   const composer = host.querySelector<HTMLElement>('[data-slot="composer"]')!
   const backing = getComputedStyle(composer, '::before')
-  expect(backing.backgroundImage).toContain('linear-gradient')
-  expect(parseFloat(backing.marginTop), 'the fade is over the composer top edge').toBe(-CHAT_COMPOSER_EDGE_FADE_PX)
-  expect(composer.getBoundingClientRect().top + parseFloat(backing.marginTop) + parseFloat(backing.height), 'the backing reaches past the menu row')
+  expect(backing.backgroundImage, 'no fade above the card').toBe('none')
+  expect(backing.backgroundColor, 'the backing is painted').not.toBe('rgba(0, 0, 0, 0)')
+  expect(parseFloat(backing.marginTop), 'the backing starts at the composer top edge').toBe(0)
+  expect(composer.getBoundingClientRect().top + parseFloat(backing.height), 'the backing reaches past the menu row')
     .toBeGreaterThanOrEqual(row.bottom)
   expect(row.top, 'the menu row sits below the card').toBeGreaterThanOrEqual(bar.getBoundingClientRect().bottom - 1)
   expect(row.height).toBe(32)

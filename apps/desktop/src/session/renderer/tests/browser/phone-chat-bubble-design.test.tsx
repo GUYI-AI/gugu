@@ -343,9 +343,12 @@ function expectPhoneAvatarTarget(host: HTMLElement, id: string) {
   expect(target.top).toBeGreaterThanOrEqual(list.top)
   expect(target.right).toBeLessThanOrEqual(list.right)
   expect(target.bottom).toBeLessThanOrEqual(list.bottom)
-  expect(target.bottom).toBeLessThanOrEqual(dock.top)
+  // A pinned avatar stands on the input card: the card's edge covers its last 2px and nothing more.
+  const edge = host.querySelector('[data-chat-bottom-dock] [data-slot="composer-bar"]')!.getBoundingClientRect().top
+  expect(edge).toBeGreaterThanOrEqual(dock.top)
+  expect(target.bottom).toBeLessThanOrEqual(edge + 2)
   for (const [x, y] of [[target.left + 1, target.top + 22], [target.right - 1, target.top + 22],
-    [target.left + 22, target.top + 1], [target.left + 22, target.bottom - 1], [portrait.x + 16, portrait.bottom - 1]]) {
+    [target.left + 22, target.top + 1], [target.left + 22, Math.min(target.bottom, edge) - 1], [portrait.x + 16, Math.min(portrait.bottom, edge) - 1]]) {
     expect(button.contains(document.elementFromPoint(x, y)), 'the entire portrait and four rounded-target edge midpoints still reach the existing avatar button').toBe(true)
   }
 }
@@ -364,7 +367,7 @@ it.each(['light', 'dark'].flatMap(theme => [347, 390].map(width => ({ theme, wid
   },
 )
 
-it.each([347, 390])('%i px: a long group avatar stays inside the scroll viewport and above the dock as the group tail enters', async width => {
+it.each([347, 390])('%i px: a long group avatar stays inside the scroll viewport and on the input card edge as the group tail enters', async width => {
   const host = await mount('light', width, words.repeat(20))
   const list = host.querySelector<HTMLElement>('[data-phone-chat-list]')!
   const row = host.querySelector('[data-msg-id="long-outgoing"]')!
@@ -378,7 +381,8 @@ it.each([347, 390])('%i px: a long group avatar stays inside the scroll viewport
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
   expectPhoneAvatarTarget(host, 'long-outgoing')
   expect(phoneAvatar(host, 'long-outgoing').bubble.bottom).toBeGreaterThan(list.getBoundingClientRect().bottom)
-  expect(phoneAvatar(host, 'long-outgoing').target.bottom).toBe(host.querySelector('[data-chat-bottom-dock]')!.getBoundingClientRect().top - 8)
+  expect(phoneAvatar(host, 'long-outgoing').target.bottom)
+    .toBe(host.querySelector('[data-chat-bottom-dock] [data-slot="composer-bar"]')!.getBoundingClientRect().top + 2)
   expect(track.style.height).toBe(initialTrack)
   list.scrollTop = list.scrollHeight
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))

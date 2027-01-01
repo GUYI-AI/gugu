@@ -81,12 +81,13 @@ it.each([
     const glass = getComputedStyle(bar, '::before');
     expect(glass.content).toBe('""');
     expect(Number.parseFloat(glass.width)).toBe(innerWidth);
-    // The composer draws its own backing, with the fade over its top edge: the card inside clips what is drawn outside it.
+    // The composer draws its own solid backing from its top edge: the card inside clips what is drawn outside it.
     expect(getComputedStyle(layer, '::before').content).toBe('none');
     const backing = getComputedStyle(card, '::before');
-    expect(backing.backgroundImage).toContain('linear-gradient');
+    expect(backing.backgroundImage).toBe('none');
+    expect(backing.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
     expect(Number.parseFloat(backing.width)).toBe(innerWidth);
-    expect(Number.parseFloat(backing.marginTop)).toBe(-CHAT_COMPOSER_EDGE_FADE_PX);
+    expect(Number.parseFloat(backing.marginTop)).toBe(0);
     return;
   }
   expect(getComputedStyle(layer, '::before').content).toBe('none');

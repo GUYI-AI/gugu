@@ -55,12 +55,12 @@ function ConversationChip({ name, label, identity, onOpen }: HeadingProps & { id
   const portrait = (size: number) => <Avatar name={sourceName || name} size={size} avatarUrl={avatar}
     seed={owner.peer_user_id ?? owner.id} isAgent={isAgent}
     variant={owner.kind === 'group' ? 'group' : 'default'} />
-  if (topic) return <ButtonPrimitive type="button" onClick={onOpen} aria-label={label} data-phone-topic-title="" className="gg-phone-topic-title">
+  if (topic) return <ButtonPrimitive type="button" onClick={onOpen} aria-label={label} data-phone-topic-title="" data-phone-header-capsule="" className="gg-phone-topic-title">
     <span className="gg-phone-topic-head-name">
       {title !== name && <Hash aria-hidden />}
       <span className="truncate">{name}</span>
     </span>
-    {sourceName && <span className="gg-phone-topic-source" data-phone-header-source="">{portrait(12)}<span className="truncate">{sourceName}</span></span>}
+    <CapsuleHalo />
   </ButtonPrimitive>
   const chip = 'gg-phone-conversation-heading gg-room-chip window-no-drag-region'
   const heading = <>

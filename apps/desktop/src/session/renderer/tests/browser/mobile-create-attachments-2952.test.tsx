@@ -426,7 +426,7 @@ it('C F45–46: new-agent sheets use the measured phone viewport and existing ch
 it.each([false, true])('New agent (in a group: %s): the keys stay aligned while the editor expands or collapses', async inGroup => {
   await mount('light', inGroup)
   const composer = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"] [data-slot="composer"]')!
-  await act(async () => writeComposer(composer.querySelector('[contenteditable]'), 'One\nTwo\nThree'))
+  await act(async () => writeComposer(composer.querySelector('[contenteditable]'), 'One\nTwo\nThree\nFour'))
   await until('Expand is offered', () => !!composer.querySelector('[data-phone-editor-toggle]'))
   await Promise.allSettled(composer.getAnimations({ subtree: true }).map(animation => animation.finished))
   const keys = () => ['[data-phone-attachment]', '[data-phone-editor-toggle]', '[data-phone-expressions]', '[data-phone-send]'].map(selector => composer.querySelector(selector)!.getBoundingClientRect())

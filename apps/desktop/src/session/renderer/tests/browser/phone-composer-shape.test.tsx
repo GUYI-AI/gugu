@@ -56,7 +56,7 @@ it('a direct message draft keeps the keys inline and leaves room for Expand afte
   expect(rect('[data-phone-attachment]').right).toBeLessThanOrEqual(rect('[contenteditable]').left)
   expect(rect('[contenteditable]').right).toBeLessThanOrEqual(rect('[data-phone-expressions]').left)
   expect(rect('[data-phone-expressions]').right).toBeLessThanOrEqual(rect('[data-voice-microphone]').left)
-  await page.getByTestId('chat-composer').fill('这段话需要超过一行，让文字区移到工具按钮上方。')
+  await page.getByTestId('chat-composer').fill('自动换行后超过三行才显示放大按钮。'.repeat(5))
   await until('expanded tools', () => !!bar.querySelector('[data-phone-editor-toggle]'))
   expect(rect('[data-phone-attachment]').right).toBeLessThanOrEqual(rect('[data-phone-editor-toggle]').left)
   expect(rect('[contenteditable]').bottom).toBeLessThanOrEqual(rect('[data-phone-send]').top)

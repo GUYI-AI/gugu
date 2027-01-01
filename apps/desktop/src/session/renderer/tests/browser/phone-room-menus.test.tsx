@@ -1,3 +1,4 @@
+import { roomAgentsByRecentActivity } from '@/mobile/chat/room-composer-models'
 import { act, useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { commands, page, userEvent } from 'vitest/browser'
@@ -306,4 +307,16 @@ it('a list of a thousand is drawn as it is scrolled, down to its last row, and a
   const list = drawer()!.querySelector<HTMLElement>('.gg-phone-room-menu-list')!
   await until('the end of the list', () => { list.scrollTop = list.scrollHeight; return names().length === everyone.length })
   expect(names()).toEqual(everyone)
+})
+
+it('puts working agents first and sorts each group by recent activity', () => {
+  const agents = [
+    { id: 'offline', agentStatus: 'offline' },
+    { id: 'older', agentStatus: 'working' },
+    { id: 'newest', agentStatus: 'idle' },
+    { id: 'recent', agentStatus: 'working' },
+  ] as const
+  const times = new Map([['offline', 3], ['older', 1], ['newest', 4], ['recent', 2]])
+  expect(roomAgentsByRecentActivity(agents, id => times.get(id)!).map(agent => agent.id))
+    .toEqual(['recent', 'older', 'newest', 'offline'])
 })

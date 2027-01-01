@@ -84,6 +84,10 @@
   backdrop-filter: var(--phone-header-blur);
 }
 
+/* A bare chevron inside the same 44px touch target. */
+[data-phone-shell] .gg-pane-header[data-mobile] [data-conversation-back]::before { display: none; }
+[data-conversation-back] > svg { transform: scale(1.6); stroke-linecap: butt; }
+
 /* Keep the session status inside the solid header when it needs a second line. */
 [data-phone-shell] .gg-pane-header[data-mobile][data-phone-header-row="session"][data-phone-detail-header]:has(.gg-pane-heading-subtitle) {
   block-size: auto;
