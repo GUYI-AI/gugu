@@ -44,7 +44,7 @@ export function deviceLiveWindowTransport(deviceId: string): LiveWindowTransport
       const body = source.type === 'task-page' ? { session: source.sessionId, page: true as const }
         : { session: source.sessionId, app: source.appId, version: source.appVersion, source: source.id };
       const join = (watchId: string, presentation?: 1) => ask(PROJECTION_REMOTE_RPC.watch, { watch: watchId, ...body, video: 1, ...(presentation ? { presentation } : {}) })
-        .catch((error: Error & { code?: string }) => { throw remoteWatchRefusal(error); });
+        .catch((error: Error & { code?: string }) => { throw remoteWatchRefusal(error, document.documentElement.lang || navigator.language); });
       let presentation: 1 | undefined;
       return {
         projection: {

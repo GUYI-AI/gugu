@@ -1,7 +1,5 @@
 import { PROJECTION_VIDEO_CODEC, type ProjectionFrame, type ProjectionVideoFrame } from '@shared/extensions/projection-protocol';
-
-/** Apple's WebKit decodes video in a page from iOS 16.4. */
-const NO_VIDEO = 'Watching another computer needs iOS 16.4 or later. 看另一台电脑的画面需要 iOS 16.4 或更新的系统。';
+import { browserWatchRefusal } from '@shared/browser-page-feedback';
 
 /**
  * What a viewer is sent, as something to draw: a still from this computer, or the next picture of another computer's
@@ -14,7 +12,8 @@ export function pictureDecoder() {
   const fail = (error: Error) => { waiting?.reject(error); waiting = null; };
   const video = (next: ProjectionVideoFrame) => new Promise<VideoFrame>((resolve, reject) => {
     if (closed) throw new Error('The picture is closed');
-    if (typeof VideoDecoder === 'undefined') throw new Error(NO_VIDEO);
+    // Apple's WebKit decodes video in a page from iOS 16.4.
+    if (typeof VideoDecoder === 'undefined') throw new Error(browserWatchRefusal(document.documentElement.lang || navigator.language, 'needsNewerSystem'));
     if (!decoder || decoder.state === 'closed') {
       decoder = new VideoDecoder({
         output: picture => { if (waiting) waiting.resolve(picture); else picture.close(); waiting = null; },

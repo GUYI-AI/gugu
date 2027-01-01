@@ -4,8 +4,10 @@ import type { SessionAppPageState } from '@shared/browser-session-app-page';
 import { AppProjections, type ProjectionSource } from '../app-pages/projection-resources';
 import { revokeAppProgramAccess } from '../sessions/app-session-calls';
 import { createProjectionRemoteHost, PROJECTION_REMOTE_VIEWERS, REALTIME_FRAME_CHARS, type ProjectionRemoteSources } from '../app-pages/projection-remote-host';
-import { PROJECTION_UPDATE_THE_WATCHED } from '@shared/extensions/projection-remote-rpc';
+import { HostLocaleStore, installHostLocaleStore } from '../../../../foundation/host-locale-store';
 import { projectionRemoteEvent, setProjectionRemoteCaller, watchRemoteProjection } from '../app-pages/projection-remote-viewer';
+
+installHostLocaleStore(new HostLocaleStore(() => ['en-US']));
 
 const owner = { extensionId: 'browser-use', sessionId: 'task-on-d22' };
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -61,7 +63,7 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
     const call = vi.fn(async () => ({ error: { code: 'invalid_payload', message: 'Unknown option' } } as never));
     setProjectionRemoteCaller({ call });
     await expect(watchRemoteProjection('device-d22', { session: 'task', page: true, presentation: 1 }, () => {}))
-      .rejects.toMatchObject({ code: 'update-needed', message: PROJECTION_UPDATE_THE_WATCHED });
+      .rejects.toMatchObject({ code: 'update-needed', message: 'Update Gugu on that computer to watch it.' });
     expect(call).toHaveBeenCalledOnce();
   });
   it('a viewer from before pictures were video is told to update, and nothing is opened for it', async () => {

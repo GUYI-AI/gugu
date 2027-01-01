@@ -24,6 +24,11 @@ export function browserPageInputRefusal(locale: string, why: 'notSent' | 'unconf
   return hostCatalog(matchSupportedLocale(locale) ?? FALLBACK_LOCALE).browserFeedback.input[why];
 }
 
+/** Why another computer's picture cannot be watched, in the viewer's language. */
+export function browserWatchRefusal(locale: string, why: 'updateThatComputer' | 'needsNewerSystem'): string {
+  return hostCatalog(matchSupportedLocale(locale) ?? FALLBACK_LOCALE).browserFeedback.watch[why];
+}
+
 /** The real page object is the key. App arguments never choose the target or another page's feedback. */
 export function browserPageFeedback(page: object): BrowserPageFeedback {
   let feedback = pages.get(page);

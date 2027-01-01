@@ -6,6 +6,7 @@ import { ProjectionInputFailure } from './projection-input';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import type { ProjectionRemotePacketEvent, ProjectionRemotePageStateEvent } from './projection-remote-host';
 import { PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE, PROJECTION_REMOTE_RPC, remoteWatchRefusal } from '@shared/extensions/projection-remote-rpc';
+import { hostLocaleStore } from '../../../../foundation/host-locale-store';
 import { SESSION_HOST_READY_EVENT } from '@shared/lib/ipc/session-host-device-frames';
 import { log } from '@main/lib/logger';
 
@@ -69,7 +70,7 @@ export async function watchRemoteProjection(
   try { await ask(deviceId, PROJECTION_REMOTE_RPC.watch, asked, 30_000); }
   catch (error) {
     watches.delete(watch);
-    throw remoteWatchRefusal(error as Error & { code?: string });
+    throw remoteWatchRefusal(error as Error & { code?: string }, hostLocaleStore().current());
   }
   // A task page is watched by its task, which that computer still knows; an App's projection there is gone for good.
   if ('page' in input) watches.get(watch)!.again = () => {

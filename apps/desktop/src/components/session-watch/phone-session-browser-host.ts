@@ -17,7 +17,7 @@ export function phoneSessionBrowserHost(deviceId: string, sessionId: string, pag
     const response = await callDeviceRpc<Record<string, unknown>>(deviceId, type, payload, { timeoutMs: 30_000 });
     if (response.error) {
       rendererLogger('mobile/task-browser').warn({ error: response.error, method: type }, 'Task browser request failed');
-      const refusal = type === PROJECTION_REMOTE_RPC.watch ? remoteWatchRefusal(response.error) : response.error;
+      const refusal = type === PROJECTION_REMOTE_RPC.watch ? remoteWatchRefusal(response.error, document.documentElement.lang || navigator.language) : response.error;
       throw Object.assign(new Error(refusal === response.error ? translateSessionMessage('browser.sessionUnavailable') : (refusal as Error).message), { code: response.error.code });
     }
     return response.result ?? {};
