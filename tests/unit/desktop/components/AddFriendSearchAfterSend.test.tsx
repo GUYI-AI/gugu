@@ -179,6 +179,12 @@ describe('AddFriendSearch after a request is sent', () => {
     expect(add().map(button => button.disabled)).toEqual([true, false, false])
     expect(harness.container.querySelector('[data-testid="friend-capacity"]')).toBeNull()
     expect(harness.container.querySelector('[data-testid="friend-request-note"]')).toBeNull()
+    // They may have made room since: searching again offers the request again.
+    await typeInto(input, '')
+    await typeInto(input, 'Lin')
+    await submit(input)
+    await waitForCondition(() => add().length === 3 && add().every(button => !button.disabled), 'still blocked after searching again')
+    expect(harness.container.querySelector('[data-testid="friend-request-refused"]')).toBeNull()
   })
 
   it('says a failed send in the row and keeps the note for a retry', async () => {

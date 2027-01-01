@@ -294,7 +294,9 @@ export function AddFriendSearch({
   const visible = useContactVisibility()
   const results = (answer ?? previous ?? []).filter(person => visible(person.id))
   const { full, capacityLine, refuse } = useSearchCapacity(mode === 'contact')
-  const [refusedRows, setRefusedRows] = useState<Record<string, string>>({})
+  // A refusal about the other person holds for the search it was met in: asked again, they may have room.
+  const [refused, setRefused] = useState<{ search: Submission | null; rows: Record<string, string> }>({ search: null, rows: {} })
+  const refusedRows = refused.search === submitted ? refused.rows : {}
   const blocked = (u: ContactUser) => !!refusedRows[u.id] || (full && u.type === 'human')
   const current = Math.min(active, Math.max(0, results.length - 1))
   // 框里的字和画着的结果对得上,Enter 才是「加这一行」;否则 Enter 是「现在就搜」。
@@ -360,7 +362,7 @@ export function AddFriendSearch({
       // @@@1505 反 fake success：发送失败（网络 / 重复申请约束等）就地说清，附言保留，按钮变「重试」。
       const refusal = resourceLimitMessage(err)
       if (refusal && isPeerRefusal(refusal)) {
-        setRefusedRows(rows => ({ ...rows, [target.id]: refusal }))
+        setRefused(held => ({ search: submitted, rows: { ...(held.search === submitted ? held.rows : {}), [target.id]: refusal } }))
         setOpenId(null)
       } else if (refusal && target.type === 'human') refuse(refusal)
       else setSendError(refusal ?? messageOf(err))
