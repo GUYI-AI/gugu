@@ -225,7 +225,7 @@ function AppScreens() {
             <edition.shell.Overlays />
             <IOSHostRoot />
             <InviteConfirmHost />
-            <PurchaseHost />
+            <PurchaseHost key={`purchase:${user.id}`} />
             <ReferralLinkPrompt />
             {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
             {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}
