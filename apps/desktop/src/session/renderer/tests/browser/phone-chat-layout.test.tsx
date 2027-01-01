@@ -455,7 +455,7 @@ const groupPolicy: GroupChatSettings = {
   id: 'group', my_role: 'owner', can_manage: true, can_dissolve: true, can_archive_topic: false,
   creator_user_id: 'user-1', name: '手机体验小组', status: 'active', group_prompt: null,
   default_agent_type: null, description: null, max_members: 100, allow_member_invite: true,
-  invite_link_enabled: true, agent_join_approval: true, join_mode: 'open', avatar_url: null,
+  agent_join_approval: true, join_mode: 'open', avatar_url: null,
   is_discoverable: false, agent_flood_threshold: null, agent_flood_threshold_effective: 5,
 }
 
@@ -846,8 +846,8 @@ it('Lane B F20: shows permitted invite actions and keeps existing members locked
   expect(marker.right).toBeLessThanOrEqual(row.getBoundingClientRect().right)
 })
 
-it('Lane B F20: does not expose an invitation link when disabled', async () => {
-  settings.settings = { ...groupPolicy, public_id: 7, join_token: '0123456789abcdef0123456789abcdef', invite_link_enabled: false }
+it('Lane B F20: does not expose an invitation link in an invite-only group', async () => {
+  settings.settings = { ...groupPolicy, public_id: 7, join_token: '0123456789abcdef0123456789abcdef', join_mode: 'invite_only' }
   await mountLaneB('group', 'invite')
   await expect.element(page.getByTestId('group-invite-copy-link')).not.toBeInTheDocument()
   await expect.element(page.getByTestId('group-invite-qr')).not.toBeInTheDocument()

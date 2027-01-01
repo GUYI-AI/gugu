@@ -9,7 +9,7 @@ import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localS
 
 vi.mock('qrcode', () => ({ toDataURL: async () => 'data:image/png;base64,cG5n', default: { toDataURL: async () => 'data:image/png;base64,cG5n' } }))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: {
-  getGroupChatSettings: async () => ({ invite_link_enabled: true, public_id: 123, join_token: '0123456789abcdef0123456789abcdef' }),
+  getGroupChatSettings: async () => ({ join_mode: 'open', public_id: 123, join_token: '0123456789abcdef0123456789abcdef' }),
 } }))
 let harness: ReturnType<typeof createReactHarness>
 const error = new Error('Clipboard denied /Users/test/private sk-synthetic-secret\nstack detail')

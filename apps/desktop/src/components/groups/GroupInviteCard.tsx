@@ -19,7 +19,6 @@ export interface GroupInviteCardGroup {
 interface GroupInviteCardProps {
   group: GroupInviteCardGroup
   density?: 'inline' | 'list'
-  inviteLinkEnabled?: boolean
   joinTokenAvailable?: boolean
   joining?: boolean
   joinError?: string | null
@@ -28,10 +27,9 @@ interface GroupInviteCardProps {
   className?: string
   testId?: string
 }
-function cardState(group: GroupInviteCardGroup, inviteLinkEnabled: boolean, joinTokenAvailable: boolean, joinError: string | null) {
+function cardState(group: GroupInviteCardGroup, joinTokenAvailable: boolean, joinError: string | null) {
   if (group.is_member) return 'joined'
   if (group.join_request_status === 'pending') return 'pending'
-  if (!inviteLinkEnabled) return 'invite_link_closed'
   if (group.join_mode === 'invite_only') return 'invite_only'
   if (!joinTokenAvailable) return 'link_required'
   if (joinError) return 'failed'
@@ -40,7 +38,6 @@ function cardState(group: GroupInviteCardGroup, inviteLinkEnabled: boolean, join
 export function GroupInviteCard({
   group,
   density = 'inline',
-  inviteLinkEnabled = true,
   joinTokenAvailable = true,
   joining = false,
   joinError = null,
@@ -51,7 +48,7 @@ export function GroupInviteCard({
 }: GroupInviteCardProps) {
   const { t } = useTranslation('contacts')
   const name = useGroupDisplayName(group)
-  const state = cardState(group, inviteLinkEnabled, joinTokenAvailable, joinError)
+  const state = cardState(group, joinTokenAvailable, joinError)
   const requestApproval = group.join_mode === 'approval'
   const actionable = (state === 'joinable' || state === 'failed') && onJoin != null
   const actionLabel = t(requestApproval ? 'groupInvite.requestJoin' : 'groupInvite.join')
@@ -60,7 +57,6 @@ export function GroupInviteCard({
     joined: t('groupInvite.joined'),
     pending: t('groupInvite.pendingApproval'),
     invite_only: t('groupInvite.inviteOnly'),
-    invite_link_closed: t('groupInvite.inviteLinkClosed'),
     failed: t('groupInvite.joinFailed'),
     link_required: t('groupInvite.scanToJoin'),
   }
@@ -114,9 +110,6 @@ export function GroupInviteCard({
       ) : null}
       {group.description ? (
         <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.description}</div>
-      ) : null}
-      {state === 'invite_link_closed' ? (
-        <div className="gg-group-hint" style={{ color: 'var(--text-secondary)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', marginTop: 3 }}>{t('groupInvite.inviteLinkClosedHint')}</div>
       ) : null}
       {state === 'failed' && joinError ? (
         <div className="gg-group-join-error" role="alert" data-testid="group-join-error" style={{ color: 'var(--danger-fg)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', marginTop: 4 }}>{joinError}</div>
