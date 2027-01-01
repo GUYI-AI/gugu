@@ -1078,6 +1078,7 @@ describe('Browser Use retirement at startup', () => {
 
   it('restores market provenance when a locked bundle cannot move and retries next start', async () => {
     install('market', source);
+    appsService().setDock([id]);
     const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
     vi.mocked(renameSync).mockImplementation((from, to) => {
       if (from === join(appsRoot(), id)) throw new Error('bundle busy');
@@ -1089,11 +1090,29 @@ describe('Browser Use retirement at startup', () => {
       expect(appsService().disabledIds()).toContain(id);
       expect(appsService().origins()[id]).toBe('market');
       expect(appsService().marketSource(id)).toEqual(source);
+      expect(appsService().dock()).toContain(id);
     } finally {
       vi.mocked(renameSync).mockReset();
     }
     await retireBrowserUse();
     expect(appsService().isInstalled(id)).toBe(false);
+  });
+
+  it('finishes removing an App whose records could not all be written', async () => {
+    install('market', source);
+    const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
+    vi.mocked(renameSync).mockImplementation((from, to) => {
+      if (String(to).endsWith('.disabled-extensions.json')) throw new Error('disk full');
+      fs.renameSync(from, to);
+    });
+    emitted.length = 0;
+    try {
+      await expect(retireBrowserUse()).rejects.toThrow('disk full');
+    } finally {
+      vi.mocked(renameSync).mockReset();
+    }
+    expect(appsService().isInstalled(id)).toBe(false);
+    expect(emitted).toContainEqual({ name: appsInventoryChangedChannel.name, data: { extensionId: id } });
   });
 
   it('reports corrupt metadata and retries after repair', async () => {
@@ -1103,6 +1122,7 @@ describe('Browser Use retirement at startup', () => {
     writeFileSync(disabled, '{}');
     try {
       await expect(retireBrowserUse()).rejects.toThrow('not a list');
+      expect(appsService().isInstalled(id)).toBe(true);
       expect(appsService().origins()[id]).toBe('market');
       expect(appsService().marketSource(id)).toEqual(source);
     } finally {
