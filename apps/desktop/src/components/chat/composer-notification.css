@@ -36,7 +36,7 @@
 .composer-notification-stack { display: flex; align-items: center; height: 32px; flex-shrink: 0; }
 .composer-notification .composer-notification-avatar { padding: 0; width: 24px; height: 32px; min-height: 32px; border-radius: var(--radius-capsule); background: transparent; position: relative; }
 .composer-notification-avatar + .composer-notification-avatar { margin-left: -11px; }
-.composer-notification-avatar > :has(> [data-face]) { box-shadow: 0 0 0 2px var(--bg); border-radius: var(--radius-avatar-ring); }
+.composer-notification-avatar > :has(> [data-face]) { box-shadow: 0 0 0 2px var(--composer-bg, var(--em-surface-base-emphasis)); border-radius: var(--radius-avatar-ring); }
 .composer-notification-avatar[data-order="0"] { z-index: 5; }
 .composer-notification-avatar[data-order="1"] { z-index: 4; }
 .composer-notification-avatar[data-order="2"] { z-index: 3; }

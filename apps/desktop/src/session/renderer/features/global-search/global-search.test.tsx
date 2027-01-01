@@ -260,8 +260,8 @@ describe('global search sender avatars', () => {
     remote.turns.mockResolvedValue([{ ...turn, role: 'user' }])
     await render('回滚')
     expect(options()[1]!.textContent).toContain('globalSearch.you')
-    expect(options()[1]!.querySelector('img')?.getAttribute('alt')).toBe('globalSearch.you')
-    expect(options()[1]!.querySelector('img')?.getAttribute('src')).not.toBe(photo)
+    expect(options()[1]!.querySelector('[data-face="human"] svg')?.getAttribute('aria-label')).toBe('globalSearch.you')
+    expect(options()[1]!.querySelector('img')).toBeNull()
   })
 })
 
@@ -978,8 +978,10 @@ describe('picking a sender or a conversation', () => {
     const chips = () => [...host.querySelectorAll('button[aria-label="globalSearch.removeChip"]')].map((button) => button.previousElementSibling?.textContent)
     try {
       await render('回滚')
-      expect(options().map((option) => option.textContent).join()).toContain('老周')
-      expect(options().map((option) => option.textContent).join()).not.toContain('阿威')
+      // The default face keeps their own name; the words beside it are mine for them.
+      const senders = options().map((option) => option.querySelector('.gg-list-row-title')?.textContent)
+      expect(senders).toContain('老周')
+      expect(senders.join()).not.toContain('阿威')
       await act(async () => updateSearchSession({ text: 'from:老' }))
       await settle()
       expect(names()).toEqual(['老周'])

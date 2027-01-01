@@ -1301,9 +1301,11 @@ input {
 /* @@@avatar-badges - what sits on an avatar's corner (unread, status, a topic's #) hangs over its edge, outlined in the
    colour it lies on: `--avatar-ground` is the surface's, `--avatar-ring` that of a row hovered, pressed or selected. */
 :is(.gg-avatar-unread-mark, .av-status, .gg-topic-badge) { --avatar-outline: var(--avatar-ring, var(--avatar-ground, var(--bg))); }
-@media (hover: hover) { .gg-row:hover { --avatar-ring: color-mix(in oklab, var(--fg) 4%, var(--avatar-ground, var(--bg))); } }
-.gg-row:active { --avatar-ring: color-mix(in oklab, var(--fg) 6%, var(--avatar-ground, var(--bg))); }
-.gg-row:is([data-selected], [data-popup-open]) { --avatar-ring: color-mix(in oklab, var(--fg) 7.5%, var(--avatar-ground, var(--bg))); }
+[data-slot='dialog-content'] { --avatar-ground: var(--popover); }
+[data-slot='popover-popup'] { --avatar-ground: var(--menu-bg); }
+@media (hover: hover) { .gg-row:hover { --avatar-ring: color-mix(in srgb, var(--fg) 4%, var(--avatar-ground, var(--bg))); } }
+.gg-row:active { --avatar-ring: color-mix(in srgb, var(--fg) 6%, var(--avatar-ground, var(--bg))); }
+.gg-row:is([data-selected], [data-popup-open]) { --avatar-ring: color-mix(in srgb, var(--fg) 7.5%, var(--avatar-ground, var(--bg))); }
 .av-status--solid, .gg-topic-badge {
   filter: drop-shadow(1.5px 0 0 var(--avatar-outline)) drop-shadow(-1.5px 0 0 var(--avatar-outline))
     drop-shadow(0 1.5px 0 var(--avatar-outline)) drop-shadow(0 -1.5px 0 var(--avatar-outline));
@@ -2376,19 +2378,16 @@ body.barcode-scanner-active #root {
 }
 
 /* #5111 设置→账户 头像上传钮的**内容**。钮本身是 ui/Button variant=ghost(hover/press/disabled
-   全部由那份变体表出,这里不重复一遍);这三条只管钮里面那块 40px 的头像与上传中的遮罩。 */
+   全部由那份变体表出,这里不重复一遍);这三条只管钮里面那块头像(多大听头像自己的,手机 44、电脑 40)与上传中的遮罩。 */
 .gg-avatar-upload-frame {
   position: relative;
-  display: block;
-  width: var(--avatar-md);
-  height: var(--avatar-md);
-  border-radius: var(--radius-avatar);
-  overflow: hidden;
+  display: flex;
 }
 
 .gg-avatar-upload-busy {
   position: absolute;
   inset: 0;
+  border-radius: var(--radius-avatar);
   display: grid;
   place-items: center;
   background: var(--bg-overlay-strong);

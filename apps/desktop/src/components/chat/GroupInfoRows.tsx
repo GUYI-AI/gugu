@@ -115,10 +115,10 @@ export function GroupMembersBlock({ chatId, settings, memberIds, total, people, 
     <div role="button" tabIndex={0} data-testid="group-settings-members" onClick={onOpen}
       onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen() } }}
       className="mb-3 flex h-12 shrink-0 cursor-pointer items-center gap-[10px] rounded-xl bg-[var(--muted)] px-3 text-[length:var(--font-body)]">
-      <span className="flex shrink-0 ps-1.5 @max-[300px]/details:hidden">
+      <span className="flex shrink-0 gap-1 @max-[300px]/details:hidden">
         {/* 窄了先让头像:详情页(@container/details)不到 380 只留 3 个,不到 300 不留。 */}
         {memberIds.slice(0, 4).map((id, index) => (
-          <span key={id} className={`-ms-1.5 flex rounded-[var(--radius-avatar-ring)] ring-2 ring-[var(--muted)] ${index >= 3 ? '@max-[380px]/details:hidden' : ''}`}>
+          <span key={id} className={index >= 3 ? 'flex @max-[380px]/details:hidden' : 'flex'}>
             <Avatar name={identitiesById[id]?.display_name ?? ''} avatarUrl={identitiesById[id]?.avatar ?? null} seed={id} size={22} />
           </span>
         ))}

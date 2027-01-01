@@ -28,7 +28,7 @@
 /* The selected row is a card lying on the ground (owner 12-26). */
 [data-region='sidebar-scroll'] { --avatar-ground: var(--sidebar); }
 :root[data-window-material] [data-region='sidebar-scroll'] { --avatar-ground: var(--ground-base); }
-[data-region='sidebar-scroll'] .gg-list-row[data-selected] { --avatar-ring: color-mix(in oklab, var(--fg) 11%, var(--avatar-ground)); }
+[data-region='sidebar-scroll'] .gg-list-row[data-selected] { --avatar-ring: color-mix(in srgb, var(--fg) 11%, var(--avatar-ground)); }
 [data-theme='light'] [data-region='sidebar-scroll'] .gg-list-row[data-selected] { --avatar-ring: var(--row-card-bg); }
 [data-region='sidebar-scroll'] .gg-list-row[data-selected]::after { background: var(--row-card-bg); box-shadow: var(--row-card-shadow); }
 [data-region='sidebar-scroll'] .gg-list-row[data-join][data-join-on][data-selected]::after {

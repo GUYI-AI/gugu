@@ -171,18 +171,20 @@ function Face({
 
 type DefaultFaceProps = { id: string; name: string; px: number; theme: ReturnType<typeof useAvatarTheme> }
 
+const faceBox = (px: number): React.CSSProperties => ({ width: px, height: px, flexShrink: 0, display: 'block' })
+
 function DefaultGroupFace({ id, name, px, theme }: DefaultFaceProps) {
   const tiles = useGroupMosaic(id, theme)
   // Replacing the SVG during a press loses the click.
   const markup = useMemo(() => ({
     __html: tiles ? groupMosaicSvg({ tiles, px, label: name }) : groupAvatarSvg({ ...groupAvatarColors(id, theme), text: name, px, label: name }),
   }), [id, name, px, theme, tiles])
-  return <span data-group-face={tiles ? 'members' : 'name'} className={tiles ? 'gg-avatar-shape' : undefined} style={{ width: px, height: px, flexShrink: 0, display: 'block' }} dangerouslySetInnerHTML={markup} />
+  return <span data-group-face={tiles ? 'members' : 'name'} className={tiles ? 'gg-avatar-shape' : undefined} style={faceBox(px)} dangerouslySetInnerHTML={markup} />
 }
 
 function DefaultPersonFace({ id, name, label, px, theme }: DefaultFaceProps & { label: string }) {
   const markup = useMemo(() => ({ __html: personAvatarSvg({ id, name, theme, px, label }) }), [id, name, label, px, theme])
-  return <span data-face="human" className="gg-avatar-shape" style={{ width: px, height: px, flexShrink: 0, display: 'block' }} dangerouslySetInnerHTML={markup} />
+  return <span data-face="human" className="gg-avatar-shape" style={faceBox(px)} dangerouslySetInnerHTML={markup} />
 }
 
 function useAvatarFace(

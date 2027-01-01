@@ -10,7 +10,6 @@ import type { GroupRowFacts } from './groupRowFacts'
 import { ContactGroupAvatar, SelectionCheckbox } from './ContactSearch'
 import { ContactRowContextMenu, type ContactRowMenuActions } from './ContactRowActions'
 import { ct, rowKeyActivate } from './contactsPanelStyles'
-import { cn } from '@/lib/cn'
 
 // 通讯录分组里的人 / 群行(原样从 ContactsPanel 搬出);分组页与搜索共用,动作由 ContactRows 的 useContactRowRenderers 给。
 
@@ -115,11 +114,9 @@ function GroupMembersLine({ facts }: { facts: GroupRowFacts }) {
   const counts = [facts.humans > 0 ? ct('groupRow.humans', { count: facts.humans }) : null, facts.agents > 0 ? ct('groupRow.agents', { count: facts.agents }) : null]
   return (
     <span className="inline-flex min-w-0 items-center gap-1">
-      <span className="inline-flex shrink-0">
-        {facts.members.slice(0, 4).map((member, index) => (
-          <span key={member.id} className={cn('inline-flex rounded-[var(--radius-avatar-ring)] ring-2 ring-[var(--bg)]', index > 0 && '-ml-1')}>
-            <Avatar name={member.display_name} avatarUrl={member.avatar} seed={member.id} size="xs" isAgent={member.type === 'agent'} />
-          </span>
+      <span className="inline-flex shrink-0 gap-1">
+        {facts.members.slice(0, 4).map((member) => (
+          <Avatar key={member.id} name={member.display_name} avatarUrl={member.avatar} seed={member.id} size="xs" isAgent={member.type === 'agent'} />
         ))}
       </span>
       <span className="truncate">{counts.filter(Boolean).join(ct('common.listSeparator'))}</span>
