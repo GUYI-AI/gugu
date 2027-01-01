@@ -48,6 +48,7 @@ const open = vi.fn()
 let harness: ReturnType<typeof createReactHarness> | undefined
 
 afterEach(async () => {
+  vi.useRealTimers()
   harness?.cleanup()
   harness = undefined
   send.mockClear()
