@@ -19,6 +19,9 @@ export type ProjectionConnection = {
   | { transport: 'device'; video: PictureStream }
 );
 
+/** How long a picture stands before video is sent it once more, to sharpen it. */
+export const PROJECTION_SETTLE_MS = 250;
+
 /** What one viewer is sent: one outstanding picture and its newest replacement. */
 export class ProjectionViewer {
   readonly abort = new AbortController();
@@ -32,6 +35,12 @@ export class ProjectionViewer {
   /** The decoration of `sent` while that is still being encoded: it goes out right after it. */
   private following: Extract<ProjectionHostPacket, { type: 'presentation' }> | null = null;
   private inputSequence = 0;
+  /**
+   * @@@still-picture-sharpens - A video encoder spends little on a picture while it changes; a page that then stands still
+   * paints nothing more, and the last picture would stay soft. The same still encoded once more brings it to full detail.
+   */
+  private settle: ReturnType<typeof setTimeout> | undefined;
+  private settled: ProjectionFrame | null = null;
   private turn = 0;
   private off: () => void = () => {};
 
@@ -69,8 +78,13 @@ export class ProjectionViewer {
 
   publish(frame: ProjectionFrame): void {
     if (this.abort.signal.aborted || frame.sequence <= this.baseline) return;
+    clearTimeout(this.settle);
     // Paced before encoding: an encoded picture is never dropped, the next one builds on it.
     if (this.sent) { this.pending = frame; return; }
+    this.transmit(frame);
+  }
+
+  private transmit(frame: ProjectionFrame): void {
     this.sent = frame;
     // One for a picture that was replaced before its turn goes with it.
     this.following = this.decoration?.presentation?.frame.sequence === frame.sequence ? this.decoration : null;
@@ -123,7 +137,11 @@ export class ProjectionViewer {
     this.post({ type: 'state', generation: this.generation, state: 'live' });
     const pending = this.pending;
     this.pending = null;
-    if (pending) this.publish(pending);
+    if (pending) return this.publish(pending);
+    const shown = this.visible!;
+    if (this.connection.transport === 'device' && this.settled !== shown) {
+      this.settle = setTimeout(() => { if (!this.sent) { this.settled = shown; this.transmit(shown); } }, PROJECTION_SETTLE_MS);
+    }
   }
 
   /**
@@ -142,7 +160,8 @@ export class ProjectionViewer {
     if (this.abort.signal.aborted) return;
     this.abort.abort(new Error(reason));
     this.off();
-    this.sent = this.pending = this.visible = null;
+    clearTimeout(this.settle);
+    this.sent = this.pending = this.visible = this.settled = null;
     if (this.connection.transport === 'device') this.connection.video.close();
     this.gone(this);
     try { this.connection.send({ type: 'state', generation: this.generation, state: 'closed', reason }); }

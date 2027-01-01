@@ -99,6 +99,14 @@ describe('a viewer on another computer', () => {
     expect(video.encode.mock.calls.map(([frame]) => atob(frame.data))).toEqual(['picture 1', 'picture 3']);
     encodes[1]!.done();
     await vi.waitFor(() => expect(sent().slice(2)).toEqual(['frame 3 video/h264', 'presentation 3']));
+    await connection.receive({ type: 'ack', generation, frame: 3 });
+    // The page stands still: the picture shown is encoded once more, and only once.
+    await vi.waitFor(() => expect(encodes).toHaveLength(3), { timeout: 2000 });
+    encodes[2]!.done();
+    await vi.waitFor(() => expect(sent().slice(4)).toEqual(['frame 3 video/h264']));
+    await connection.receive({ type: 'ack', generation, frame: 3 });
+    await new Promise(resolve => setTimeout(resolve, 400));
+    expect(encodes.map(entry => atob(entry.data))).toEqual(['picture 1', 'picture 3', 'picture 3']);
     connection.close();
     expect(video.close).toHaveBeenCalledOnce();
   });

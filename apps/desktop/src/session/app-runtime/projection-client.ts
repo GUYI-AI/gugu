@@ -76,8 +76,9 @@ export async function projectionClient(host: ProjectionHost, id: string, options
       if (packet.generation === generation) options.ask?.(packet.ask && projectionAsk(packet.ask));
       return;
     }
-    if (packet.generation !== generation || packet.frame.sequence <= painted) return;
-    const current = () => !closed && packet.generation === generation && packet.frame.sequence > painted;
+    // The picture shown can come again, sharper (video from another computer); an older one never does.
+    if (packet.generation !== generation || packet.frame.sequence < painted) return;
+    const current = () => !closed && packet.generation === generation && packet.frame.sequence >= painted;
     let epoch = 0;
     const work = painting.then(async () => {
       if (!current()) return false;
