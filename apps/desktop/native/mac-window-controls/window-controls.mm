@@ -50,15 +50,26 @@ static napi_value SetSpacing(napi_env env, napi_callback_info info) {
   return nullptr;
 }
 
+// Chromium's own ways of making a view's tracking area: its content view, and BaseView under each page.
+@interface NSView (GuguChromiumTracking)
+- (void)updateCursorTrackingArea;
+- (void)disableTracking;
+- (void)enableTracking;
+@end
+
 // AppKit stops delivering mouse moves to a tracking area once NSWindowStyleMaskTitled has been removed or put back
-// with the pointer over the window (electron/electron#54816). A new area in its place restores them; adding the same
-// object back does not. Chromium keeps one on the content view and more on each page's views.
-static void ReplaceTrackingAreas(NSView* view) {
-  for (NSTrackingArea* area in [view.trackingAreas copy]) {
-    [view removeTrackingArea:area];
-    [view addTrackingArea:[[NSTrackingArea alloc] initWithRect:area.rect options:area.options owner:area.owner userInfo:area.userInfo]];
+// with the pointer over the window (electron/electron#54816). A new area restores them; adding the same object back
+// does not. Each view makes its own: Chromium holds the area, and the area alone keeps its event target alive.
+static void RenewTrackingAreas(NSView* view) {
+  if (view.trackingAreas.count) {
+    if ([view respondsToSelector:@selector(updateCursorTrackingArea)]) {
+      [view updateCursorTrackingArea];
+    } else if ([view respondsToSelector:@selector(enableTracking)]) {
+      [view disableTracking];
+      [view enableTracking];
+    }
   }
-  for (NSView* child in view.subviews) ReplaceTrackingAreas(child);
+  for (NSView* child in view.subviews) RenewTrackingAreas(child);
 }
 
 static napi_value RebuildTrackingAreas(napi_env env, napi_callback_info info) {
@@ -72,7 +83,7 @@ static napi_value RebuildTrackingAreas(napi_env env, napi_callback_info info) {
   @autoreleasepool {
     void* handle;
     memcpy(&handle, data, sizeof(handle));
-    ReplaceTrackingAreas((__bridge NSView*)handle);
+    RenewTrackingAreas((__bridge NSView*)handle);
   }
   return nullptr;
 }
