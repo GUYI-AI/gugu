@@ -14,7 +14,10 @@ import { engineLabel } from '@/lib/usage/engineLabel'
 import type { PhoneSessionSidebarModel } from './usePhoneSessionSidebar'
 import './room-composer-catalog'
 import { phoneMenuBar } from '../composer/phone-menu-bar'
-import { PhoneAgentMenuItem, PhoneMenuList, PhoneMenuRows, PhoneMenuState, PhoneRoomMenu } from './PhoneRoomMenu'
+import { PhoneAgentRow } from './PhoneAgentRow'
+import { pinnedAgentsFirst } from './phone-agent-pins'
+import { useAuth } from '@/store/auth'
+import { PhoneMenuList, PhoneMenuRows, PhoneMenuState, PhoneRoomMenu } from './PhoneRoomMenu'
 import { phoneTopicRows, roomTopicsMark } from './room-composer-models'
 
 export const PhoneSessionSidebarControls = observer(function PhoneSessionSidebarControls({ sidebar, model, nativeSkills, liveControl, settingsHost }: { settingsHost?: HTMLDivElement | null; liveControl?: ReactNode; sidebar: PhoneSessionSidebarModel; modelControl?: ReactNode; model?: ExistingSessionModel; nativeSkills?: ReactNode }) {
@@ -28,10 +31,11 @@ export const PhoneSessionSidebarControls = observer(function PhoneSessionSidebar
   const show = (which: 'topics' | 'agents') => (open: boolean) => setView(shown => open ? which : shown === which ? null : shown)
   const { t: tm } = useTranslation('messaging')
   const { chats } = useChatStore('chats')
+  const userId = useAuth().user?.id
   const topicRows = phoneTopicRows(topics.topics ?? [], chats)
   const menu = phoneMenuBar(source ? 'roomAgent' : 'agent', { topics: true, agents: listed.length > 0 })
   const nextEntry = !anchor ? null : anchor.kind === 'agent' ? `session:${families.topLevelOf.get(anchor.agentUserId)?.[0]?.id ?? sessionId}` : `chat:${anchor.chatId}`
-  const agents = view === 'agents' ? listed.map(agent => {
+  const agents = view === 'agents' ? pinnedAgentsFirst(listed, agent => agent.agentUserId, chats).map(agent => {
     const row = directory.find(row => row.session.conversationId === agent.id)
     const identity = identitiesById[agent.agentUserId ?? '']
     return { agent, identity, name: identity?.display_name ?? row?.session.title ?? '' }
@@ -53,10 +57,11 @@ export const PhoneSessionSidebarControls = observer(function PhoneSessionSidebar
                 <MenuSeparator />
               </>} />}
       </PhoneRoomMenu>}
-      {menu.includes('agents') && <PhoneRoomMenu open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')}
+      {menu.includes('agents') && <PhoneRoomMenu open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')} count={listed.length}
         control={<PhoneComposerControl label={t('agents')} icon={<PhoneAgentsGlyph />} menuExpanded={view === 'agents'} testId="phone-room-agents" />}>
         <PhoneMenuRows items={agents} nameOf={row => row.name}>
-          {({ agent, identity, name }) => <PhoneAgentMenuItem key={agent.id} name={name} seed={agent.agentUserId ?? agent.id} avatar={identity?.avatar}
+          {({ agent, identity, name }) => <PhoneAgentRow key={agent.id} agentUserId={agent.agentUserId} mine={!!userId && identity?.owner_user_id === userId}
+            onArchive={archive => { setView(null); void archive().finally(() => setView('agents')) }} name={name} seed={agent.agentUserId ?? agent.id} avatar={identity?.avatar}
             row={{ 'data-testid': 'phone-sidebar-agent', 'data-session-id': agent.id }} onClick={() => { openPhoneSidebarSession(agent.id, nextEntry ?? undefined) }} />}
         </PhoneMenuRows>
       </PhoneRoomMenu>}

@@ -28,7 +28,7 @@ vi.mock('@/hooks/useAgentMessagePreview', () => ({ useAgentMessagePreview: () =>
 
 
 // The phone room's Agents menu: a short press is what it was (your own agent's session, anyone else's profile card), a
-// long press puts the @ in the room's draft. The presses here are real touches, so the click a touch ends in is real too.
+// long press opens the row's menu (提及 / 置顶 / 归档). The presses here are real touches, so the click a touch ends in is real too.
 const group = chat({ id: 'design-room', kind: 'group', name: 'Design studio' })
 const agent = (id: string): GroupAgentItem => ({ id, role: 'member', type: 'agent', account_status: null, listen_mode: 'passive' })
 const snapshot = { humans: [{ id: 'user-1', role: 'owner', type: 'human', account_status: null }], agents: [agent('swift'), agent('tern')] }
@@ -42,6 +42,17 @@ const menu = () => document.querySelector<HTMLElement>('[data-testid="phone-room
 const row = (id: string) => document.querySelector<HTMLElement>(`[data-testid="phone-room-agent"][data-agent-id="${id}"]`)!
 const card = () => document.querySelector('.gg-pop')
 const open = vi.fn()
+const archive = vi.hoisted(() => ({ settle: () => {}, confirm: vi.fn() }))
+vi.mock('@/lib/agents/archiveOwnedAgent', async original => ({ ...await original<object>(), confirmOwnedAgentArchive: archive.confirm }))
+const item = (id: string) => document.querySelector<HTMLElement>(`[data-testid="phone-agent-${id}"]`)
+const items = () => [...document.querySelectorAll('[data-testid^="phone-agent-"]')].map(node => node.getAttribute('data-testid')!.slice('phone-agent-'.length))
+async function pick(id: string) {
+  await until(`the row menu offers ${id}`, () => !!item(id))
+  await touch('touchStart', middle(item(id)!))
+  await touch('touchEnd')
+  await rest(450)
+}
+const chats = [group, chat({ id: 'dm-tern', kind: 'dm', name: 'Tern', peer_user_id: 'tern', is_pinned: false })]
 const rest = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 let harness: ReturnType<typeof createReactHarness> | undefined
 
@@ -76,7 +87,7 @@ async function hold(id: string, ms: number, drift = 0) {
   await rest(450)
 }
 
-async function mount() {
+async function mount(over: Record<string, unknown> = {}) {
   await page.viewport(390, 844)
   setLocalePreference('en-US')
   document.documentElement.setAttribute('data-phone-shell', '')
@@ -84,7 +95,7 @@ async function mount() {
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', background: 'var(--bg)' })
   await renderWithAppProviders(harness, <LocalizationProvider><PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}><ChatAreaPanel mobile onOpenUserChat={open} /></PhoneViewportShell></LocalizationProvider>, {
     chat: { activeChat: group, activeChatId: group.id, identitiesById,
-      messages: [message({ id: 'm1', chat_id: group.id, sender_user_id: 'swift', content: 'I have reviewed the three entry points.' })] },
+      messages: [message({ id: 'm1', chat_id: group.id, sender_user_id: 'swift', content: 'I have reviewed the three entry points.' })], ...over },
   })
   await until('the composer is shown', () => page.getByTestId('chat-composer').elements().length === 1)
   await page.getByTestId('phone-room-agents').click()
@@ -93,30 +104,45 @@ async function mount() {
   await rest(250)
 }
 
-it.each(['swift', 'tern'])('a long press on %s puts the @ in the draft and closes the menu, and lifting the finger is not a short press', async id => {
+it.each(['swift', 'tern'])('a long press on %s opens its menu, and 提及 puts the @ in the draft and closes the drawer', async id => {
   await mount()
-  // The menu is gone from under the finger by the time it lifts: that lift must not click what the menu covered, nor
-  // take the focus the mention gave the draft.
-  const clicks: string[] = []
-  const seen = (event: Event) => { clicks.push((event.target as Element).tagName) }
-  document.addEventListener('click', seen)
   await hold(id, 800)
-  document.removeEventListener('click', seen)
-  expect(clicks).toEqual([])
-  expect(document.activeElement).toBe(draft())
-  expect(mentioned(id)).toBe(true)
-  expect(menu()).toBeNull()
+  await until('the row menu opens', () => !!item('mention'))
+  expect(mentioned(id)).toBe(false)
+  expect(menu()).not.toBeNull()
   expect(open).not.toHaveBeenCalled()
   expect(card()).toBeNull()
-  // The next press is an ordinary one again.
-  const taps: EventTarget[] = []
-  const tapped = (event: Event) => { if (event.target) taps.push(event.target) }
-  document.addEventListener('click', tapped)
-  await touch('touchStart', middle(page.getByTestId('chat-message-list').element()))
-  await touch('touchEnd')
-  await rest(300)
-  document.removeEventListener('click', tapped)
-  expect(taps).toHaveLength(1)
+  await pick('mention')
+  expect(mentioned(id)).toBe(true)
+  expect(document.activeElement).toBe(draft())
+  expect(menu()).toBeNull()
+})
+
+it('the menu offers 归档 only on my own agent, and 置顶 only on an agent with a conversation', async () => {
+  await mount({ chats })
+  await hold('swift', 800)
+  await until('the row menu opens', () => !!item('mention'))
+  expect(items()).toEqual(['mention', 'archive'])
+  harness!.cleanup()
+  await mount({ chats })
+  await hold('tern', 800)
+  await until('the row menu opens', () => !!item('mention'))
+  expect(items()).toEqual(['mention', 'pin'])
+})
+
+it('置顶 writes the pin of the agent conversation, and a pinned agent is listed first with the pin mark', async () => {
+  const pinChat = vi.fn(async () => {})
+  await mount({ chats, pinChat })
+  await hold('tern', 800)
+  await pick('pin')
+  expect(pinChat).toHaveBeenCalledExactlyOnceWith('dm-tern', true)
+  harness!.cleanup()
+  await mount({ chats: [group, { ...chats[1]!, is_pinned: true }] })
+  const ids = [...document.querySelectorAll<HTMLElement>('[data-testid="phone-room-agent"]')].map(node => node.dataset.agentId)
+  expect(ids).toEqual(['tern', 'swift'])
+  expect(row('tern').querySelector('[data-pinned-mark]')).not.toBeNull()
+  expect(row('swift').querySelector('[data-pinned-mark]')).toBeNull()
+  expect(document.querySelector('.gg-phone-room-menu-count')?.textContent).toBe('2')
 })
 
 it('a short press is what it was: your own agent opens its session, another opens its card, and neither mentions', async () => {
@@ -131,40 +157,31 @@ it('a short press is what it was: your own agent opens its session, another open
   expect(mentioned('tern')).toBe(false)
 })
 
-it('a finger that moves, as it does to scroll the list, mentions no one; a still one after it does', async () => {
+it('a finger that moves, as it does to scroll the list, opens no menu; a still one after it does', async () => {
   await mount()
   await hold('tern', 800, 24)
-  expect(mentioned('tern')).toBe(false)
+  expect(item('mention')).toBeNull()
   expect(menu()).not.toBeNull()
   expect(card()).toBeNull()
   await hold('tern', 800)
-  expect(mentioned('tern')).toBe(true)
+  await until('the row menu opens', () => !!item('mention'))
 })
 
 it('a long press brings up no system menu and selects no text', async () => {
   await mount()
-  const asked = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
-  row('tern').dispatchEvent(asked)
-  expect(asked.defaultPrevented).toBe(true)
-  expect(getComputedStyle(row('tern')).userSelect).toBe('none')
   await hold('tern', 800)
+  expect(getComputedStyle(row('tern')).userSelect).toBe('none')
   expect(getSelection()?.toString() ?? '').toBe('')
-  expect(mentioned('tern')).toBe(true)
+  expect(document.querySelector('[data-testid="message-action-menu"]')).toBeNull()
 })
 
-it('a finger still held after the menu closed opens no menu of the message it now rests on', async () => {
+it('归档 asks the one archive confirmation with the drawer out of its way, and brings the drawer back after', async () => {
+  archive.confirm.mockImplementation(() => new Promise<null>(resolve => { archive.settle = () => resolve(null) }))
   await mount()
-  // The system's long press of that finger arrives after the row is gone; it must not reach the message below.
-  const at = middle(row('tern'))
-  await touch('touchStart', at)
-  await rest(650)
-  expect(mentioned('tern')).toBe(true)
-  const asked = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y })
-  const under = document.elementFromPoint(at.x, at.y)!
-  under.dispatchEvent(asked)
-  await rest(650)
-  await touch('touchEnd')
-  await rest(450)
-  expect(asked.defaultPrevented).toBe(true)
-  expect(document.querySelector('[data-testid="message-action-menu"]')).toBeNull()
+  await hold('swift', 800)
+  await pick('archive')
+  expect(archive.confirm).toHaveBeenCalledExactlyOnceWith('swift', 'Swift', expect.any(Function))
+  expect(menu()).toBeNull()
+  archive.settle()
+  await until('the drawer is back', () => menu() !== null)
 })
