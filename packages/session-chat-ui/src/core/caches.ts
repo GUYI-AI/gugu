@@ -42,13 +42,14 @@ import type { Block } from './markdown/document';
 import { blocksPlainText } from './markdown/plain-text';
 import type { FileLinkReadings } from './markdown/to-html';
 import type { MentionProvider } from './markdown/mention-provider';
+import { disclosureDepthChange } from '@gugu/session-shared/markdown/dialect';
 import { parseMarkdownToBlocks } from './markdown/parse';
 
 // ── Streaming parse helpers ───────────────────────────────────────────────────
 //
 // Incremental (append-aware) streaming parser state. During streaming each new
 // chunk re-parses only the "growing" tail (text after the last safe boundary).
-// Safe boundaries are:
+// Outside a disclosure, safe boundaries are:
 //   • A closing code fence line (3+ backticks/tildes at line start) — the code
 //     block is structurally complete at this point and can be committed without
 //     waiting for a trailing blank line.
@@ -61,7 +62,7 @@ import { parseMarkdownToBlocks } from './markdown/parse';
 type ParsedPrefix = { text: string; blocks: Block[] };
 type Revision = ParsedPrefix & { paragraphEnd?: number };
 type StreamingRecord = {
-  stable: ParsedPrefix;
+  stable: ParsedPrefix & { disclosures: number };
   /** Measurement, paint, find and the accessible label all read the same revision. */
   last?: Revision;
 };
@@ -169,7 +170,7 @@ function hasUnclosedStrongMarker(blocks: readonly Block[]): boolean {
 
 /**
  * Returns the position in `tail` immediately after the last safe streaming
- * parse boundary. Two events constitute a safe boundary:
+ * parse boundary. Outside a disclosure two events constitute a safe boundary:
  *
  *   1. A closing code fence line (3+ backticks/tildes at line start that
  *      transitions `inside` from true to false). The code block is
@@ -186,6 +187,7 @@ function hasUnclosedStrongMarker(blocks: readonly Block[]): boolean {
 function findSafeStreamBoundary(tail: string): number {
   let inside = false;
   let lastSafe = 0;
+  let details = 0;
   let i = 0;
 
   while (i < tail.length) {
@@ -193,14 +195,16 @@ function findSafeStreamBoundary(tail: string): number {
     if (nlIdx === -1) break;
     const line = tail.slice(i, nlIdx);
     const isFence = /^\s*(`{3,}|~{3,})/.test(line);
+    // A blank line or a code example inside a disclosure cannot settle its opening tag.
+    if (!inside && line.includes('details>')) details = Math.max(0, details + disclosureDepthChange(line));
     if (isFence) {
       inside = !inside;
       // A line that just closed a fence is a safe commit point: the fenced
       // code block is structurally complete even without a trailing blank line.
-      if (!inside) lastSafe = nlIdx + 1;
+      if (!inside && !details) lastSafe = nlIdx + 1;
     }
     // A blank line outside a fence is also a safe boundary.
-    if (!inside && tail[nlIdx + 1] === '\n') {
+    if (!inside && !details && tail[nlIdx + 1] === '\n') {
       lastSafe = nlIdx + 2;
     }
     i = nlIdx + 1;
@@ -623,7 +627,7 @@ export function createParseCaches(
       let rec = streamCache.get(id);
       if (rec?.last?.text === markdown) return rec.last.blocks;
       if (!rec || !markdown.startsWith(rec.stable.text)) {
-        rec = { stable: { text: '', blocks: [] } };
+        rec = { stable: { text: '', blocks: [], disclosures: 0 } };
         streamCache.set(id, rec);
       }
 
@@ -636,15 +640,17 @@ export function createParseCaches(
       const prefix = rec.stable;
       const tail = markdown.slice(prefix.text.length);
       const boundary = findSafeStreamBoundary(tail);
+      const parse = (text: string) => parseMarkdownToBlocks(id, text, mentionProvider, prefix.blocks.length, uri, undefined, prefix.disclosures);
       if (boundary > 0) {
         const settled = tail.slice(0, boundary);
-        const added = parseMarkdownToBlocks(id, settled, mentionProvider, prefix.blocks.length, uri);
+        const added = parse(settled);
+        for (const block of added) if (block.kind === 'html') prefix.disclosures += block.disclosures?.length ?? 0;
         prefix.blocks = [...prefix.blocks, ...added];
         prefix.text += settled;
       }
 
       const growing = tail.slice(boundary);
-      const { parsed, asWritten } = parseGrowing(growing, (text) => parseMarkdownToBlocks(id, text, mentionProvider, prefix.blocks.length, uri));
+      const { parsed, asWritten } = parseGrowing(growing, parse);
       const blocks = [...prefix.blocks, ...parsed];
       rec.last = { text: markdown, blocks };
       const last = parsed.at(-1);

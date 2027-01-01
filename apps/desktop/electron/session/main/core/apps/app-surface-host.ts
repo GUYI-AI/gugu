@@ -6,7 +6,7 @@ import { InstalledAppSurfaces, type AppSurfaceNative, type OpenAppSurface } from
 import { appSurfaceWindow, openSurfaceInWindow } from './app-surface-window';
 import { appsService, pageStorageAccount } from './apps-root';
 import { configureAppSession } from './app-session';
-import { hardenAppWebviewPreferences, isAllowedAppNavigation, resolveAppBridgePreload } from '../app-pages/webview';
+import { hardenAppDocumentPreferences, resolveAppBridgePreload } from '../app-pages/webview';
 import { presentAppSurface } from './app-surface-presentation';
 import { screenOf } from '../../../../../shared/device-kind';
 type AppSurfaceBindings = Pick<typeof import('./app-bridge'),
@@ -40,7 +40,7 @@ export async function openAppSurface(bridge: AppSurfaceBindings,
     networkHosts: service.grantedHosts(appId), declaredHosts: installed.manifest.permissions?.network ?? [] });
   signal.throwIfAborted();
   const preferences: WebPreferences = { partition: appPartition(appId, pageStorageAccount()) };
-  hardenAppWebviewPreferences(preferences);
+  hardenAppDocumentPreferences(preferences);
   preferences.preload = preload;
   preferences.focusOnNavigation = false;
   const win = new BrowserWindow({ ...displayBounds(options.bounds), show: false, frame: false,
@@ -64,8 +64,6 @@ export async function openAppSurface(bridge: AppSurfaceBindings,
     // NSPanel's native level must be reset explicitly even if Electron reports false.
     win.setAlwaysOnTop(false);
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    contents.on('will-navigate', (event, url) => { if (!isAllowedAppNavigation(url, appId)) event.preventDefault(); });
     contents.once('destroyed', () => { bridge.unbindAppSurface(pageId); closed('App surface page closed'); });
     contents.once('render-process-gone', () => { close(); closed('App surface renderer exited'); });
     // Main owns both identity and task binding, before the App's first script can run.

@@ -3,7 +3,11 @@ import { createTestLocalAgent, isolatedGuguEnv } from '../../../support/deviceRu
 import { listAgents, updateAgent, writeAgentName } from '@gugu/core'
 import { createSessionpageIdentityHost } from '../../../../apps/desktop/electron/sessionpage/sessionpage-identity-host'
 
-const cloud = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }))
+const cloud = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), revision: vi.fn(), detach: vi.fn() }))
+vi.mock('@gugu/core/cloud/sessionArchival', async importOriginal => ({
+  ...await importOriginal<typeof import('@gugu/core/cloud/sessionArchival')>(),
+  agentSessionArchivalRevision: cloud.revision, detachAgentSession: cloud.detach,
+}))
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({
   makeIdentityClient: () => ({ rpc: cloud.rpc, from: cloud.from }),
 }))
@@ -26,6 +30,22 @@ beforeEach(() => {
 })
 
 describe('shared identity host archival receipt', () => {
+  it('resolves the bound identity and current device for a detached archive', async () => {
+    const env = await isolatedGuguEnv('gugu-detachment-target-')
+    await bind(env, 'emdash_session_id')
+    const identity = host(env)
+    expect(await identity.detachmentTarget!('other-task')).toBeNull()
+    const target = await identity.detachmentTarget!('same-task')
+    expect(target).toMatchObject({ userId: 'old-agent', deviceId: 'device' })
+    cloud.revision.mockResolvedValueOnce(8)
+    expect(await target!.revision()).toBe(8)
+    expect(cloud.revision).toHaveBeenCalledWith('old-agent', auth.accessToken)
+    const archivedAt = new Date().toISOString()
+    const op = { revision: 9, operationId: 'op', archivedAt, intervals: [{ id: 'one', archivedAt, restoredAt: null }] }
+    await target!.detach(op, 'archived_at')
+    expect(cloud.detach).toHaveBeenCalledWith('old-agent', 'device', auth.accessToken, op, 'archived_at')
+  })
+
   it('waits for admitted state writes before it removes cloud write authority', async () => {
     const env = await isolatedGuguEnv('gugu-runtime-remove-drain-')
     await bind(env, 'emdash_session_id')

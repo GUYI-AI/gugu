@@ -185,6 +185,13 @@ export const electronPlatform: AppPlatform = {
     if (status === null || status === 'granted' || status === 'already_claimed' || status === 'device_full' || status === 'not_confirmed') return status
     throw new Error('Unexpected device free credits status')
   },
+  async readDeviceClaimHash() {
+    const api = electronApi()
+    if (!api?.invoke) throw unavailable('Device claim hash')
+    const hash = await api.invoke('device:claim-hash')
+    if (typeof hash !== 'string') throw new Error('Unexpected device claim hash')
+    return hash
+  },
   async getAppVersion() {
     const api = electronApi()
     return api?.getAppVersion ? api.getAppVersion() : ''
@@ -258,7 +265,7 @@ export const electronPlatform: AppPlatform = {
   moveToPageSignIn: globalThis.window?.electronAPI?.moveToPageSignIn,
   arrivingPageSignIn: globalThis.window?.electronAPI?.arrivingPageSignIn,
   renewPageSignIn: globalThis.window?.electronAPI?.renewPageSignIn,
-  leavePageSignIn: globalThis.window?.electronAPI?.leavePageSignIn && ((_shown, next) => electronApi()!.leavePageSignIn!(next)),
+  leavePageSignIn: globalThis.window?.electronAPI?.leavePageSignIn && ((_shown, next, reviewed) => electronApi()!.leavePageSignIn!(next, reviewed)),
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()
     if (!api?.writeHumanAuthSession) throw unavailable('Local human auth session')

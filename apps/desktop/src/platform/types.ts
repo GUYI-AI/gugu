@@ -192,6 +192,8 @@ export interface AppPlatform {
   collectFeedback?: (context: FeedbackContext) => Promise<FeedbackAttachments>
   /** 本机设备的免费额度认领结果；没有桌面缓存的宿主不提供。 */
   readDeviceFreeCreditsStatus?: (expectedUserId?: string) => Promise<DeviceFreeCreditsStatus>
+  /** 本机硬件标识的哈希(shared/device-free-credits `deviceClaimHash`),按设备限领的东西用;拿不到硬件标识的宿主(网页)不提供。 */
+  readDeviceClaimHash?: () => Promise<string>
   /**
    * 用系统应用打开一个附件。字节怎么拿由宿主挑:桌面要字节(交给主进程落盘再打开),安卓要签名链接(原生自己下),
    * 网页开新标签页。两样都按需取,宿主只调它要的那一样。
@@ -284,11 +286,11 @@ export interface AppPlatform {
    * Moves the app to the server a kept account is on (`server`; null = the official one) and shows that account there
    * (@@@kept-server): the page reloads or the app restarts. Returns unmoved when the person stays.
    */
-  moveToPageSignIn?: (accountId: string, server: string | null) => Promise<void>
+  moveToPageSignIn?: (accountId: string, server: string | null, reviewed?: number | null) => Promise<void>
   /** The account the app was just moved to this server to show; answered once. */
   arrivingPageSignIn?: () => string | null
   /** The account shown is about to be left for `next` and stays signed in; false when it is not left (desktop: tasks are running). */
-  leavePageSignIn?: (shown: import('@supabase/supabase-js').Session, next: HumanAuthSession) => Promise<boolean>
+  leavePageSignIn?: (shown: import('@supabase/supabase-js').Session, next: HumanAuthSession, reviewed?: number | null) => Promise<boolean>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

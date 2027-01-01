@@ -34,17 +34,18 @@ export class DeviceScopeStore {
   /** #2301 Q5: pages of this module now showing that machine's last copy, read-only (the heading says 「只读缓存」). */
   cachedViews = 0;
 
-  constructor(private readonly storageKey: string) {
-    const saved = () => readWorkspace<string>('modules', storageKey) || LOCAL_DEVICE_SCOPE;
+  /** `storageKey` null: a choice kept nowhere, for as long as its list is open. */
+  constructor(private readonly storageKey: string | null, held = LOCAL_DEVICE_SCOPE) {
+    const saved = () => (storageKey === null ? held : readWorkspace<string>('modules', storageKey) || LOCAL_DEVICE_SCOPE);
     this.selected = saved();
     makeAutoObservable<DeviceScopeStore, 'storageKey'>(this, { storageKey: false });
     // The account's workspace is here (this module may load before it), or another account's.
-    onViewStateAccount(() => runInAction(() => { this.selected = saved(); }));
+    if (storageKey !== null) onViewStateAccount(() => runInAction(() => { this.selected = saved(); }));
   }
 
   select(deviceId: string): void {
     this.selected = deviceId || LOCAL_DEVICE_SCOPE;
-    writeWorkspace('modules', this.storageKey, this.selected === LOCAL_DEVICE_SCOPE ? undefined : this.selected);
+    if (this.storageKey !== null) writeWorkspace('modules', this.storageKey, this.selected === LOCAL_DEVICE_SCOPE ? undefined : this.selected);
   }
 
   /** A page shows the last copy read-only until the returned release is called. */

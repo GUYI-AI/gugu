@@ -1,8 +1,10 @@
-import { act, useRef, useState } from 'react'
+import { act, createRef, Profiler, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cdp } from 'vitest/browser'
-import { useFlowList } from '@/lib/flowList'
+import { WidgetPresence } from '@/components/chat/widgetPresence'
+import { useFlowList, type FlowListHandle } from '@/lib/flowList'
 import '@renderer/index.css'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 
@@ -11,12 +13,14 @@ import { until } from '../../../../../../../tests/support/awaitCondition'
 let root: Root, host: HTMLDivElement
 let setLast: (height: number) => void = () => {}
 let setDock: (height: number) => void = () => {}
+const api = createRef<FlowListHandle>()
+const committed = vi.fn(), onAtBottomChange = vi.fn()
 const rows = Array.from({ length: 12 }, (_, i) => `r${i}`)
 function Scene() {
   const [last, changeLast] = useState(100), [dock, changeDock] = useState(40)
   setLast = changeLast; setDock = changeDock
   const scrollerRef = useRef<HTMLDivElement>(null), contentRef = useRef<HTMLDivElement>(null)
-  const { start, end } = useFlowList({ scrollerRef, contentRef, resetKey: 'fixture', rowIds: rows, landing: { index: 'LAST', align: 'end' }, followTail: true, atBottomThreshold: 80 })
+  const { start, end } = useFlowList({ handleRef: api, onAtBottomChange, scrollerRef, contentRef, resetKey: 'fixture', rowIds: rows, landing: { index: 'LAST', align: 'end' }, followTail: true, atBottomThreshold: 80 })
   return (
     <div ref={scrollerRef} data-flow-view="" style={{ height: 300, width: 400, overflowY: 'auto', overflowAnchor: 'auto' }}>
       <div ref={contentRef}>{rows.slice(start, end).map((id, offset) => (
@@ -32,11 +36,70 @@ const frames = async (count: number) => { for (let i = 0; i < count; i++) await 
 const scale = (deviceScaleFactor: number) => cdp().send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 1024, deviceScaleFactor, mobile: false })
 beforeEach(async () => {
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host)
-  await act(async () => root.render(<Scene />))
+  await act(async () => root.render(<Profiler id="list" onRender={committed}><Scene /></Profiler>))
   await until('landed at the end', () => gap() < 1)
   await frames(4)
 })
 afterEach(async () => { root.unmount(); host.remove(); await cdp().send('Emulation.clearDeviceMetricsOverride') })
+
+it('skips a redundant pin but still confirms the position when requested', async () => {
+  committed.mockClear()
+  onAtBottomChange.mockClear()
+  await act(async () => api.current!.autoscrollToBottom())
+  expect(committed).not.toHaveBeenCalled()
+  expect(onAtBottomChange).not.toHaveBeenCalled()
+
+  await act(async () => api.current!.autoscrollToBottom(true))
+  expect(onAtBottomChange).toHaveBeenCalledExactlyOnceWith(true)
+  expect(gap()).toBe(0)
+})
+
+it('a pin supersedes a pending jump even when the viewport is still at the bottom', async () => {
+  await act(async () => {
+    api.current!.scrollToIndex({ index: 0 })
+    api.current!.autoscrollToBottom()
+  })
+  await frames(3)
+  expect(gap()).toBe(0)
+})
+
+it.each(['list', 'widget'])('a pin cancels smooth %s navigation before the first pixel moves', async (source) => {
+  if (source === 'list') {
+    flushSync(() => api.current!.scrollToIndex({ index: 0, behavior: 'smooth' }))
+  } else {
+    const widgets = new WidgetPresence()
+    const row = view().querySelector<HTMLElement>('[data-row="r9"]')!
+    const slot = widgets.register('item', row)
+    widgets.update(slot, { visible: true, bottom: row.getBoundingClientRect().bottom, ratio: 0.6 })
+    widgets.locate('item')
+  }
+  expect(gap()).toBe(0)
+  onAtBottomChange.mockClear()
+  flushSync(() => api.current!.autoscrollToBottom())
+  await frames(32)
+  expect(gap()).toBe(0)
+  expect(onAtBottomChange).not.toHaveBeenCalledWith(false)
+})
+
+it('pins from a small gap before the next scroll report and follows a resized viewport', async () => {
+  view().scrollTop -= 3
+  await act(async () => api.current!.autoscrollToBottom())
+  expect(gap()).toBe(0)
+  view().style.height = '230px'
+  await frames(4)
+  expect(gap()).toBe(0)
+})
+
+it('refreshes a near-bottom measurement when a pin beats the scroll report back to the end', async () => {
+  view().scrollTop -= 40
+  await frames(6)
+  expect(gap()).toBe(40)
+  view().scrollTop += 40
+  await act(async () => api.current!.autoscrollToBottom())
+  await act(async () => setLast(120))
+  await frames(4)
+  expect(gap()).toBe(0)
+})
 
 it('room that grows one pixel a frame below the last message is followed to its end', async () => {
   for (let height = 41; height <= 60; height++) { await act(async () => setDock(height)); await frame() }

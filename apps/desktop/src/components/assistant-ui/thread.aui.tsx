@@ -27,10 +27,10 @@ function useThreadPhoneTray({ mobile, disabled, attachable, editor, picker, addF
   const tray = useSessionPhoneTray({ mobile, enabled: mobile && !disabled && (slot?.enabled ?? true), shown: true,
     session: slot?.scope ?? 'thread', editor, fileInput: picker, addFiles, draft: { files, remove }, attachable });
   const actions = mobile ? () => tray.actions(slot?.controls, attachable) : undefined;
-  return { ...tray, actions };
+  return { ...tray, actions, controls: slot?.controls };
 }
 
-export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { autoFocus: boolean; submitOnEnter: boolean; sendDisabled: boolean }) {
+export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled, onEmptySubmit }: { onEmptySubmit?: () => Promise<void>; autoFocus: boolean; submitOnEnter: boolean; sendDisabled: boolean }) {
   const beforeSubmit = useComposerBeforeSubmit();
   const longPasteAsFile = useComposerLongPasteAsFile();
   const c = useAuiCopy();
@@ -93,6 +93,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
     files: attachments.flatMap((attachment) => attachment.file ?? []), remove: (file) => {
       for (const attachment of attachments) if (attachment.file === file) void composer.attachment({ id: attachment.id }).remove();
     } });
+  const inlineCreation = mobile && !!onEmptySubmit;
   const { dataDropTypes, onDataDropped } = useSessionMentionDrop({ provider: mentionProvider, editorApiRef: editor, attachFiles: dropFiles });
   return (
     <SessionUiTheme theme={theme}>
@@ -100,11 +101,16 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
         {capabilities.attachments && <input ref={picker} type="file" multiple hidden onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />}
         <Composer editorApiRef={receiveEditor} mobile={mobile} placeholder={placeholder}
           editorOptions={{ enterBehavior: submitOnEnter ? 'submit' : 'newline', clearOnSubmit: false, inputRef: phoneTray.inputRef }}
-          disabled={isDisabled} canSubmit={!sendDisabled && canSend && (!isRunning || capabilities.queue)}
+          disabled={isDisabled} allowEmptySubmit={!!onEmptySubmit} canSubmit={!sendDisabled && (canSend || (!!onEmptySubmit && isEmpty)) && (!isRunning || capabilities.queue)}
           isWorking={!!hostStop && isEmpty} stopDisabled={hostStop?.stopping}
-          onStop={hostStop?.onStop} onInputChange={(value) => composer.setText(value)} onSubmit={() => { if (beforeSubmit?.() !== false) composer.send(); }}
+          onStop={hostStop?.onStop} onInputChange={(value) => composer.setText(value)} onSubmit={() => {
+            if (beforeSubmit?.() === false) return;
+            if (onEmptySubmit && composer.getState().isEmpty) return onEmptySubmit();
+            composer.send();
+          }}
           onAttach={capabilities.attachments && !mobile ? () => picker.current?.click() : undefined}
-          phoneChatActions={phoneTray.actions}
+          phoneChatActions={inlineCreation ? () => phoneTray.controls : phoneTray.actions}
+          phoneInlineTools={inlineCreation && phoneTray.keys(capabilities.attachments)}
           onFilesDropped={dropFiles} longPasteAsFile={longPasteAsFile} onImageFilesDropped={dropFiles}
           attachments={chips} onViewAttachment={mobile ? draftPreview.open : undefined}
           onAttachmentsChange={capabilities.attachments ? (next) => { for (const attachment of attachments) if (!next.some((chip) => chip.id === attachment.id)) void composer.attachment({ id: attachment.id }).remove(); } : undefined}

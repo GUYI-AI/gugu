@@ -6,11 +6,22 @@ type Point = { x: number; y: number; click?: string };
 type Snapshot = { target: ProjectionTarget; stamp: number; cursor?: Point; action?: ProjectionHostAction };
 const pages = new WeakMap<object, BrowserPageFeedback>();
 
+/** What a viewer says for what a page asks its person, in the viewer's language. */
+export function browserPageAskWords(locale: string) {
+  const copy = hostCatalog(matchSupportedLocale(locale) ?? FALLBACK_LOCALE);
+  return { ...copy.browserFeedback.ask, dialog: copy.sessionHost.pageDialog };
+}
+
 /** A page action in one language: a viewer passes its own, since the page may be on another computer. */
 export function browserPageActionCaption(locale: string, page: ProjectionPageAction, phase: ProjectionHostAction['phase']): string {
   const copy = hostCatalog(matchSupportedLocale(locale) ?? FALLBACK_LOCALE).browserFeedback;
   if (page === 'operate') return phase === 'done' ? copy.finished : copy.operating;
   return copy[phase][page];
+}
+
+/** What a picture says when the person's input did not reach the page, or may not have. */
+export function browserPageInputRefusal(locale: string, why: 'notSent' | 'unconfirmed'): string {
+  return hostCatalog(matchSupportedLocale(locale) ?? FALLBACK_LOCALE).browserFeedback.input[why];
 }
 
 /** The real page object is the key. App arguments never choose the target or another page's feedback. */

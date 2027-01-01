@@ -21,7 +21,7 @@ import {
   type DeviceOperationTimeoutOverrides,
 } from './deviceOperationTimeouts'
 import type { AgentActivityStatus } from '../shared/types/chat'
-import type { AgentStatus, AgentStatusDetail } from '../shared/agentStatus'
+import type { AgentStartPhase, AgentStatus, AgentStatusDetail } from '../shared/agentStatus'
 
 export interface AgentRuntimeStateRpcClient {
   rpc(
@@ -47,6 +47,7 @@ export interface AgentRuntimeStateWrite {
    */
   agentStatus?: AgentStatus | null
   agentStatusDetail?: AgentStatusDetail | null
+  startPhase?: AgentStartPhase | null
   /**
    * @@@runtime-kind-preserve — 引擎种类 / 主机标签，是 runtime 进程的**本机信息**。runtime 侧必给；
    * 渲染层没有这两样，只能先把权威表里的现值读出来原样传回。故这里放宽成可选 —— 这正是收口的前提，
@@ -117,6 +118,8 @@ export function createAgentRuntimeStateWriter(client: AgentRuntimeStateRpcClient
       p_last_action_at: state.lastActionAt ?? null,
       p_agent_status: state.agentStatus ?? null,
       p_agent_status_detail: state.agentStatusDetail ?? null,
+      // The RPC defaults to null on every write, including an older host's first report after restart.
+      ...(state.startPhase ? { p_agent_start_phase: state.startPhase } : {}),
       p_last_interacted_at: state.lastInteractedAt ?? null,
       // #3938 Needs gugu-supabase 20261126213000_presence_model_name: an older schema rejects the unknown parameter.
       p_model_name: state.modelName ?? null,

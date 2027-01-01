@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import YAML from 'yaml'
 
@@ -72,6 +72,17 @@ describe('CI cache sharing from dev (#1840)', () => {
     expect(unitRun(warm.jobs.unit.steps)).toBe(unitRun(ci.jobs.unit.steps))
     // PR Mac jobs run self-hosted on checkout-local caches and restore nothing from GitHub's: no macOS seed fills the quota.
     expect(Object.values(warm.jobs).map(job => (job as { 'runs-on': string })['runs-on'])).not.toContain('macos-15')
+  })
+
+  it('includes the current Vitest helpers in both the module cache key and restore prefix', () => {
+    const steps: Step[] = read('.github/workflows/ci.yml').jobs.unit.steps
+    const cache = steps.find(step => step.uses === 'actions/cache/restore@v4')!.with!
+    const helpers = globSync('scripts/test-infra/vitest-*.ts')
+    expect(helpers.length).toBeGreaterThan(0)
+    for (const key of [cache.key, cache['restore-keys']]) {
+      const patterns = Array.from(key.matchAll(/'(scripts\/[^']+)'/g), match => match[1])
+      expect(globSync(patterns)).toEqual(expect.arrayContaining(helpers))
+    }
   })
 
   it('prunes only older dev Vitest snapshots after all cache seeds finish', async () => {

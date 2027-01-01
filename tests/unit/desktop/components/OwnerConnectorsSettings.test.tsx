@@ -10,8 +10,10 @@ const fixture = vi.hoisted(() => ({ data: {} as Record<string,unknown>,rows: [] 
 vi.mock('@/lib/notices',() => ({ notify: fixture.notify }))
 vi.mock('@/hooks/useMobileShell',() => ({ useMobileShell: () => true, readMobileShell: () => true }))
 vi.mock('@/store/devicesContext',() => ({ useDevicesStore: () => ({ devices: [],loading: false,error: null }) }))
-// No chat channels client in this build: the `chatChannels` replica reads `absent`.
-vi.mock('@/lib/messages/chatChannels',() => ({ rendererChatChannelsClient: () => null }))
+vi.mock('@gugu/core/cloud/optionalServices',async (original) => ({ ...await original<object>(),capabilityOffered: async () => true,capabilitySnapshot: () => true }))
+vi.mock('@/lib/installationCapabilities',async (original) => ({ ...await original<object>(),useCapability: () => true }))
+// The connected page lists the owner's agents; reading contacts is not under test.
+vi.mock('@/hooks/useReadContacts',() => ({ useReadContacts: () => {} }))
 // The owner snapshot the page derives from (the `ownerConnections` replica reads it through the bridge's store).
 const snapshotOf = () => ({ version: 1,revision: '1',items: fixture.rows,application: fixture.data.connectionOperations ?? [] })
 vi.mock('@/components/connections/useOwnerLibraryHost',() => ({ useOwnerLibraryHost: () => ({ key: 'owner:scope',remote: null,

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createChatContext } from '@session-chat/chat-context';
 import { createChatView } from '@session-chat/chat-view';
-import { createChatState } from '@session-chat/state/chat-state';
+import { connectSession, createChatState } from '@session-chat/state/chat-state';
 import type { TranscriptItem, TranscriptTurn } from '@session-chat/model';
 import { until, untilStable } from '../../../../tests/support/awaitCondition';
 
@@ -12,6 +12,9 @@ const nativeName = 'mcp__plugin_gugu-product_gugu__message_send';
 const pending: TranscriptItem = { kind: 'mcp-tool-call', id: 'send', seq: 1, toolCallId: 'send',
   title: nativeName, tool: 'message_send', server: 'gugu', status: 'running',
   rawInput: JSON.stringify({ chat_id: '977', text: 'Status update.' }) };
+
+// An unfinished call that is not a send: a send is a message from its first frame, never a step.
+const calling: TranscriptItem = { ...pending, title: 'gugu, session_peers', tool: 'session_peers', rawInput: JSON.stringify({ name: 'Status update.' }) };
 
 function mount(items: TranscriptItem[], trigger?: TranscriptTurn['trigger']) {
   const context = createChatContext({ locale: () => 'en-US' });
@@ -28,18 +31,42 @@ function mount(items: TranscriptItem[], trigger?: TranscriptTurn['trigger']) {
 }
 
 describe('observable conversation process', () => {
+  it('switches from working to retrying on a live state update and back without another input', async () => {
+    const text = 'Reconnecting... waiting for network';
+    const v = mount([{ kind: 'session-notice', id: 'notice', seq: 1, code: 'provider-notice', title: text, detail: text, at: 5000 }], { kind: 'schedule' });
+    let retrying: { since: number } | null = { since: 5000 };
+    let change = () => {};
+    const disconnect = connectSession(v.state, {
+      sessionState: {
+        getSnapshot: () => ({ activeTurnId: 'live', pendingPermissions: [], isGenerating: true, retrying }),
+        subscribe: listener => { change = listener; return () => {}; },
+      },
+      plan: { getSnapshot: () => null, subscribe: () => () => {} },
+    }, { onTurnCommitted: () => {} });
+    disposers.push(disconnect);
+    const label = () => v.host.querySelector('[data-conversation-process]')?.textContent ?? '';
+    await until('the host retry is visible on mount', () => label().includes('Retrying for 17s'));
+    expect(label()).not.toContain('Working');
+    retrying = null;
+    change();
+    await until('the turn is working again', () => label().startsWith('21s'));
+    retrying = { since: 20000 };
+    change();
+    await until('the new outage has its own clock', () => label().includes('Retrying for 2s'));
+  });
+
   it.each(['delivery', 'schedule', 'agent'] as const)('keeps a %s-triggered live header factual', async kind => {
     const v = mount([pending], { kind, ...(kind === 'delivery' ? { chatIds: ['977'] } : {}) });
     await until('live process appears', () => !!v.host.querySelector('[data-conversation-process]'));
     const header = v.host.querySelector('[data-conversation-process]')!;
-    expect(header.textContent).toBe('Working for 21s, 1 step›');
+    expect(header.textContent).toBe('21s · 1 step');
   });
 
-  it('groups an unfinished MCP send with other process steps', async () => {
+  it('groups an unfinished MCP call with other process steps', async () => {
     const v = mount([
       { kind: 'spawn-subagent-tool-call', id: 'spawn', seq: 0, toolCallId: 'spawn', title: 'Agent', status: 'done', name: 'helper' },
       { kind: 'unknown-tool-call', id: 'other', seq: 1, toolCallId: 'other', title: 'OtherNativeTool', name: 'OtherNativeTool', toolKind: 'other', status: 'done' },
-      pending,
+      calling,
     ]);
     await until('process steps appear', () => !!v.host.querySelector('[data-slot="conversation-process-steps"]'));
     await v.settle();
@@ -51,13 +78,13 @@ describe('observable conversation process', () => {
     runs[0].querySelector<HTMLButtonElement>('[data-collapse-id]')!.click();
     await v.settle();
     const tool = v.host.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]')!;
-    expect(tool.textContent).toContain('gugu, message_send');
+    expect(tool.textContent).toContain('gugu, session_peers');
     expect(tool.getAttribute('aria-expanded')).toBe('false');
     expect(tool.closest('[data-row-kind="tool"]')).not.toBeNull();
   });
 
   it('discloses the pending MCP arguments independently of the run summary', async () => {
-    const v = mount([pending]);
+    const v = mount([calling]);
     await until('process appears', () => !!v.host.querySelector('[data-conversation-process]'));
     await v.settle();
     const run = v.host.querySelector<HTMLButtonElement>('[data-slot="tool-run"] [data-collapse-id]')!;
@@ -65,12 +92,23 @@ describe('observable conversation process', () => {
     const tool = () => v.host.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]')!;
     expect(tool()).toBeNull();
     run.click();
-    await until('the pending call is revealed', () => tool()?.textContent?.includes('gugu, message_send') === true);
+    await until('the pending call is revealed', () => tool()?.textContent?.includes('gugu, session_peers') === true);
     expect(tool().getAttribute('aria-expanded')).toBe('false');
     expect(v.host.querySelector('[data-slot="tool-call-request"]')).toBeNull();
     tool().click();
     await until('the pending MCP arguments open', () => v.host.querySelector('[data-slot="tool-call-request"]')?.textContent?.includes('Status update.') === true);
     expect(tool().getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('never groups an unfinished send with the process steps', async () => {
+    const v = mount([
+      { kind: 'unknown-tool-call', id: 'other', seq: 0, toolCallId: 'other', title: 'OtherNativeTool', name: 'OtherNativeTool', toolKind: 'other', status: 'done' },
+      pending,
+    ]);
+    await until('process steps appear', () => !!v.host.querySelector('[data-slot="tool-run"]'));
+    await v.settle();
+    expect(v.host.querySelector('[data-slot="tool-run"]')!.getAttribute('data-step-count')).toBe('1');
+    expect(v.host.textContent).not.toContain('MCP tool');
   });
 
   // #2587: the completion is a step of the live process (one phrase in it), and opens down to the same row.
@@ -97,6 +135,6 @@ describe('observable conversation process', () => {
     expect(button().getAttribute('aria-expanded')).toBe('true');
     button().click();
     await until('completion command closes', () => !row()!.textContent!.includes(command));
-    expect(row()!.getBoundingClientRect().height).toBe(26);
+    expect(row()!.getBoundingClientRect().height).toBe(24);
   });
 });

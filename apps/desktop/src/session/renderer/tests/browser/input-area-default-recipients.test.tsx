@@ -15,7 +15,7 @@ import '@/i18n/registerMessagingCatalog'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 
-// Whom a draft that names no one goes to. A cited link or a comment on someone's words addresses no one: the only RPC
+// Whom a draft that names no one goes to. A cited link addresses no one: the only RPC
 // the composer calls here is the audience preview. A comment on a chat folder file goes to the server's default, and the
 // preview tells the server which files the comments are on.
 const rpcs = vi.hoisted(() => [] as string[])

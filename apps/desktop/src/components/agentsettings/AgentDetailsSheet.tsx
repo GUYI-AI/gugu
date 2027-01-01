@@ -32,7 +32,7 @@ export type AgentDetailsSheetPage = 'instructions' | 'groups' | 'webhooks'
  * My agent's 详情 on its own: a full page on a phone, a dialog on desktop when the agent has no conversation to draw it
  * beside. 指令 / 所在的群 / Webhook open as pages of their own over it.
  */
-export function AgentDetailsSheet({ agentId, onClose }: { agentId: string; onClose: () => void }) {
+export function AgentDetailsSheet({ agentId, onClose, settings }: { settings?: ReactNode; agentId: string; onClose: () => void }) {
   const { t } = useTranslation('agents')
   const [page, setPage] = useState<AgentDetailsSheetPage | null>(null)
   const mobile = useMobileShell()
@@ -65,13 +65,14 @@ export function AgentDetailsSheet({ agentId, onClose }: { agentId: string; onClo
         ) : page === 'instructions' ? <AgentInstructionsPage agent={held} nav={nav} onBack={back} />
           : page === 'groups' ? <AgentGroupsPage agent={held} onBack={back} onOpened={onClose} />
             : page === 'webhooks' ? <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4"><AgentWebhookPane agent={held} onBack={back} /></div>
-              : <DetailsRoot agent={held} details={details} mobile={mobile} onPage={setPage} onClose={onClose} />}
+              : <DetailsRoot settings={settings} agent={held} details={details} mobile={mobile} onPage={setPage} onClose={onClose} />}
       </div>
     </Sheet>
   )
 }
 
-function DetailsRoot({ agent, details, mobile, onPage, onClose }: {
+function DetailsRoot({ agent, details, mobile, onPage, onClose, settings }: {
+  settings?: ReactNode
   agent: ContactWithProfile; details: AgentDetails; mobile: boolean; onPage: (page: AgentDetailsSheetPage) => void; onClose: () => void
 }) {
   const { t } = useTranslation('agents')
@@ -96,18 +97,19 @@ function DetailsRoot({ agent, details, mobile, onPage, onClose }: {
       <SettingsPageHead title={t('details.title')} onClose={onClose} mobile={mobile} action={menu} />
       <div style={settingsMobileBodyStyle} data-testid="agent-details">
         <div className="flex flex-col items-center gap-[6px] pb-5">
-          <AgentAvatarButton agentId={agent.id} name={details.name} avatar={details.avatar} size={72} onPick={details.changePicture} />
+          <AgentAvatarButton phone={mobile} agentId={agent.id} name={details.name} avatar={details.avatar} size={72} onPick={details.changePicture} />
           {naming
             ? <InlineNameInput name={details.name} onCommit={details.rename} onClose={() => setNaming(false)} testId="agent-details-name-input" className="w-full text-center text-[length:var(--font-title)] font-semibold leading-[var(--lh-heading)]" />
             : <button type="button" data-testid="agent-details-name" onClick={() => setNaming(true)} className="flex max-w-full min-w-0 items-center gap-[6px] text-[length:var(--font-title)] font-semibold leading-[var(--lh-heading)]">
                 <span className="line-clamp-2 min-w-0 text-center">{details.name}</span><Pencil size={14} aria-hidden="true" className="shrink-0 text-[var(--faint-fg)]" />
               </button>}
-          <AgentBio bio={details.bio} onSave={details.saveBio} className="!text-[length:var(--font-body)]" />
+          <AgentBio bio={details.bio} onSave={details.saveBio} />
           <div className="text-center text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)]" data-testid="agent-details-status">
             {details.paused ? <div>{t('details.pausedNote')}</div> : null}
             {status.text}
           </div>
         </div>
+        {settings}
         <PageRow testId="agent-details-instructions" label={t('settings.instructions.title')} onClick={() => onPage('instructions')} />
         <PageRow testId="agent-details-groups" label={t('details.groups.title')} disabled={details.groups === 0} onClick={() => onPage('groups')}
           end={typeof details.groups !== 'number' ? undefined : details.groups ? t('details.groups.count', { count: details.groups }) : t('details.groups.none')} />

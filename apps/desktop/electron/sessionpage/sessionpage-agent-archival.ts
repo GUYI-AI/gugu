@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { archiveAgents, listAgents, restoreArchivedAgents, type LocalAgentRecord } from '@gugu/core'
-import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
+import { atomicWriteText, oneWriterAtATime, resolveGuguHome } from '@gugu/core/local/state/paths'
 import { agentSessionArchivalRevision, syncAgentSessionArchival, type AgentSessionArchivalOperation } from '@gugu/core/cloud/sessionArchival'
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import type { SessionArchivalState } from '@gugu/core/shared/sessionArchival'
 import { OWNER_CACHE_KEY, SESSION_CACHE_KEY } from './emdash-agent-provisioning'
 import { cacheString } from './roster-cache'
@@ -14,9 +15,10 @@ interface SyncedAgent {
   archivedAt?: string | null
   /** Closed interval stamps differ from the same interval's earlier open stamp. */
   intervals: Record<string, string | null>
-  pending?: AgentSessionArchivalOperation
+  pending?: AgentSessionArchivalOperation & { localRevision?: number }
 }
 interface SyncStore { version: 1; agents: Record<string, SyncedAgent> }
+interface Refusal { state: SessionArchivalState; message: string }
 
 function changedIntervals(local: SessionArchivalState, synced: SyncedAgent) {
   const changed = local.intervals.filter((interval) => !Object.hasOwn(synced.intervals, interval.id) || synced.intervals[interval.id] !== interval.restoredAt)
@@ -30,6 +32,8 @@ export interface SessionpageArchivalSyncDeps {
   resolveDeviceId: () => Promise<string | null>
   inventory: () => Promise<{ archival: SessionArchivalState[] }>
   subscribe: (listener: (reason?: string, sessionId?: string) => void) => () => void
+  retryDetachedArchives?: () => Promise<void>
+  rejectOfflineRestore?: (state: SessionArchivalState, message: string) => Promise<void>
   liveState?: (sessionId: string) => SessionArchivalState | null
   env?: NodeJS.ProcessEnv
   bindings?: () => Promise<Array<{ agentUserId: string; ownerUserId: string; sessionId: string }>>
@@ -57,8 +61,8 @@ export async function projectArchivalOntoRoster(archival: readonly SessionArchiv
 }
 
 /**
- * Clicks commit locally without waiting for the network. The outbox retries the same
- * operation and device timestamps. Only a live first attempt can ask for database time.
+ * A restore can be refused before the local click commits. When offline the outbox
+ * retries the same operation and device timestamps. Only a live click asks for database time.
  */
 export class SessionpageAgentArchivalSync {
   private readonly path: string
@@ -81,6 +85,22 @@ export class SessionpageAgentArchivalSync {
   async flush(click?: SessionArchivalState): Promise<void> {
     if (click) this.clicks.add(click)
     try { await this.run() } finally { if (click) this.clicks.delete(click) }
+  }
+
+  /** Submit just this proposed restore, without making it visible to the roster or delivery.
+   * Hold the outbox through the local commit so a timer never reopens the just-closed interval. */
+  restoreRetained(next: SessionArchivalState, commit: () => Promise<void>): Promise<void> {
+    return oneWriterAtATime(this.path, async () => {
+      const refused: Refusal[] = []
+      try { await this.pushStates(refused, next) } catch (error) {
+        // Keep the durable operation for a lost answer. A transient failure still permits offline use.
+        createLogger('sessionpage/archival').warn({ err: error }, 'restore synchronization deferred')
+      }
+      if (refused.length) throw new Error(refused[0]!.message)
+      await commit()
+      // An archive click waiting for the queue must not reopen the interval this restore just closed.
+      for (const click of this.clicks) if (click.sessionId === next.sessionId && click.revision < next.revision) this.clicks.delete(click)
+    })
   }
 
   private run(): Promise<void> {
@@ -120,8 +140,21 @@ export class SessionpageAgentArchivalSync {
   }
 
   private async synchronize(): Promise<void> {
-    const inventory = await this.deps.inventory()
-    await (this.deps.projectRoster ?? projectArchivalOntoRoster)(inventory.archival, this.deps.env ?? process.env)
+    // Recover the durable detach requests before sending ordinary lifecycle updates.
+    // Inventory itself remains a read and cannot initiate membership changes.
+    if (this.deps.retryDetachedArchives && await this.deps.getAuth()) await this.deps.retryDetachedArchives()
+    const refused: Refusal[] = []
+    try {
+      await oneWriterAtATime(this.path, () => this.pushStates(refused))
+    } finally {
+      // A restore holds the session lock before it enters the outbox. Never acquire it in reverse order.
+      for (const { state, message } of refused) await this.deps.rejectOfflineRestore?.(state, message)
+    }
+  }
+
+  private async pushStates(refused: Refusal[], restore?: SessionArchivalState): Promise<void> {
+    const inventory = restore ? { archival: [restore] } : await this.deps.inventory()
+    if (!restore) await (this.deps.projectRoster ?? projectArchivalOntoRoster)(inventory.archival, this.deps.env ?? process.env)
     const auth = await this.deps.getAuth()
     if (!auth) return
     const deviceId = await this.deps.resolveDeviceId()
@@ -140,9 +173,10 @@ export class SessionpageAgentArchivalSync {
         const previous = store.agents[binding.agentUserId]
         if (previous && previous.ownerUserId !== auth.userId) throw new Error('Session archival synchronization owner changed')
         const state = previous ?? (store.agents[binding.agentUserId] = { ownerUserId: auth.userId, intervals: {} })
+        let rebased = false
         // Send at most one open and 255 closed intervals per RPC to bound offline history payloads.
         for (;;) {
-          const click = Array.from(this.clicks).find(s => s.sessionId === local.sessionId && s.revision <= local.revision)
+          const click = restore ? undefined : Array.from(this.clicks).find(s => s.sessionId === local.sessionId && s.revision <= local.revision)
           const target = click ?? local
           if (!state.pending) {
             const intervals = changedIntervals(target, state)
@@ -152,25 +186,41 @@ export class SessionpageAgentArchivalSync {
               continue
             }
             const revision = await (this.deps.readRevision ?? agentSessionArchivalRevision)(binding.agentUserId, auth.accessToken)
-            state.pending = { operationId: randomUUID(), revision: revision + 1, archivedAt: target.archivedAt, intervals }
+            state.pending = { operationId: randomUUID(), revision: revision + 1, localRevision: target.revision, archivedAt: target.archivedAt, intervals }
             await this.persist()
           }
           const operation = state.pending
           try {
-            const edge = click?.intervals.at(-1)
+            const edge = (restore ?? click)?.intervals.at(-1)
             const live = edge && operation.intervals.some(i => i.id === edge.id && i.restoredAt === edge.restoredAt)
               ? { id: edge.id, edge: edge.restoredAt === null ? 'archived_at' as const : 'restored_at' as const } : undefined
             if (click && live) this.clicks.delete(click)
             await (this.deps.synchronize ?? syncAgentSessionArchival)(binding.agentUserId, deviceId, auth.accessToken, operation, live)
           } catch (error) {
+            const message = operation.archivedAt === null && resourceLimitMessage(error)
+            if (message) {
+              // A definitive rejection rolled this operation back. Never replay it when capacity frees up.
+              // A queued older restore may already have been superseded by another archive/restore cycle.
+              const last = local.intervals.at(-1)
+              const same = local.archivedAt === null && (operation.localRevision !== undefined
+                ? operation.localRevision === local.revision
+                : operation.intervals.some(i => i.id === last?.id && i.restoredAt === last?.restoredAt))
+              if (click && click.revision === operation.localRevision) this.clicks.delete(click)
+              if (same) refused.push({ state: local, message })
+              delete state.pending
+              await this.persist()
+              if (same) break
+              continue
+            }
             if ((error as { code?: string }).code === 'PT409') {
               // Rebase from today's local journal, never from an old pending
               // archive that a later restore has already superseded.
-              const latest = (await this.deps.inventory()).archival.find((item) => item.sessionId === binding.sessionId)
+              const latest = restore ?? (await this.deps.inventory()).archival.find((item) => item.sessionId === binding.sessionId)
               if (!latest) throw new Error('Session disappeared while archival synchronization was pending')
-              state.pending = { operationId: randomUUID(), archivedAt: latest.archivedAt, intervals: changedIntervals(latest, state),
+              state.pending = { operationId: randomUUID(), localRevision: latest.revision, archivedAt: latest.archivedAt, intervals: changedIntervals(latest, state),
                 revision: 1 + await (this.deps.readRevision ?? agentSessionArchivalRevision)(binding.agentUserId, auth.accessToken) }
               await this.persist()
+              if (restore && !rebased) { rebased = true; continue }
             }
             throw error
           }

@@ -11,10 +11,13 @@
 // transcript draw.
 
 import { useMemo, useSyncExternalStore } from 'react'
+import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
+import { isServerRefusal } from '@gugu/core/shared/serverRefusal'
 import { upgradeStoredTurnFiles, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { i18n } from '@/i18n'
+import { chatSendFailureReason } from '@/components/chat/chatSendFailureNotice'
 import { filePictureKey } from '@/components/markdown/pictureBox'
 import { acquireFilePreview, imageSize } from '../../files/imagePreview'
 import { rememberPictureSize } from '../../files/pictureSizes'
@@ -141,6 +144,8 @@ export function sessionInputKind(deps: {
       if (error instanceof OutboxTimeout) return { reason: 'unreachable', message: 'no-acknowledgement', code: 'no-acknowledgement' }
       if (error instanceof SessionInputFailureError) return { reason: 'unreachable', message: error.failure.code, code: error.failure.code }
       if (error instanceof OutboxRejected) return { reason: error.reason, message: error.message, code: 'send-failed' }
+      // The server refused a file the turn carries (over its size limit, a folder's rule): the same file is refused again.
+      if (error instanceof AttachmentsError && isServerRefusal(error)) return { reason: 'rejected', message: chatSendFailureReason(error, i18n.getFixedT(null, 'messaging')), code: 'send-failed' }
       const message = error instanceof Error ? error.message : String(error)
       // Only the receiving boundary can refuse: anything else is sent again.
       return { reason: sessionInputAdmission(error) === 'rejected' ? 'rejected' : 'unreachable', message, code: 'send-failed' }

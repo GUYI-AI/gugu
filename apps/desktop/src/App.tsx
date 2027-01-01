@@ -1,3 +1,4 @@
+import { ShelfInstalls } from './components/appSlot/ShelfInstalls'
 import { SupportProvider } from './features/support/SupportProvider'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -165,6 +166,24 @@ function AppScreens() {
   useEffect(startAuthCallbackRouting, [])
   useEffect(() => watchReferralLinks(platform.watchOpenedLinks), [])
   useEffect(() => edition.shell.start(), [])
+  useEffect(() => {
+    const attach = edition.shell.connectShelf
+    if (!attach) return
+    let active = true, detach: (() => void) | undefined
+    void import('./components/appSlot/shelfCatalog').then(({shelfCatalog}) => {
+      if (active) detach = attach(shelfCatalog)
+    })
+    return () => { active = false; detach?.() }
+  }, [])
+  useEffect(() => {
+    const attach = edition.shell.connectDirectory
+    if (!attach) return
+    let active = true, detach: (() => void) | undefined
+    void import('./lib/files/pickedDirectory').then(({pickedDirectory}) => {
+      if (active) detach = attach(pickedDirectory)
+    })
+    return () => { active = false; detach?.() }
+  }, [])
   useEffect(() => { authCallbacks.setAuthenticated(Boolean(session.session)) }, [session.session])
   useEffect(() => { googleLogin.initialize() }, [])
 
@@ -211,6 +230,7 @@ function AppScreens() {
             {session.status === 'authenticated' && !AccountFrame && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
             <ViewStateGate key={user.id} account={user.id}>
               {AccountFrame ? <AccountFrame user={user} aside={platform.kind === 'electron' && <AgentInstallHost />}>
+                {edition.shell.useMarketShelf && <ShelfInstalls useShelf={edition.shell.useMarketShelf} />}
                 <AuthenticatedProduct user={user} />
               </AccountFrame> : <FirstRunGate user={user}>
                 <AuthenticatedProduct user={user} />

@@ -106,7 +106,7 @@ it('downloads a remote session file outside the workspace using its absolute pat
     path="notes.pdf" absolutePath="/elsewhere/notes.pdf" inWorkspace={false} onClose={() => {}} />));
   const source = h.source;
   expect(source?.openExternal).toBeUndefined();
-  expect(source?.openIn).toBeUndefined();
+  expect(source?.local).toBeUndefined();
   expect(source?.download).toBeDefined();
   source?.download?.();
   expect(h.downloadSessionFile).toHaveBeenCalledExactlyOnceWith('preview-session', '/elsewhere/notes.pdf', 'notes.pdf');

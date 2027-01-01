@@ -10,7 +10,6 @@ import {
 import { ConnectedAppsCatalog } from '@/components/connections/ConnectedAppsCatalog'
 import type { ConnectedApp } from '@/components/connections/connected-apps'
 import { PluginIcon } from '@/session/renderer/lib/components/plugin-icon'
-import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon'
 import { i18n } from '@/i18n'
 import '@/i18n/registerMainCatalog'
 import '@/lib/connection-copy'
@@ -65,7 +64,7 @@ async function render(
       connectionRead={connectionRead}
       icon={(app, size) =>
         app.id === 'wechat' ? (
-          <ChannelBrandIcon kind="wechat" size={size} />
+          <span style={{ width: size, height: size }} />
         ) : (
           <PluginIcon id={app.id} icon={integrationIcons[app.id]!} size={size} />
         )

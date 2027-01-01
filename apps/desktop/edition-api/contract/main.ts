@@ -5,11 +5,22 @@ import type { CatalogTool } from '../../electron/mcp/gugu-catalog-tools'
  * What the product asks of an edition in the Electron main process. No `electron` import may be reachable from the
  * main entry: processes without a window load it. Window wiring is the `window` entry (contract/window.ts).
  */
+export type AgentPolicy = { accountId: string; sandbox: boolean; network?: 'ask'|'deny'|'allow'; commandRules?: import('../lib/commandRules').CommandRule[]; beforeCommand?: boolean; afterCommand?: boolean; deniedPrograms: string[]; deniedFolders?: string[]; writableMounts?: string[]; skillSources?: string[] | null; integrations: string[] | null }
 export interface MainEdition {
+  /** The rules a start follows. `null`: who is signed in cannot be told now. Throws, in words for the person, when a start must wait for them. */
+  readonly agentPolicy?: (auth: RuntimeAuth | null) => Promise<AgentPolicy | undefined>
+  /** Whether this account's organization lets this computer's location be read. Throws when that cannot be told. */
+  readonly locationAllowed?: (auth: RuntimeAuth) => Promise<boolean>
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
   readonly id: string
   readonly funding: EditionFunding
   readonly tools: EditionTools
+  /** Obtain a fixed archive as the signed-in user after checking its current audience. */
+  readonly readShelfPackage?: (token: string, listing: string) => Promise<{
+    team: string; name: string; app: string; version: string; archive: string; digest: string; preinstall: boolean
+  }>
+  /** Optional restricted host protocol. Its installation must separately advertise managed_host. */
+  readonly managedHost?: { readonly schema: string; readonly memberCapability: string }
   /** Absent: this edition's Agents say nothing about what they are busy with. */
   readonly statusLines?: EditionStatusLines
 }
@@ -20,6 +31,8 @@ export interface EditionStatusLines {
   wanted(accessToken: string): boolean
   /** The event on the owner's own topic (`gugu:user:<id>:events`) that says lines are asked for. */
   readonly event: string
+  /** Re-evaluate subscriptions when a previously granted window ends. */
+  onAccessChange?(follow: () => void): void
   /** Of these Agents of this account, which all run here: those whose line is asked for. Each ask is handed out once. */
   take(input: {
     supabaseUrl: string

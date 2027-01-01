@@ -10,6 +10,8 @@ import { openLinkTarget, OpenSuperseded } from '../lib/guguLinks'
 import { chatService } from '../lib/chat'
 import { edition } from '@gugu/edition/renderer'
 import { notify } from '../lib/notices'
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
+import { atCapacity, useLimitUsage } from '@/lib/usage/useLimitItems'
 import { messageForUser } from '../lib/userFacingError'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useDebounce } from '@renderer/lib/hooks/useDebounce'
@@ -82,7 +84,7 @@ function SkeletonRows() {
     <div aria-busy="true" data-testid="friend-search-pending" className="mt-3 flex flex-col">
       {rows.map(([fade, width]) => (
         <div key={width} className={cn('flex items-center gap-3 px-2 py-2', fade)}>
-          <div className="size-[var(--avatar-sm)] shrink-0 rounded-full bg-[var(--muted)]" />
+          <div className="gg-avatar-shape size-[var(--avatar-sm)] shrink-0 bg-[var(--muted)]" />
           <div className="flex flex-1 flex-col gap-2">
             <div className={cn('h-2.5 rounded-full bg-[var(--muted)]', width)} />
             <div className="h-2 w-1/5 rounded-full bg-[var(--muted)]" />
@@ -97,17 +99,56 @@ function SkeletonRows() {
  * no request can be offered (useFriendRequest). */
 type Status = 'colleague' | 'friend' | 'sent' | 'unread' | null
 
+const FRIENDS = ['friends']
+
+/** A refusal while sending applies across searches, even after cancelling the note.
+ * A fresh usage reading (including after removing a friend) supersedes it. */
+function useSearchCapacity(enabled: boolean) {
+  const usage = useLimitUsage(enabled ? FRIENDS : null)
+  const item = usage?.items.find(row => row.key === 'friends')
+  const [denial, setDenial] = useState<{ message: string; evaluatedAt?: string } | null>(null)
+  const refusal = !usage || usage.evaluated_at === denial?.evaluatedAt ? denial?.message : null
+  const full = atCapacity(item) || !!refusal
+  return {
+    full,
+    capacityLine: refusal ?? (full || item?.warning ? item?.message : null),
+    refuse: (message: string) => setDenial({ message, evaluatedAt: usage?.evaluated_at }),
+  }
+}
+
 // ── Search result row ─────────────────────────────────────────────────────────
 // 按下「添加」不再弹附言 Dialog:附言在这一行里展开(少一层窗),发出后这一行留在原地,按钮变成「✓ 已发送」。
 // 同事本来就免好友:标「同事」,按钮是「发消息」,不走申请。
 
+function ResultAction({ status, active, open, full, onMessage, onOpen }: {
+  status: Status
+  active: boolean
+  open: boolean
+  full: boolean
+  onMessage: () => void
+  onOpen: () => void
+}) {
+  const { t } = useTranslation('contacts')
+  const variant = active ? 'primary' : 'secondary'
+  if (status === 'colleague') {
+    return <Button variant={variant} size="sm" data-testid="friend-search-message" onClick={onMessage}>{t('common.sendMessage')}</Button>
+  }
+  if (status === 'friend') return <span className={captionClass}>{t('friendSearch.alreadyFriend')}</span>
+  if (status === 'sent') {
+    return <span data-testid="friend-search-sent" className="inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--font-body)] text-[var(--text-secondary)]"><Check size={14} aria-hidden />{t('friendSearch.requestSent')}</span>
+  }
+  if (open || status === 'unread') return null
+  return <Button variant={variant} size="sm" data-testid="friend-search-add" disabled={full} onClick={onOpen}>{t('friendSearch.add')}</Button>
+}
+
 function ResultRow({
-  user, text, status, active, open, note, sending, error,
+  user, text, status, active, open, note, sending, error, full,
   onPick, onOpen, onMessage, onNote, onCancel, onSend, onAgain,
 }: {
   user: ContactUser
   text: string
   status: Status
+  full: boolean
   active: boolean
   open: boolean
   note: string
@@ -122,14 +163,6 @@ function ResultRow({
   onAgain: () => void
 }) {
   const { t } = useTranslation('contacts')
-  const right = status === 'colleague'
-    ? <Button variant={active ? 'primary' : 'secondary'} size="sm" data-testid="friend-search-message" onClick={onMessage}>{t('common.sendMessage')}</Button>
-    : status === 'friend'
-    ? <span className={captionClass}>{t('friendSearch.alreadyFriend')}</span>
-    : status === 'sent'
-      ? <span data-testid="friend-search-sent" className="inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--font-body)] text-[var(--text-secondary)]"><Check size={14} aria-hidden />{t('friendSearch.requestSent')}</span>
-      : open || status === 'unread' ? null
-        : <Button variant={active ? 'primary' : 'secondary'} size="sm" data-testid="friend-search-add" onClick={onOpen}>{t('friendSearch.add')}</Button>
   return (
     <div data-testid="friend-search-result" data-user-id={user.id} className={cn('rounded-[var(--radius-surface)]', open && 'shadow-[inset_0_0_0_1px_var(--border-color)] pb-3')}>
       <div className="gg-list-row gg-row" data-static="" data-selected={active && !open ? '' : undefined} onMouseEnter={onPick}>
@@ -139,7 +172,7 @@ function ResultRow({
           accessory={status === 'colleague' ? <Chip appearance="filled" className="shrink-0" data-organization-tag="">{t('friendSearch.colleague')}</Chip> : undefined}
           subtitle={user.gugu_number == null ? t('friendSearch.guguNumberUnassigned') : t('friendSearch.guguNumberValue', { number: user.gugu_number })}
         />
-        {right}
+        <ResultAction status={status} active={active} open={open} full={full} onMessage={onMessage} onOpen={onOpen} />
       </div>
       {open ? (
         <div data-testid="friend-request-note" className="ml-14 mr-3 mt-1 flex flex-col gap-2">
@@ -158,13 +191,13 @@ function ResultRow({
               else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onSend() }
             }}
           />
-          {error ? <div role="alert" data-testid="friend-request-failed" className="text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('friendSearch.sendFailed', { detail: error })}</div> : null}
+          {error && !full ? <div role="alert" data-testid="friend-request-failed" className="text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('friendSearch.sendFailed', { detail: error })}</div> : null}
           <div className="flex items-center justify-between gap-3">
             <span className={captionClass}>{t('friendSearch.noteHint')}</span>
             <span className="flex gap-2">
               <Button variant="ghost" size="sm" disabled={sending} onClick={onCancel}>{t('common.cancel')}</Button>
-              <Button variant="primary" size="sm" disabled={sending} data-testid="friend-request-send" onClick={onSend}>
-                {sending ? t('friendSearch.sending') : error ? t('common.retry') : t('friendSearch.send')}
+              <Button variant="primary" size="sm" disabled={sending || full} data-testid="friend-request-send" onClick={onSend}>
+                {sending ? t('friendSearch.sending') : error && !full ? t('common.retry') : t('friendSearch.send')}
               </Button>
             </span>
           </div>
@@ -257,6 +290,8 @@ export function AddFriendSearch({
     : mine?.has(u.id) ? 'friend' : sentIds.has(u.id) ? 'sent' : directoryUnread ? 'unread' : null
   const visible = useContactVisibility()
   const results = (answer ?? previous ?? []).filter(person => visible(person.id))
+  const { full, capacityLine, refuse } = useSearchCapacity(mode === 'contact')
+  const blocked = (u: ContactUser) => full && u.type === 'human'
   const current = Math.min(active, Math.max(0, results.length - 1))
   // 框里的字和画着的结果对得上,Enter 才是「加这一行」;否则 Enter 是「现在就搜」。
   const showingTyped = !!answer && !fetching && submitted!.text === query.trim()
@@ -301,7 +336,7 @@ export function AddFriendSearch({
   }
   const openNote = (u: ContactUser) => {
     if (statusOf(u) === 'colleague') { void openMessage(u); return }
-    if (statusOf(u)) return
+    if (statusOf(u) || blocked(u)) return
     setOpenId(u.id); setNote(''); setSendError(null)
   }
   const closeNote = () => {
@@ -310,7 +345,7 @@ export function AddFriendSearch({
     input.current?.focus()
   }
   async function submitRequest(target: ContactUser) {
-    if (sending) return
+    if (sending || blocked(target)) return
     setSending(true)
     setSendError(null)
     try {
@@ -319,7 +354,9 @@ export function AddFriendSearch({
       setNote('')
     } catch (err) {
       // @@@1505 反 fake success：发送失败（网络 / 重复申请约束等）就地说清，附言保留，按钮变「重试」。
-      setSendError(messageOf(err))
+      const refusal = resourceLimitMessage(err)
+      if (refusal && target.type === 'human') refuse(refusal)
+      else setSendError(refusal ?? messageOf(err))
     } finally {
       setSending(false)
     }
@@ -346,6 +383,7 @@ export function AddFriendSearch({
       user={u}
       text={submitted?.text ?? ''}
       status={statusOf(u)}
+      full={blocked(u)}
       active={results[current]?.id === u.id}
       open={openId === u.id}
       note={note}
@@ -448,6 +486,9 @@ export function AddFriendSearch({
             clearLabel={t('friendSearch.clearSearch')}
             onClear={clearSearch}
           />
+          {capacityLine && <div role="status" data-testid="friend-capacity"
+            className={cn('px-2 pt-2 leading-[var(--lh-body)]', full
+              ? 'text-[length:var(--font-body)] text-[var(--fg)]' : captionClass)}>{capacityLine}</div>}
           {body}
         </div>
       </div>

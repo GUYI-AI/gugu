@@ -12,7 +12,8 @@
  */
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
 import { ContextMenu as ContextMenuPrimitive } from '@base-ui/react/context-menu'
-import { Children, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react'
+import { detectPlatform, matchesKeyboardEvent, type Hotkey } from '@tanstack/react-hotkeys'
+import { Children, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { Check, ChevronLeft, ChevronRight, Search, X } from '@/lib/icons'
@@ -33,6 +34,8 @@ const viewportMenuWidth = 'max-w-[calc(100vw-16px)]'
 // A phone has no hover to show a cut label's tooltip (MenuTextLabel): there a menu takes its rows' width, 240 at least.
 const mainMenuWidth = 'w-[240px] [:root[data-phone-root]_&]:w-max [:root[data-phone-root]_&]:min-w-[240px]'
 const submenuWidth = 'w-[200px]'
+// A list of computers (`fitRows`): as wide as its rows, up to a bound, because the name is what a person picks by.
+const fitRowsWidth = 'w-max max-w-[min(420px,calc(100vw-16px))]'
 const mainMenuPopup = cn(menuPopup, mainMenuWidth, viewportMenuWidth)
 const submenuPopup = cn(menuPopup, submenuWidth, viewportMenuWidth)
 // With an icon and a product edition, reserve space before async choices arrive.
@@ -246,9 +249,11 @@ interface MenuItemProps {
   nativeButton?: MenuPrimitive.Item.Props['nativeButton']
   /**
    * 右对齐的快捷键提示(应用菜单那种「粘贴  Ctrl+V」)。只写**真的按得出来**的组合 ——
-   * 这一格只是文字,不注册任何按键。
+   * 这一格只是文字,不注册任何按键;要菜单开着时按得出来、作用在这一行上,给 `hotkey`。
    */
   shortcut?: string
+  /** Pressed while the row is in an open menu, it picks the row: the object the menu is about, ❌ whatever is selected behind it. */
+  hotkey?: Hotkey | null
   /** What the row holds for you at its trailing edge (a topic's red @N or grey dot); unlike `shortcut`, read aloud. */
   mark?: ReactNode
   /** false = 点了菜单不收(如话题行的置顶开关);默认点了就收。 */
@@ -262,9 +267,28 @@ interface MenuItemProps {
   children: ReactNode
 }
 
-export function MenuItem({ icon, danger, disabled, title, tooltip, className, style, 'data-testid': testId, render, nativeButton, shortcut, mark, closeOnClick, checked, submenu, onClick, children }: MenuItemProps) {
+/** The row is drawn only while its menu is open, so it listens only then. */
+function useRowHotkey(row: RefObject<HTMLElement | null>, hotkey: Hotkey | null | undefined) {
+  useEffect(() => {
+    const doc = row.current?.ownerDocument
+    if (!doc || !hotkey) return
+    const press = (event: KeyboardEvent) => {
+      if (event.repeat || !matchesKeyboardEvent(event, hotkey, detectPlatform())) return
+      event.preventDefault()
+      event.stopPropagation()
+      row.current?.click()
+    }
+    doc.addEventListener('keydown', press, true)
+    return () => doc.removeEventListener('keydown', press, true)
+  }, [row, hotkey])
+}
+
+export function MenuItem({ icon, danger, disabled, title, tooltip, className, style, 'data-testid': testId, render, nativeButton, shortcut, hotkey, mark, closeOnClick, checked, submenu, onClick, children }: MenuItemProps) {
+  const row = useRef<HTMLDivElement>(null)
+  useRowHotkey(row, disabled ? null : hotkey)
   const item = (
     <MenuPrimitive.Item
+      ref={row}
       {...(checked === undefined ? {} : { role: 'menuitemradio', 'aria-checked': checked })}
       className={cn('group/menu-item', menuItem, className)}
       style={style}
@@ -353,12 +377,13 @@ type MenuSearchState = NonNullable<ReturnType<typeof useMenuSearch>['search']>
 
 /** A row that opens a nested menu beside it (header ⋯ →「话题」); the nested popup uses the same surface and rows.
  * `search` puts a MenuSearch over the rows (a long list); the caller filters the children by its value. */
-export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, popupClassName, wide, onIntent, search, children }: {
+export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, popupClassName, wide, fitRows, onIntent, search, children }: {
   icon?: ReactNode
   label: ReactNode
   popupStyle?: CSSProperties
   popupClassName?: string
   wide?: boolean
+  fitRows?: boolean
   onIntent?: () => void
   search?: MenuSearchState
   'data-testid'?: string
@@ -375,7 +400,7 @@ export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, po
       </MenuPrimitive.SubmenuTrigger>
       <MenuPrimitive.Portal container={portalContainer}>
         <MenuPrimitive.Positioner className="gg-menu-positioner" positionMethod="fixed" collisionPadding={8} style={submenuPositionerStyle}>
-          <MenuPrimitive.Popup className={cn(wide ? wideSubmenuPopup : submenuPopup, search && searchableMenuClassName, popupClassName)} data-occludes-browser-page style={popupStyle}>
+          <MenuPrimitive.Popup className={cn(wide ? wideSubmenuPopup : submenuPopup, fitRows && cn(fitRowsWidth, 'min-w-[200px]'), search && searchableMenuClassName, popupClassName)} data-occludes-browser-page style={popupStyle}>
             {search && <MenuSearch {...search} />}
             {children}
           </MenuPrimitive.Popup>
@@ -459,6 +484,7 @@ type DropdownMenuContentProps = Omit<MenuPrimitive.Popup.Props, 'className' | 's
   backdropRef?: Ref<HTMLDivElement>
   /** How far the popup stays from the window's edges; 0 for a drawer that lies on them. */
   collisionPadding?: number
+  fitRows?: boolean
 }
 
 export function DropdownMenuContent({
@@ -474,6 +500,7 @@ export function DropdownMenuContent({
   backdropClassName,
   backdropRef,
   collisionPadding = 8,
+  fitRows,
   ...props
 }: DropdownMenuContentProps) {
   const portalContainer = useUiPortalContainer()
@@ -496,7 +523,7 @@ export function DropdownMenuContent({
         <OpenLayer />
         <MenuPrimitive.Popup
           ref={useProbedRef('app-menu', ref)}
-          className={cn(mainMenuPopup, className)}
+          className={cn(mainMenuPopup, fitRows && cn(fitRowsWidth, 'min-w-[240px]'), className)}
           data-slot="dropdown-menu-content"
           data-occludes-browser-page
           style={style}

@@ -1,4 +1,5 @@
 import { timelineFailure as fail } from './timeline-failure';
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit';
 import { platformModelIdFromOption } from '@shared/platform-model-id';
 import { buildSessionPermissionOptions } from '@shared/session-permission-options';
 import { customModelEffortCapability, customModelEfforts, customModelRefFromOption, customModelServedEntry, runtimeModelId } from '@gugu/session-core/models/custom-model';
@@ -534,7 +535,11 @@ function requestedFirstTurn(request: SessionpageSessionCreateRequest): CreateSes
     || request.fileNames.some(name => typeof name !== 'string' || !name.trim()))) return fail('invalid_request', 'Invalid first-turn file names');
   const linked = readFileLinkLines(prompt);
   const fileNames = request.fileNames ?? linked.files.map(file => file.name);
-  if (!prompt && !fileNames.length) return fail('prompt_empty', '要开一条会话,总得先有一句话');
+  if (request.resident === true) {
+    if (prompt || fileNames.length || request.initialMessageId || request.taskChatId || typeof request.title !== 'string' || !request.title.trim()) {
+      return fail('invalid_request', 'A resident requires a name and no first turn');
+    }
+  } else if (!prompt && !fileNames.length) return fail('prompt_empty', '要开一条会话,总得先有一句话');
   return { ok: true, value: { prompt, words: linked.text, fileNames, titleSource: linked.text || fileNames.join(' ') } };
 }
 
@@ -630,6 +635,7 @@ async function createSessionSteps(
       // 派任务(gugu-dev#181):第一句是一条真的咕咕消息(那张卡),要稳定 id —— 与桌面 use-create-session-callback 同。
       // 不派任务时首句用发起方铸的 id(#2296):手机画的乐观首句与待发行、原生消息是同一个身份。
       const agentCardChatId = request.taskChatId?.trim() || undefined;
+      const title = request.title?.trim();
       const agentCardMessageId = agentCardChatId && !firstTurnLater ? randomUUID() : undefined;
       const sessionId = randomUUID();
       // 与桌面 composer 同一个翻译点。首轮内容的投递方式跟着腿走:聊天腿把第一句放进 ACP 启动队列,
@@ -649,7 +655,8 @@ async function createSessionSteps(
           ...(platformModel !== undefined ? { platformModel } : {}),
           startupOrigin: 'session-page',
         }),
-        ...(!firstTurnLater ? (runtime === 'acp' ? { initialQueue: [{ text: prompt, origin: 'manual' as const }] } : { initialPrompt: prompt }) : {}),
+        ...(title ? { title } : {}),
+        ...initialDelivery(request.resident === true, firstTurnLater, runtime, prompt),
         ...(agentCardChatId ? { taskChatId: agentCardChatId, ...(agentCardMessageId ? { initialMessageId: agentCardMessageId } : {}) } : request.initialMessageId ? { initialMessageId: request.initialMessageId } : {}),
       };
       const params: CreateSessionParams = {
@@ -662,7 +669,7 @@ async function createSessionSteps(
       };
 
       const prepared = await createSessionOps.prepareCreateSession(params, provider === 'codex');
-      if (!prepared.success) return failStart('create_task_failed', JSON.stringify(prepared.error), provider, requestedPlatform);
+      if (!prepared.success) return failStart('create_task_failed', resourceLimitMessage(prepared.error) ?? JSON.stringify(prepared.error), provider, requestedPlatform);
 
       const convRow = db.transaction(tx => createSessionOps.commitCreateSession(prepared.data, tx));
       createSessionOps.finalizeCreateSession(prepared.data, convRow);
@@ -685,10 +692,16 @@ async function createSessionSteps(
         // Created in a chat: the engine starts while the chat answers; a refusal takes the creation back whole.
         createSessionOps.creationAdmitted(prepared.data),
       ]);
-      if (!admitted.success) {
+      function creationRefusal() {
+        if (!admitted.success) return resourceLimitMessage(admitted.error) ?? JSON.stringify(admitted.error);
+        if (!launched.ok && launched.code === 'session_start_failed') return resourceLimitMessage(launched.detail);
+        return null;
+      }
+      const refusal = creationRefusal();
+      if (refusal) {
         const { withdrawRefusedCreation } = await import('@main/core/sessions/session-birth-identity');
         await withdrawRefusedCreation(projectId, sessionId);
-        return failStart('create_task_failed', JSON.stringify(admitted.error), provider, requestedPlatform);
+        return failStart('create_task_failed', refusal, provider, requestedPlatform);
       }
       if (!launched.ok) {
         const code = classifyCreateFailure(launched.code, launched.detail, { platformModel: requestedPlatform });
@@ -819,4 +832,10 @@ function expandHome(path: string): string {
   if (trimmed === '~') return homedir();
   if (trimmed.startsWith('~/')) return join(homedir(), trimmed.slice(2));
   return trimmed;
+}
+
+function initialDelivery(resident: boolean, later: boolean, runtime: ReturnType<typeof sessionRuntimeOfView>, prompt: string) {
+  if (resident) return { origin: { kind: 'resident' as const } };
+  if (later) return {};
+  return runtime === 'acp' ? { initialQueue: [{ text: prompt, origin: 'manual' as const }] } : { initialPrompt: prompt };
 }

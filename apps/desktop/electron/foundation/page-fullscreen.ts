@@ -1,4 +1,6 @@
 import { app, BrowserWindow, type WebContents } from 'electron'
+import { windowControls } from './mac-native'
+import { embedderOf } from './view-page-host'
 
 /**
  * @@@page-fullscreen — a page asks for fullscreen (a video's own button, in an App's page or an in-app browser tab):
@@ -24,7 +26,8 @@ export const PAGE_FULLSCREEN_PREFERENCES = { disableHtmlFullscreenWindowResize: 
 const filledForPage = new WeakSet<BrowserWindow>()
 
 function windowOf(contents: WebContents): BrowserWindow | null {
-  const win = BrowserWindow.fromWebContents(contents) ?? (contents.hostWebContents ? BrowserWindow.fromWebContents(contents.hostWebContents) : null)
+  const embedder = embedderOf(contents)
+  const win = embedder ? BrowserWindow.fromWebContents(embedder) : BrowserWindow.fromWebContents(contents)
   return win && !win.isDestroyed() ? win : null
 }
 
@@ -36,6 +39,10 @@ function fill(win: BrowserWindow, on: boolean): void {
   // setBounds records the frame the window has now, whatever its state, so leaving goes straight back to it.
   if (on) win.setBounds(win.getBounds())
   win.setSimpleFullScreen(on)
+  // @@@simple-fullscreen-pointer — both ways swap the window's style mask, after which AppKit delivers no mouse moves
+  // if the pointer was over the window: the cursor keeps its shape and nothing hovers until the app is left and
+  // returned to. Clicks and typing still arrive.
+  windowControls<{ rebuildTrackingAreas(handle: Buffer): void }>(app).rebuildTrackingAreas(win.getNativeWindowHandle())
 }
 
 function followPage(contents: WebContents): void {

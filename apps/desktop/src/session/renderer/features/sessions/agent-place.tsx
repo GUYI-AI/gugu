@@ -1,5 +1,9 @@
+import { useRef, useState } from 'react';
+import { AskSheet, AskText } from '@/components/ui/Ask';
+import { Button } from '@/components/ui/Button';
+import { rendererLogger } from '@/lib/log';
 import { refreshFailure, valueOf } from '@/lib/replica';
-import { myMounts, useAgentCreationMounts } from '@/lib/groups/groupMounts';
+import { myMounts, unmountFolder, useAgentCreationMounts } from '@/lib/groups/groupMounts';
 import { ChevronDown, Folder } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { Unknown } from '@/components/ui/Unknown';
@@ -94,4 +98,50 @@ export function AgentPlaceTriggerContent({ label }: { label: string | null }) {
 export function MemoryReadFailed({ shown, retry, className }: { shown: boolean; retry: () => void; className?: string }) {
   const { translate } = useSessionMessages();
   return shown ? <button type="button" className={cn('mb-1 px-2 text-xs underline', className)} data-testid="place-read-failed" onClick={retry}>{translate('sessionDispatch.projectMemoryFailed')}</button> : null;
+}
+
+/** Removing a group mount only needs the account service, even if its computer cannot take work. */
+export function useGroupFolderRemoval(chatId: string | null, mounts: readonly ComposerFolderPlace[], removed: (folder: ComposerFolderPlace) => void) {
+  const { translate } = useSessionMessages();
+  const [target, setTarget] = useState<{ group: string; folder: ComposerFolderPlace; computer: string }>();
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const writing = useRef(false);
+  const close = () => { if (!writing.current) setTarget(undefined); };
+  const current = target && target.group === chatId && mounts.some(place => sameFolder(place, target.folder));
+  const confirm = async () => {
+    if (!target || !current || writing.current) return;
+    writing.current = true;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const { deviceId, path } = target.folder;
+      await unmountFolder({ chatId: target.group, deviceId, path });
+      removed(target.folder);
+      setTarget(undefined);
+    } catch (error) {
+      rendererLogger('agent-creation').warn({ error }, 'could not remove group folder');
+      setFailed(true);
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
+  };
+  return {
+    request: chatId ? (folder: ComposerFolderPlace, computer: string) => {
+      setFailed(false);
+      setTarget({ group: chatId, folder, computer });
+    } : undefined,
+    dialog: target && current ? (
+      <AskSheet title={translate('groupAgent.removeFolderTitle')} testId="group-folder-removal" onClose={close}
+        actions={<>
+          <Button disabled={busy} onClick={close}>{translate('common.cancel')}</Button>
+          <Button variant="danger" data-testid="confirm-group-folder-removal" disabled={busy} onClick={confirm}>{translate('groupAgent.removeFolder')}</Button>
+        </>}>
+        <AskText className="break-all">{target.computer} · {target.folder.path}</AskText>
+        <AskText>{translate('groupAgent.removeFolderHint')}</AskText>
+        {failed && <AskText tone="danger">{translate('groupAgent.removeFolderFailed')}</AskText>}
+      </AskSheet>
+    ) : null,
+  };
 }

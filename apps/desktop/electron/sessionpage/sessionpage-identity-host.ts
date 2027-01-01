@@ -43,6 +43,7 @@ import { resolveSessionpageSessionPeers } from './session-addressing'
 import { agentNamesFromPeers } from '../../src/session/shared/lib/ipc/shell-port'
 import type { LocalSessionFacts } from './emdash-agent-registry'
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage-agent-identity'
+import { agentSessionArchivalRevision, detachAgentSession } from '@gugu/core/cloud/sessionArchival'
 import { archiveIdentity, purgeOwnedAgentHistory } from '@gugu/core/cloud/agentIdentityRemoval'
 import type { RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival'
 import type { SessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
@@ -212,6 +213,7 @@ async function restoreSessionIdentity(
   if (!provisioned || provisioned.guguAgentUserId === removedIdentity.userId) {
     throw new Error('Restoring this task requires a new identity')
   }
+  await provisioned.confirmStart?.()
 }
 
 async function adoptOwnerSessionNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {
@@ -326,6 +328,20 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
       const deviceId = await deps.resolveDeviceId()
       if (!deviceId) throw new Error('Attachment creation requires the actual host device')
       return { ownerId: auth.userId, deviceId }
+    },
+    async detachmentTarget(sessionId) {
+      const auth = await deps.getAuth()
+      const agent = await localAgentForSession(sessionId, env, auth?.userId)
+      const userId = agent?.gugu_user_id
+      if (!userId) return null
+      if (!auth) throw new Error('Sign in to archive this agent')
+      const deviceId = await deps.resolveDeviceId()
+      if (!deviceId) throw new Error('Missing archive host device')
+      return {
+        userId, deviceId,
+        revision: () => agentSessionArchivalRevision(userId, auth.accessToken),
+        detach: (operation, live) => detachAgentSession(userId, deviceId, auth.accessToken, operation, live),
+      }
     },
     archive: (sessionId, confirmedRemoval) => archiveSessionIdentity(deps, env, sessionId, confirmedRemoval),
     async release(identity) {

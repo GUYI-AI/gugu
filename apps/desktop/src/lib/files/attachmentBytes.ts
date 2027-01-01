@@ -1,8 +1,12 @@
+import { currentInteractionPolicy } from '@/lib/interactionPolicy'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { sessionFileVideo } from './sessionFileVideo'
+import { videoFrame } from './video'
+import { IMAGE_PREVIEW } from '../../../shared/image-preview'
 import { FileReadRevokedError, MissingFileObjectError, revisionSha, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { transferBudgetText } from './transferBudgetText'
-import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
+import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, matchAttachment, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
 import { fullKey, hasLocalAttachmentCopy, keptAttachmentCopy, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
 import { onAccountChange, replica } from '../replica'
 import { unreadableHolder, type UnreadableHolder } from '../fileHost'
@@ -95,7 +99,7 @@ async function knownFile(source: AttachmentSource): Promise<FileRevision | null>
   const key = recordKey(fileReader().accountId, sourceKeyOf(source))
   const remembered = records.get(key)
   if (remembered) return remembered
-  const hit = await (await attachmentCache()).match(key)
+  const hit = await matchAttachment(key)
   if (!hit) return null
   try {
     const revision = JSON.parse(await (await hit.blob()).text()) as FileRevision
@@ -145,7 +149,7 @@ export async function videoAddress(source: AttachmentSource): Promise<{
 async function sessionFileBytes(source: Extract<AttachmentSource, { kind: 'session-file' }>): Promise<AttachmentBytes> {
   const read = sessionFileReader(source.sessionId)
   if (!read) throw new Error('This file is kept in its task on another view; open it from that task')
-  const blob = await read(source.path)
+  const blob = await read.whole(source.path)
   return { status: 'ready', blob, link: sessionFileRevision(source, blob.type, blob.size) }
 }
 function sessionFileRevision(source: Extract<AttachmentSource, { kind: 'session-file' }>, contentType: string, size: number): FileRevision {
@@ -270,6 +274,30 @@ async function readAttachmentThumbnail(source: AttachmentSource, metadata?: File
   } finally { await preview.dispose() }
 }
 
+const jpeg = (frame: HTMLCanvasElement | OffscreenCanvas) => new Promise<Blob | null>(resolve => {
+  if ('convertToBlob' in frame) void frame.convertToBlob({ type: 'image/jpeg', quality: 0.85 }).then(resolve, () => resolve(null))
+  else frame.toBlob(resolve, 'image/jpeg', 0.85)
+})
+
+/**
+ * The picture a video is shown by: drawn from the bytes this device already has (sent from here, or played before), else
+ * from the parts of a session's file its frame needs, else the frame its sender uploaded with it. Never a download of the
+ * video. Null, or a failure: it has no picture to show here.
+ */
+export async function videoPosterBytes(source: AttachmentSource, metadata?: FileMetadata): Promise<Blob | null> {
+  const ready = metadata?.status === 'ready' ? metadata.revision : undefined
+  const local = sentFilePreview(source, undefined, revisionSha(metadata))?.file ?? (ready ? await localAttachmentCopy(ready.sha256, ready.content_type) : null)
+  if (local) return jpeg(await videoFrame(local, IMAGE_PREVIEW.max))
+  if (source.kind === 'session-file') {
+    const reader = sessionFileReader(source.sessionId)
+    return reader ? jpeg(await videoFrame(await sessionFileVideo(reader.chunk, source.path), IMAGE_PREVIEW.max)) : null
+  }
+  const preview = await attachmentPreview(source, metadata)
+  if (preview.status !== 'ready') return null
+  try { return await preview.stored() }
+  finally { await preview.dispose() }
+}
+
 /** One synchronous lookup: a miss allows the caller to publish its own read in the same turn. */
 function joinShown(revision: FileRevision, signal: AbortSignal | undefined, progress?: FileProgress, onLink?: (link: FileRevision) => void) {
   signal?.throwIfAborted()
@@ -309,9 +337,27 @@ type ShownRead = { blob: Blob; acknowledged: Promise<void> }
 type ShownProgress = { signal: AbortSignal; listeners: Set<FileProgress>; latest?: Parameters<FileProgress> }
 type ShownEntry = { read: Promise<ShownRead>; reports?: ShownProgress; size?: number }
 const shownReads = new Map<string, ShownEntry>()
+
+// An already authorized viewer may get the very same immutable Blob and acknowledgement again.
+// Keep just the latest decoding, weakly tied to those bytes. Allow at most two UTF-16 bytes per input byte.
+let lastText = new WeakMap<Blob, { acknowledged: Promise<void>; text: Promise<string> }>()
+export function previewText(blob: Blob, acknowledged?: Promise<void>): Promise<string> {
+  if (!acknowledged || blob.size * 2 > SHOWN_KEEP_BYTES) return blob.text()
+  const prior = lastText.get(blob)
+  if (prior?.acknowledged === acknowledged) return prior.text
+  const text = blob.text()
+  const current = new WeakMap([[blob, { acknowledged, text }]])
+  lastText = current
+  const forget = () => { if (lastText === current) lastText = new WeakMap() }
+  void text.catch(forget)
+  void acknowledged.catch(forget)
+  return text
+}
+
 onAccountChange(() => {
   for (const entry of shownReads.values()) entry.reports?.listeners.clear()
   shownReads.clear()
+  lastText = new WeakMap()
 })
 function holdShown(key: string, read: Promise<ShownRead>, reports: ShownProgress) {
   const entry: ShownEntry = { read, reports }
@@ -651,6 +697,7 @@ function attachmentImageItem(source: AttachmentSource, fileName: string, origin?
     url: '', alt: fileName, file, source: origin,
     preview: preview.load, full: full.load, kept: keptOriginal(source, full),
     release: () => { preview.release(); full.release() },
+    fileSource: attachmentFileRef(source) ? source : undefined,
     resource: source.kind === 'item' ? { kind: 'file', target: { kind: 'file', itemId: source.itemId } } : undefined,
   }
   return item
@@ -688,7 +735,7 @@ export function registerAttachmentImage(thumb: HTMLImageElement, source: Attachm
     return bytes.blob
   })
   const resource = source.kind === 'item' ? { kind: 'file' as const, target: { kind: 'file' as const, itemId: source.itemId } } : undefined
-  const unregister = registerFullImage(thumb, { full: reader.load, kept: keptOriginal(source, reader) }, resource, file, origin, size)
+  const unregister = registerFullImage(thumb, { full: reader.load, kept: keptOriginal(source, reader), ...(attachmentFileRef(source) ? { fileSource: source } : {}) }, resource, file, origin, size)
   return () => { unregister(); reader.release() }
 }
 
@@ -756,7 +803,14 @@ async function savedByMain(source: AttachmentSource, fileName: string, open?: { 
  * Save one attachment to this device, said from the tap to the end (@@@save-feedback): main does it on the desktop
  * (`nativeDownload`), the page elsewhere. A deleted entry throws.
  */
+async function maySaveAttachment(source:AttachmentSource,fileName:string) {
+  const policy = currentInteractionPolicy()
+  if (policy?.refuseDownload?.()) return false
+  return !policy?.checkDownload || (await policy.checkDownload(fileName,source.kind === 'message' ? source.messageId : null,source.kind === 'item' ? source.itemId : null) && policy === currentInteractionPolicy())
+}
+
 export async function downloadAttachment(source: AttachmentSource, fileName: string): Promise<void> {
+  if (!await maySaveAttachment(source,fileName)) return
   await saveWithFeedback(sourceKeyOf(source), fileName, async (task) => {
     if (await savedByMain(source, fileName)) return { saved: true, announced: true }
     const bytes = await attachmentBytes(source, 'full', undefined, undefined, task.progress)
@@ -771,6 +825,7 @@ export async function downloadAttachment(source: AttachmentSource, fileName: str
  */
 export async function openAttachmentInSystemApp(source: AttachmentSource, fileName: string, folder?: string | null): Promise<void> {
   if (!platform.capabilities.externalFileOpen) throw new Error('External file open is unavailable on this platform')
+  if (!await maySaveAttachment(source,fileName)) return
   if (await savedByMain(source, fileName, folder ? { folder } : {})) return
   await withHandoverNotice(i18n.t('forward.preparingOpen', { ns: 'messaging' }), async (signal, open) => {
     const file = await open((progress) => resolveAttachment(source, { progress }))

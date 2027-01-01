@@ -1,3 +1,4 @@
+import { IdentityDetailSlot } from '@/components/IdentityDetailSlot';
 import { observer } from 'mobx-react-lite';
 import { useShownAgentName } from '@/hooks/useShownAgentName';
 import { useRowContextMenu } from '@/hooks/useRowContextMenu';
@@ -43,12 +44,10 @@ export const OneListSessionRow = observer(function OneListSessionRow({ projectId
     <div onContextMenu={menu.onContextMenu}>
       <OneListRow
         leading={<SessionAvatar agentId={agentId} sessionId={sessionId} presentation={entry.presentation ?? null} size={ONE_LIST_AVATAR_PX} />}
-        name={name}
+        name={<>{name}<IdentityDetailSlot id={agentId} placement="list" /></>}
         preview=""
         selected={oneListSessionLit(sessionId)}
         onOpen={(beside) => openSidebarSession(projectId, sessionId, beside)}
-        // 双击 = 单独成窗(同内层侧栏那一行):前两下单击已经照常打开了它,openInWindow 把它从这屏拿走。
-        onDoubleClick={() => openInWindow({ kind: 'session', projectId, sessionId })}
         data-task-row={sessionId}
       />
       {menu.menuPos ? <OneListSessionMenu projectId={projectId} sessionId={sessionId} agentId={agentId} at={menu.menuPos} onClose={menu.closeMenu} /> : null}
@@ -56,7 +55,7 @@ export const OneListSessionRow = observer(function OneListSessionRow({ projectId
   );
 });
 
-/** The session menu of a row that no agent conversation stands for: this one, and a just-created agent's in the chat list (SidebarFreshAgent). */
+/** The session menu of a row that no agent conversation stands for: this one, and a just-created agent's in the chat list (SidebarTask). */
 export const OneListSessionMenu = observer(function OneListSessionMenu({ projectId, sessionId, agentId, at, onClose }: {
   projectId: string; sessionId: string; agentId?: string; at: { x: number; y: number }; onClose: () => void;
 }) {

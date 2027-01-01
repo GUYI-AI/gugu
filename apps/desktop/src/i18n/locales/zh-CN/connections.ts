@@ -43,13 +43,11 @@ export default {
       "results": "搜索结果",
       "backToAll": "返回全部应用"
     },
-    "wechatDescription": "在微信里和咕咕聊天",
     "paused": "已暂停",
     "retrying": "正在恢复",
     "unverified": "尚未验证",
     "title": "连接应用",
     "connectedGroup": "已连接",
-    "manage": "管理连接",
     "connect": "连接",
     "reconnect": "重新连接",
     "connected": "已连接",

@@ -16,6 +16,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createJsonlReader, jsonlParseError } from './jsonl-reader.mjs'
 import { CODEX_PREPARATION_PREFIX, retryCodexPreparation, codexBackfillWaiting } from '../../../../packages/core/src/local/codex-initialize.mjs'
+import { routingFailureKind } from '../../../../packages/core/src/local/codex-reachability.mjs'
 import { GUGU_MCP_CONFIG_KEY } from '../mcp/gugu-mcp-name.mjs'
 import { mcpConfigKey } from '../../../../packages/session-plugins/src/agents/impl/codex/mcp-config-key.ts'
 import { codexSessionContextHooks, sessionContextEnv } from '../../../../packages/session-core/src/agents/plugins/helpers/session-context-hook.ts'
@@ -57,7 +58,7 @@ if (!codexBin) {
  * @typedef {Record<string, unknown>} NativeThreadConfig
  * @typedef {import('node:stream').Readable} Readable
  * @typedef {import('node:child_process').ChildProcess & {stdout: Readable, stderr: Readable}} NativeChild
- * @typedef {{turnId: string, completion: Promise<void>, resolveCompletion: () => void, compacted: boolean, keyRefusal?: NativeTurnError, retrying?: {since: number, message: string} | null}} NativeCycle
+ * @typedef {{turnId: string, completion: Promise<void>, resolveCompletion: () => void, compacted: boolean, interruptError?: NativeTurnError, retryTimer?: NodeJS.Timeout, retrying?: {since: number, message: string} | null}} NativeCycle
  */
 // On Windows the owned process tree may start at the cmd.exe wrapper.
 /** @type {import('../../../../packages/session-core/src/exec/owned-child.ts').OwnedChild<NativeChild> | null} */
@@ -910,6 +911,10 @@ async function requireCodexAccount() {
     signal: preparationAbort.signal,
     onProgress: reportCodexPreparation,
     retryAccountRouting: true,
+  }).catch(async (error) => {
+    const kind = await routingFailureKind(error)
+    if (kind) error.data = { ...error.data, codexStartupKind: kind }
+    throw error
   })
   if (read?.requiresOpenaiAuth === true && !read.account) {
     throw Object.assign(new Error('Authentication required: sign in to Codex (codex login) first.'), { code: -32000 })
@@ -1016,7 +1021,7 @@ async function startAppAttempt(servers) {
     '--stdio',
     ...inheritedArgs,
     ...appModelCatalog.args,
-    ...nativeCodexSessionArgs(childEnv),
+    ...nativeCodexSessionArgs(childEnv, inheritedArgs),
   ], {
     stdio: ['pipe', 'pipe', 'pipe'],
     env: childEnv,
@@ -1141,6 +1146,29 @@ function goalLine(goal) {
   const tokens = goal.tokenBudget == null ? `${used} tokens used`
     : `${used} / ${Number(goal.tokenBudget).toLocaleString('en-US')} tokens`
   return `${GOAL_STATUS_TEXT[goal.status] ?? `Goal ${goal.status}`}: ${tokens}`
+}
+// @@@goal-continues - codex opens the next turn of an active goal itself, moments after the last one ends. That end is
+// still said as idle, so queued input gets in; `guguContinues` tells the count of running work that more follows. When
+// no turn comes, the plain idle is said after GOAL_CONTINUE_MS.
+const GOAL_CONTINUE_MS = 2_000
+/** @type {ReturnType<typeof setTimeout> | null} */
+let goalContinueTimer = null
+function forgetGoalContinuation() {
+  if (!goalContinueTimer) return false
+  clearTimeout(goalContinueTimer)
+  goalContinueTimer = null
+  return true
+}
+function endGoalContinuation() {
+  if (forgetGoalContinuation()) sessionUpdate({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })
+}
+/** @param {TurnOutcome} outcome */
+function reportTurnIdle(outcome) {
+  const continues = outcome.stopReason === 'end_turn' && latestGoal?.status === 'active'
+  sessionUpdate({ sessionUpdate: 'state_update', state: 'idle', ...outcome,
+    ...(continues ? { _meta: { ...outcome._meta, guguContinues: true } } : {}) })
+  forgetGoalContinuation()
+  if (continues) goalContinueTimer = setTimeout(endGoalContinuation, GOAL_CONTINUE_MS)
 }
 // Deduplicate the reply and its notification even if token usage has advanced.
 /** @param {CodexGoal | null | undefined} goal */
@@ -1581,11 +1609,6 @@ function onAppNotification(message) {
 }
 /** @param {string} method @param {NativeNotice} params */
 function dispatchNativeContext(method, params) {
-  if (method === 'error' && params.willRetry === true && isCodexKeyRefusal(params.error)
-    && activeCycle && (!params.turnId || String(params.turnId) === activeCycle.turnId)) {
-    stopRefusedNativeTurn(params)
-    return true
-  }
   if (method === 'error' && params.willRetry === true) {
     warnNativeRetry(params)
     return true
@@ -1598,12 +1621,14 @@ function dispatchNativeContext(method, params) {
     goalNotices += 1
     latestGoal = params.goal ?? null
     noticeGoalStatus(params.goal)
+    if (latestGoal?.status !== 'active') endGoalContinuation()
     return true
   }
   if (method === 'thread/goal/cleared') {
     goalNotices += 1
     latestGoal = null
     lastGoalLine = null
+    endGoalContinuation()
     return true
   }
   if (method === 'thread/tokenUsage/updated') {
@@ -1617,15 +1642,42 @@ function dispatchNativeContext(method, params) {
   return false
 }
 
-function stopRefusedNativeTurn(params) {
-  // #3939 Stop on the first key refusal. Retrying sends the same key to the same address. Keep the refusal as the outcome.
-  if (!activeCycle.keyRefusal) {
-    activeCycle.keyRefusal = params.error
-    const turnId = activeCycle.turnId
-    void cancelTurn(turnId).catch((error) => {
-      process.stderr.write(`gugu codex-acp: could not stop turn ${turnId} after its key was refused: ${redactAll(String(error?.message ?? error))}\n`)
+// Bound a continuous, explicitly reported retry. A quiet model or a long tool has no such deadline.
+const RETRY_WINDOW_MS = 5 * 60_000
+/** @param {NativeCycle} cycle @param {NativeTurnError} error */
+function stopFailedTurn(cycle, error) {
+  if (cycle.interruptError) return
+  clearTimeout(cycle.retryTimer)
+  cycle.interruptError = error
+  // A refusal already has a definitive cause. Keep its original nonfatal interrupt path.
+  if (isCodexKeyRefusal(error)) {
+    void cancelTurn(cycle.turnId).catch(cause => {
+      process.stderr.write(`gugu codex-acp: could not stop turn ${cycle.turnId} after its key was refused: ${redactAll(String(cause?.message ?? cause))}\n`)
     })
+    return
   }
+  // An interrupt acknowledgement alone does not settle a turn. A missing completion
+  // means the native bridge has lost its peer, so use its protocol-failure path.
+  cycle.retryTimer = setTimeout(() => {
+    if (activeCycle === cycle) failProtocol(new Error('Codex did not finish the interrupted turn'))
+  }, 45_000)
+  void cancelTurn(cycle.turnId).catch(cause => {
+    if (activeCycle !== cycle) return
+    const detail = redactAll(String(cause?.message ?? cause))
+    failProtocol(new Error(`Codex could not interrupt the stalled turn: ${detail}`))
+  })
+}
+
+/** @param {NativeCycle} cycle */
+function startRetryWindow(cycle) {
+  cycle.retryTimer = setTimeout(() => {
+    if (activeCycle !== cycle || !cycle.retrying) return
+    if (acpPending.size) {
+      startRetryWindow(cycle)
+      return
+    }
+    stopFailedTurn(cycle, { message: 'Codex could not reconnect after 5 minutes. ' + cycle.retrying.message })
+  }, RETRY_WINDOW_MS)
 }
 /** @typedef {{message?: unknown, additionalDetails?: unknown, codexErrorInfo?: unknown}} NativeTurnError */
 /** @param {{error?: NativeTurnError, turnId?: RpcId}} params */
@@ -1634,14 +1686,23 @@ function warnNativeRetry(params) {
   const title = [params.error?.message, params.error?.additionalDetails]
     .filter((value) => typeof value === 'string' && value.trim())
     .join(': ')
-  if (title) {
-    const message = redactAll(title)
-    if (activeCycle && (!params.turnId || String(params.turnId) === activeCycle.turnId)) {
-      activeCycle.retrying = { since: activeCycle.retrying?.since ?? Date.now(), message }
-      sessionUpdate({ sessionUpdate: 'state_update', state: 'running', _meta: { guguRetrying: activeCycle.retrying } })
-    }
-    sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: message })
+  const cycle = activeCycle
+  if (params.turnId != null && String(params.turnId) !== cycle?.turnId) return
+  if (cycle && params.error && isCodexKeyRefusal(params.error)) {
+    stopFailedTurn(cycle, params.error)
+    return
   }
+  if (!title) return
+  // The attempt counter changes on every reconnect even when the cause stays the same.
+  // Keep the cause and let the live retry clock show progress.
+  const message = redactAll(title.replace(/^Reconnecting\.\.\. \d+\/\d+(?=: |$)/, 'Reconnecting'))
+  if (cycle) {
+    if (cycle.interruptError || cycle.retrying?.message === message) return
+    if (!cycle.retrying) startRetryWindow(cycle)
+    cycle.retrying = { since: cycle.retrying?.since ?? Date.now(), message }
+    sessionUpdate({ sessionUpdate: 'state_update', state: 'running', _meta: { guguRetrying: cycle.retrying } })
+  }
+  sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: message })
 }
 /** @param {NativeReviewNotice} params */
 function emitDeniedNativeReview(params) {
@@ -1687,10 +1748,12 @@ function publishNativeSettings(params) {
 function clearNativeRetryOnOutput(method, params) {
   // Only this foreground cycle's output clears its provider-reported retry. Input echoes,
   // settings, usage and a background/other turn are not evidence that its stream resumed.
-  if (activeCycle?.retrying && String(params.turnId ?? '') === activeCycle.turnId
+  if (activeCycle?.retrying && !activeCycle.interruptError && String(params.turnId ?? '') === activeCycle.turnId
     && ((typeof params.delta === 'string' && params.delta.length > 0
       && ['item/agentMessage/delta', 'item/reasoning/textDelta', 'item/reasoning/summaryTextDelta', 'item/commandExecution/outputDelta'].includes(method))
-      || (method === 'item/completed' && ['agentMessage', 'reasoning', 'mcpToolCall', 'commandExecution'].includes(params.item?.type)))) {
+      || (['item/started', 'item/completed'].includes(method)
+        && ['agentMessage', 'reasoning', 'mcpToolCall', 'commandExecution', 'fileChange'].includes(params.item?.type)))) {
+    clearTimeout(activeCycle.retryTimer)
     activeCycle.retrying = null
     sessionUpdate({ sessionUpdate: 'state_update', state: 'running', _meta: { guguRetrying: null } })
   }
@@ -1804,6 +1867,7 @@ function raiseQuestion(ask) {
 }
 /** @param {NativeTurnNotice} params */
 function startNativeTurn(params) {
+  forgetGoalContinuation()
   beginCycle(String(params.turn.id))
   sessionUpdate({ sessionUpdate: 'state_update', state: 'running' })
   if (compactInsertion !== null) {
@@ -1817,7 +1881,7 @@ function completeNativeTurn(params) {
   publishBackgroundCommands(params)
   settleCompactedInsertions(params)
   if (!activeCycle || activeCycle.turnId === String(params.turn?.id)) {
-    sessionUpdate({ sessionUpdate: 'state_update', state: 'idle', ...turnOutcome(params.turn) })
+    reportTurnIdle(turnOutcome(params.turn))
   }
   settleCycle(params.turn)
 }
@@ -1886,6 +1950,7 @@ function compactionUpdate(item, status) {
 /** @param {string} turnId */
 function beginCycle(turnId) {
   if (activeCycle?.turnId === turnId) return
+  clearTimeout(activeCycle?.retryTimer)
   let resolveCompletion
   /** @type {Promise<void>} */ const completion = new Promise(resolve => { resolveCompletion = resolve })
   activeCycle = { turnId, completion, resolveCompletion, compacted: false }
@@ -1895,28 +1960,29 @@ function settleCycle(turn) {
   const turnId = String(turn?.id ?? '')
   if (activeCycle?.turnId !== turnId) return
   const cycle = activeCycle
+  clearTimeout(cycle.retryTimer)
   activeCycle = null
   cycle.resolveCompletion()
 }
 /** @typedef {{guguRevert: {before: string}}} TurnRevertMeta */
 /** @typedef {{stopReason: 'cancelled' | 'end_turn' | 'error', _meta?: TurnRevertMeta, error?: RpcError}} TurnOutcome */
-/** @param {NativeTurnError | null | undefined} keyRefusal @param {TurnRevertMeta | undefined} _meta @returns {TurnOutcome} */
-function interruptedTurnOutcome(keyRefusal, _meta) {
-  if (!keyRefusal) return { stopReason: 'cancelled', ...(_meta ? { _meta } : {}) }
+/** @param {NativeTurnError | null | undefined} interruptError @param {TurnRevertMeta | undefined} _meta @returns {TurnOutcome} */
+function interruptedTurnOutcome(interruptError, _meta) {
+  if (!interruptError) return { stopReason: 'cancelled', ...(_meta ? { _meta } : {}) }
   // A retry notice's `message` is Codex's own "Reconnecting... 1/5"; the refusal itself is in `additionalDetails`.
-  const said = typeof keyRefusal.additionalDetails === 'string' && keyRefusal.additionalDetails.trim()
-    ? keyRefusal.additionalDetails : String(keyRefusal.message ?? 'local Codex turn failed')
+  const said = typeof interruptError.additionalDetails === 'string' && interruptError.additionalDetails.trim()
+    ? interruptError.additionalDetails : String(interruptError.message ?? 'local Codex turn failed')
   return { stopReason: 'error', ...(_meta ? { _meta } : {}), error: { code: -32603, message: said,
-    data: withCodexHttpStatus({ message: said, codexErrorInfo: keyRefusal.codexErrorInfo }) } }
+    data: withCodexHttpStatus({ message: said, codexErrorInfo: interruptError.codexErrorInfo }) } }
 }
 /** @param {{id: RpcId, status?: string, error?: NativeTurnError | null}} turn @returns {TurnOutcome} */
 function turnOutcome(turn) {
   const status = String(turn?.status ?? 'completed')
   const _meta = historyCanRevert ? { guguRevert: { before: String(turn.id) } } : undefined
-  // The bridge stopped this turn because the address refused the key (#3939): it failed, nobody cancelled it.
-  const keyRefusal = activeCycle?.turnId === String(turn?.id ?? '') ? activeCycle.keyRefusal : undefined
+  // A key refusal (#3939) and exhausted retries are failures even when we asked Codex to interrupt.
+  const interruptError = activeCycle?.turnId === String(turn?.id ?? '') ? activeCycle.interruptError : undefined
   // A failed turn can leave a refusal in context for later turns. Its revert point still matters.
-  if (status === 'interrupted') return interruptedTurnOutcome(keyRefusal, _meta)
+  if (status === 'interrupted') return interruptedTurnOutcome(interruptError, _meta)
   // A reply delivery failure belongs to its tool row (turn-identity contract C6).
   if (status === 'completed') return { stopReason: 'end_turn', ...(_meta ? { _meta } : {}) }
   // A failed turn stays in history and carries its revert point.
@@ -2853,6 +2919,8 @@ async function promptAcpSession(id, params) {
   // Register before the first await: a `session/cancel` that lands while native auth is being confirmed
   // (an HTTP round trip) must find this request, or the cancel is lost and the prompt still starts a turn.
   const insertion = expectPromptInsertion(id, params.prompt)
+  // This input's own turn takes over: the late plain idle must not end it.
+  if (!goalCommandOfPrompt(params.prompt)) forgetGoalContinuation()
   await nativeAuthSession?.ensure()
   throwIfInsertionCancelled(insertion)
   // The host puts a command in the first block and any context after it (cell `leadsWithCommand`): the goal is that block.
@@ -3013,8 +3081,10 @@ function handleAcpNotification(message) {
     // 人撤了这一轮 => 还在等他回答的提问就地了结(落到 `answers: []`),
     // 否则那条 promise 永不 settle,codex 的 turn 会一直挂着。
     cancelAcpPending('session cancelled')
+    forgetGoalContinuation()
   }
   if (message.method === 'session/cancel' && activeCycle) {
+    if (activeCycle.interruptError && !isCodexKeyRefusal(activeCycle.interruptError)) return
     void cancelTurn(activeCycle.turnId).catch((error) => {
       process.stderr.write(`[codex-app-server-acp] cancel failed: ${error.message}\n`)
     })

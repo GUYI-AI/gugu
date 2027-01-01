@@ -41,7 +41,7 @@ import { isDeepEqual } from '@gugu/session-shared';
 import { action, computed, makeObservable, observable, reaction, runInAction, when } from 'mobx';
 import { cancelWaitingInput } from '@/lib/agents/cancelWaitingInput';
 import { draftReturn } from './keep-composer-draft';
-import { discardSessionLifeRow, endSessionLife, forkSessionLife, readSessionLife, retryUnknownSessionInput, sessionLifeView, startSessionLife, stopSessionLife } from '../stores/session-life-views';
+import { discardSessionLifeRow, endSessionLife, forkSessionLife, lifeNewer, lifeSettledAfter, readSessionLife, retryUnknownSessionInput, sessionLifeView, startSessionLife, stopSessionLife } from '../stores/session-life-views';
 import { creationMessageId, lifeAtRest, lifeIsStarting, startPhase, waitingMessage, type LifeView } from '@shared/core/sessions/session-life';
 import type { Session } from '@shared/core/sessions/sessions';
 import { sendThroughCustody } from './queue-native-input';
@@ -182,8 +182,8 @@ export class AcpChatStore {
   private _draftSubmissionId = crypto.randomUUID();
   get draftSubmissionId(): string { return this._draftSubmissionId; }
   renewDraftSubmission(): void { this._draftSubmissionId = crypto.randomUUID(); }
-  /** Life views up to this version answered an earlier attempt: a retry does not show them again. */
-  private _lifeRetriedVersion = 0;
+  /** The life view an earlier attempt ended on: a retry shows only views newer than it (`lifeNewer`). */
+  private _lifeRetried: LifeView | null = null;
   private _unwatchLife: (() => void) | null = null;
   private _unwatchLifeHead: (() => void) | null = null;
   private _unwatchTurnStarting: (() => void) | null = null;
@@ -354,7 +354,7 @@ export class AcpChatStore {
     this._history = runtimeView ? null : new TimelineFeed(sessionId, machineRegistry.machineOf(sessionId) ?? null, historyChanged, historyFailed);
     if (this._history) this.hostSettlements = this._history.state.settlements;
 
-    makeObservable<this, '_creationDispatch' | '_timelineRunningTurn' | '_nextTurnStart' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs'>(this, {
+    makeObservable<this, '_creationDispatch' | '_timelineRunningTurn' | '_nextTurnStart' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetried' | '_senderInputs'>(this, {
       _creationDispatch: observable,
       _senderInputs: observable.ref,
       _timelineRunningTurn: observable.ref,
@@ -374,7 +374,7 @@ export class AcpChatStore {
       historyLost: observable,
       reconcileAwaitingLink: observable,
       _loadError: observable.ref,
-      _lifeRetriedVersion: observable,
+      _lifeRetried: observable.ref,
       transcriptPendingId: observable,
       loadError: computed,
       _bootstrapsInFlight: observable,
@@ -416,6 +416,7 @@ export class AcpChatStore {
       bootstrap: action,
       releaseTranscript: action,
       isEmpty: computed,
+      awaitingFirstMessage: computed,
       showHistoryLoading: computed,
       submitPrompt: action,
       stop: action,
@@ -845,6 +846,24 @@ export class AcpChatStore {
     return !this.historyLoading && this.messageCount === 0 && !this.hasPriorContext;
   }
 
+  // An empty desktop creation starts to bind its identity. That start is stoppable,
+  // but there is no message to follow up on, even after the engine assigns an id.
+  get awaitingFirstMessage(): boolean {
+    if (this.isTransient || this.messageCount || this.runningTurn || this._senderInputs.length) return false;
+    const record = this._sessionRecord();
+    return record?.startupOrigin === 'session-page' && !record.firstUtterance && !record.forkFromProviderSessionId
+      && !sessionLifeView(this.runtimeSessionId)?.pending.items.length;
+  }
+
+  // Identity binding can be cancelled by the runtime, but it isn't a user turn.
+  get canStopFromComposer(): boolean {
+    return this.affordances.canCancel && !this.awaitingFirstMessage;
+  }
+
+  get showWelcome(): boolean {
+    return this.isEmpty && !this.awaitingFirstMessage;
+  }
+
   /** A persisted conversation can have prior context while its first visible page is still loading. */
   get showHistoryLoading(): boolean {
     return this.historyLoading && this.messageCount === 0 && this.loadError === null;
@@ -921,8 +940,8 @@ export class AcpChatStore {
     const transcriptState = this.chatState.transcript.state;
     const nativeTurns = [...transcriptState.committedTurns, ...(transcriptState.activeTurnSnapshot ? [transcriptState.activeTurnSnapshot] : [])];
     // A host that draws its held messages in the timeline is their one writer (`hostEmitsInserts`): the page draws only
-    // the sender's own copies. Otherwise the page draws the host's rows while it holds them.
-    const hostRows = this._hostEmitsInserts() ? [] : hostRowPrompts(projectionView, nativeTurns, starting, this.canLoadOlderHistory);
+    // the sender's own copies, and says on a message of the history what its row says. Otherwise the page draws the host's rows while it holds them.
+    const hostRows = hostRowPrompts(projectionView, nativeTurns, starting, this.canLoadOlderHistory, this._hostEmitsInserts());
     const incoming = [...hostRows, ...projectSenderSessionInputs(sender, projectionView?.pending.items ?? [], nativeTurns, session.state.pendingPrompt?.id ?? null)];
     if (!isDeepEqual(session.state.pendingMessages, incoming)) runInAction(() => {
       session.setPendingMessages(incoming);
@@ -997,7 +1016,7 @@ export class AcpChatStore {
 
   private _lifeFailure(): LifeView['failure'] {
     const view = sessionLifeView(this.runtimeSessionId);
-    return view?.kind === 'failed' && view.version > this._lifeRetriedVersion ? view.failure : null;
+    return view?.kind === 'failed' && lifeNewer(view, this._lifeRetried) ? view.failure : null;
   }
 
   bootstrap(): void {
@@ -1157,7 +1176,7 @@ export class AcpChatStore {
     this._storedQueueGeneration += 1;
     this.historyLoading = true;
     this.loadError = null;
-    this._lifeRetriedVersion = sessionLifeView(this.runtimeSessionId)?.version ?? 0;
+    this._lifeRetried = sessionLifeView(this.runtimeSessionId);
     this._reopenOnRetry = false;
     void (mode === 'open' ? this._open() : this._runBootstrap({ retry: true }));
   }
@@ -1737,13 +1756,12 @@ export class AcpChatStore {
     // A spawned child has a durable first utterance. Once its ACP cell is ready and idle,
     // an empty history is a record-integrity failure, not a valid empty conversation. Surface it
     // instead of rendering a silent blank panel (the old Claude rendezvous bypass shape, #4949).
-    const childSession = session?.spawnedBySessionId;
+    // Only a page with a timeline is judged: a side chat starts empty, and the record it reads is its source's.
     const stateAfterLoad = clientSession.sessionState.current();
-    const turnCount = history ? history.data.turns.length : this._history!.state.turns.length;
     if (
-      childSession
-      && session?.firstUtterance
-      && turnCount === 0
+      session?.spawnedBySessionId
+      && session.firstUtterance
+      && this._history?.state.turns.length === 0
       && stateAfterLoad.lifecycle === 'ready'
       && !stateAfterLoad.isGenerating
       && stateAfterLoad.queuedPrompts.length === 0
@@ -1947,7 +1965,7 @@ export class AcpChatStore {
     const before = await readSessionLife(id);
     if (before.kind === 'ready') return true;
     if (before.kind === 'failed' && !retry) return false;
-    if (retry) runInAction(() => { this._lifeRetriedVersion = before.version; });
+    if (retry) runInAction(() => { this._lifeRetried = before; });
     // A person's stop holds across a reopen: opening never undoes it, and the page is simply open. Sending (or sending a
     // held message now) starts it, and the view going ready attaches this page then (`_drawLifeHead`).
     if (!retry && before.hold === 'user-stop') {
@@ -1955,11 +1973,7 @@ export class AcpChatStore {
       return false;
     }
     await startSessionLife(id);
-    await when(() => {
-      const view = sessionLifeView(id)!;
-      return view.version > before.version && (view.kind === 'ready' || view.kind === 'failed');
-    });
-    return sessionLifeView(id)!.kind === 'ready';
+    return (await lifeSettledAfter(id, before)).kind === 'ready';
   }
 
   private async _exportTranscript(kind: 'parsed' | 'raw'): Promise<void> {

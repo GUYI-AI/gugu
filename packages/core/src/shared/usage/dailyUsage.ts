@@ -48,19 +48,16 @@ export type DeviceDailyUsage = {
   peakConcurrency: number
 }
 
-/** 本地写入范围。补算的额外日期只允许更新或删除当时缺记录的引擎。 */
-export type UsageWriteScope = {
-  incompleteEngines?: readonly string[]
-  replay?: { before: string; fromByEngine: ReadonlyMap<string, string> }
-}
+/** 本机读得到 token 记录的引擎;每一家都把未缓存输入与缓存读写分开记。读取器见主进程的 `token-readers/`。 */
+export const TOKEN_USAGE_ENGINES = ['claude', 'codex', 'opencode', 'antigravity'] as const
+
+export type TokenUsageEngine = (typeof TOKEN_USAGE_ENGINES)[number]
 
 export type LocalUsageSnapshot = {
   /** 含。 */
   from: string
   /** 含。 */
   to: string
-  /** 仅用于本机同步决策。该引擎的日志未读全时,不下调用量或删除旧行。 */
-  incompleteEngines?: string[]
   engines: EngineDailyUsage[]
   device: DeviceDailyUsage[]
 }

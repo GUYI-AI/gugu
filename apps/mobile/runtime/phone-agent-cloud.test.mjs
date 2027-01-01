@@ -203,7 +203,7 @@ test('a phone clock 4 h 17 min fast refreshes the owner token once, not on every
   } finally { await cloud.close() }
 })
 
-test('only the exact native publication refusal stops ordinary delivery retries', async () => {
+test('only the exact native publication refusal carries its own code', async () => {
   const denial = 'native_conversation_publication_denied'
   const errors = [{ code: '42501', message: denial }, { code: '42501', message: 'other' }, { code: '500', message: denial }]
   const cloud = createPhoneAgentCloud(config, () => undefined, async url =>
@@ -231,5 +231,61 @@ test('model access waits for the installation to offer official models, and asks
     await assert.rejects(cloud.modelAccess({ action: 'catalog' }), error => error.code === 'platform_models_unavailable')
     assert.equal(asked.filter(path => path === '/rest/v1/rpc/capabilities').length, 1)
     assert.equal(asked.filter(path => path.includes('model-access')).length, 0)
+  } finally { await cloud.close() }
+})
+
+test('an older WebView verification finishing last cannot commit its session', async () => {
+  const started = Promise.withResolvers()
+  const checked = Promise.withResolvers()
+  const accepted = []
+  let reads = 0
+  const cloud = createPhoneAgentCloud(config, value => accepted.push(value.refresh_token), async url => {
+    assert.ok(String(url).endsWith('/auth/v1/user'))
+    if (++reads === 2) { started.resolve(); await checked.promise }
+    return response({ id: ownerId })
+  })
+  const next = n => ({ ...config, accessToken: jwt({ ...claims, iat: now + n }), refreshToken: 'rotation-' + n })
+  try {
+    await cloud.start()
+    let latest = 1
+    const first = cloud.configure(next(1), () => latest === 1)
+    await started.promise
+    latest = 2
+    await cloud.configure(next(2), () => latest === 2)
+    checked.resolve()
+    await first
+    assert.equal(accepted.length, 2)
+    assert.equal((await cloud.session()).refresh_token, 'rotation-2')
+  } finally { checked.resolve(); await cloud.close() }
+})
+
+test('a running host stops leasing when the installation retires phone agents, and goes on when the name is gone', async () => {
+  const sent = []
+  let named = ['platform_models'], unreadable = false
+  const cloud = createPhoneAgentCloud(config, () => undefined, async (url, init) => {
+    if (String(url).endsWith('/auth/v1/user')) return response({ id: ownerId })
+    if (String(url).endsWith('/rest/v1/rpc/capabilities')) {
+      if (unreadable) throw new Error('offline')
+      return response({ release: 'test', capabilities: named })
+    }
+    if (String(url).includes('model-access')) sent.push(JSON.parse(init.body).action)
+    return response({})
+  })
+  const retired = action => assert.rejects(cloud.modelAccess({ action }), error => error.code === 'phone_agents_stopped')
+  try {
+    await cloud.start()
+    await cloud.modelAccess({ action: 'issue' })
+    named = ['platform_models', 'phone_agents_stopped']
+    for (const action of ['renew', 'issue']) await retired(action)
+    for (const action of ['catalog', 'checkpoint', 'revoke']) await cloud.modelAccess({ action })
+    unreadable = true
+    await retired('issue')
+    unreadable = false
+    named = ['platform_models']
+    await cloud.modelAccess({ action: 'issue' })
+    // Where neither is named, a read that fails leaves the answer in hand standing.
+    unreadable = true
+    await cloud.modelAccess({ action: 'renew' })
+    assert.deepEqual(sent, ['issue', 'catalog', 'checkpoint', 'revoke', 'issue', 'renew'])
   } finally { await cloud.close() }
 })

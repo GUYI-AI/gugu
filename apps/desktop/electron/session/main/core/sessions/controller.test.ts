@@ -32,12 +32,12 @@ const failureOf = (promise: Promise<unknown>) => promise.then(() => null, (error
 describe('sessionController.hydrateSession —— 起任务失败到界面之前按层分', () => {
   beforeEach(() => hydrate.mockReset());
 
-  it('咕咕自己的错(推理进程的传输超时)只交原因码,原文挂在 cause 上', async () => {
+  it('认不出是谁的错(推理进程的传输超时)只交「原因未知」的码,原文挂在 cause 上', async () => {
     const timeout = new Error('request timed out: POST /session');
     hydrate.mockRejectedValueOnce(timeout);
     const told = await failureOf(sessionController.hydrateSession('project-1', 'session-1'));
     // Electron 按 toString() 回传:渲染层拿到的就是这一句。
-    expect(String(told)).toBe('Error: gugu-models:service-unavailable');
+    expect(String(told)).toBe('Error: gugu-models:unknown');
     expect((told as Error).cause).toBe(timeout);
   });
 

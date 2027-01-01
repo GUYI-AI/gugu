@@ -23,7 +23,7 @@ function turn(n: number, ended: boolean): TranscriptTurn {
   } as TranscriptTurn;
 }
 
-async function open() {
+async function open(readPage?: () => Promise<void>, onError: (error: unknown) => void = (error) => { throw error; }) {
   const stored: TranscriptTurn[] = [turn(1, true)];
   const push = (left: TranscriptTurn[] = []): FeedPush => ({
     feed: 1, change: left.length ? { left } : {}, epoch: 'fold', storedCount: stored.length, lostCount: 0, segmentEnds: [],
@@ -31,10 +31,14 @@ async function open() {
   });
   const feed = new FoldFeed(1, push(), {
     post: () => {},
-    call: async (_feed, call) => ('segment' in call ? { turns: [...stored], images: [] } : undefined),
+    call: async (_feed, call) => {
+      if (!('turns' in call)) return undefined;
+      await readPage?.();
+      return stored.slice(call.turns.from, call.turns.to);
+    },
     close: async () => {},
   });
-  const timeline = createFeedTimeline(feed, { sessionId: 'S', onError: (error) => { throw error; } });
+  const timeline = createFeedTimeline(feed, { sessionId: 'S', onError });
   const store = (n: number) => { stored.push(turn(n, true)); feed.receive(push([turn(n, true)])); };
   return { timeline, store };
 }
@@ -60,4 +64,28 @@ describe.each(['after', 'before'] as const)('turns that went to the store %s the
     );
     expect(sent.batch.removedTurnIds).toEqual([]);
   });
+});
+
+it.each(['page', 'error'])('only the reader still subscribed receives an in-flight reset (%s)', async (outcome) => {
+  const reading = Promise.withResolvers<void>();
+  const page = Promise.withResolvers<void>();
+  const deliveries: string[] = [];
+  const { timeline } = await open(() => {
+    reading.resolve();
+    return page.promise;
+  }, (error) => deliveries.push((error as Error).message));
+
+  try {
+    const cursor = { epoch: 'previous', seq: 0 };
+    const leave = timeline.subscribe(cursor, () => deliveries.push('left'));
+    timeline.subscribe(cursor, () => deliveries.push('kept'));
+    await reading.promise;
+    leave();
+    if (outcome === 'error') page.reject(new Error('read failed'));
+    else page.resolve();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(deliveries).toEqual([outcome === 'error' ? 'read failed' : 'kept']);
+  } finally {
+    await timeline.dispose();
+  }
 });

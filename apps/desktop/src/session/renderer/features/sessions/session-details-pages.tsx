@@ -41,15 +41,15 @@ export function useSessionDetailsPages({ sessionId, folderChat, privateChat, age
     return null;
   }
   const rows: ReactNode = <>
-    {owned ? <DetailsRow icon={<FileText />} label={t('settings.instructions.title')} testId="session-details-instructions" chevron
+    {folderChat ? <AgentFoldersRow chatId={folderChat} inPrivateChat={folderChat === privateChat} onOpen={() => setPage('folders')} /> : null}
+    {owned ? <DetailsRow icon={<FileText />} label={t('settings.instructions.title')} testId="session-details-instructions"
       onClick={() => setPage('instructions')} /> : null}
-    {owned ? <DetailsRow icon={<Users />} label={t('details.groups.title')} testId="session-details-groups" chevron={groups !== 0}
+    {owned ? <DetailsRow icon={<Users />} label={t('details.groups.title')} testId="session-details-groups"
       end={typeof groups !== 'number' ? undefined : groups ? t('details.groups.count', { count: groups }) : t('details.groups.none')}
       onClick={groups === 0 ? undefined : () => setPage('groups')} /> : null}
-    {folderChat ? <AgentFoldersRow chatId={folderChat} inPrivateChat={folderChat === privateChat} onOpen={() => setPage('folders')} /> : null}
-    {owned && privateChat ? <WebhookRow chatId={privateChat} onOpen={() => setPage('webhooks')} testId="session-details-webhooks-row" /> : null}
+    {owned && privateChat ? <WebhookRow chevron={false} chatId={privateChat} onOpen={() => setPage('webhooks')} testId="session-details-webhooks-row" /> : null}
     {family ? <DetailsRow icon={<GitFork />} label={translate('details.family')} testId="session-details-children"
-      end={family.entries.length} chevron onClick={() => setPage('children')} /> : null}
+      end={family.entries.length} onClick={() => setPage('children')} /> : null}
   </>;
   return { over: selectedPage(), rows };
 }

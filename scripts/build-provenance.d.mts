@@ -1,6 +1,6 @@
 export type BuildProvenanceManifest = {
   schema: 1
-  source: { commit: string; dirty: boolean; fingerprint: string }
+  source: { commit: string; dirty: boolean; fingerprint: string; applicationIconsSha256?: string }
   buildTag: string | null
   testNotes: string | null
   artifacts: Record<'main' | 'preload' | 'index' | 'renderer', { path: string; sha256: string }>

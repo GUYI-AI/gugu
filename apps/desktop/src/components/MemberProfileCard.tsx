@@ -1,3 +1,4 @@
+import { edition } from '@gugu/edition/renderer'
 import { brand } from '@/lib/brand'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -175,6 +176,8 @@ function DataRow({ field, label, value }: { field: string; label: string; value:
   )
 }
 
+const OrganizationLine = ({ label, value }: { label: string; value: ReactNode }) => <DataRow field="organization" label={label} value={value} />
+
 // ── Main export ───────────────────────────────────────────────────────────────
 
 type MemberProfileCardProps = {
@@ -240,10 +243,10 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
 
   return (
     <>
-    <div data-phone-member-card={phone || undefined} className={cn('relative', fill ? profileFillClass : profileCardClass, isSingle && profileSingleClass)}>
+    <div data-member-card="" data-phone-member-card={phone || undefined} className={cn('relative', fill ? profileFillClass : profileCardClass, isSingle && profileSingleClass)}>
       <PersonSafetyMenu className="absolute right-2 top-2" person={{ id: member.id, name: member.displayName, ownerUserId: member.ownerUserId }} />
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
-      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }) })}
+      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }), inGroup: permissions.isGroupProfile })}
 
       {profileActions(props, permissions, handleOpenChat, t, user?.id)}
       {groupPhone && profileListenMode(props, permissions, listenHeading, t)}
@@ -313,7 +316,7 @@ function useProfileShare(member: MemberProfileCardModel, isAgent: boolean, userI
 
 function profileHeader(
   member: MemberProfileCardModel,
-  { isAgent, shownName, avatarSize, statusLabel, phone, bot, botTag }: {
+  { isAgent, shownName, avatarSize, statusLabel, phone, bot, botTag, inGroup }: {
     isAgent: boolean
     shownName: string
     avatarSize: number
@@ -321,9 +324,15 @@ function profileHeader(
     phone: boolean
     bot: boolean
     botTag: string
+    inGroup: boolean
   },
 ) {
   const status = member.agentStatus
+  // What the organization says by the name, on a card opened in a group: of the person, or of an Agent's owner.
+  const { MemberMark } = edition.directory
+  const personId = isAgent ? member.ownerUserId : member.id
+  const mark = MemberMark && inGroup && personId ? <MemberMark personId={personId} /> : null
+  const marked = (name: ReactNode) => mark ? <div className="flex min-w-0 items-center gap-2">{name}{mark}</div> : name
   return (
     <div className={profileHeaderClass}>
       <div style={{ width: avatarSize, height: avatarSize, flexShrink: 0, position: 'relative' }}>
@@ -339,7 +348,7 @@ function profileHeader(
       <div className={profileHeaderTextClass} style={{ flex: 1, minWidth: 0 }}>
         {/* A bot's name is changed on its settings page (gugu-dev#2745); its 机器人 tag sits by the name. */}
         {bot ? <div className="flex min-w-0 items-center gap-2"><span className={profileNameClass}>{shownName}</span><Chip appearance="filled" className="shrink-0" data-profile-bot-tag="true">{botTag}</Chip></div>
-          : isAgent ? <OwnedAgentNameEditor key={member.id} agentId={member.id} name={member.displayName} ownerUserId={member.ownerUserId} status={status} membership={member.membership} className={cn('text-base font-semibold', !phone && '[--control-h-sm:24px]')}><span className={profileNameClass}>{shownName}</span></OwnedAgentNameEditor> : <div className={profileNameClass}>{member.displayName}</div>}
+          : marked(isAgent ? <OwnedAgentNameEditor key={member.id} agentId={member.id} name={member.displayName} ownerUserId={member.ownerUserId} status={status} membership={member.membership} className={cn('text-base font-semibold', !phone && '[--control-h-sm:24px]')}><span className={profileNameClass}>{shownName}</span></OwnedAgentNameEditor> : <div className={profileNameClass}>{member.displayName}</div>)}
         {/* One metadata line, the same cells-with-gap idiom as the agent's row in the member list. */}
         {isAgent ? (
           <div data-profile-agent-meta className={profileAgentMetaClass}>
@@ -406,8 +415,10 @@ function profileDataFields(
   region: ReturnType<typeof useIpRegion>,
   t: ProfileTranslate,
 ) {
-  return member.bio || member.email || bot || !(isAgent && isGroupProfile) ? (
-    <FieldList className={profileFieldsClass}>
+  const { ProfileLines } = edition.directory
+  return ProfileLines || member.bio || member.email || bot || !(isAgent && isGroupProfile) ? (
+    // The organization may have nothing to say, which leaves a card without other fields an empty list.
+    <FieldList className={cn(profileFieldsClass, 'empty:hidden')}>
       {member.bio ? <DataRow field="bio" label={t('profile.bio')} value={member.bio} /> : null}
       {bot ? <DataRow field="bot-origin" label={t('group.bots.runsOn', { ns: 'messaging' })} value={<>
         <div>{[t('group.bots.external', { ns: 'messaging' }), bot.origin].filter(Boolean).join(' · ')}</div>
@@ -415,6 +426,7 @@ function profileDataFields(
       </>} /> : null}
       {member.email ? <DataRow field="email" label={t('profile.email')} value={member.email} /> : null}
       {region ? <DataRow field="ip-region" label={region.label} value={region.value} /> : null}
+      {ProfileLines ? <ProfileLines key={member.id} id={member.id} Line={OrganizationLine} /> : null}
       {!(isAgent && isGroupProfile) ? (
         <>
           {/* key: one popover card shows member after member; a draft, pending save or failure belongs to one of them. */}

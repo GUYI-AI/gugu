@@ -11,6 +11,7 @@ import type { BrowserWebviewElement } from '@renderer/features/browser/browser-w
 import { appSurfaceStore } from './app-surface-store';
 import { AppTabToolbar } from './app-tab-toolbar';
 import { nativeAppSurfaceMetrics } from './native-app-surface';
+import { AppPageView } from './app-page-view';
 import { mayBeCovered, watchPageOcclusion } from '../browser/browser-page-occlusion';
 import { bindAppPageZoom } from '@/components/preview/file-content-zoom';
 
@@ -118,9 +119,9 @@ export function AppTabPane({
       ) : (
         <div className="flex h-full w-full flex-col">
           <AppTabToolbar tabKind={tabKind} sessionId={sessionId} tabId={tabId} />
-          <webview
-            key={`${appId}:${surface.partition}`}
-            ref={attachWebview}
+          <AppPageView
+            key={`${appId}:${surface.partition}:${surface.entryUrl}`}
+            onPage={attachWebview}
             src={surface.entryUrl}
             partition={surface.partition}
             className="min-h-0 flex-1 bg-background"

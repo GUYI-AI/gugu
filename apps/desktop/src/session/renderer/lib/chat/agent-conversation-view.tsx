@@ -1,6 +1,7 @@
 import { connectDeliveredMessagePresentation, deliveredVideo, heldDeliveredAttachment, openTranscriptImage, resolveDeliveredAttachment } from './delivered-message-presentation';
 import { openDiagramViewer } from '@/lib/imageViewer';
 import { htmlRenderPageServer } from '@/components/preview/html-render-page';
+import { showZoomRatio } from '@/components/preview/file-content-zoom';
 import { rendererLogger } from '@/lib/log';
 import { nativeChatAppearance } from './native-chat-appearance.css';
 import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
@@ -18,6 +19,7 @@ import { useLocale } from '@/i18n';
 type AgentConversationViewProps = ChatTranscriptProps & {
   composerContent?: ReactNode;
   historySyncLabel?: string;
+  onHistorySyncCommit?: (shown: boolean) => void;
   shown?: boolean;
   onVisibleItems?: (ids: readonly string[]) => void;
   /**
@@ -33,7 +35,7 @@ type VisibleItems = NonNullable<AgentConversationViewProps['onVisibleItems']>;
 function conversationCommands(hostCommands: ChatTranscriptProps['commands']): TranscriptCommands {
   const resolveAttachment: NonNullable<ChatTranscriptProps['commands']>['resolveAttachment'] = attachment =>
     /^gugu-(message-)?file:\/\//.test(attachment.id) ? resolveDeliveredAttachment(attachment.id) : hostCommands?.resolveAttachment?.(attachment) ?? Promise.resolve(null);
-  return { ...hostCommands, onViewSvg: openDiagramViewer, servePage: htmlRenderPageServer(), resolveAttachment, heldAttachment: attachment => heldDeliveredAttachment(attachment.id), resolveVideo: deliveredVideo,
+  return { ...hostCommands, onViewSvg: openDiagramViewer, servePage: htmlRenderPageServer(), showZoom: showZoomRatio, resolveAttachment, heldAttachment: attachment => heldDeliveredAttachment(attachment.id), resolveVideo: deliveredVideo,
     // A picture opens in the shared viewer here, for every host; a file goes to its host.
     onViewAttachment: arg => arg.attachment.kind === 'file' ? hostCommands?.onViewAttachment?.(arg)
       : openTranscriptImage(arg.attachment, arg.thumb, resolveAttachment, arg.onPreview),
@@ -163,7 +165,7 @@ function watchReadableRows(host: HTMLDivElement, slot: HTMLElement | null, requi
   };
 }
 
-export function AgentConversationView({ layout, composerContent, historySyncLabel, shown = true, onVisibleItems, style, className, onReady, onReturnToLatest, ...props }: AgentConversationViewProps) {
+export function AgentConversationView({ layout, composerContent, historySyncLabel, onHistorySyncCommit, shown = true, onVisibleItems, style, className, onReady, onReturnToLatest, ...props }: AgentConversationViewProps) {
   useLocale(); // Keep the recovery control in the current UI language.
   const root = useRef<HTMLDivElement>(null);
   const view = useRef<ChatView | null>(null);
@@ -171,6 +173,9 @@ export function AgentConversationView({ layout, composerContent, historySyncLabe
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   // The composer's slot gives its own bottom room to the keyboard (phone-conversation.css).
   useLayoutEffect(() => readsKeyboardInset(slot), [slot]);
+  useLayoutEffect(() => {
+    if (shown && slot?.isConnected) onHistorySyncCommit?.(!!historySyncLabel);
+  }, [historySyncLabel, onHistorySyncCommit, shown, slot]);
   const hostCommands = props.commands;
   // Composer-only renders must not republish commands and remeasure history.
   const commands = useMemo(() => conversationCommands(hostCommands), [hostCommands]);

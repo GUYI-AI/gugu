@@ -38,7 +38,7 @@ import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import type { AgentStatusReading, AgentStatusView } from '@gugu/core/shared/agentStatus'
 import type { ProviderBlocker, ProviderReviewGate } from './sessionpageAgentProjection'
-import { displayStatus, type LifeStatus } from '@/session/shared/core/sessions/session-life'
+import { agentStartPhase, displayStatus, type LifeStatus } from '@/session/shared/core/sessions/session-life'
 
 /**
  * 本机宿主按 agent 的流里这个 agent 的那一条(spec agent-status-writer「宿主按 agent 的流」):这台机器就是它的
@@ -397,14 +397,14 @@ function presentationOf(
     deviceOnline,
   })
   if (local) return presentAgentStatus({ ...composeLocal(local, reading), reachability })
-  return presentAgentStatus({ reading: reading ?? readingOfPresenceProjection(payload), reachability })
+  return presentAgentStatus({ reading: reading ?? readingOfPresenceProjection(payload), reachability, lifecycle: payload.startPhase })
 }
 
 /** A session-life session's lifecycle answers first (`displayStatus`); otherwise the writer's reading. */
-function composeLocal(local: LocalAgentStatus, reading: AgentStatusView | null): { reading: AgentStatusView | null; lifecycle: 'starting' | 'resuming' | 'archived' | 'offline' | null } {
+function composeLocal(local: LocalAgentStatus, reading: AgentStatusView | null): { reading: AgentStatusView | null; lifecycle: NonNullable<AgentPresencePayload['startPhase']> | 'archived' | 'offline' | null } {
   if (!local.life) return { reading, lifecycle: null }
   const shown = displayStatus(local.life, reading?.status ?? null)
-  if (shown === 'starting') return { reading: null, lifecycle: local.life.resumes ? 'resuming' : 'starting' }
+  if (shown === 'starting') return { reading: null, lifecycle: agentStartPhase(local.life, reading?.status ?? null) }
   if (shown === 'archived' || shown === 'offline') return { reading: null, lifecycle: shown }
   return { reading: shown === reading?.status ? reading : shown && { status: shown, detail: null }, lifecycle: null }
 }

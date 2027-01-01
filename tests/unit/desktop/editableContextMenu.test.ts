@@ -3,6 +3,7 @@ import type { App, BrowserWindow, ContextMenuParams, WebContents, WebFrameMain }
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { registerFileViewerMenus } from '../../../apps/desktop/electron/file-viewer-context-menu'
 import { captureEditableContext } from '../../../apps/desktop/electron/session/main/core/context-menu/editable-context-menu'
+import { setViewPageHosts } from '../../../apps/desktop/electron/foundation/view-page-host'
 import type { ContentMenuEntry } from '@/session/shared/content-context-menu'
 import { CONTENT_MENU_EVENT } from '@gugu/session-shared/content-menu'
 
@@ -73,6 +74,23 @@ describe('editable content menus', () => {
     await edits.find(item => item.id === 'paste')?.click?.()
     expect(paste).toHaveBeenCalledOnce()
     close()
+  })
+
+  it('puts the menu of a page in a view of its own where it was pressed in the window', async () => {
+    const { contents, frame } = source()
+    const host = { getZoomFactor: () => 1.25 } as unknown as WebContents
+    Object.assign(host, { owner: { webContents: host } })
+    let created!: (event: unknown, contents: WebContents) => void
+    let contextMenu!: (event: unknown, params: ContextMenuParams) => void
+    Object.assign(contents, { getZoomFactor: () => 1, on: (_event: string, listener: typeof contextMenu) => { contextMenu = listener } })
+    setViewPageHosts(asked => asked === contents ? { host, box: { x: 500, y: 90, width: 400, height: 600 } } : null)
+    const opened = Promise.withResolvers<unknown>()
+    showMenu.mockImplementation((_items: ContentMenuEntry[], position: unknown) => opened.resolve(position))
+    registerFileViewerMenus({ on: (_event: string, listener: typeof created) => { created = listener } } as unknown as App, () => labels, error => { throw error }, () => true)
+    created({}, contents)
+    contextMenu({}, { frame, x: 100, y: 50, linkURL: '', isEditable: true, selectionText: '', editFlags: {} } as ContextMenuParams)
+    expect(await opened.promise).toMatchObject({ x: 580, y: 130 })
+    setViewPageHosts(() => null)
   })
 
   it('focuses the embedding webview before restoring and editing a guest frame', async () => {

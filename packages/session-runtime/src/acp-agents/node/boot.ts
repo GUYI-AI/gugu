@@ -62,7 +62,6 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
       const messagePreviewChanged = createEventStreamHost(acpRuntimeApiContract.messagePreviewChanged);
       const turnCommitted = createEventStreamHost(acpRuntimeApiContract.turnCommitted);
       const promptSteered = createEventStreamHost(acpRuntimeApiContract.promptSteered);
-      const promptUsage = createEventStreamHost(acpRuntimeApiContract.promptUsage);
       const forkHandshake = createEventStreamHost(acpRuntimeApiContract.forkHandshake);
       const agentAsked = createEventStreamHost(acpRuntimeApiContract.agentAsked);
       const sandboxHostAsked = createEventStreamHost(acpRuntimeApiContract.sandboxHostAsked);
@@ -104,7 +103,6 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
         onTurnCommitted: (event) => turnCommitted.emit(undefined, event),
         onPromptSteered: (sessionId) => promptSteered.emit(undefined, { sessionId }),
         onAgentAsked: (sessionId, ask) => agentAsked.emit(undefined, { sessionId, ask }),
-        onPromptUsage: receipt => promptUsage.emit(undefined, receipt),
         onForkHandshake: (providerId, fork) => forkHandshake.emit(undefined, { providerId, fork }),
         boxEntry: options.boxEntry,
         askSandboxHost: sandboxHostAsks.ask,
@@ -115,14 +113,13 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
       scope.add(() => conversationActivity.dispose());
       scope.add(() => messagePreviewChanged.dispose());
       scope.add(() => promptSteered.dispose());
-      scope.add(() => promptUsage.dispose());
       scope.add(() => forkHandshake.dispose());
       scope.add(() => agentAsked.dispose());
       scope.add(() => sandboxHostAsked.dispose());
       scope.add(() => acp.dispose());
       return withValidation(
         acpRuntimeApiContract,
-        createAcpRuntimeController(acp, platformSessionClosed, turnCommitted, conversationActivity, promptSteered, forkHandshake, promptUsage, agentAsked,
+        createAcpRuntimeController(acp, platformSessionClosed, turnCommitted, conversationActivity, promptSteered, forkHandshake, agentAsked,
           { asked: sandboxHostAsked, answer: sandboxHostAsks.answer }, messagePreviewChanged),
         workerValidatePolicy(env)
       );

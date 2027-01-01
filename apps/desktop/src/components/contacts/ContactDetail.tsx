@@ -1,3 +1,4 @@
+import { edition } from '@gugu/edition/renderer'
 import { useRosterCells } from '@/lib/rosterChanges'
 import { PersonSafetyMenu } from '../safety/PersonSafetyMenu'
 import { useIpRegion } from '../safety/useIpRegion'
@@ -105,6 +106,7 @@ function HumanDetail({
   const name = displayName(contact)
   const bio = hasProfile(contact) ? contact.bio : null
   const region = useIpRegion(contact.id)
+  const { ProfileLines } = edition.directory
 
   return (
     <>
@@ -127,6 +129,7 @@ function HumanDetail({
         {contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
         {bio ? <FieldRow label={ct('profile.bio')} value={bio} /> : null}
         {region ? <FieldRow label={region.label} value={region.value} /> : null}
+        {ProfileLines ? <ProfileLines key={contact.id} id={contact.id} Line={FieldRow} /> : null}
       </FieldList>
 
       <CommonGroups
@@ -171,6 +174,7 @@ function AgentDetailPage({
   const [desiredStatusFailed, setDesiredStatusFailed] = useState(false)
   const { allowsLiveActions } = agentContactPresentation(status)
   const canOpenCommonGroup = Boolean(!isOwned && commonGroup && onOpenGroupChat)
+  const { ProfileLines } = edition.directory
   const toggleDesiredStatus = async () => {
     if (!profile || !isOwned || !allowsLiveActions || desiredStatusSaving) return
     setDesiredStatusSaving(true)
@@ -224,6 +228,7 @@ function AgentDetailPage({
         <FieldRow label={ct('profile.createdAt')} value={formatDateTime(contact.created_at)} />
         {profile ? <FieldRow label={ct('profile.projectPath')} value={getAgentProjectPath(profile) ?? ct('profile.unconfigured')} /> : null}
         {contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
+        {ProfileLines ? <ProfileLines key={contact.id} id={contact.id} Line={FieldRow} /> : null}
       </FieldList>
       <CommonGroups
         own={isOwned}

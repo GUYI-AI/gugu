@@ -16,7 +16,7 @@ export type Translate = (key: SessionMessageLookupKey, values?: SessionMessageVa
 // ── 「上次在线 X 前」 ──────────────────────────────────────────────────────────
 
 /** 上次在线距今多久(人话);没有记录 / 解析不了 = null。 */
-export function formatAgo(lastSeenAt: string | null | undefined, now: number, translate: Translate): string | null {
+function formatAgo(lastSeenAt: string | null | undefined, now: number, translate: Translate): string | null {
   if (!lastSeenAt) return null;
   const at = Date.parse(lastSeenAt);
   if (Number.isNaN(at)) return null;
@@ -245,6 +245,16 @@ export function cloudWakeFailureText(
       return translate('remoteHost.wake.gone', { device });
     case 'computer_lost':
       return translate('remoteHost.wake.computerLost', { device });
+    case 'expired':
+      return translate('remoteHost.wake.expired', { device });
+    case 'refund_due':
+      return translate('remoteHost.wake.refundDue', { device });
+    case 'refund_pending':
+      return translate('remoteHost.wake.refundPending', { device });
+    case 'account_banned':
+      return translate('remoteHost.wake.accountBanned', { device });
+    case 'account_unsupported':
+      return translate('remoteHost.wake.accountUnsupported', { device });
     default:
       return translate('remoteHost.wake.failed', { device });
   }

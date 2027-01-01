@@ -106,23 +106,20 @@ it.each([false, true])(
     const model = harness.container.querySelector('[data-testid="composer-model-trigger"]')!
     const attachment = harness.container.querySelector<HTMLButtonElement>('[data-phone-attachment]')!
     const editor = harness.container.querySelector<HTMLElement>('[contenteditable]')!
-    // The plus stays in the row below the editor, also while Stop replaces Send.
+    expect(attachment.getBoundingClientRect().right).toBeLessThanOrEqual(editor.getBoundingClientRect().left)
     if (working) {
-      expect(attachment).not.toBeNull()
       expect(harness.container.querySelector('button[aria-label="停止生成"]')).not.toBeNull()
     } else {
-      expect(attachment).not.toBeNull()
-      expect(attachment.getBoundingClientRect().top).toBeGreaterThanOrEqual(editor.getBoundingClientRect().bottom)
-      expect(harness.container.querySelector('button[aria-label="发送消息"]')).toBeNull()
+      expect(harness.container.querySelector('button[aria-label="发送消息"]:disabled')).not.toBeNull()
       // The shared sheet: photos, camera and File, and File is the session's own picker.
-      const chooseFile = vi.spyOn(harness.container.querySelector<HTMLInputElement>('input[type="file"]:not([accept="image/*"])')!, 'click').mockImplementation(() => {})
+      const chooseFile = vi.spyOn(harness.container.querySelector<HTMLInputElement>('input[type="file"]:not([accept^="image/*"])')!, 'click').mockImplementation(() => {})
       await userEvent.click(attachment)
       await userEvent.click(page.getByTestId('chat-composer-attach-file'))
       expect(chooseFile).toHaveBeenCalledOnce()
     }
     const richEditor = editor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }
     richEditor.editor.commands.setContent('<p>第一行</p><p>第二行</p>')
-    await until('text switches the final action to Send', () => !!harness.container.querySelector('button[aria-label="发送消息"]'))
+    await until('text switches the final action to Send', () => !!harness.container.querySelector('button[aria-label="发送消息"]:enabled'))
     expect(harness.container.querySelector('[data-phone-attachment]')).not.toBeNull()
     expect(locked).not.toBeNull()
     expect(locked.getBoundingClientRect().width).toBeGreaterThan(0)
@@ -137,7 +134,6 @@ it.each([false, true])(
       'button[aria-label="发送消息"]'
     )!
     expect(send).not.toBeNull()
-    // Only the microphone and Send share the card with the locked harness and model.
     expect(
       [...harness.container.querySelectorAll('[data-slot="composer-phone-chat-tools"] button')]
         .map((button) => button.hasAttribute('data-voice-microphone'))
@@ -189,17 +185,18 @@ it.each([false, true])(
     const clip = attach.getBoundingClientRect()
     const tools = () => [...harness.container.querySelectorAll('[data-slot="composer-phone-chat-tools"] button')]
     expect(harness.container.querySelector('[data-composer-locked-agent]')).toBeNull()
-    expect(harness.container.querySelector('[data-phone-send]')).toBeNull()
+    expect(bar.querySelector('[data-phone-send]:disabled')).not.toBeNull()
     // Empty and single-line drafts keep the tools inline; multiline drafts move the same keys below the text.
-    expect(tools().map(button => button.hasAttribute('data-voice-microphone'))).toEqual([true])
-    expect(clip.right).toBeLessThanOrEqual(bar.getBoundingClientRect().right)
-    expect(clip.top).toBe(bar.getBoundingClientRect().bottom)
+    expect(tools().map(button => button.hasAttribute('data-voice-microphone'))).toEqual([true, false])
+    expect(clip.right).toBeLessThanOrEqual(editor.getBoundingClientRect().left)
+    expect(clip.top + clip.height / 2).toBe(bar.getBoundingClientRect().top + bar.getBoundingClientRect().height / 2)
     const engine = (editor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }).editor
     engine.commands.setContent('<p>文字</p>')
-    await until('Send joins the keys', () => !!bar.querySelector('[data-phone-send]'))
+    await until('Send is enabled', () => !!bar.querySelector('[data-phone-send]:enabled'))
     expect(tools().map(button => button.hasAttribute('data-voice-microphone'))).toEqual([true, false])
     expect(attach.getBoundingClientRect().top).toBe(clip.top)
-    expect(bar.querySelector('[data-phone-send]')!.getBoundingClientRect().bottom).toBeLessThan(clip.top)
+    const send = bar.querySelector('[data-phone-send]')!.getBoundingClientRect()
+    expect(send.top + send.height / 2).toBe(clip.top + clip.height / 2)
     engine.commands.setContent('<p>第一行</p><p>第二行</p>')
     const composer = bar.closest('[data-slot="composer"]')!
     await until('the two-line draft stacks its keys', () => composer.hasAttribute('data-phone-multiline'))

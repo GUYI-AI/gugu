@@ -10,6 +10,8 @@ export type PhoneChatMotionState = {
   /** Open over the page: back is its own (@@@phone-back-layer). */
   over: PhoneBackLayer | null
 }
+/** The way in is stiffer than the way back and the gestures, at the same damping ratio: the text is readable sooner. */
+const SPRING = { stiffness: 320, damping: 34 }, ENTRY_SPRING = { stiffness: 480, damping: 41.6 }
 const NATIVE_BACK_PROGRESS_EVENT = 'gugu:native-back-progress', NATIVE_BACK_EVENT = 'gugu:native-back'
 
 /** One interaction drives the existing page and its actual root underneath (the list pages and their tab bar); no copied chat tree. */
@@ -67,11 +69,11 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
     const ratio = Math.max(0, Math.min(1, x / wide))
     backdrop(-0.3 * wide * (1 - ratio), 1 - ratio)
   }
-  const spring = (from: number, to: number, paint: (value: number) => void, done: () => void, velocity = 0) => {
+  const spring = (from: number, to: number, paint: (value: number) => void, done: () => void, velocity = 0, shape = SPRING) => {
     stop()
     const ownGeneration = generation
     if (reduced()) { done(); return }
-    controls = animate(from, to, { type: 'spring', stiffness: 320, damping: 34, velocity,
+    controls = animate(from, to, { type: 'spring', ...shape, velocity,
       restDelta: 0.001, restSpeed: 0.01, onUpdate: paint,
       onComplete: () => { if (generation === ownGeneration) { controls = undefined; done() } },
     })
@@ -183,7 +185,7 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
       reset(); skipMobileTransition()
       wide = width()
       if (!reduced()) paintSlide(wide)
-      spring(wide, 0, paintSlide, rest)
+      spring(wide, 0, paintSlide, rest, 0, ENTRY_SPRING)
       entering = controls !== undefined
     },
     destroy() {

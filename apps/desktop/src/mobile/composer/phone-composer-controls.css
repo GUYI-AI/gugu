@@ -120,6 +120,7 @@
 .gg-phone-place-words { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 /* The name is what is picked, in the page's ink, as the agent panel's rows; its computer stays muted. */
 .gg-phone-place-words > :first-child { color: var(--fg); font-weight: 400; }
+.gg-phone-place-words > [data-dim]:first-child { color: var(--muted-fg); }
 .gg-phone-place-detail {
   display: flex; flex-wrap: wrap; column-gap: 4px; min-width: 0;
   color: var(--muted-fg); font-size: var(--font-body);

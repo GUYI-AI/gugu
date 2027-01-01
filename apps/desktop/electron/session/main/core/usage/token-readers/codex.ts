@@ -5,10 +5,13 @@ import {
   asRecord,
   nonNegativeInt,
   timestampMs,
+  type LineReader,
   type ReaderState,
   type TokenEntry,
   type TokenLogReader,
 } from './types';
+import { jsonlRecords } from '../token-log-file';
+import { canonicalizeCodexForks } from '../token-forks';
 
 /**
  * Codex:`<CODEX_HOME>/sessions/<年>/<月>/<日>/rollout-<时间>-<sessionId>.jsonl`(归档的在
@@ -88,26 +91,7 @@ function isMonotonic(previous: Totals, current: Totals): boolean {
   );
 }
 
-export const codexTokenReader: TokenLogReader = {
-  provider: 'codex',
-
-  async locate(configRoots, providerSessionIds) {
-    // rollout 文件名里的 id 是小写 uuid;库里的 session_id 按同样口径比。
-    const wanted = new Set([...providerSessionIds].map((id) => id.toLowerCase()));
-    const byLower = new Map<string, string[]>();
-    for (const root of configRoots) {
-      await collectRollouts(join(root, 'sessions'), 3, wanted, byLower);
-      await collectRollouts(join(root, 'archived_sessions'), 0, wanted, byLower);
-    }
-    // 还原成调用方给的那个写法。
-    const found = new Map<string, string[]>();
-    for (const providerSessionId of providerSessionIds) {
-      const paths = byLower.get(providerSessionId.toLowerCase());
-      if (paths) found.set(providerSessionId, paths);
-    }
-    return found;
-  },
-
+const codexLines: LineReader = {
   initialState(context): ReaderState {
     const state: CodexState = { model: null, last: null, scope: context?.providerSessionId || context?.path || 'unbound',
       fixedScope: !!context?.providerSessionId };
@@ -167,5 +151,28 @@ export const codexTokenReader: TokenLogReader = {
       cacheRead: dCached,
       cacheWrite: dCacheWrite,
     };
+  },
+};
+
+export const codexTokenReader: TokenLogReader = {
+  provider: 'codex',
+  read: jsonlRecords(codexLines),
+  canonicalize: canonicalizeCodexForks,
+
+  async locate(configRoots, providerSessionIds) {
+    // rollout 文件名里的 id 是小写 uuid;库里的 session_id 按同样口径比。
+    const wanted = new Set([...providerSessionIds].map((id) => id.toLowerCase()));
+    const byLower = new Map<string, string[]>();
+    for (const root of configRoots) {
+      await collectRollouts(join(root, 'sessions'), 3, wanted, byLower);
+      await collectRollouts(join(root, 'archived_sessions'), 0, wanted, byLower);
+    }
+    // 还原成调用方给的那个写法。
+    const found = new Map<string, string[]>();
+    for (const providerSessionId of providerSessionIds) {
+      const paths = byLower.get(providerSessionId.toLowerCase());
+      if (paths) found.set(providerSessionId, paths);
+    }
+    return found;
   },
 };

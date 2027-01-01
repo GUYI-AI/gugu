@@ -40,8 +40,11 @@ DB / 迁移那两个要**系统 Node 编译**的 better-sqlite3(仓库根那份�
 
 ## CI
 
-[社区 CI](../../../../.github/workflows/ci.yml) 根据变更范围选择任务。`unit` 分片与 `tooling` 各自运行，`session-browser` 有独立的浏览器分片。
-[macOS 会话任务](../../../../.github/workflows/ci-mac-session.yml) 运行数据库、迁移及 `session-chat-ui-browser` 项目。两组浏览器测试在本地可用 `pnpm test:browser` 运行。
+[社区 CI](../../../../.github/workflows/ci.yml) 根据变更范围选择任务。
+
+- Ubuntu 上的 `unit` 分片运行单元测试，`tooling` 运行工具测试。需要检查数据库时，`tooling` 还运行 `session-main-db` 和 `session-migrations`。
+- [macOS 会话任务](../../../../.github/workflows/ci-mac-session.yml) 补测依赖 macOS 的系统行为和 Electron 集成。
+- 手动触发工作流时，Ubuntu 上的 `session-browser` 分片运行 `session-browser` 和 `session-chat-ui-browser` 两个项目。本地用 `pnpm test:browser` 运行两组测试。
 
 ## 改完什么就重跑什么
 

@@ -3,7 +3,7 @@ import { appsService } from './apps-root';
 import { appPageProtocol, desktopSessionPages, log, nativeSessionPageForScreen, projectEvents,
   serverBrowserFactory, sessionEvents, sessionActions } from '../session-extension-services';
 import type { ServerSessionBrowser, SessionAppPageScreenTarget } from '../browser/server-session-browser';
-import { app, BrowserWindow, type WebContents } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import { appPagePresentation } from '../app-pages/bindings';
 import type { SessionAppPageNative, SessionAppPageRect } from './app-session-app-pages';
 import { borrowTaskPageInWindow, taskPageLeaseWindow } from './task-page-lease-window';
@@ -11,6 +11,7 @@ import { sessionAppPageViewport } from '@shared/extensions/session-app-page-view
 import { readSessionFilePayloads, sessionFilePayloadSource } from './session-file-payloads';
 import { setAgentBrowserState } from '../browser/agent-browser-state';
 import { heldTaskPage } from '../browser/held-task-page';
+import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
 import { dataPath } from '@gugu/core/local/state/localData';
 import { screenOf } from '../../../../../shared/device-kind';
 
@@ -78,6 +79,8 @@ export async function desktopTaskPage(sessionId: string, browserId: string): Pro
       setActive: (active: boolean) => {
         page.setActive(active);
         setAgentBrowserState(browserId, active ? 'driving' : 'lent');
+        // Whoever watches the task moves to the page being worked.
+        if (active) liveWindowSourcesChanged(sessionId);
       },
       release: () => {
         page.dispose();
@@ -97,9 +100,12 @@ let serverBrowser: ServerSessionBrowser | null = null;
 /** The page this session's agent holds, through `js` or through an App. */
 export const sessionTaskPage = (sessionId: string) => heldTaskPage(sessionId) ?? appSessionAppPages.describeSession(sessionId).at(0);
 
-/** A task's page on this Gugu server, for another computer to watch and take over; null when it has none. */
-export async function sessionAppPageForScreen(sessionId: string): Promise<SessionAppPageScreenTarget | null> {
-  return serverBrowser ? serverBrowser.existingPage(sessionId) : nativeSessionPageForScreen(sessionId);
+/**
+ * A task's page on this Gugu server, for another computer to watch and take over; null when it has none. A desktop
+ * session can have several: `shown` is the one watched now.
+ */
+export async function sessionAppPageForScreen(sessionId: string, shown?: object): Promise<SessionAppPageScreenTarget | null> {
+  return serverBrowser ? serverBrowser.existingPage(sessionId) : nativeSessionPageForScreen(sessionId, shown);
 }
 
 /** The person sees the task's page where they look at this task, and can take it over there. */
@@ -136,7 +142,7 @@ async function serverSessionAppPage(sessionId: string, url: string | undefined, 
   const context = await agentSessionContext(sessionId);
   signal.throwIfAborted();
   if (!context) throw new Error('The task has no page on this computer');
-  const contents = await (await accountSessionBrowser()).pageFor(sessionId, url, signal) as unknown as WebContents;
+  const contents = await (await accountSessionBrowser()).pageFor(sessionId, url, signal);
   const [{ leasePageProtocol }] = await appPageProtocol();
   signal.throwIfAborted();
   void showTaskPage(sessionId);

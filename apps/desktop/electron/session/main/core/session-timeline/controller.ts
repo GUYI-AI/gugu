@@ -95,13 +95,21 @@ export const sessionTimelineController = createRPCController({
   sessionOlder: async (input: SessionpageSessionOlderRequest) =>
     trimmed(await service.older(input), input.trim || input.until !== undefined, (page) => (input.trim ? trimOlderForTransport(page, undefined, undefined, input.lean) : fitOlderToLocalBudget(page))),
   sessionSubscribe: withSender(async (sender: number, input: SessionpageSessionSubscribeRequest) =>
-    owning(sender, 'timeline', input.subscriptionId, () => service.subscribe(input, (event) =>
-      events.emit(
-        sessionpageSessionTimelineChannel,
-        input.trim ? { ...event, result: trimAfterResultForTransport(event.result, undefined, input.lean) } : event,
-        input.subscriptionId
-      ), status => events.emit(sessionpageRecordStatusChannel, status, input.subscriptionId)
-    ))),
+    owning(sender, 'timeline', input.subscriptionId, async () => {
+      // A reset may arrive after the reply. Carry only elapsed time on the first remote
+      // update or the confirmation of an unchanged cursor, never the host's clock.
+      const started = performance.now();
+      let measuring = !!input.trim && !!input.cursor;
+      const reply = await service.subscribe(input, (event) => {
+        const update = input.trim ? { ...event, result: trimAfterResultForTransport(event.result, undefined, input.lean) } : event;
+        const first = measuring;
+        measuring = false;
+        events.emit(sessionpageSessionTimelineChannel, first ? { ...update, syncHostMs: performance.now() - started } : update, input.subscriptionId);
+      }, status => events.emit(sessionpageRecordStatusChannel, status, input.subscriptionId));
+      if (!measuring || !reply.ok || !reply.value.current) return reply;
+      measuring = false;
+      return { ...reply, value: { ...reply.value, syncHostMs: performance.now() - started } };
+    })),
   // 只拆自己开的:订阅号对别的线是不透明的,但「不该做得到」不靠「猜不中」(一问一答的 taskhost.call 也算别的线)。
   sessionUnsubscribe: withSender(async (sender: number, input: SessionpageSessionUnsubscribeRequest) => {
     if (!owned.get(sender)?.timeline.delete(input.subscriptionId)) return;
@@ -127,6 +135,8 @@ export const sessionTimelineController = createRPCController({
   sessionSend: (request: SessionpageSessionSendRequest) => service.send(sessionSendInput(request)),
   sessionRespond: (input: SessionpageSessionRespondRequest) => service.respond(input),
   sessionCancel: (input: SessionpageSessionCancelRequest) => service.cancel(input.conversationId, input.turnId),
+  archiveRetainingIdentity: (input: SessionpageSessionUpdateRequest) =>
+    service.updateSession({ conversationId: input.conversationId, archived: true, removeSocialIdentity: true }),
   sessionUpdate: (input: SessionpageSessionUpdateRequest) => service.updateSession(input),
   sessionOptions: (input: SessionpageSessionOptionsRequest) => service.sessionOptions(input),
   sessionSetOption: (input: SessionpageSessionSetOptionRequest) => service.setSessionOptionValue(input),

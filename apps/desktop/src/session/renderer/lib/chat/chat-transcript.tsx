@@ -195,8 +195,10 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     const commands = props.commands;
     const sessionId = commands?.conversationAgentSession?.(), read = commands?.readConversationFile;
     if (!sessionId || !read) return;
-    return lendSessionFileReader(sessionId, async path =>
-      new Blob([await readWholeOpenedFile({ read, conversationId: sessionId, path })], { type: mimeTypeFromName(path) ?? '' }));
+    return lendSessionFileReader(sessionId, {
+      whole: async path => new Blob([await readWholeOpenedFile({ read, conversationId: sessionId, path })], { type: mimeTypeFromName(path) ?? '' }),
+      chunk: (path, offset, length) => read({ conversationId: sessionId, path, offset, length }),
+    });
   }, [props.commands]);
 
   // A warm module mounts before first paint. A lazy import reads the latest session after it resolves.
@@ -274,7 +276,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   }), tooltips.map(renderTranscriptTooltip), quoteLines.map((entry, index) => renderTranscriptQuoteLine(entry, index, props.state)), inputFailures.map(entry =>
     createPortal(createElement(FailedSendStatus, {
       reason: entry.error,
-      label: entry.discardable === false ? translateSessionMessage('transcript.sendFailed') : [translateSessionMessage('transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 160)].filter(Boolean).join(metadataSeparator()),
+      label: entry.discardable === false ? translateSessionMessage('transcript.syncFailed') : [translateSessionMessage('transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 160)].filter(Boolean).join(metadataSeparator()),
       onRetry: entry.retryable ? () => propsRef.current.commands?.onRetrySend?.(entry.itemId) : undefined,
       onDiscard: entry.discardable === false ? undefined : () => propsRef.current.commands?.onDiscardSend?.(entry.itemId),
     }), entry.root, entry.itemId)
@@ -290,7 +292,7 @@ function transcriptCommands(mountCommands: TranscriptMountCommands, commands: Ch
   return {
     onCopyError,
     // Read-only transcripts also receive typed refusals. Interactive sessions supply their actions below.
-    describeRefusal: reason => ({ text: guguReasonText(guguReasonOf(reason), translateSessionMessage) }),
+    describeRefusal: (reason, detail) => ({ text: guguReasonText(guguReasonOf(reason), translateSessionMessage, null, detail) }),
     ...mountCommands,
     ...commands,
     onRechargeCredits: billingLinksAvailable() ? commands?.onRechargeCredits ?? openCreditSettings : undefined,

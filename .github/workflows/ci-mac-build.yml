@@ -1,4 +1,4 @@
-# Reusable only: callers remain unchanged until a reviewed immutable revision is admitted.
+# Reusable only. ci.yml calls a pinned revision. Changing this file takes effect when the caller moves its pin.
 name: Reusable macOS build
 on:
   workflow_call:

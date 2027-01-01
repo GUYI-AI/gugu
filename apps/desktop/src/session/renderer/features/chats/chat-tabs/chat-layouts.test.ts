@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { folderItem, groupPageSlot, type PanelItem } from './chat-panel-item';
-import { askChat, forgetChatLayouts, chatPageOrigin, chatAlone, chatTabShown, chatLayoutOf, chatPaneOf, closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, openPanelItem, panelFull, panelTabsOf, setPanelFull, showChatOnly, showChatTab, takeChatAsk, updateFileNames } from './chat-layouts';
+import { askChat, forgetChatLayouts, chatPageOrigin, chatAlone, chatTabShown, chatLayoutOf, chatPaneOf, closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, toggleRoomDetails, openPanelItem, panelFull, panelTabsOf, setPanelFull, showChatOnly, showChatTab, takeChatAsk, updateFileNames } from './chat-layouts';
 import { openChatWorkspaceNewTab } from '../../tabs/chat-workspace-new-tab';
 import { browserSessionStore } from '../../browser/browser-session-store';
 import type { BrowserState } from '../../browser/browser-tab-provider';
@@ -18,6 +18,16 @@ const board: PanelItem = { kind: 'kanban.board', title: 'Board' };
 const count = (id: string) => chatLayoutOf(id).groups.reduce((sum, { pane }) => sum + pane.tabOrder.length, 0);
 
 describe('chat navigation uses the same page history and real panes as tasks', () => {
+  // What a tab shows is read back to be forwarded and stored, and sent to main: a proxy of it can be neither.
+  it('keeps a tab state as the value it was given, not a proxy of it', () => {
+    const id = 'state-by-value';
+    const item = { kind: null, title: 'report.html', preview: { fileName: 'report.html', source: { kind: 'item', itemId: 'f1' } },
+      message: { id: 'm1', chat_id: id, file_metadata: { status: 'pending', sha256: null } } } as unknown as PanelItem;
+    openPanelItem(id, item);
+    const held = panelTabsOf(id)[0]!.item;
+    expect(structuredClone(held)).toEqual(item);
+    expect(held.message).toBe(item.message);
+  });
   it('recognizes only the current phone page as a navigation origin', () => {
     const id = 'phone-page-origin';
     const tab = openPanelItem(id, folderItem())!;
@@ -238,6 +248,24 @@ describe('a chat\'s Details open as the right card\'s peer: half each (界面减
 });
 
 describe('chat tool state is scoped to the conversation ID', () => {
+  it('hides the side pane on a second title click without losing the other tabs', () => {
+    const id = 'room-title-toggle';
+    const layout = chatLayoutOf(id);
+    const detach = layout.attachChatWorkspace();
+    try {
+      const fileTab = openPanelItem(id, file('notes'))!;
+      toggleRoomDetails(id);
+      expect(infoTabOf(id)?.shown).toBe(true);
+      toggleRoomDetails(id);
+      expect(infoTabOf(id)).toBeNull();
+      expect(layout.chatToolLayout).toBe('hidden');
+      expect(panelTabsOf(id).some(tab => tab.tabId === fileTab)).toBe(true);
+      toggleRoomDetails(id);
+      expect(layout.chatToolLayout).toBe('split');
+      expect(infoTabOf(id)?.shown).toBe(true);
+    } finally { detach(); }
+  });
+
   it('reveals explicitly opened files in mounted private and group chats', () => {
     for (const id of ['layout-private-chat', 'layout-group-chat']) {
       const layout = chatLayoutOf(id);

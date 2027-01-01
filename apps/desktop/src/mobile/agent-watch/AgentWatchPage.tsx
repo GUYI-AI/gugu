@@ -38,7 +38,7 @@ type AgentWatchRoute =
   /** reveal 把外部点名的文件夹或不可打开的会话定位到根页。 */
   | { name: 'projects'; reveal?: { deviceId: string; sessionId: string } | { deviceId: string; folder: string } }
   /** `deviceId` = 会话所在的机器(跨机器的子会话在它自己那台上打开)。 */
-  | { name: 'timeline'; deviceId: string; session: SessionpageSessionSummary; firstPrompt?: FirstPrompt; appKind?: string; draft?: { text: string }; innerSidebarEntry?: string }
+  | { name: 'timeline'; deviceId: string; session: SessionpageSessionSummary; firstPrompt?: FirstPrompt; appKind?: string; draft?: { text: string } }
   /** 新建任务(DESIGN 点击路径 4a):根页的 + 直接进来,项目与机器是页上带默认值的两行,❌ 先选机器。 */
   | { name: 'create' }
 
@@ -137,7 +137,6 @@ export function AgentWatchPage({
         key={`${device.device_id}:${route.session.conversationId}:${route.appKind ?? ''}`}
         device={device}
         initialAppKind={route.appKind}
-        innerSidebarEntry={route.innerSidebarEntry}
         session={liveSession ?? route.session}
         firstPrompt={route.firstPrompt}
         draft={route.draft}
@@ -174,9 +173,9 @@ export function AgentWatchPage({
 
 function agentWatchRequestedRoute(openRequest: AppShowSessionDetail): AgentWatchRoute {
   if ('folder' in openRequest) return { name: 'projects', reveal: openRequest }
-  const { deviceId, session, tabKind, draft, innerSidebarEntry } = openRequest
+  const { deviceId, session, tabKind, draft } = openRequest
   return rowOpens(session)
-    ? { name: 'timeline', deviceId, session, innerSidebarEntry, ...(tabKind ? { appKind: tabKind } : {}), ...(draft ? { draft } : {}) }
+    ? { name: 'timeline', deviceId, session, ...(tabKind ? { appKind: tabKind } : {}), ...(draft ? { draft } : {}) }
     : { name: 'projects', reveal: { deviceId, sessionId: session.conversationId } }
 }
 
@@ -213,9 +212,9 @@ function useAgentWatchNavigation({
     // Skipping a View Transition still runs its update callback. A newer external
     // request must reject route writes queued before that destination was accepted.
     const update = () => setNavigation(current => current.request === seenOpenRequest ? { ...current, routes: next } : current)
-    if (active) navigateMobile(update, direction)
+    if (active) navigateMobile(update, direction, direction === 'replace' && route.name === 'create' && next.at(-1)?.name === 'timeline')
     else update()
-  }, [active, seenOpenRequest])
+  }, [active, seenOpenRequest, route.name])
   const setRoute = useCallback((next: AgentWatchRoute) => navigate([...routes, next], 'push'), [navigate, routes])
   const goBack = useCallback(() => {
     if (routes.length > 1) navigate(routes.slice(0, -1), 'pop')

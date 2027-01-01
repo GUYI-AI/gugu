@@ -230,7 +230,7 @@ function refusalWords(outcome: TranscriptTurnOutcome, refused: { text: string } 
 
 function outcomeLaneLayout(data: TurnOutcomeItem, ctx: MeasureCtx) {
   const t = rowTranslator(ctx), outcome = data.outcome, commands = ctx.commands;
-  const refused = outcome.kind === 'error' && outcome.guguReason ? commands?.describeRefusal?.(outcome.guguReason) : null;
+  const refused = outcome.kind === 'error' && outcome.guguReason ? commands?.describeRefusal?.(outcome.guguReason, outcome.guguDetail) : null;
   const { label, reason: defaultReason } = badgeParts(outcome, t);
   const reason = refusalWords(outcome, refused) ?? defaultReason;
   const actions = measureOutcomeActions(data, ctx, t, refused?.action?.label);
@@ -274,7 +274,7 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
     const refusal = () => {
       const outcome = props.data.outcome;
       const describe = commands().describeRefusal;
-      return outcome.kind === 'error' && outcome.guguReason && describe ? describe(outcome.guguReason) : null;
+      return outcome.kind === 'error' && outcome.guguReason && describe ? describe(outcome.guguReason, outcome.guguDetail) : null;
     };
     const parts = () => badgeParts(props.data.outcome, translate);
     const detail = () => lane().detail;

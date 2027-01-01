@@ -5,6 +5,9 @@ import { deviceMachines } from '@gugu/core/shared/deviceMachines'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { ExtensionAppDetailLink } from '@gugu/core/shared/ui/guguLink'
+import { CloudComputerPane } from '@/components/cloudComputer/CloudComputerPane'
+import { wantsCloudComputerArea } from '@/components/cloudComputer/entry'
+import { useSelect } from '@/lib/selectStore'
 import { MobileAppsSection } from '@/components/settings/MobileAppsSection'
 import { SettingsDetailNavigation, type SettingsDetailState } from '@/components/settings/SettingsDetailNavigation'
 import { ModalBack } from '@/components/ui/ModalClose'
@@ -12,6 +15,7 @@ import { Pane, PaneHeader } from '@/components/ui/Pane'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { Sheet } from '@/components/ui/Sheet'
 import { withoutCloudComputer } from '@/lib/cloudComputerDevice'
+import { useCloudComputersTab } from '@/lib/billing/myCloudComputer'
 import { queryClient } from '@/lib/replica'
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
 import { useDevicesStore } from '@/store/devicesContext'
@@ -27,7 +31,8 @@ import { lastSkillComputer } from '@renderer/features/apps/skill-market/skill-ma
 import './phone-market.css'
 
 const AREAS = ['agents', 'experts', 'apps', 'connectors', 'skills'] as const
-type Area = typeof AREAS[number]
+/** 云电脑是账号的、没有「已安装」那一面,只在市场里多一栏。 */
+type Area = typeof AREAS[number] | 'computer'
 
 interface Props {
   initialArea: Area
@@ -40,7 +45,13 @@ interface Props {
 }
 
 export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, showMarketTabs, installedOpen, onCloseInstalled, onCreateAgent }: Props) {
-  const [area, setArea] = useState(initialArea)
+  const wanted = useSelect(wantsCloudComputerArea, (value) => value)
+  const [choice, setArea] = useState<Area>(wanted ? 'computer' : initialArea)
+  useEffect(() => {
+    if (!wanted) return
+    setArea('computer')
+    wantsCloudComputerArea.set(false)
+  }, [wanted])
   const [requestedApp, setRequestedApp] = useState(() => appDetail ? { link: appDetail, installed: true } : undefined)
   useEffect(() => { if (appDetail) setRequestedApp({ link: appDetail, installed: true }) }, [appDetail])
   const { devices, phones } = useDevicesStore()
@@ -51,10 +62,13 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
       .map(machine => machine.device)
     return { desktopDevices, thisPhone: endpoints.find(device => device.is_current_device && isPhoneDevice(device)) ?? null }
   }, [devices, phones, homeId])
+  const computersTab = useCloudComputersTab()
+  const area = choice === 'computer' && !computersTab ? 'agents' : choice
+  const areas: readonly Area[] = computersTab ? [...AREAS, 'computer'] : AREAS
   const catalogHost = desktopDevices.find(device => device.is_online) ?? desktopDevices[0] ?? null
   return <QueryClientProvider client={queryClient}>
     <div className="phone-market" data-testid="phone-market">
-      <MarketAreas area={area} onAreaChange={setArea} showTabs={showMarketTabs}>
+      <MarketAreas areas={areas} area={area} onAreaChange={setArea} showTabs={showMarketTabs}>
         {area === 'agents' && <PhoneMarketAgents device={catalogHost} targets={desktopDevices} installed={false} />}
         {area === 'experts' && <PhoneExpertMarket installedOnly={false} onCreateAgent={onCreateAgent} />}
         {(area === 'apps' || requestedApp) && <MobileAppsSection mode={area === 'apps' ? 'market' : 'detail'} devices={desktopDevices}
@@ -62,14 +76,16 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
           onHandledAppDetail={onHandledAppDetail} onCloseRequestedDetail={requestedApp ? () => setRequestedApp(undefined) : undefined} />}
         {area === 'connectors' && <PhoneMarketConnections mode="market" devices={desktopDevices} installedDeviceId={null} />}
         {area === 'skills' && <PhoneSkillMarket devices={desktopDevices} />}
+        {area === 'computer' && <CloudComputerPane />}
       </MarketAreas>
     </div>
-    {installedOpen && <InstalledMarket initialArea={area} devices={desktopDevices} thisPhone={thisPhone}
+    {installedOpen && <InstalledMarket initialArea={area === 'computer' ? 'agents' : area} devices={desktopDevices} thisPhone={thisPhone}
       onCreateAgent={onCreateAgent} onClose={onCloseInstalled} />}
   </QueryClientProvider>
 }
 
-function MarketAreas({ area, onAreaChange, showTabs = true, children }: {
+function MarketAreas({ areas = AREAS, area, onAreaChange, showTabs = true, children }: {
+  areas?: readonly Area[]
   area: Area
   onAreaChange(area: Area): void
   showTabs?: boolean
@@ -77,7 +93,7 @@ function MarketAreas({ area, onAreaChange, showTabs = true, children }: {
 }) {
   const { t } = useTranslation('main')
   const id = useId()
-  const items = AREAS.map(value => ({ value, label: t(`phoneMarket.${value}`), panelId: `${id}-${value}` }))
+  const items = areas.map(value => ({ value, label: t(`phoneMarket.${value}`), panelId: `${id}-${value}` }))
   return <>
     {showTabs && <div className="phone-market-tabs">
       <SegmentedTabs items={items} value={area} onChange={onAreaChange} ariaLabel={t('settings.nav.apps')} />

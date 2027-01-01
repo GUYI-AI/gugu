@@ -1,9 +1,9 @@
 import type { Hold, Receipt, SerializedError, StageName } from '@gugu/core/local/session-life/types';
-import type { AgentStatus } from '@gugu/core/shared/agentStatus';
+import type { AgentStartPhase, AgentStatus } from '@gugu/core/shared/agentStatus';
 import type { AcpStartStage } from '@gugu/session-core/acp';
 import type { StartPhase, StartWord } from '@gugu/session-chat-ui';
 import type { Session } from '@shared/core/sessions/sessions';
-import type { InsertDelivery, TimelineInsert } from '@gugu/session-core/session-record/contract';
+import type { InHistory, InsertDelivery, TimelineInsert } from '@gugu/session-core/session-record/contract';
 
 /** A start the ACP runtime refused: the failure cause carries its AcpRuntimeError as JSON `data`. */
 export const ACP_START_FAILED = 'AcpStartFailed';
@@ -31,7 +31,7 @@ export interface LifeView {
   readonly pending: {
     readonly count: number;
     /** kind: who wrote the row (the person's own input is ordinary / session-direct; inbox-batch is the agent's mail). */
-    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** The person's own, still queued, and only words: cancelling it loses nothing. Absent on older hosts. */ returnable?: true; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; /** Sent while the agent worked: shown in the queue above the composer while queued. */ waits?: true; /** The person is editing it there. */ queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit; /** Inserted: goes next, mid-reply where the harness takes it. */ inserted?: true; /** A confirmed refusal to cancel the same running turn permits a retry of cancellation only. */ insertCancellationRetry?: true; /** Held by the person's stop until they send or delete it (the reducer's own rule, per row). */ held?: true; state: Receipt['state']; failure: string | null }[];
+    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** The person's own, still queued, and only words: cancelling it loses nothing. Absent on older hosts. */ returnable?: true; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; /** Sent while the agent worked: shown in the queue above the composer while queued. */ waits?: true; /** The person is editing it there. */ queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit; /** Inserted: goes next, mid-reply where the harness takes it. */ inserted?: true; /** A confirmed refusal to cancel the same running turn permits a retry of cancellation only. */ insertCancellationRetry?: true; /** Held by the person's stop until they send or delete it (the reducer's own rule, per row). */ held?: true; /** What the session's open history says of a failed or unknown row; absent: nothing, or an older host. */ inHistory?: InHistory; state: Receipt['state']; failure: string | null }[];
   };
   /** A start continues the engine's own session (said as restoring), not a new one; absent on older hosts. */
   readonly resumes?: boolean;
@@ -73,7 +73,8 @@ export function waitingPrompts(view: Pick<LifeView, 'pending' | 'hold'>) {
 export function lifeInserts(view: Pick<LifeView, 'pending' | 'hold'>): TimelineInsert[] {
   return view.pending.items.filter(row => !waitingMessage(row, view.hold)).sort((a, b) => a.seq - b.seq)
     .map(row => ({ id: row.messageId, text: row.text, ...(row.sentAt !== undefined ? { sentAt: row.sentAt } : {}), ...(row.annotations?.length ? { annotations: row.annotations } : {}),
-      delivery: rowDelivery(row, view.hold), ...(row.state === 'dispatching' ? { sending: true as const } : {}) }));
+      delivery: rowDelivery(row, view.hold), ...(row.state === 'dispatching' ? { sending: true as const } : {}),
+      ...(row.inHistory ? { inHistory: row.inHistory } : {}) }));
 }
 
 /** Where a held row's delivery stands, as the page draws it. A failed start is the session's failure, said once by the
@@ -157,6 +158,14 @@ export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited' | 
       return activity === 'working' && !life.resumes ? 'starting' : activity;
     case 'ready': case 'stopping': return activity;
   }
+}
+
+/* A resumed engine need not replay any history. Only the host lifecycle knows which start it is. */
+export function agentStartPhase(life: LifeStatus | null, status: AgentStatus | null): AgentStartPhase | null {
+  if (!life) return null;
+  const shown = displayStatus(life, status);
+  if (shown === 'starting') return life.resumes ? 'resuming' : 'starting';
+  return life.kind === 'failed' && shown === 'error' ? 'failed' : null;
 }
 
 /**

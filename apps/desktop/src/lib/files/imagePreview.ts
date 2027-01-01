@@ -2,6 +2,7 @@ import { AI_PLATE_FILL, AI_PLATE_OPACITY, AI_WORDS, AI_WORDS_FILL, aiImageMark }
 import { IMAGE_PREVIEW, type ScaleImage, type ScaledImage } from '../../../shared/image-preview'
 import { svgPixelSize } from '@gugu/core/shared/imagePixelSize'
 import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
+import { videoFrame } from './video'
 
 /**
  * An image scaled down in a renderer: upright, no wider (`fit: 'width'`) or no longer on its long edge (`fit: 'edge'`)
@@ -103,6 +104,14 @@ export function acquireFilePreview(file: Blob) {
 
 export async function imagePreview(file: Blob): Promise<Blob> {
   return (await scaleImage(file, IMAGE_PREVIEW)).blob
+}
+
+/** The preview a page offers for what it sends: an image scaled down, a video's frame at the same size. */
+export async function mediaPreview(file: Blob, contentType: string): Promise<Blob> {
+  if (!contentType.startsWith('video/')) return imagePreview(file)
+  const bitmap = await createImageBitmap(await videoFrame(file, IMAGE_PREVIEW.max))
+  try { return (await scaleBitmap(bitmap, IMAGE_PREVIEW)).blob }
+  finally { bitmap.close() }
 }
 
 /** Main's images, scaled here (the `images` renderer command; electron/imagePreview.ts asks). */

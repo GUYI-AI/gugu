@@ -1,5 +1,5 @@
 import { isKeyRefusal, isSignInFailure, isCodexRefreshTokenRevoked, isReplyCut, upstreamSaid, type AdapterExit, type HelpLink, type SessionFailure, type TranscriptTurnOutcome } from '@gugu/session-core/acp';
-import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract';
+import { guguCatalogReasonCode, guguReasonDetailInText, guguReasonInText } from '@gugu/session-core/session-record/contract';
 import { errorDetail, type SerializedError } from '@gugu/session-shared';
 import { redactSecrets } from '@gugu/session-shared/logger';
 
@@ -131,7 +131,9 @@ export type CredentialRefusal = { code: string; said: string };
 /** 咕咕拒了这一轮的票 ⇒ 这一轮的终局;不是原因码(积分回绝)⇒ null。`settledOutcome` 与 prompt 被拒两条路共用。 */
 export function refusedTurnOutcome(refusal: CredentialRefusal | null | undefined): TranscriptTurnOutcome | null {
   const guguReason = guguReasonInText(refusal?.code);
-  return refusal && guguReason ? { kind: 'error', reason: 'prompt_failed', guguReason, guguSaid: refusal.said } : null;
+  const guguDetail = guguReasonDetailInText(refusal?.code);
+  return refusal && guguReason
+    ? { kind: 'error', reason: 'prompt_failed', guguReason, ...(guguDetail ? { guguDetail } : {}), guguSaid: refusal.said } : null;
 }
 
 /**

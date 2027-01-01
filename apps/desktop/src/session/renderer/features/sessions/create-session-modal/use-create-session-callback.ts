@@ -22,15 +22,15 @@ import { enqueueSessionInput, holdTurnFile, queuedSessionInputs, sessionInputOut
 import { getRendererSession } from '@/lib/sessionPublication';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { sessionPlatformSelection } from '@renderer/features/sessions/session-config/platform-model-catalog';
-import type { NavigateFnTyped } from '@renderer/lib/layout/navigation-provider';
 import { log } from '@renderer/utils/logger';
 import { SessionInputFailureError, withSessionInputDeadline } from '@/lib/session/sessionInput';
 import { shellPort } from '@renderer/lib/shell-port';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { buildInitialSession } from './build-create-session-params';
 import { firstUtteranceOf } from '@shared/core/sessions/initial-agent-status';
-import { firstTurnTransportOf } from './first-turn-transport';
-import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
+import { canCreateWithoutTurn, firstTurnTransportOf } from './first-turn-transport';
+import { composerTurnText } from '../acp/inline-image-turn';
+import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import { creationMessageId } from '@shared/core/sessions/session-life';
 import { leaveSessionView } from '../leave-session-view';
 import type { CreateSessionState } from './use-create-session-state';
@@ -38,7 +38,6 @@ import { composerDrafts, type SubmittedComposerDraft, type UnansweredCreation, t
 import { PERMISSION_TIER_LABEL_KEYS } from '../acp/permission-mode-options';
 import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
 import type { Expert } from '@/lib/experts';
-import { giveExpertFaceAtBirth } from '../expert-agent-face';
 import { groupSettings } from '@/components/chat/useGroupChatSettings';
 import { groupRoster } from '@/hooks/useRoomCollab';
 import { addPendingAgentCard, announceAgentCardLaunch, removePendingAgentCard, type PendingAgentCard } from '@/lib/messages/pendingAgentCardBridge';
@@ -72,10 +71,13 @@ type Submission = {
 };
 
 interface UseCreateSessionCallbackParams {
+  /** Only the desktop identity editor can create an agent before its first turn. */
+  agentName?: string;
+  savePicture?: (result: CreatedSession) => Promise<void>;
   selectedProjectId: string | undefined;
   state: CreateSessionState;
   initialSession: InitialSessionState;
-  navigate: NavigateFnTyped;
+  navigate: (view: 'session', destination: CreatedSession) => void;
   onClose: () => void;
   onCreated?: (result: CreatedSession) => void;
   /** 建出来的 agent 一出生就进这个群(CreateSessionParams.birthChatId)。 */
@@ -202,6 +204,7 @@ function seenFull(chatId: string): boolean {
 }
 
 export function useCreateSessionCallback({
+  agentName, savePicture,
   selectedProjectId,
   state,
   initialSession,
@@ -278,14 +281,10 @@ export function useCreateSessionCallback({
     deliveryErrorSubjectRef.current = deliveryErrorSubject;
     if (deliveryError) setDeliveryError(null);
   }
-  // spec session-resume:新建会话必须带首轮 —— 没有第一句话的会话在引擎侧什么都不是,
-  // 重开时既恢复不了(没有历史)也重来不了(连可重来的那句话都没有)。所以这里不是「建议填」,
-  // 是**建不出来**:❌ 不给用户造出一具他以后打不开的空壳。主进程的闸是第二道。
-  //
-  // 判据是「这一轮带了内容」,❌ 不是「打了字」:**纯图片也是首轮**,所以这里读的是 hasTurnContent。
+  const resident = !hasTurnContent && canCreateWithoutTurn(agentName, initialSession.sessionView);
   const canCreate = !isCreating
     && !!selectedProjectId
-    && hasTurnContent
+    && (hasTurnContent || resident)
     && state.isValid
     // 「还没选智能体」不是错误。未选 agent 时也必须挡住建任务。
     && !!initialSession.provider
@@ -321,20 +320,28 @@ export function useCreateSessionCallback({
      * (`sendFirstMessage`).
      */
     const filesAfterCreation = pendingAttachmentCount > 0 && cardFiles.length === 0;
-    const firstWords = filesAfterCreation
-      ? withFileLinkLines(input.prompt.trim(), await Promise.all(input.pendingAttachmentFiles().map(({ file }) => holdTurnFile(file, birthChatId ? { folderChatId: birthChatId } : {}))))
-      : input.prompt;
-    const baseSession = buildInitialSession({ ...input, prompt: firstWords }, {
+    // Both placement paths return files in pending order. The editor may put their chips in a different order.
+    const pending = input.pendingAttachmentFiles();
+    const links = filesAfterCreation
+      ? await Promise.all(pending.map(({ file }) => holdTurnFile(file, birthChatId ? { folderChatId: birthChatId } : {})))
+      : cardFiles;
+    const ids = pending.map(({ id }) => id);
+    const files = new Map(ids.map((id, index) => [id, links[index]]));
+    const firstWords = composerTurnText(submittedPrompt.trim(), ids, id => files.get(id), translateSessionMessage('composer.inlineImage'));
+    const built = buildInitialSession({ ...input, prompt: firstWords }, {
       startupOrigin: 'session-page',
       id: sessionId,
     });
-    if (!baseSession) { finishSubmission(submission, true); setIsCreating(false); return; }
+    if (!built) { finishSubmission(submission, true); setIsCreating(false); return; }
+    const baseSession = agentName ? {
+      ...built, title: agentName,
+      ...(resident && { origin: { kind: 'resident' as const } }),
+    } : built;
     const deviceId = machineRegistry.machineOf(selectedProjectId);
     const destination = { projectId: selectedProjectId, sessionId };
-    const queued = firstTurnTransport === 'startup' && !filesAfterCreation;
+    const queued = !resident && firstTurnTransport === 'startup' && !filesAfterCreation;
     const prepareTurn = () => {
-      // The card's files are linked after the words (`fileLinkLines`).
-      const text = withFileLinkLines(input.prompt.trim(), cardFiles);
+      const text = firstWords;
       const hiddenContext = input.mentionContext;
       const initialMessageId = queued && agentCardChatId && text ? crypto.randomUUID() : undefined;
       const startup = { startupOrigin: 'session-page' as const, initialMessageId,
@@ -367,7 +374,7 @@ export function useCreateSessionCallback({
       const message = (text || filesAfterCreation) && (firstTurnTransport === 'local-session' || filesAfterCreation)
         ? {
             ...destination,
-            text: filesAfterCreation ? firstWords : text,
+            text,
           }
         : null;
       const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
@@ -381,9 +388,8 @@ export function useCreateSessionCallback({
           initialSession: session,
         },
         workspaceConfig: resolvedWorkspaceConfig,
-        // 对话里派的新任务(agentCardChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
-        // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
-        ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }), ...(seenFull(birthChatId) && { seenFull: true as const }) } } : {}),
+        // With no task card, a resident joins as a regular member.
+        ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId) && !resident, ...(birthFolder && { folder: birthFolder }), ...(seenFull(birthChatId) && { seenFull: true as const }) } } : {}),
         ...(expert && { birthExpert: { expertId: expert.id } }),
       };
       return { createInput, message, selectionKey, card: pendingCardOf(agentCardChatId, cardId, sessionId, text, input.provider) };
@@ -409,9 +415,8 @@ export function useCreateSessionCallback({
     let created = false;
     return (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
       try {
-        giveExpertFaceAtBirth(sessionId, expert ?? null);
         requested = true;
-        awaitFirstTurn(sessionId, tell);
+        if (!resident) awaitFirstTurn(sessionId, tell);
         await sessionManager.createSession(createInput, {
           onOptimistic: () => {
             // @@@pending-agent-card - a card for a chat: the chat draws it now, as the host's row of this id will be.
@@ -458,6 +463,7 @@ export function useCreateSessionCallback({
       for (const agent of unsent.splice(0)) void archiveUnsent(agent).catch((error: unknown) => log.error('archive the agent whose first message never went failed', error));
       if (picks) draft?.completeHandoff(picks);
       const cardLost = agentCardChatId && provisionFailed();
+      void savePicture?.(destination);
       onCreated?.(card && !cardLost ? { ...destination, cardId: card.id } : destination);
       // @@@start-failure-exit - A task dispatched from a chat stays in the chat because its card lands there; a task
       // whose workspace could not be prepared never lands one. Staying would leave the person with no card, no task and
@@ -467,7 +473,7 @@ export function useCreateSessionCallback({
           if (card) removePendingAgentCard(card.id);
           navigate('session', destination);
         }
-        else startUnopened(destination);
+        else if (!resident) startUnopened(destination);
       }
       if (!openedOptimistically) onClose();
     }, async (failure: unknown) => {
@@ -501,7 +507,7 @@ export function useCreateSessionCallback({
             draft.setPrompt(retainNewerInput(submission.draft.prompt, draft.prompt));
             draft.setPending(draft.pending.filter(file => !submission.draft.pending.includes(file)));
           }
-          if (agentCardChatId) announceAgentCardLaunch(agentCardChatId);
+          if (agentCardChatId && !resident) announceAgentCardLaunch(agentCardChatId);
           void createSessionNow(cardFiles, submission);
         });
       }
@@ -513,6 +519,7 @@ export function useCreateSessionCallback({
     });
   }, [
     selectedProjectId,
+    agentName, resident, savePicture,
     creating,
     onConfirmedCreationFailure, onHostLost,
     unsent,
@@ -546,7 +553,7 @@ export function useCreateSessionCallback({
     if (!made) return !elsewhere && (unanswered.find(({ projectId }) => projectId === selectedProjectId)?.sessionId ?? crypto.randomUUID());
     const { projectId, sessionId, cardId, words = '', queued, files } = unanswered.find(({ projectId, words }) => projectId === made.projectId && words === made.firstUtterance) ?? asked;
     // Its first message was to follow the creation and never went: another agent takes it.
-    if (!queued) { unsent.push({ projectId, sessionId }); return false; }
+    if (words && !queued) { unsent.push({ projectId, sessionId }); return false; }
     const permitted = await withPickedPermission(made, initialSession);
     finishSubmission(submission, true);
     unanswered.length = 0;
@@ -557,16 +564,17 @@ export function useCreateSessionCallback({
     for (const { id, file } of initialSession.pendingAttachmentFiles()) if (files.includes(file)) initialSession.dropAttachment(id);
     draft?.completeHandoff(draft.picks);
     getSessionManagerStore(projectId)?.acceptCreatedSession(permitted);
+    void savePicture?.({ projectId, sessionId });
     onCreated?.({ projectId, sessionId, cardId });
-    if (agentCardChatId) startUnopened({ projectId, sessionId });
-    else { navigate('session', { projectId, sessionId }); onClose(); }
+    if (!agentCardChatId) { navigate('session', { projectId, sessionId }); onClose(); }
+    else if (words) startUnopened({ projectId, sessionId });
     return true;
-  }, [selectedProjectId, unanswered, unsent, finishSubmission, draft, onCreated, agentCardChatId, navigate, onClose, initialSession]);
+  }, [selectedProjectId, unanswered, unsent, finishSubmission, draft, savePicture, onCreated, agentCardChatId, navigate, onClose, initialSession]);
 
   const startCreation = useCallback(() => {
     if (creating() || !canCreate) return;
     // @@@pending-agent-card - the chat's page leaves from what it shows now, before its draft is taken below.
-    if (agentCardChatId) announceAgentCardLaunch(agentCardChatId);
+    if (agentCardChatId && !resident) announceAgentCardLaunch(agentCardChatId);
     setIsCreating(true);
     setDeliveryError(null);
     const submission = takeDraftSubmission(draft, initialSession);
@@ -589,7 +597,7 @@ export function useCreateSessionCallback({
       setIsCreating(false);
       setDeliveryError(rawSessionFailure(error));
     });
-  }, [canCreate, creating, createSessionNow, settleUnanswered, unanswered, draft, initialSession, firstTurnTransport, agentCardChatId, setIsCreating, setDeliveryError, finishSubmission, cardFilesIn]);
+  }, [canCreate, resident, creating, createSessionNow, settleUnanswered, unanswered, draft, initialSession, firstTurnTransport, agentCardChatId, setIsCreating, setDeliveryError, finishSubmission, cardFilesIn]);
 
   // An agent born into a chat is asked about before anything is created (@@@invite-confirm); on a no the words stay in the
   // box. What goes after a yes is what the box holds by then.

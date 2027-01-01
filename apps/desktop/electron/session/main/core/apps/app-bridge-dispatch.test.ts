@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalPath } from '@gugu/session-core/files';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
+import { AppFileError } from '@shared/extensions/app-files-core';
 import { folderWorkspace, sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import {
   EXTENSION_BRIDGE_CHANNEL,
@@ -73,6 +74,7 @@ const hooks = vi.hoisted(() => ({
   localRootOf: vi.fn<typeof localRootOf>(),
   sessionMachine: vi.fn<typeof sessionMachine>(),
   pick: vi.fn(),
+  deviceCard: vi.fn(),
   inWindow: vi.fn(),
   link: vi.fn<() => Promise<LinkOpenOutcome>>(),
   linkTo: vi.fn(),
@@ -172,6 +174,7 @@ vi.mock('./app-files', async (load) => ({
   surfaceChatOf: hooks.surfaceChat,
   chatMembersOf: hooks.members,
   chatsOf: hooks.chatList,
+  ownDeviceCard: hooks.deviceCard,
   ...hooks.files,
 }));
 vi.mock('./app-send', () => ({
@@ -950,6 +953,45 @@ describe('extension host method routing', () => {
     expect(await call(PAGE, 'getContext')).not.toHaveProperty('value.device');
   });
 
+  it('opens the list on the computer an element holds, and answers the one picked there (own)', async () => {
+    await bind();
+    const box = { x: 10, y: 20, width: 90, height: 28, viewport: 400 };
+    const here = '22222222-2222-4222-8222-222222222222', studio = '11111111-1111-4111-8111-111111111111';
+    const card = (id = here) => ({ id: `device:${id}`, name: id === here ? 'Air' : 'Studio', online: true, thisComputer: id === here });
+    hooks.deviceCard.mockImplementation(async (id?: string) => card(id));
+    const asked = () => (hooks.inWindow.mock.calls.at(-1)![2] as { own?: boolean; value?: string });
+    hooks.inWindow.mockResolvedValueOnce(studio);
+    expect(await call(PAGE, 'chooseDevice', { ...box, own: true }, true)).toEqual(ok(card(studio)));
+    expect(asked()).toMatchObject({ own: true, value: '' });
+    // This computer is the list's `local`, both ways.
+    hooks.inWindow.mockResolvedValueOnce('local');
+    expect(await call(PAGE, 'chooseDevice', { ...box, own: true, value: `device:${studio}` }, true)).toEqual(ok(card()));
+    expect(asked()).toMatchObject({ value: studio });
+    hooks.inWindow.mockResolvedValueOnce(null);
+    expect(await call(PAGE, 'chooseDevice', { ...box, own: true, value: `device:${here}` }, true)).toEqual(ok());
+    expect(asked()).toMatchObject({ value: 'local' });
+    expect(await call(PAGE, 'deviceCard', { device: `device:${studio}` })).toEqual(ok(card(studio)));
+    expect(await call(PAGE, 'deviceCard', { device: 'studio' })).toMatchObject({ ok: false, code: 'invalid' });
+  });
+
+  it('picks a member of the named chat in gugu’s sheet, with chat:read', async () => {
+    const members = [{ id: `user:${AGENT}`, name: 'Kip', kind: 'agent' }];
+    hooks.members.mockResolvedValue(members);
+    hooks.surfaceChat.mockResolvedValue({ id: CHAT, name: 'Duty', kind: 'group' });
+    await bind();
+    await bind(AGENT_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
+    expect(await call(PAGE, 'chooseMember', { chat: CHAT }, true)).toMatchObject({ ok: false, code: 'denied' });
+    hooks.capabilities.add('chat:read');
+    expect(await call(PAGE, 'chooseMember', { chat: CHAT })).toMatchObject({ ok: false });
+    expect(await call(AGENT_PAGE, 'chooseMember', { chat: CHAT }, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(hooks.pick).not.toHaveBeenCalled();
+    hooks.pick.mockResolvedValueOnce({ to: { chat: CHAT, member: `user:${AGENT}` }, visible: false, text: '' });
+    expect(await call(PAGE, 'chooseMember', { chat: CHAT }, true)).toEqual(ok(members[0]));
+    expect(hooks.pick).toHaveBeenCalledExactlyOnceWith(WINDOW, expect.objectContaining({ pick: 'member', offers: ['agent-in-chat', 'person-in-chat'], chat: { id: CHAT, name: 'Duty', members } }));
+    hooks.pick.mockResolvedValueOnce(null);
+    expect(await call(PAGE, 'chooseMember', { chat: CHAT }, true)).toEqual(ok(null));
+  });
+
   it('runs only a script the person approved in the host’s sheet, to the character', async () => {
     hooks.capabilities.add('scripts:run:all-machines');
     await bind();
@@ -1005,6 +1047,11 @@ describe('extension host method routing', () => {
     expect(await call(PAGE, 'pickAgent', args, true)).toEqual(ok({ agent: `user:${AGENT}`, written: 'saved' }));
     expect(hooks.pick).toHaveBeenCalledExactlyOnceWith(WINDOW, expect.objectContaining({ offers: ['my-agent'], pick: words }));
     expect(hooks.cloudWrite).toHaveBeenCalledExactlyOnceWith({ id: APP, origin: 'market' }, 'setNotesAgent', { workspace: 'notes', author: AGENT });
+    // The pick is the person's: a page an agent works opens no sheet and writes nothing.
+    await bind(AGENT_PAGE, { conversation: TOPIC, resourceChat: CHAT, operator: { kind: 'agent', id: `user:${AGENT}` } });
+    expect(await call(AGENT_PAGE, 'pickAgent', args, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(hooks.pick).toHaveBeenCalledOnce();
+    expect(hooks.cloudWrite).toHaveBeenCalledOnce();
   });
 
   it('reads chat members as the page’s App agent', async () => {
@@ -1072,6 +1119,20 @@ describe('extension host method routing', () => {
     hooks.reach = 'all-machines';
     expect(await answerCall(caller, 'stopAgent', { agentId: 'remote-agent' })).toMatchObject({ ok: false });
     expect(hooks.agents.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a working-copy menu without read access and keeps App actions for a missing file', async () => {
+    const workspace = sessionWorkspace(SESSION);
+    await bind(PAGE, { workspace });
+    const menu = { x: 10, y: 20, items: [{ id: 'apply', label: 'Apply' }], fileRow: true, file: { workspace, id: 'notes.md' } };
+    expect(await call(PAGE, 'showContextMenu', menu, true)).toMatchObject({ ok: false, code: 'denied' });
+    expect(hooks.contextMenu).not.toHaveBeenCalled();
+
+    hooks.capabilities.add('files:read');
+    hooks.localRootOf.mockRejectedValue(new AppFileError('not-found', 'Working copy removed'));
+    hooks.contextMenu.mockResolvedValueOnce('apply');
+    expect(await call(PAGE, 'showContextMenu', menu, true)).toEqual(ok('apply'));
+    expect(hooks.contextMenu).toHaveBeenCalledExactlyOnceWith(PAGE, expect.objectContaining({ items: menu.items }), expect.objectContaining({ local: null }));
   });
 
   it('forwards notifications, typed links and App menu actions at their host boundaries', async () => {

@@ -1,3 +1,4 @@
+import { checkedLink } from '@/lib/interactionPolicy';
 import { messageForUser } from '@/lib/userFacingError';
 import { log } from '@renderer/utils/logger';
 import { getSessionView } from '@renderer/features/sessions/stores/session-selectors';
@@ -39,11 +40,14 @@ export function openWebLink(
   }
   // #6264 别的机器上的会话里点的 localhost 链接:开进那条会话的浏览器格(经 SSH 转到那台机器),❌ 开到这台电脑自己的端口。
   const remote = activeRemoteLinkTarget();
-  if (remote?.claimLoopback(normalizedUrl)) return true;
   const into = pane ?? getActiveSessionView()?.activePane;
-  if (into) into.open('browser', { initialUrl: normalizedUrl }, { intent });
-  else if (remote?.canOpenInBrowserTab) remote.openInBrowserTab(normalizedUrl);
-  else openExternalLinkInBrowser(normalizedUrl);
+  if (!remote && !into) openExternalLinkInBrowser(normalizedUrl);
+  else checkedLink(normalizedUrl, false, () => {
+    if (remote?.claimLoopback(normalizedUrl)) return;
+    if (into) into.open('browser', { initialUrl: normalizedUrl }, { intent });
+    else if (remote?.canOpenInBrowserTab) remote.openInBrowserTab(normalizedUrl);
+    else openExternalLinkInBrowser(normalizedUrl);
+  });
   return true;
 }
 
@@ -69,11 +73,11 @@ export function refuseLink(url: string | null): void {
 export function openExternalLinkInBrowser(url: string, onError?: (error: unknown) => void): void {
   const normalizedUrl = normalizeExternalHttpUrl(url);
   if (!HTTP_URL_PATTERN.test(normalizedUrl)) return;
-  void rpc.app.openExternal(normalizedUrl).catch((error) => {
+  checkedLink(normalizedUrl, true, () => { void rpc.app.openExternal(normalizedUrl).catch((error) => {
     log.error('opening an external link failed', { error });
     toast({ title: translateSessionMessage('externalLink.openFailed'), description: messageForUser(error), tier: 'error' });
     onError?.(error);
-  });
+  }) });
 }
 
 export async function copyExternalLink(url: string, done = translateSessionMessage('externalLink.linkCopied')): Promise<boolean> {

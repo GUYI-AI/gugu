@@ -1,3 +1,4 @@
+import type { InputEcho } from '../../../core/src/local/agent/deliveryIdentity.ts';
 import type { CustomModelConnection, ModelProtocol } from '../models/custom-model';
 import type { QuestionAnswer, SettlementOption, SettlementQuestion } from '../../../core/src/shared/questionAnswer.ts';
 import type { TerminalState } from '../acp/models/terminals';
@@ -196,31 +197,48 @@ export type RecordLine = { readonly path: string; readonly start: number; readon
  * Where a session's fold keeps its settled turns (@@@one-fold, `TurnFold`): segments of `TIMELINE_SEGMENT_TURNS` turns
  * as merged from the record and the journal, numbered by their place (segment `k` holds turns `64k`…`64k+63`). A
  * segment is only ever added to (`append`): a turn written again at its place, or an item's pictures, replace the ones
- * appended before (`SegmentParts`), so neither a write nor a read holds a whole segment as one text (@@@segment-lines).
+ * appended before. Every read names what it wants and reads that alone, however long the session (@@@turn-directory).
  * A generation is one fold from the sources' start: a reset starts another, and an older generation's segments are
  * never read.
  */
 export interface TimelineTurnStore {
   append(generation: string, segment: number, data: TimelineSegment): Promise<void>;
-  read(generation: string, segment: number): Promise<TimelineSegment>;
+  /** Whether the segment is there: a checkpoint's store may have been removed. */
+  has(generation: string, segment: number): Promise<boolean>;
+  /** The turns at places `from`…`to` (`to` not among them), in order, each read alone: nothing beside them is. */
+  read(generation: string, from: number, to: number): Promise<StoredTurn[]>;
+  /** The same turns as `outlineTurn` keeps them. */
+  outline(generation: string, from: number, to: number): Promise<TranscriptTurn[]>;
+  /** When the turns of a segment began (`ranFrom`), by place. */
+  began(generation: string, segment: number): Promise<{ seq: number; from: number | null }[]>;
+  /**
+   * The newest place before `below` whose turn may go by `name` (`turnNames`); null: none does. A place whose turn was
+   * written again may still be given for a name it had: the caller reads the turn.
+   */
+  find(generation: string, name: string, below: number): Promise<number | null>;
+  /** Where the pictures of an item of the turn at `seq` are in the record. */
+  pictures(generation: string, seq: number, itemId: string): Promise<RecordImageRef[] | undefined>;
+  /** Where an input is echoed (`echoNames`) at a place from `from` to before `to`. */
+  echoes(generation: string, input: { id: string; sources: readonly string[] }, from: number, to: number): Promise<StoredEcho[]>;
 }
-/** A segment's turns, their tool pictures left in the record: each item's pictures' places there (`FoldCheckpoint.images`). */
-export type TimelineSegment = { turns: TranscriptTurn[]; images: [string, RecordImageRef[]][] };
+/** Turns as they go to the store, their tool pictures left in the record: each item's pictures' places there (`FoldCheckpoint.images`). */
+export type TimelineSegment = { turns: StoredTurn[]; images: [string, RecordImageRef[]][] };
+/**
+ * A stored turn. `native`: the person's messages the agent's own record holds in it, by what an input is recognised by.
+ * What the turn shows beside them is only the host's journal's word. Absent on a turn an older build stored.
+ */
+export type StoredTurn = { readonly turn: TranscriptTurn; readonly native?: readonly InputEcho[] };
+/** `native`: the agent's own record is known to hold it. Not: the turn shows it, which the host's journal alone may do, and an older build did not say which. */
+export type StoredEcho = { readonly seq: number; readonly turn: string; readonly id: string; readonly native: boolean };
 
-/** What a segment holds after the parts appended to it, in order: a later turn at a place, or pictures of an item, win. */
-export class SegmentParts {
-  private readonly turns = new Map<number, TranscriptTurn>();
-  private readonly images = new Map<string, RecordImageRef[]>();
-
-  add(part: TimelineSegment): void {
-    for (const turn of part.turns) this.turns.set(turn.seq, turn);
-    for (const [id, refs] of part.images) this.images.set(id, refs);
-  }
-
-  get segment(): TimelineSegment {
-    return { turns: [...this.turns.values()].sort((a, b) => a.seq - b.seq), images: [...this.images] };
-  }
-}
+/** A person's message as a turn holds it (`TurnFold`): in the agent's own record (`native`), or in what the host drew. */
+export type SaidInput = InputEcho & { readonly turn: string; readonly native: boolean };
+/**
+ * An input the session's history holds, in `turn` (null: it waits in the harness's own inbox). `nativeReceiptId`: its
+ * message in the agent's own record; null: only the journal shows it.
+ */
+export type HeardInput = { readonly id: string; readonly turn: string | null; readonly nativeReceiptId: string | null };
+export type HearInput = { readonly id: string; readonly text: string; readonly sentAt?: number };
 export const TIMELINE_SEGMENT_TURNS = 64;
 
 /**
@@ -293,6 +311,8 @@ export interface SessionRecordSource {
   catchUp?(): Promise<void>;
   /** The record is not written yet: the source gave no entries and reads it once `catchUp` finds it. */
   awaiting?(): boolean;
+  /** The person's messages the harness holds and has not put in its record yet (an inbox of its own), as they are now. */
+  waitingInputs?(): readonly InputEcho[];
   stop(): void;
   /** The record file as it is now (a snapshot source also finds a `.zst` archive); a filled-in picture is read back from it. */
   recordPath?(): Promise<string | null>;
@@ -443,7 +463,7 @@ type StartFailure = Extract<SessionFailure, { kind: 'start-failed' }>;
  */
 /** A message from another source than the agent (the person's, a delivery), as its host holds it (`inserts.ts`). */
 export type TimelineInsert = {
-  /** The host's id of the message: what its echo in the agent's turn carries (`matchesDeliveryIdentity`). */
+  /** The host's id of the message: what its echo in the agent's turn carries (`echoNames`). */
   id: string;
   text: string;
   sentAt?: number;
@@ -457,7 +477,16 @@ export type TimelineInsert = {
    * way when its session failed to start is drawn as failed.
    */
   sending?: true;
+  /** What the session's history says of it: either way it has no place of its own there. */
+  inHistory?: InHistory;
 };
+
+/**
+ * What a session's history says of a message whose delivery came to nothing or is not known (@@@one-echo-judgement):
+ * `unread`: it has not been looked through for it since it opened; `shown`: a turn shows it, by the host's own copy, which
+ * says it was sent and not that the agent has it. Absent: no turn shows it.
+ */
+export type InHistory = 'unread' | 'shown';
 
 /**
  * A held message's delivery, for the page: on its way (`receiving`), taken (`accepted`), held by a failed start until the
@@ -663,10 +692,17 @@ export interface SessionTimeline {
    */
   getOlder(input: { beforeTurnId: string; limit?: number; until?: string }): Promise<TimelineOlderResult>;
   /**
-   * Every turn, oldest first, a page at a time: only the page being read is held besides the turns in memory. `slim`:
-   * the stored turns as `slimTurn` leaves them, for a reader of messages and ids only.
+   * Every turn once, oldest first, as the session stood when asked (@@@one-view), a page at a time: only the page being
+   * read is held besides the turns in memory.
+   * `outline`: the turns as `outlineTurn` keeps them, for a reader of what was said only.
    */
-  pages(options?: { slim?: boolean }): AsyncIterable<TranscriptTurn[]>;
+  pages(options?: { outline?: boolean }): AsyncIterable<TranscriptTurn[]>;
+  /** The newest turn that goes by `name` (`turnNames`) or stands at a place: read alone, wherever it is. */
+  findTurn(by: { name: string } | { seq: number }): Promise<TranscriptTurn | undefined>;
+  /** Which of `inputs` the session's history holds, as read by now (@@@one-echo-judgement). */
+  hear(inputs: readonly HearInput[]): Promise<HeardInput[]>;
+  /** Told of the person's messages as the fold reads them; null: it started over, and what was heard before is not known. */
+  onSaid(listener: (change: { readonly said: readonly SaidInput[]; readonly unsaid: readonly SaidInput[] } | null) => void): () => void;
   /** Subscribe from the cursor, catching up immediately. Local readers replacing entire turns opt into
    * wholeTurns. Transport subscribers still get only the items that changed. */
   subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean; wholeTurns?: boolean }): () => void;
@@ -753,7 +789,7 @@ export interface SessionTimeline {
 export const AGENT_SESSION_ACTIONS = [
   'activity_list', 'activity_context', 'peers', 'locate', 'list_harnesses', 'list_models', 'spawn', 'children', 'message',
   'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
-  'app_history',
+  'app_history', 'app_bundle', 'app_put',
 ] as const;
 
 /** An App spawn's `chat` that leaves the agent outside any chat (session_spawn has no such value: spawnTreeHome). */
@@ -803,7 +839,7 @@ export type RemoteAppCaller = {
 export type RemoteCaller = RemoteSessionCaller | RemoteAppCaller;
 
 /** App 发消息的送法(`messageAgent` 的 queue / defer / key):本机这台和别的机器上同一份。 */
-export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string };
+export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string; arrival?: string };
 export type AppMessageReceipt = { id: string; deferred?: true };
 /**
  * An App starts an agent (here or on another computer) through the same App spawn core. `chat`: the group it joins, or
@@ -816,6 +852,20 @@ export type AppSpawnAction = { action: 'spawn'; prompt: string; spawn: {
 export type AppMessageAction = { action: 'message'; session_ids: [string]; text: string } & AppMessageOptions;
 /** App 调用方读那台机器上一个 agent 的一页对话(`agents:history:all-machines`);`before` 是上一页给的游标。答一页,超过 `APP_CALL_MAX_BYTES` 就少给几轮。 */
 export type AppHistoryAction = { action: 'app_history'; session_ids: [string]; before?: number };
+
+/** One of the person's computers puts an App on another (`gugu.installOn`). */
+export type AppPutAction = {
+  action: 'app_put';
+  origin: 'market' | 'folder' | 'attachment' | 'preinstalled' | 'fork';
+  version: string;
+  digest: string;
+  /** The App's identity across computers (`publisher/id`). */
+  key: string;
+  publisher?: { id: string; name?: string };
+};
+/** One chunk of the package of an App installed there, for the computer it is put on. */
+export type AppBundleAction = { action: 'app_bundle'; digest: string; offset: number };
+export type AppBundlePart = { total: number; data: string };
 
 /**
  * App 调用方让那台机器替它的页面做一个「跟着会话的机器」的动词(页面在那台机器的一条会话里;owner 10-16「程序跟着数据」):
@@ -1215,6 +1265,12 @@ export type GuguCatalogReason =
   | 'signed-out'
   /** 咕咕这边出错了(服务端 5xx / bad_request / 表外的原因,本机内部故障):原文只进日志(#7103)。 */
   | 'service-unavailable'
+  /** Gugu answered with a 4xx nothing above names; the status and its code travel with the reason. */
+  | 'refused'
+  /** This computer failed before Gugu was asked, or could not read the answer. */
+  | 'local-failure'
+  /** Something failed on the agent's own machine, other than getting its model credential. */
+  | 'host-failure'
   | 'conversion-add-provider-timeout'
   | 'conversion-switch-provider-timeout'
   | 'conversion-listen-timeout'
@@ -1239,13 +1295,18 @@ export type GuguCatalogReason =
 
 const GUGU_CATALOG_REASON_PREFIX = 'gugu-models:';
 
-export function guguCatalogReasonCode(reason: Exclude<GuguCatalogReason, 'unknown' | 'none-for-agent'>): string {
-  return `${GUGU_CATALOG_REASON_PREFIX}${reason}`;
+export function guguCatalogReasonCode(reason: Exclude<GuguCatalogReason, 'none-for-agent'>, detail?: string): string {
+  return `${GUGU_CATALOG_REASON_PREFIX}${reason}${detail ? `:${detail}` : ''}`;
+}
+
+/** The status and code of a `refused` reason (`403/agent_not_owned`); never the server's sentence. */
+export function guguReasonDetailInText(text: string | null | undefined): string | null {
+  return text?.match(/gugu-models:refused:(\d{3}(?:\/[A-Za-z0-9_]+)?)/)?.[1] ?? null;
 }
 
 const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
   'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'previous-terminal-stopped', 'runtime-not-connected', 'host-not-ready',
-  'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
+  'none-for-agent', 'signed-out', 'service-unavailable', 'refused', 'local-failure', 'host-failure', 'unknown', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
   'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing', 'key-unreadable', 'connection-removed',
 ]);
@@ -1255,7 +1316,7 @@ export function guguCatalogReasonKind(raw: string | null | undefined): GuguCatal
   const text = raw?.trim();
   if (!text) return null;
   if (text.startsWith(GUGU_CATALOG_REASON_PREFIX)) {
-    const kind = text.slice(GUGU_CATALOG_REASON_PREFIX.length) as GuguCatalogReason;
+    const kind = text.slice(GUGU_CATALOG_REASON_PREFIX.length).split(':', 1)[0] as GuguCatalogReason;
     return GUGU_CATALOG_REASONS.has(kind) ? kind : 'unknown';
   }
   return text === GUGU_CATALOG_EMPTY_REASON ? 'none-for-agent' : 'unknown';
@@ -1301,7 +1362,9 @@ export type SessionpageSessionCreateRequest = {
   model?: string;
   /** Run it in the sandbox; absent = not. */
   sandbox?: boolean;
-  /** 第一句话。空的不建 —— 一条没有开场白的会话建出来就是个空壳。 */
+  /** Explicitly create an idle, named agent without submitting a turn. */
+  resident?: boolean;
+  /** Empty only for a resident or when files follow creation. */
   prompt: string;
   /**
    * 发起方给第一句铸的 client message id:宿主以它收下首句(待发行、原生消息都是这个身份),
@@ -1526,6 +1589,8 @@ export type SessionpageSessionRespondResult = {
 /** 一条时间线订阅的推送(事件 `session-timeline:push`,topic = subscriptionId)。 */
 export type SessionpageSessionEvent = {
   subscriptionId: string;
+  /** Host-local duration to the first remote update, in milliseconds. */
+  syncHostMs?: number;
   result: TimelineAfterResult;
 };
 

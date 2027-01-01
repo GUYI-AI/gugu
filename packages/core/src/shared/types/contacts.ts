@@ -109,8 +109,5 @@ export interface DiscoverableGroup {
   join_mode: GroupJoinMode
   join_request_status: 'pending' | 'accepted' | 'rejected' | null
   join_token: string | null
-  // @@@1874 — 群「邀请链接」开关。false = 链接关，凭 token 的入群会被 RPC 以「邀请链接已关闭」拒；
-  // 前端据此把该群「加入」置灰 + 给行级说明，不呈现注定失败的可点按钮。
-  invite_link_enabled: boolean
   creator_name: string | null
 }

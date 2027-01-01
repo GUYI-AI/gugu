@@ -2,7 +2,7 @@ import type { HTMLAttributes, ReactNode } from 'react';
 import { ListRow } from '@/components/ui/ListRow';
 
 type OneListRowProps = {
-  name: string;
+  name: ReactNode;
   preview: string;
   subtitle?: ReactNode;
   selected: boolean;
@@ -13,7 +13,7 @@ type OneListRowProps = {
 /**
  * GUYI-AI/gugu#2548 a row of the one list that is not a conversation yet is drawn as a conversation row: the chat list's
  * own row (ListRow, as ChatRow in components/ChatListPanel.tsx composes it) with its avatar (ONE_LIST_AVATAR_PX), in the
- * list's 8px gutter (the chat list's own padding, or the tail's after it). Two lines like every conversation row, no time; `preview` '' =
+ * list's 8px gutter (the chat list's own padding). Two lines like every conversation row, no time; `preview` '' =
  * nothing said yet (the second line stays, empty).
  */
 export function OneListRow({ leading, name, preview, subtitle, selected, onOpen, ...data }: OneListRowProps & { leading: ReactNode }) {

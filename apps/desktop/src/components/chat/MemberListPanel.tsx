@@ -1,4 +1,6 @@
+import { useInteractionPolicy } from '@/lib/interactionPolicy'
 import { rankPickMatches } from '@/lib/pick/rankMatches'
+import { edition } from '@gugu/edition/renderer'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 // @@@5856 成员面板 —— 产品预期见 product spec「成员与响应档位」。
 //
@@ -37,6 +39,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useWorkspace } from '../../lib/workspace/workspace'
 import type { ReactNode } from 'react'
 import type { TFunction } from 'i18next'
+import { GroupCapacity } from './GroupCapacity'
 import { useTranslation } from 'react-i18next'
 import { agentLocationText, resolveAgentLocation } from '../../lib/agentRunningStatusModels'
 import type {
@@ -157,6 +160,12 @@ function ListenModeToggle({
   )
 }
 
+/** The organization speaks of people: an Agent asks about its owner, and one without an owner about nobody. */
+function OrganizationMark({ personId }: { personId: string | null | undefined }) {
+  const { MemberMark } = edition.directory
+  return MemberMark && personId ? <MemberMark personId={personId} /> : null
+}
+
 function MemberRow({
   memberId,
   identity,
@@ -200,6 +209,7 @@ function MemberRow({
       accessory={(
         <>
           {bot ? <Chip appearance="filled" data-member-bot-tag={memberId}>{t('message.botTag')}</Chip> : null}
+          {bot ? null : <OrganizationMark personId={isAgent ? identity?.owner_user_id : memberId} />}
           <ArchivedAgentLabel status={statusBadge} />
           {!mobileRoleBelow && role}
         </>
@@ -247,6 +257,13 @@ export type MemberListPanelProps = {
 
 type MembersView = { query: string; myAgentsExpanded: boolean }
 const MEMBERS_DEFAULT: MembersView = { query: '', myAgentsExpanded: true }
+
+function RosterExport({ chatId, userId, members }: { chatId: string; userId?: string; members: ReturnType<typeof useUnifiedMembers> }) {
+  const policy = useInteractionPolicy()
+  const role = (members.find(row => row.id === userId && row.type === 'human')?.raw as GroupMemberItem | undefined)?.role
+  if (!policy || policy.accountId !== userId || (role !== 'owner' && role !== 'admin')) return null
+  return <Button size="sm" variant="ghost" onClick={() => policy.exportGroup(chatId)}>{policy.exportRoster}</Button>
+}
 
 export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snapshot, settingsState, error, onReload: load, onOpenUserChat, onWhisper }: MemberListPanelProps) {
   const { t } = useTranslation('messaging')
@@ -354,6 +371,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
         })}
 
         {memberListSearch(snapshot, mobile, chatKind, query, setQuery, t)}
+        {chatKind === 'group' && snapshot && <GroupCapacity chatId={chatId} owner={settings?.my_role === 'owner'} />}
 
         {settingsError ? <div role="alert" style={MEMBER_LIST_ERROR_STYLE}>{settingsError}</div> : null}
         {group.errorLine}
@@ -372,6 +390,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
             {memberListAgents({ myAgents, otherAgents, shownAgents, myAgentsOpen, toggleMyAgents, needle, scroller, renderAgentRow, t })}
           </>}
         </div>
+        {chatKind === 'group' && <RosterExport chatId={chatId} userId={user?.id} members={unified} />}
       </div>
       {group.overlays}
     </>

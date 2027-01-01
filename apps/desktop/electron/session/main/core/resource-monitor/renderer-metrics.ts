@@ -4,6 +4,7 @@ import {
   metricsRequestId, PERF_COUNTERS_REPLY, RENDERER_METRICS_REPLY, RENDERER_METRICS_REQUEST,
   type FrameCounters, type PerfCounters, type RendererMemoryMetrics, type RendererMetrics,
 } from '@shared/renderer-metrics';
+import { viewPageHost } from '../../../../foundation/view-page-host';
 
 const RESPONSE_TIMEOUT_MS = 1000;
 const COUNTER_KEYS = ['imTransactions', 'presenceBatches', 'presenceIds', 'contactsProviderRenders', 'snapshotRefusals'] as const;
@@ -17,7 +18,7 @@ export function collectRendererMetrics(): Promise<RendererMetrics[]> {
 }
 
 function sourceOf(contents: WebContents): RendererMetrics['source'] {
-  if (contents.getType() === 'webview') return 'app';
+  if (contents.getType() === 'webview' || viewPageHost(contents)) return 'app';
   if (contents.getURL().startsWith('gugu-app://app/')) return 'main-window';
   return 'other';
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import { isPinchWheel } from '@/session/shared/preview/pinch-zoom'
+import { isPinchWheel } from '@gugu/session-shared/zoom'
 
 interface PinchPoint {
   /** 指针相对元素可视区左上角的位置。 */

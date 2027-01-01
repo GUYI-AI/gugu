@@ -57,12 +57,12 @@ function seam(host: HTMLElement): number {
 }
 
 describe('on a phone', () => {
-  it.each(['rebuilt', 'appended'] as const)('%s: utterances are 8px apart, a one-line bubble is its line and 4px above and below, and every row is as tall as it was measured', async (mode) => {
+  it.each(['rebuilt', 'appended'] as const)('%s: utterances are 8px apart, a one-line bubble is its line and 10px above and below, and every row is as tall as it was measured', async (mode) => {
     const { host } = await mount(turn('t1', 0, [user('u'), bash, reply('Done: short answer.')]), mode, false, undefined, true);
     expect(seam(host)).toBe(8);
     const card = host.querySelector<HTMLElement>('[data-user-card="next"]')!;
     const style = getComputedStyle(card);
-    expect([style.paddingTop, style.paddingBottom, style.paddingLeft, style.paddingRight]).toEqual(['4px', '4px', '12px', '12px']);
+    expect([style.paddingTop, style.paddingBottom, style.paddingLeft, style.paddingRight]).toEqual(['10px', '10px', '12px', '12px']);
     for (const row of host.querySelectorAll<HTMLElement>('[data-row-kind]')) expect(row.scrollHeight, row.dataset.rowKind).toBeLessThanOrEqual(row.offsetHeight);
   });
 });

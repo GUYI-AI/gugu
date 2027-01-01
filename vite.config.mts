@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite'
+import { releaseIconInputs } from './scripts/build/application-icon-catalog.mts'
 import react from '@vitejs/plugin-react'
 import electron, { type ElectronOptions } from 'vite-plugin-electron'
 import { fileURLToPath } from 'node:url'
@@ -99,6 +100,7 @@ const viteOwnsElectronProcess =
   process.env.GUGU_VITE_NO_ELECTRON !== '1'
 // @@@gugu-tier - build-time deployment tier; `pnpm build:beta` sets GUGU_TIER=beta. Inlined into the
 // main and renderer bundles as __GUGU_TIER__: the home and external link scheme share this tier.
+const releaseIcons = releaseIconInputs(fileURLToPath(new URL('.', import.meta.url)))
 const guguTier = process.env.GUGU_TIER ?? 'production'
 const guguBuildDistribution = process.env.GUGU_BUILD_DISTRIBUTION ?? 'local'
 if (guguBuildDistribution !== 'local' && guguBuildDistribution !== 'published') {
@@ -164,6 +166,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
   },
   define: {
     ...bakedSupabaseDefine,
+    ...(releaseIcons ? { __GUGU_APPLICATION_ICON_CATALOG__: JSON.stringify(releaseIcons.catalog) } : {}),
     __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_TIER__: JSON.stringify(guguTier),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
@@ -690,6 +693,8 @@ export default defineConfig(({ command }) => ({
       // (会话页只能靠 preload 的桌面 API)已不成立。
       input: rendererHtmlEntries,
       output: {
+        // A crash report's component stack and JS stack are read by people: minified names (`at qe`) locate nothing.
+        keepNames: true,
         // #1163 keeps editor/emoji dependencies behind their dynamic import. #2438 narrows the
         // React chunk to the dependency-free core and rejects static cross-chunk cycles at build time.
         // 两个入口后按可达性分 chunk:只被会话页用到的模块不该压进咕咕首屏。
@@ -706,11 +711,13 @@ export default defineConfig(({ command }) => ({
   cacheDir: `node_modules/.vite-${guguTarget}`,
   define: {
     ...bakedSupabaseDefine,
+    ...(releaseIcons ? { __GUGU_APPLICATION_ICON_CATALOG__: JSON.stringify(releaseIcons.catalog) } : {}),
     __GUGU_TIER__: JSON.stringify(guguTier),
     __APP_VERSION__: JSON.stringify(appVersion),
     __GUGU_CHANGELOG_URLS__: JSON.stringify(changelogUrls),
     __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_BUILD_TAG__: JSON.stringify(buildTag),
+    __GUGU_BUILD_SHA__: JSON.stringify(process.env.GUGU_BUILD_SHA ?? ''),
     __GUGU_TEST_NOTES__: JSON.stringify(buildTestNotes),
     __GUGU_TARGET__: JSON.stringify(guguTarget),
     // 渲染层也要知道这次构建连的是不是正式库(lib/session/appLinks.ts dashboardSharesLogin);与主进程那一份同一个算法。

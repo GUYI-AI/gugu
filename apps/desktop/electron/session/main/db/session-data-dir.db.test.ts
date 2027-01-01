@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -226,6 +226,149 @@ async function rootAfterSplit() {
   writeFileSync(join(state.root, 'session-journal', 'running', 'n.json'), '{}');
   return root;
 }
+
+async function desktopWindow() {
+  windowLock?.release();
+  vi.stubEnv('GUGU_SERVER_ACCOUNT', '');
+  vi.stubEnv('GUGU_DEVICE_KIND', 'desktop');
+  vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
+  vi.resetModules();
+  const host = await import('./session-data-dir');
+  const { holdDirectory, releaseDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
+  windowLock = { release: releaseHeldDirectories };
+  host.setAccountDirectoryLock(holdDirectory, releaseDirectory);
+  return host.makeAccountDirectory;
+}
+
+it('reopens the split desktop account when an older version merely started and recreated an empty database', async () => {
+  legacy(['a'], [['a', 'A']]);
+  const dir = await open('A');
+  expect(await boot(dir)).toEqual(['a']);
+  const root = new Database(join(state.root, 'gugu4.db'));
+  await initializeDatabase(root);
+  root.close();
+  const make = await desktopWindow(), notice = vi.fn();
+  expect(make(state.root, 'A', notice)).toBe(dir);
+  expect(notice).toHaveBeenCalledWith(state.root, expect.any(Function));
+  expect(existsSync(join(state.root, 'gugu4.db'))).toBe(true);
+  expect(await boot(dir)).toEqual(['a']);
+});
+
+it('keeps the rollback history separate and reports it even when its only turn is still in the WAL', async () => {
+  const root = await rootAfterSplit();
+  try {
+    const make = await desktopWindow(), notice = vi.fn();
+    const dir = join(state.root, 'accounts', 'A');
+    const files = ['gugu4.db', 'gugu4.db-wal', 'gugu4.db-shm', 'session-journal/n.jsonl', 'legacy-session-data/summary.json', 'accounts/A/gugu4.db'];
+    const contents = () => files.map(name => readFileSync(join(state.root, name)));
+    const before = contents();
+    expect(make(state.root, 'A', notice)).toBe(dir);
+    expect(notice).toHaveBeenCalledWith(state.root, expect.any(Function));
+    expect(contents()).toEqual(before);
+    expect(root.prepare('SELECT id FROM sessions').pluck().all()).toEqual(['n']);
+    expect(await boot(dir)).toEqual(['a']);
+    expect(existsSync(join(dir, 'session-journal', 'n.jsonl'))).toBe(false);
+  } finally { root.close(); }
+});
+
+it('recognizes the published plan from before it recorded found', async () => {
+  (await rootAfterSplit()).close();
+  const path = join(state.root, 'legacy-session-data', 'summary.json');
+  const { accounts, single, unassigned, files } = JSON.parse(readFileSync(path, 'utf8'));
+  writeFileSync(path, JSON.stringify({ accounts, single, unassigned, files }));
+  const make = await desktopWindow();
+  expect(make(state.root, 'A', vi.fn())).toBe(join(state.root, 'accounts', 'A'));
+});
+
+it('reopens an account added after the split in its own directory, without giving it the older desktop’s tasks', async () => {
+  legacy(['a'], [['a', 'A']]);
+  const make = await desktopWindow();
+  make(state.root, 'A');
+  const dir = make(state.root, 'B');
+  const later = new Database(join(dir, 'gugu4.db'));
+  await initializeDatabase(later);
+  later.exec("INSERT INTO projects (id, name, path) VALUES ('p', 'P', '/repo'); INSERT INTO sessions (id, project_id, provider) VALUES ('b', 'p', 'gemini')");
+  later.exec("INSERT INTO im_message_tombstones VALUES ('B','chat','mb')");
+  later.close();
+  const summary = join(state.root, 'legacy-session-data', 'summary.json');
+  expect(JSON.parse(readFileSync(summary, 'utf8')).accounts).toEqual(['A']);
+  legacy(['rollback'], []);
+  const reopen = await desktopWindow();
+  expect(reopen(state.root, 'B', vi.fn())).toBe(dir);
+  expect(await boot(dir)).toEqual(['b']);
+});
+
+it.each(['absent', 'empty'])('starts a new account with an %s directory after the downgrade, leaving shared tasks in place', async stateOfDir => {
+  const older = await rootAfterSplit();
+  try {
+    const target = join(state.root, 'accounts', 'B');
+    if (stateOfDir === 'empty') mkdirSync(target);
+    const make = await desktopWindow(), notice = vi.fn();
+    expect(make(state.root, 'B', notice)).toBe(target);
+    expect(notice).toHaveBeenCalledWith(state.root, expect.any(Function));
+    expect(existsSync(join(target, 'gugu4.db'))).toBe(false);
+    expect(existsSync(join(target, 'session-journal'))).toBe(false);
+    expect(await boot(target)).toEqual([]);
+    expect(older.prepare('SELECT id FROM sessions').pluck().all()).toEqual(['n']);
+  } finally { older.close(); }
+});
+
+it('remembers the dismissed notice across restarts until the older desktop writes again', async () => {
+  const older = await rootAfterSplit();
+  try {
+    const notice = vi.fn<(root: string, acknowledge: () => Promise<void>) => void>();
+    (await desktopWindow())(state.root, 'A', notice);
+    await notice.mock.calls[0][1]();
+    (await desktopWindow())(state.root, 'A', notice);
+    expect(notice).toHaveBeenCalledTimes(1);
+    older.exec("INSERT INTO sessions (id, project_id, provider) VALUES ('again', 'p2', 'gemini')");
+    (await desktopWindow())(state.root, 'A', notice);
+    expect(notice).toHaveBeenCalledTimes(2);
+  } finally { older.close(); }
+});
+
+it('does not take a directory or a different account as proof that the split completed', async () => {
+  (await rootAfterSplit()).close();
+  const make = await desktopWindow(), notice = vi.fn();
+  const backup = join(state.root, 'legacy-session-data'), plan = join(backup, 'summary.json');
+  const target = join(state.root, 'accounts', 'A', 'gugu4.db');
+  const original = readFileSync(plan);
+  mkdirSync(join(state.root, 'accounts', 'B'));
+  const misplaced = new Database(join(state.root, 'accounts', 'B', 'gugu4.db'));
+  await initializeDatabase(misplaced);
+  misplaced.exec("INSERT INTO im_message_tombstones VALUES ('A','chat','ma')");
+  misplaced.close();
+  expect(() => make(state.root, 'B', notice)).toThrow(/different account/);
+  rmSync(plan);
+  expect(() => make(state.root, 'A', notice)).toThrow();
+  writeFileSync(plan, JSON.stringify({ accounts: ['A'] }));
+  expect(() => make(state.root, 'A', notice)).toThrow();
+  writeFileSync(plan, original);
+  writeFileSync(join(state.root, 'accounts', 'A', 'emdash4.db'), 'second');
+  expect(() => make(state.root, 'A', notice)).toThrow(/Both session databases/);
+  rmSync(join(state.root, 'accounts', 'A', 'emdash4.db'));
+  renameSync(target, target + '.kept');
+  writeFileSync(target, 'not a database');
+  expect(() => make(state.root, 'A', notice)).toThrow();
+  rmSync(target);
+  symlinkSync(target + '.kept', target);
+  expect(() => make(state.root, 'A', notice)).toThrow(/Unexpected session data file/);
+  expect(notice).not.toHaveBeenCalled();
+  expect(existsSync(join(state.root, 'gugu4.db'))).toBe(true);
+});
+
+it('never treats a pending plan or a linked rollback database as a completed downgrade', async () => {
+  (await rootAfterSplit()).close();
+  const make = await desktopWindow(), notice = vi.fn();
+  const pending = join(state.root, '.session-upgrade'), db = join(state.root, 'gugu4.db');
+  mkdirSync(pending);
+  expect(() => make(state.root, 'A', notice)).toThrow(/Conflicting/);
+  renameSync(pending, pending + '.kept');
+  renameSync(db, db + '.kept');
+  symlinkSync(db + '.kept', db);
+  expect(() => make(state.root, 'A', notice)).toThrow(/Unexpected session data file/);
+  expect(notice).not.toHaveBeenCalled();
+});
 
 it('merges the sessions a build kept at the userData root back into the account directory, once', async () => {
   const root = await rootAfterSplit();

@@ -12,6 +12,7 @@ const store = vi.hoisted(() => ({
   sendMessageToChat: vi.fn(async (..._args: unknown[]): Promise<string | undefined> => 'sent'),
   inviteGroupMember: vi.fn(async (_chatId: string, id: string) => ({ status: id === 'mine' ? 'joined' : 'pending' })),
   confirmInvite: vi.fn(async (..._args: unknown[]) => ({ confirmed: true })),
+  addTopicMembers: vi.fn(async (..._args: unknown[]) => {}),
 }))
 vi.mock('@/lib/groups/inviteConfirm', () => ({ confirmInvite: store.confirmInvite }))
 vi.mock('@/store/contactsContext', async (original) => ({
@@ -32,7 +33,7 @@ vi.mock('@/store/chatContext', async (original) => ({
   }),
 }))
 vi.mock('@/store/auth', async (original) => ({ ...await original<typeof import('@/store/auth')>(), useAuth: () => ({ user: { id: ME } }) }))
-vi.mock('@/lib/chat', async (original) => ({ ...await original<typeof import('@/lib/chat')>(), chatService: { inviteGroupMember: store.inviteGroupMember } }))
+vi.mock('@/lib/chat', async (original) => ({ ...await original<typeof import('@/lib/chat')>(), chatService: { inviteGroupMember: store.inviteGroupMember, addTopicMembers: store.addTopicMembers } }))
 // Every read is in: the viewer's join requests (a map) and no group bots (the two bot lists).
 vi.mock('@/lib/replica', async (original) => ({
   ...await original<typeof import('@/lib/replica')>(),
@@ -93,7 +94,7 @@ it('「本群」 is a source of its own: group members who are not contacts appe
   expect(pickerModel({ contacts: store.contacts, currentUserId: ME, devices: [], live: {}, recentChats: new Map(), now: 0 }).sources.map((s) => s.key)).not.toContain('group')
 })
 
-it('opens on 「本群」, marks who joins the group first, and invites group members by one addressed message', async () => {
+it('opens on 「本群」, marks who joins the group first, and seats group members and calls them by one addressed message', async () => {
   await harness.render(<AddGroupMembers chatId="group" topic={{ id: 'topic', members: new Set([ME, 'seated']) }} snapshot={snapshot} settings={null}
     canInviteHumans onClose={vi.fn()} onReload={async () => undefined} />)
   expect((await source('group')).getAttribute('aria-checked')).toBe('true')
@@ -123,5 +124,8 @@ it('opens on 「本群」, marks who joins the group first, and invites group me
   expect(topicId).toBe('topic')
   expect(options.toUserIds.sort()).toEqual(['mine', 'teammate', 'their-agent-in-group'])
   expect(options.toUserIds).not.toContain('seated')
+  // Seated by name before the message, so the topic's timeline says who joined.
+  expect(store.addTopicMembers).toHaveBeenCalledExactlyOnceWith('topic', expect.arrayContaining(['mine', 'teammate', 'their-agent-in-group']))
+  expect(store.addTopicMembers.mock.invocationCallOrder[0]).toBeLessThan(store.sendMessageToChat.mock.invocationCallOrder[0]!)
   await vi.waitFor(() => expect(document.body.textContent).toContain(i18n.t('messaging:topic.invitedToGroupFirst')))
 })

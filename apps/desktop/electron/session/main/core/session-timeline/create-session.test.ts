@@ -30,8 +30,11 @@ const state = vi.hoisted(() => ({
   /** session-life (owner of ACP sessions): creation turns become pending rows; an empty creation queue is a start. */
   lifeEnqueued: [] as Array<Record<string, unknown>>,
   lifeEnqueueError: null as Error | null,
+  withdraw: vi.fn(),
   legacyImportGuard: vi.fn(async () => { throw Object.assign(new Error('Missing configuration marker'), { code: 'AGENT_HOME_IMPORT_REQUIRED' }); }),
 }));
+
+vi.mock('@main/core/sessions/session-birth-identity', () => ({ withdrawRefusedCreation: state.withdraw }));
 
 vi.mock('@main/core/sessions/session-life', () => ({
   sessionLife: () => ({
@@ -330,6 +333,18 @@ describe('createSession:所选 harness 在这台机器上还没装', () => {
     const result = await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'hi' }, { ensureAgentInstalled: async () => {} });
     expect(result.ok).toBe(true);
     expect(state.calls).toContain('prepareCreateSession');
+  });
+
+  it('returns a new session identity limit verbatim to the requesting device and withdraws only that row', async () => {
+    const message = '智能体已到上限（137/137）。归档不用的就能再建。';
+    state.hydrateError = new Error(message);
+    try {
+      const result = await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'hi', sessionView: 'code' }, { ensureAgentInstalled: async () => {} });
+      expect(result).toEqual({ ok: false, error: { code: 'create_task_failed', message } });
+      expect(state.withdraw).toHaveBeenCalledExactlyOnceWith('proj-1', currentSessionId());
+    } finally {
+      state.hydrateError = null;
+    }
   });
 
   it('admits an upgraded Kimi session even when the previous configuration gate would reject it', async () => {
@@ -695,6 +710,15 @@ describe('a first turn with files', () => {
     probe.fast = false; probe.efforts = []; probe.modelEfforts = {};
   });
   const initial = () => (state.createParams[0] as unknown as { sessionConfig: { initialSession: Record<string, unknown> } }).sessionConfig.initialSession;
+  it('creates a named resident from a phone without queuing a blank message', async () => {
+    const request = { projectId: 'proj-1', harness: 'codex', title: '小河', prompt: '' };
+    expect((await createSession(request)).ok).toBe(false);
+    expect((await createSession({ ...request, resident: true })).ok).toBe(true);
+    expect(initial()).toMatchObject({ title: '小河', origin: { kind: 'resident' } });
+    expect(initial()).not.toHaveProperty('initialQueue');
+    expect(initial()).not.toHaveProperty('initialPrompt');
+    expect(state.lifeEnqueued).toEqual([]);
+  });
   it('files for the DM: created with no first turn, the file names its first utterance; the caller sends the turn', async () => {
     expect((await createSession({ projectId: 'proj-1', harness: 'codex', prompt: '', initialMessageId: messageId, fileNames: ['photo.png', 'notes.txt'] })).ok).toBe(true);
     expect(initial()).toMatchObject({ initialMessageId: messageId, origin: { kind: 'create', firstUtterance: 'photo.png notes.txt' } });

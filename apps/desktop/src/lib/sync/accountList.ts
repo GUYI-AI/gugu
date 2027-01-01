@@ -336,6 +336,7 @@ export function createAccountList(at: {
       topicsOf: async group => (await topicService.listTopicsOfChat(group)).map(topic => topic.chat_id),
     },
     whole: (state) => {
+      rosters.review.whole(typeof state === 'string' ? state : 'answered')
       if (state === 'reading') { if (!load.read) say({ state: 'loading' }); return }
       if (state === 'failed') { say({ state: 'failed' }); return }
       view.flush()

@@ -29,6 +29,7 @@ export function claudeApiKeyEnv(apiKey: string, endpoint?: string, model?: strin
 
 /** 选了 Codex 账号 / API 连接时,用户 shell 里继承来的这些认证变量不能顶掉所选的那个。 */
 export const CODEX_CONNECTION_UNSET_ENV = [
+  'GUGU_CODEX_MANAGED_SUBSCRIPTION',
   'OPENAI_API_KEY',
   'CODEX_API_KEY',
   'OPENAI_BASE_URL',

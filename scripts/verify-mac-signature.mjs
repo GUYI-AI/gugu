@@ -18,7 +18,8 @@
 import { spawnSync } from 'node:child_process'
 import { readdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
+import dockTile from './build/mac-dock-tile.cjs'
 
 const argv = process.argv.slice(2)
 const expectZip = argv.includes('--expect-zip')
@@ -164,12 +165,34 @@ function checkProvisioned(app, label, deep) {
   }
 }
 
+function checkDockTile(app, label) {
+  const tile = dockTile.dockTilePath(app)
+  const expected = dockTile.hasDockIcons(app)
+  const plist = run('/usr/bin/plutil', ['-convert', 'json', '-o', '-', join(app, 'Contents/Info.plist')])
+  const info = plist.ok ? JSON.parse(plist.out) : {}
+  check(`${label} Dock extension matches installed artwork`,
+    plist.ok && existsSync(tile) === expected && info.NSDockTilePlugIn === (expected ? basename(tile) : undefined),
+    `icons=${expected}, bundle=${existsSync(tile)}, declared=${info.NSDockTilePlugIn}`)
+  if (!expected) return
+
+  const verify = run('/usr/bin/codesign', ['--verify', '--strict', '--verbose=2', tile])
+  check(`${label} Dock extension signature`, verify.ok, verify.out)
+  const identity = run('/usr/bin/codesign', ['-dv', '--verbose=4', tile])
+  check(`${label} Dock extension identity and runtime`,
+    identity.ok && identity.out.includes(`Identifier=${info.CFBundleIdentifier}.docktile\n`) &&
+      identity.out.includes(`TeamIdentifier=${teamId}`) && /Authority=Developer ID Application:/.test(identity.out) &&
+      /flags=.*runtime/.test(identity.out) && /Timestamp=/.test(identity.out), identity.out)
+  const rights = run('/usr/bin/codesign', ['-d', '--entitlements', '-', '--xml', tile])
+  check(`${label} Dock extension has no app privileges`, rights.ok && !rights.out.includes('<key>'), rights.out)
+}
+
 for (const app of apps) {
   console.log(`\n🔍 ${app}`)
 
   // 1) 签名结构完整(--deep 连 Helper/Framework/tmux 一起走一遍)
   const verify = run('/usr/bin/codesign', ['--verify', '--deep', '--strict', '--verbose=2', app])
   check('codesign --verify --deep --strict', verify.ok, verify.out)
+  checkDockTile(app, app)
 
   // 2) 签名主体真是自家 Developer ID,且 hardened runtime 开着
   const info = run('/usr/bin/codesign', ['-dv', '--verbose=4', app])
@@ -250,6 +273,7 @@ for (const zip of zips) {
     const app = inner[0]
     const verify = run('/usr/bin/codesign', ['--verify', '--deep', '--strict', '--verbose=2', app])
     check(`${label} 内 .app 签名结构完整`, verify.ok, verify.out)
+    checkDockTile(app, label)
 
     const info = run('/usr/bin/codesign', ['-dv', '--verbose=4', app])
     check(

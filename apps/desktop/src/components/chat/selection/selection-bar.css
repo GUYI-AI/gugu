@@ -1,4 +1,4 @@
-/* @@@selection-bar — the bar over what is picked: one look for the conversation list's and the messages'. */
+/* @@@selection-bar — the floating toolbar for selected messages. */
 .gg-selection-bar {
   display: flex;
   align-items: center;

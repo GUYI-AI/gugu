@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SessionViewContext } from '../session-view-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -18,6 +19,11 @@ const active = vi.hoisted(() => ({
   panel: vi.fn(async (_id: string) => ({ success: true, data: { servers: [], skills: [], toggleSupported: false, dialect: null, granularity: 'per-server' } })),
   addAttachment: null as AddAttachment | null,
   refreshAuth: vi.fn(async () => ({ success: true, data: { kind: 'authenticated' } })),
+}));
+const openModal = vi.hoisted(() => vi.fn());
+vi.mock('@renderer/lib/modal/modal-provider', async importOriginal => ({
+  ...await importOriginal<typeof import('@renderer/lib/modal/modal-provider')>(),
+  showModal: openModal,
 }));
 vi.mock('./use-composer-attachments', async importOriginal => {
   const actual = await importOriginal<typeof import('./use-composer-attachments')>();
@@ -232,14 +238,20 @@ it.each([
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     root = createRoot(container);
     const editorApiRef = React.createRef<import('@gugu/session-ui/react/components').PromptEditorRef>();
+    const settings = document.createElement('div');
+    const page = { projectId: 'project', sessionId: id, workspaceId: null, settingsHosts: new Map([[id, settings]]) };
     await act(async () => root!.render(
       <LocalizationProvider><QueryClientProvider client={client!}><MessageProvider locale="en-US" translate={translateSessionMessage}>
-        <ComposerForStore store={current} editorApiRef={editorApiRef} composerSlot={composerSlot} modelMenuRequest={0}
-          onModelMenuRequest={() => {}} permissionMenuRequest={0} onMembershipLockChange={() => {}} onViewAttachment={() => {}} />
+        <SessionViewContext.Provider value={page}>
+          <ComposerForStore store={current} editorApiRef={editorApiRef} composerSlot={composerSlot} modelMenuRequest={0}
+            onModelMenuRequest={() => {}} permissionMenuRequest={0} onMembershipLockChange={() => {}} onViewAttachment={() => {}} />
+        </SessionViewContext.Provider>
       </MessageProvider></QueryClientProvider></LocalizationProvider>,
     ));
-    await vi.waitFor(() => expect(composerSlot.querySelector('[data-slot=composer-permission-mode]')).not.toBeNull());
-    const triggerLabel = composerSlot.querySelector('[data-slot=composer-permission-mode]')!;
+    await vi.waitFor(() => expect(settings.querySelector('[data-slot=composer-permission-mode]')).not.toBeNull());
+    expect(composerSlot.querySelector('[data-slot=composer-permission-mode], [data-testid=composer-model-trigger], [data-composer-locked-agent]')).toBeNull();
+    expect(settings.textContent).toContain('Agent engine');
+    const triggerLabel = settings.querySelector('[data-slot=composer-permission-mode]')!;
     expect(triggerLabel.textContent).toBe(label);
     expect(triggerLabel.getAttribute('title')).toBe(label);
     expect(triggerLabel.closest('button')?.getAttribute('aria-label')).toBe(label);
@@ -324,7 +336,8 @@ it('runs four exact client commands locally without sending, and keeps provider 
     expect(active.panel).toHaveBeenCalledTimes(2);
     expect(current.draftText).toBe('/mcp');
     await act(async () => { await props().onSubmit('/resume'); });
-    expect(navigate).toHaveBeenCalledExactlyOnceWith('session-history');
+    expect(openModal).toHaveBeenCalledExactlyOnceWith('restoreImportModal', {});
+    expect(navigate).not.toHaveBeenCalled();
     expect(deliver).not.toHaveBeenCalled();
 
     const result = await props().queryCommands?.('mcp');

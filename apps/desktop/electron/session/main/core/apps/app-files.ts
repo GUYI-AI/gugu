@@ -1,5 +1,5 @@
-import { agentCardOf, type AgentCardIdentity } from '@shared/extensions/agent-card';
-import type { ExtensionAgentCard } from '@shared/extensions/bridge-protocol';
+import { agentCardOf, deviceCardOf, type AgentCardIdentity } from '@shared/extensions/agent-card';
+import type { ExtensionAgentCard, ExtensionDeviceCard } from '@shared/extensions/bridge-protocol';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -73,6 +73,8 @@ import { hearElsewhere, localRootOf } from './app-workspace-location';
 import { windowWorkspaceRequest } from './app-workspace-account';
 import { APP_OPEN_IN_MENU_METHOD, APP_REMEMBER_OPEN_IN_METHOD } from '@shared/extensions/host-actions';
 import { isValidOpenInAppId } from '@shared/openInApps';
+import { forgetMarkdownPictures, previewPicture, rememberMarkdownPictures } from './markdown-pictures';
+import { rememberSavedFile } from './folder-file-actions';
 
 /**
  * The enabled Apps, read once per listing: a list of a hundred files asks for each of its rows in one synchronous pass.
@@ -232,6 +234,23 @@ export async function ownAgentCard(agentId: string): Promise<ExtensionAgentCard 
   return agentCardOf(identity, me.userId, devices, faces[id] ?? null);
 }
 
+/** The computer one of this account's agents is on; null: not theirs, removed, or on none. */
+export async function ownAgentDevice(agentId: string): Promise<string | null> {
+  const me = await signedIn();
+  if (!me) throw new AppFileError('failed', 'Not signed in');
+  const { data, error, status } = await createBearerSupabaseClient(me.token, 'identity')
+    .from('users').select('device_id, owner_user_id, removed_at').eq('id', agentId.replace(/^user:/, '')).maybeSingle();
+  if (error) throw dbFailure({ error, status });
+  const agent = data as { device_id: string | null; owner_user_id: string | null; removed_at: string | null } | null;
+  return agent && agent.owner_user_id === me.userId && !agent.removed_at ? agent.device_id : null;
+}
+
+/** `<gugu-device-picker own>` (89): a computer of this account as its button shows it; no id: this one; null: not theirs. */
+export async function ownDeviceCard(deviceId: string | undefined): Promise<ExtensionDeviceCard | null> {
+  const { otherMachines } = await import('@main/core/sessions/session-family');
+  return deviceCardOf(await otherMachines().deviceRows(), deviceId);
+}
+
 /**
  * #7290 How main reads a card's message and signs its bytes for an install (`resolveAttachmentPackage`): as its reader —
  * the agent whose `app_install` named it, else the signed-in person (`chat.messages_by_id_as`, the chat's own rules: a
@@ -330,7 +349,7 @@ export async function openAppFile(page: DesktopFilePage, args: { ref?: unknown; 
   const readOnly = args.readOnly === true ? { readOnly: true } : {};
   // Outside the working copy there is no live document, and it is only read (`@@@outside-file`).
   if (!isChat(ref) && path.isAbsolute('id' in ref ? ref.id : ref.name)) {
-    checkAbsolute(page, ref);
+    if (!(await previewPicture(page, ref))) checkAbsolute(page, ref);
     return { entry: wholeFileEntry(ref.workspace, 'id' in ref ? ref.id : ref.name), docName: '', access: 'ro', self: await files.self(), chunked: true };
   }
   // Another machine's file is read there in pieces (`f.read`), read only, whatever it is: no live document across machines.
@@ -382,6 +401,11 @@ export async function readAppFile(page: DesktopFilePage, args: { ref?: unknown; 
   const offset = Number(args.offset ?? 0);
   const length = Number(args.length ?? 0);
   if (isChat(ref)) return files.read(chatSurface(page), { ref: { ...ref, updatedAt: (args.ref as { updatedAt?: string })?.updatedAt }, offset, length });
+  const picture = await previewPicture(page, ref);
+  if (picture) {
+    const { readWorkspaceChunk } = await import('../session-extension-services');
+    return workspaceAppFileChunk(await readWorkspaceChunk(picture.directory, { path: picture.file, offset, length }));
+  }
   return workspaceAppFileChunk(await workingCopyPiece(page, ref, offset, length));
 }
 
@@ -498,6 +522,7 @@ export async function readAppFileText(page: DesktopFilePage, args: { ref?: unkno
   const { readVersions } = await import('./working-copy-files');
   const maxBytes = typeof args.maxBytes === 'number' ? Math.min(args.maxBytes, REMOTE_WORKSPACE_MAX_FILE_BYTES) : DEFAULT_TEXT_MAX_BYTES;
   const entry = wholeFileEntry(ref.workspace, ref.id);
+  if (entry.readOnly) forgetMarkdownPictures(page.pageId);
   let pieces: Uint8Array[] = [];
   let tooLarge = 0;
   const read = await readWorkingCopyVersion(page, ref, {
@@ -516,6 +541,10 @@ export async function readAppFileText(page: DesktopFilePage, args: { ref?: unkno
   if (!readVersions.has(page.pageId)) readVersions.set(page.pageId, new Map());
   readVersions.get(page.pageId)!.set(versionKey(ref), read.etag);
   const text = workspaceFileText(ref.id, Buffer.concat(pieces));
+  if (entry.readOnly && page.extensionId === 'workspace' && page.personOpened && isHanded(page, ref)
+    && !page.asAgent && !await elsewhereGated(page, ref)) {
+    rememberMarkdownPictures(page, ref.id, ref.workspace, text?.text ?? '');
+  }
   return { entry: { ...entry, size: read.size }, content: text?.text ?? '', ...(text ? { exact: text.exact } : { binary: true as const }), truncated: false, totalSize: read.size };
 }
 
@@ -791,18 +820,32 @@ async function localPathOf(page: DesktopFilePage, ref: WorkspaceFileRef, what: s
   return local.localPath(await localFolder(page, ref), { ref, follow });
 }
 
-/** The programs a working copy's file can be opened in on this computer. */
+/**
+ * Where a working copy's file is on this computer, for the host's file menu (@@@one-open-in): its programs and its folder
+ * are the host's rows, run on this path. Null for a chat's file and one on another computer, which this computer opens
+ * by its link or not at all. Read-checked as `files.openIn` was: `files:read`, and an outside file only as opened.
+ */
+export async function appFileHerePath(page: DesktopFilePage, ref: AppFileRef): Promise<string | null> {
+  if (isChat(ref) || (await sessionElsewhere(ref)) || (await folderElsewhere(ref))) return null;
+  return localPathOf(page, ref, 'opening', true);
+}
+
+/** The programs a working copy's folder can be opened in on this computer (the project's own list). */
 export async function appOpenInApps(page: DesktopFilePage): Promise<Array<{ id: string; label: string }>> {
   const { invokeInEmbedder } = await import('./app-bridge-relay');
   return invokeInEmbedder(page.embedderId ?? null, APP_OPEN_IN_MENU_METHOD, {}) as Promise<Array<{ id: string; label: string }>>;
 }
 
-/** 「用 VS Code 打开」: a working copy's file or folder in a program of this computer, as the project's tab menu opens the project. */
+/**
+ * 「用 VS Code 打开」: a working copy's folder in a program of this computer, as the project's tab menu opens the project.
+ * A file is not opened here: its programs are the system's for that file, in the host's file menu (@@@one-open-in).
+ */
 export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown; app?: unknown }): Promise<void> {
   const ref = fileRefOf(args.ref);
   if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
   if (!isValidOpenInAppId(args.app)) throw new AppFileError('invalid', 'Say which program, as files.openInApps lists it');
   const target = await localPathOf(page, ref, 'opening', true);
+  if (!(await fs.stat(target)).isDirectory()) throw new AppFileError('invalid', "files.openIn opens a folder; a file's programs are in gugu's menu for it (showContextMenu with its file)");
   const desktop = await desktopOpenIn();
   await desktop.openIn({ app: args.app, path: target }).catch((error: unknown) => {
     throw new AppFileError('failed', error instanceof Error ? error.message : String(error));
@@ -1163,6 +1206,11 @@ export function stopAppFileDownload(page: DesktopFilePage, args: { transferId?: 
 
 /** `wx`: written only where nothing is yet, not even a link to elsewhere; that one call is what finds the name free (`EEXIST`). */
 async function saveTo(source: SaveSource, filePath: string, flag: 'w' | 'wx', saving?: Saving): Promise<void> {
+  await writeSaved(source, filePath, flag, saving);
+  await rememberSavedFile(filePath);
+}
+
+async function writeSaved(source: SaveSource, filePath: string, flag: 'w' | 'wx', saving?: Saving): Promise<void> {
   if (source.kind === 'text') return fs.writeFile(filePath, source.text, { encoding: 'utf8', flag });
   if (source.kind === 'bytes') return fs.writeFile(filePath, source.bytes, { flag });
   if (source.kind === 'pieces') return savePieces(source.page, source.ref, filePath, flag, saving);

@@ -47,21 +47,23 @@ const faceSlot = () => host.querySelector('[data-agent-face]') as HTMLElement | 
 const shown = () => faceSlot()?.dataset.agentFace === 'drawn'
 
 describe('an agent\'s face before its identity exists', () => {
-  it('holds the place with the read model\'s placeholder, round and covering the whole face', async () => {
+  it('holds the place with the read model\'s placeholder, in the avatar shape and covering the whole face', async () => {
     await draw(null)
     const standing = placeholder() as HTMLElement | null
     expect(standing).not.toBeNull()
     // It covers the box the face holds open, ❌ a size of its own to keep in step with the face's (@@@ui-ruler: classes).
-    for (const covering of ['absolute', 'inset-0', 'h-full', 'w-full', 'rounded-full']) {
+    for (const covering of ['absolute', 'inset-0', 'h-full', 'w-full', 'gg-avatar-shape']) {
       expect(standing!.className, covering).toContain(covering)
     }
     expect(shown(), 'no face of its own to draw yet').toBe(false)
     expect(faceSlot()!.className, 'its box is held open, nothing of it drawn').toContain('invisible')
   })
 
-  it('a face with no picture of its own paints with its element, so it arrives at once', async () => {
+  it('a default face waits for its bundled image before fading in, so it arrives at once', async () => {
     identities.set('agent-1', { avatar: null, display_name: 'Release notes' })
     await draw('agent-1')
+    expect(shown()).toBe(false)
+    await act(async () => { decoded.forEach((resolve) => resolve()) })
     expect(shown()).toBe(true)
     // Drawn over the placeholder; the placeholder goes when the face has finished fading in.
     expect(placeholder()).not.toBeNull()

@@ -26,7 +26,7 @@ export function navigateBack(canGoBack: boolean): void {
 }
 
 /** @@@toggle-page — a toggle page's button: opens the page, and pressed while it shows returns to the page before it. */
-export function togglePage(viewId: 'automations' | 'session-history'): void {
+export function togglePage(viewId: 'automations'): void {
   const { navigation, history } = appState;
   if (navigation.pageViewId !== viewId) return navigation.navigate(viewId);
   const page = navigation.returnViewId;

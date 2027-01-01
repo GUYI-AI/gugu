@@ -47,7 +47,7 @@ export function RequestRow({
   status: string | null
   onOpen: () => void
   loading: boolean
-  onAccept: () => void
+  onAccept?: () => void
   /** Absent with `rejectLabel` for a request that has one button. */
   onReject?: () => void
   acceptLabel: string
@@ -61,7 +61,7 @@ export function RequestRow({
   const avatarSize = phone ? 36 : 'sm'
   const avatar = person
     ? <Avatar name={person.name} avatarUrl={person.avatarUrl ?? null} seed={person.seed} size={avatarSize} isAgent={person.isAgent} />
-    : <div className={phone ? 'size-9 rounded-full bg-[var(--card)]' : 'size-[var(--avatar-sm)] rounded-full bg-[var(--card)]'} />
+    : <div className={phone ? 'gg-avatar-shape size-9 bg-[var(--card)]' : 'gg-avatar-shape size-[var(--avatar-sm)] bg-[var(--card)]'} />
   const trailing = <RequestActions status={status} loading={loading} onAccept={onAccept} onReject={onReject} acceptLabel={acceptLabel}
     rejectLabel={rejectLabel} acceptData={acceptData} rejectData={rejectData} className="nfp-reqactions grid grid-cols-2 gap-2" buttonClassName="min-w-[76px]" />
   return (
@@ -75,7 +75,7 @@ export function RequestRow({
 export function RequestActions({ status, loading, onAccept, onReject, acceptLabel, rejectLabel, acceptData, rejectData, className, buttonClassName }: {
   status: ReactNode
   loading: boolean
-  onAccept: () => void
+  onAccept?: () => void
   onReject?: () => void
   acceptLabel: string
   rejectLabel?: string
@@ -88,7 +88,7 @@ export function RequestActions({ status, loading, onAccept, onReject, acceptLabe
   return <div className={className} onClick={(event) => event.stopPropagation()}>
     {onReject ? <Button variant="secondary" size="sm" className={buttonClassName} {...rejectData} onClick={onReject} disabled={loading}>{rejectLabel}</Button> : null}
     {/* A lone button keeps the main button's column. */}
-    <Button variant="primary" size="sm" className={cn(buttonClassName, !onReject && 'col-start-2')} {...acceptData} onClick={onAccept} disabled={loading}>{acceptLabel}</Button>
+    <Button variant="primary" size="sm" className={cn(buttonClassName, !onReject && 'col-start-2')} {...acceptData} onClick={onAccept} disabled={loading || !onAccept}>{acceptLabel}</Button>
   </div>
 }
 
@@ -97,7 +97,7 @@ export function RequestActions({ status, loading, onAccept, onReject, acceptLabe
 export function DetailFooter({ status, loading, onAccept, onReject, acceptLabel, rejectLabel }: {
   status: string | null
   loading: boolean
-  onAccept: () => void
+  onAccept?: () => void
   onReject?: () => void
   acceptLabel: string
   rejectLabel?: string
@@ -106,7 +106,7 @@ export function DetailFooter({ status, loading, onAccept, onReject, acceptLabel,
   return (
     <>
       {onReject ? <Button variant="secondary" size="sm" disabled={loading} onClick={onReject}>{rejectLabel}</Button> : null}
-      <Button variant="primary" size="sm" disabled={loading} onClick={onAccept}>{acceptLabel}</Button>
+      <Button variant="primary" size="sm" disabled={loading || !onAccept} onClick={onAccept}>{acceptLabel}</Button>
     </>
   )
 }

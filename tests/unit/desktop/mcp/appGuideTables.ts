@@ -46,7 +46,7 @@ function memberOf(member: ts.TypeElement, source: ts.SourceFile): Member | null 
 const API = interfacesOf('app-runtime/gugu-api.ts')
 const TYPES = new Map([...interfacesOf('shared/extensions/bridge-protocol.ts'), ...interfacesOf('shared/extensions/app-runtime-protocol.ts'), ...interfacesOf('shared/extensions/bound-schedules.ts')])
 
-const GROUPS = { files: 'GuguFiles', navigation: 'GuguNavigation', modal: 'GuguModal', clipboard: 'GuguClipboard', bind: 'GuguBind', chats: 'GuguChats', messages: 'GuguMessages', prompts: 'GuguPrompts', credentials: 'GuguCredentials', cloud: 'GuguCloud', sessions: 'GuguSessions', bindings: 'GuguBindings', pages: 'GuguPages', projection: 'GuguProjection', surfaces: 'GuguSurfaces' } as const
+const GROUPS = { files: 'GuguFiles', navigation: 'GuguNavigation', modal: 'GuguModal', clipboard: 'GuguClipboard', bind: 'GuguBind', chats: 'GuguChats', messages: 'GuguMessages', prompts: 'GuguPrompts', credentials: 'GuguCredentials', cloud: 'GuguCloud', account: 'GuguAccount', sessions: 'GuguSessions', bindings: 'GuguBindings', pages: 'GuguPages', projection: 'GuguProjection', surfaces: 'GuguSurfaces' } as const
 
 /** `window.gugu` by member (`files.open`), as gugu-api.ts declares it, without what is `@internal`. */
 export function apiMembers(): Map<string, Member> {

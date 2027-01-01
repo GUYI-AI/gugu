@@ -3,18 +3,17 @@ import { HERE_HOST } from '@/components/appSlot/hereHost';
 import { expertCatalog, expertMatches, localizedCatalog, usedFirst, withMarket, type Expert, type ExpertCatalog } from '@/lib/experts';
 import { replica, useReplica, valueOf, type Reading } from '@/lib/replica';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { base64ToBytes } from '@shared/lib/base64';
 import { marketExpertCopy, type MarketExpert } from '@shared/extensions/market-experts';
 import { appsApiOf, PHONE_HOST, phoneStore, unwrap, type PhoneStore } from './apps-api';
 import { MARKET } from './market-replicas';
 
-type ExpertMarketApi = Pick<PhoneStore, 'marketExperts' | 'marketExpert' | 'marketRead'>;
+type ExpertMarketApi = Pick<PhoneStore, 'marketExperts' | 'marketExpert'>;
 
 /** This device's reader of the market. The web has none (the download site answers no page): it shows the account's experts. */
 function api(): ExpertMarketApi | null {
   if (!HERE_HOST) return null;
   return HERE_HOST === PHONE_HOST
-    ? { marketExperts: phoneStore('marketExperts'), marketExpert: phoneStore('marketExpert'), marketRead: phoneStore('marketRead') }
+    ? { marketExperts: phoneStore('marketExperts'), marketExpert: phoneStore('marketExpert') }
     : appsApiOf(HERE_HOST);
 }
 
@@ -117,16 +116,3 @@ export const expertBody = replica({
   },
   fresh: 60_000,
 });
-
-/** An expert's picture as a file. The market's come through this device's reader: the download site answers no page. */
-export async function expertPicture(expert: Expert): Promise<Blob> {
-  const media = /\/market\/(media\/experts\/[\w.\-/]+)$/.exec(expert.avatar!)?.[1];
-  const market = media ? api() : null;
-  if (media && market) {
-    const { base64 } = unwrap(await market.marketRead({ path: media }), 'The expert’s picture');
-    return new Blob([new Uint8Array(base64ToBytes(base64))], { type: `image/${media.split('.').at(-1)!.replace('jpg', 'jpeg')}` });
-  }
-  const response = await fetch(expert.avatar!);
-  if (!response.ok) throw new Error(`the expert's picture answered ${response.status}`);
-  return response.blob();
-}

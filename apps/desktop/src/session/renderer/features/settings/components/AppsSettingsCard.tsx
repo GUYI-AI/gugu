@@ -1,3 +1,5 @@
+import { shelfChoices } from '@/components/appSlot/shelfCatalog';
+import { edition } from '@gugu/edition/renderer';
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
 import { AppIcon } from '@renderer/lib/components/app-icon';
 import { openWebLink } from '@renderer/lib/open-web-link';
@@ -10,7 +12,9 @@ import { skillPlace } from '@renderer/features/apps/skill-market/skill-market';
 import { closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
-import { BookOpen, CircleAlert, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
+import { BookOpen, CircleAlert, Cloud, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
+import { useCloudComputersTab } from '@/lib/billing/myCloudComputer';
+import { openSidebarSession } from '@renderer/features/sidebar/sidebar-session-item';
 import type { Expert } from '@/lib/experts';
 import type { Forging } from '@renderer/features/apps/panel/expert-forge';
 import { ExpertMarket } from '@renderer/features/apps/panel/expert-market';
@@ -18,7 +22,7 @@ import { expertChoices, pickExpert } from '@renderer/features/sessions/expert-ch
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { action } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { useDebounce } from '@renderer/lib/hooks/useDebounce';
 import { useLibraryHost } from '@renderer/features/library/library-host';
@@ -44,7 +48,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { PageHeader } from '@renderer/lib/components/page-header';
 import { log } from '@renderer/utils/logger';
-import { rpcOn } from '@renderer/lib/ipc';
+import { rpc, rpcOn } from '@renderer/lib/ipc';
 import { installAgreedOn } from '@shared/extensions/install-agreed-on';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import type { ConsentPrompt } from '@renderer/features/apps/app-consent';
@@ -93,6 +97,8 @@ import {
   detailIdOf,
   appShelfOf,
   installedPlaceOf,
+  visibleMarketLocation,
+  marketScopeLocation,
   installedRowsOf,
   isInMarket,
   isOnRail,
@@ -112,6 +118,9 @@ import {
   type MarketSubject,
   type ShelfState,
 } from './apps-settings-derive';
+
+// 打开那一栏才读它:账单、登录客户端都随它来。
+const CloudComputerPane = lazy(() => import('@/components/cloudComputer/CloudComputerPane').then((module) => ({ default: module.CloudComputerPane })));
 
 export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgentDetail, installedPage, renderInstalledApps, onOpenInstalledApp }: {
   onOpenAgentDetail?: (agentId: string) => void;
@@ -152,30 +161,39 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   );
   const showConfirm = useShowModal('confirmActionModal');
   const { navigate } = useNavigate();
+  // 云电脑:这套安装卖得了(有管家、有账单)才有这一栏。
+  const computersTab = useCloudComputersTab();
   // Where on the Apps page (apps-location): the tab, the open App page; changes go through apps-location.
-  const location = currentAppsLocation();
+  const remembered = currentAppsLocation();
+  const location = useMemo(() => visibleMarketLocation(remembered, computersTab), [remembered, computersTab]);
   const tab = location.tab;
   const installedPlace = installedPlaceOf(location);
   // Kept across the tabs: the forge sends people to the skill market and they come back to what they had picked.
   const [forging, setForging] = useState<Forging | null>(null);
   const lastInstalled = useRef(installedPlace);
   const setTab = (next: AppsTab) => {
-    if (next === tab) return;
+    if (next === remembered.tab) return;
     moveAppsLocation((place) => {
       // The Installed place the tabs share.
-      const carried = installedPlaceOf(place);
+      const carried = installedPlaceOf(visibleMarketLocation(place, computersTab));
       return {
         ...place, tab: next, detail: undefined, scroll: undefined,
         installed: carried && { ...carried, scroll: undefined, query: undefined, focusId: undefined },
       };
     });
   };
+  const useExtraShelf = edition.shell.useMarketShelf ?? noExtraShelf;
+  const accountShelf = useExtraShelf();
+  const extra = host.local ? accountShelf : null;
+  const [onExtra, setOnExtra] = useState(false);
+  const extraSelected = !!extra && onExtra && tab === 'market' && !installedPlace && !location.detail;
   const selectScope = (value?: string) => {
+    setOnExtra(value === 'extra');
     if (value === 'installed' && !installedPlace) {
-      moveAppsLocation((here) => ({ ...here, detail: undefined, installed: lastInstalled.current ?? { deviceId: here.deviceId } }));
-    } else if (value === 'market' && installedPlace) {
+      moveAppsLocation((here) => marketScopeLocation(here, computersTab, lastInstalled.current ?? { deviceId: here.deviceId }));
+    } else if ((value === 'market' || value === 'extra') && installedPlace) {
       lastInstalled.current = { ...installedPlace, focusId: undefined };
-      moveAppsLocation((here) => ({ ...here, installed: undefined, detail: undefined }));
+      moveAppsLocation((here) => marketScopeLocation(here, computersTab, undefined));
     }
   };
   const [agentCategory, setAgentCategory] = useState<AgentMarketFilter>('all');
@@ -231,12 +249,12 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const detail: AppDetail | null = appDetailOf(page, marketSubject);
   // An App page is a step of the back stack (apps-location): leaving the list records how far down it was.
   const openPage = (next: NonNullable<AppsLocation['detail']>) => {
-    if (!location.detail) moveAppsLocation((here) => ({ ...here, scroll: scroller()?.scrollTop ?? 0 }));
-    const here = currentAppsLocation();
+    if (!location.detail) moveAppsLocation((here) => ({ ...visibleMarketLocation(here, computersTab), scroll: scroller()?.scrollTop ?? 0 }));
+    const here = visibleMarketLocation(currentAppsLocation(), computersTab);
     openAppsLocation({ ...here, installed: next.page === 'market' || next.page === 'skill' ? undefined : here.installed, detail: next });
   };
-  const replacePage = (next: NonNullable<AppsLocation['detail']>) => moveAppsLocation((here) => ({ ...here, detail: next }));
-  const clearPage = () => moveAppsLocation((here) => ({ ...here, detail: undefined }));
+  const replacePage = (next: NonNullable<AppsLocation['detail']>) => moveAppsLocation((here) => ({ ...visibleMarketLocation(here, computersTab), detail: next }));
+  const clearPage = () => moveAppsLocation((here) => ({ ...visibleMarketLocation(here, computersTab), detail: undefined }));
   const libraryOperations = useContext(AppOperationsContext);
   const [panelOperations] = useState(() => libraryOperations ?? createAppOperations());
   const operations = libraryOperations ?? panelOperations;
@@ -958,7 +976,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       aria-label={translate('apps.tabMarket')}
       value={[tab]}
       onValueChange={([value]) => {
-        if (value === 'agents' || value === 'market' || value === 'connectors' || value === 'skills' || value === 'experts') setTab(value);
+        if (value === 'agents' || value === 'market' || value === 'connectors' || value === 'skills' || value === 'experts' || value === 'computer') setTab(value);
       }}
     >
       <ToggleGroupItem value="agents" data-testid="apps-section-agents">
@@ -981,6 +999,12 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         <UserRound className="size-4" aria-hidden />
         {translate('apps.tabExperts')}
       </ToggleGroupItem>
+      {computersTab && (
+        <ToggleGroupItem value="computer" data-testid="apps-section-computer">
+          <Cloud className="size-4" aria-hidden />
+          {translate('apps.tabComputer')}
+        </ToggleGroupItem>
+      )}
     </ToggleGroup>
   );
   // An App's own page (its settings, its market page on its own) keeps the tabs row only: the page has its way back.
@@ -988,9 +1012,12 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // Market and Installed are the rail's first rows.
   const scope = (
     <MarketRailList label={translate('apps.tabMarket')}>
-      <MarketRailRow selected={!installedPlace} onSelect={() => selectScope('market')} icon={Compass} testId="apps-open-market">
+      <MarketRailRow selected={!installedPlace && !extraSelected} onSelect={() => selectScope('market')} icon={Compass} testId="apps-open-market">
         {translate('apps.tabMarket')}
       </MarketRailRow>
+      {extra && tab === 'market' && <MarketRailRow selected={extraSelected} onSelect={() => selectScope('extra')} icon={LayoutGrid} testId="apps-open-extra">
+        {extra.label}
+      </MarketRailRow>}
       <MarketRailRow selected={!!installedPlace} onSelect={() => selectScope('installed')} icon={Download} testId="apps-open-installed">
         {translate('apps.tabInstalled')}
       </MarketRailRow>
@@ -1001,6 +1028,24 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const header = (aside?: ReactNode) => (
     <PageHeader sticky title={translate('apps.tabMarket')} aside={aside} />
   );
+
+  // 云电脑是账号的,和上面看的是哪台机器的清单无关。
+  if (tab === 'computer' && computersTab) {
+    return (
+      <div className="mk flex flex-col" data-testid="apps-computer" ref={rootRef}>
+        {/* The line the other tabs have under this row (`.mk-shell > .mk-market-header`): this one has no shell. */}
+        <div className="mk-bar mk-market-header border-b border-[var(--border)]">{tabs}</div>
+        <Suspense fallback={null}><CloudComputerPane
+          onNewAgent={(deviceId, prompt) => {
+            if (prompt) composerDrafts.set(NEW_SESSION_DRAFT_KEY, prompt);
+            remoteHostsStore.requestNewSession(deviceId);
+            navigate('new-session');
+          }}
+          onOpenAgent={(agent) => openSidebarSession(agent.projectId, agent.conversationId)}
+        /></Suspense>
+      </div>
+    );
+  }
 
   // 别的机器此刻给不出清单、手上也没有上次的:只说那一句。页头照画 —— 换机器的选择器在页头上,❌ 让人困在这一句里。
   if (notice && installed.state !== 'value') {
@@ -1164,7 +1209,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     <div className="mk" data-testid="apps-store" ref={rootRef}>
       {notice && <DeviceScopeNoticeLine notice={notice} onRetry={refresh} />}
       <MarketShell tabs={tabs} scope={scope} add={add}
-        scopeLabel={translate(installedPlace ? 'apps.tabInstalled' : 'apps.tabMarket')}
+        scopeLabel={extraSelected ? extra.label : translate(installedPlace ? 'apps.tabInstalled' : 'apps.tabMarket')}
         // The Installed page puts its own search here (InstalledItems); Experts search the page's list on both sides.
         search={tab === 'experts' || !installedPlace ? search : undefined}>
         <fieldset disabled={!!notice?.readOnly} className="contents">
@@ -1195,7 +1240,18 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
             </div>
           )}
 
-          {shownTab === 'market' && (
+          {extraSelected && <extra.Page query={query} installed={apps?.manifests.map(({ id, version }) => ({ id, version }))}
+            choices={fullShelf && apps ? [
+              ...fullShelf.items.flatMap(({ manifest }) => shelfChoices(manifest, false)),
+              ...apps.manifests.flatMap(manifest => shelfChoices(manifest, true)),
+            ] : undefined}
+            capture={source => rpc.extensions.copyForShelf(source)}
+            install={async listing => {
+              const answer = await rpc.extensions.installShelfApp({ listing, automatic: false });
+              if (answer === 'confirmed') await refresh();
+              return answer;
+            }} />}
+          {shownTab === 'market' && !extraSelected && (
             <div className="pb-14 mk-browse" data-testid="apps-market-panel" data-browsing={browsing ? '' : undefined}>
               <div className="mk-browse-list">
                 {/* 那台机器此刻连不上:清单问不了(问了只会挂满超时),照实说,❌ 一直转骨架。 */}
@@ -1246,3 +1302,5 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     </div>
   );
 });
+
+function noExtraShelf() { return null; }

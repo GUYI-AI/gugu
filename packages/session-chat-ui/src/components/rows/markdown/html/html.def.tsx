@@ -28,7 +28,7 @@ import { useChatTranslator } from '@session-chat/localization';
 import { useViewShown } from '@session-chat/view-visibility';
 import { createEffect, createMemo, createRoot, on, onCleanup, untrack } from 'solid-js';
 import { render } from 'solid-js/web';
-import { applyBodyType, holdPictures, htmlBlockClass, measureHtml } from './layout';
+import { applyBodyType, applyDetails, holdPictures, htmlBlockClass, measureHtml } from './layout';
 import { drawPictures, pictureKey } from './pictures';
 
 const KIND_ICONS = { issue: MentionIssueIcon, symbol: MentionSymbolIcon } as const;
@@ -116,6 +116,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
             viewMermaid: (chart, thumb) => commands().onViewMermaid?.({ chart, blockId: id, source: 'mermaid-block', thumb }),
             viewSvg: commands().onViewSvg && ((svg, thumb) => commands().onViewSvg?.(svg, thumb)),
             servePage: commands().servePage,
+            showZoom: commands().showZoom,
           }));
         }
         // While the reply is written its last code block grows with every paint: it is coloured once it is whole.
@@ -123,6 +124,9 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
       },
     ),
   );
+
+  // A toggle changes the measured box, never the identity of its focused summary.
+  createEffect(() => applyDetails(root, props.node.layout.details));
 
   // Only the appended inline content is new. Leave the earlier nodes and their native selection in place.
   createEffect((painted: number) => {
@@ -192,7 +196,8 @@ export const htmlBlockDef = defineBlock<HtmlBlock, HtmlLeafLayout>({
     // A reactive read: the block is measured again when its page reports its height.
     const figure = block.figure;
     const reported = figure?.kind === 'pictures' ? pictureKey(block.id, figure.source) : figure?.kind === 'html-render' ? figure.source : undefined;
-    const metrics = measureHtml(block, width, ctx.theme, reported === undefined ? undefined : ctx.caches.htmlRenderHeight(reported, width));
+    const details = block.disclosures?.map(id => ({ id, open: ctx.expanded(id) }));
+    const metrics = measureHtml(block, width, ctx.theme, reported === undefined ? undefined : ctx.caches.htmlRenderHeight(reported, width), details);
     // A diagram and a page fill the row; a figure and text are as wide as they are.
     const contentWidth = figure && figure.kind !== 'svg' ? width : metrics.width;
     const layout: HtmlLeafLayout = {
@@ -203,6 +208,7 @@ export const htmlBlockDef = defineBlock<HtmlBlock, HtmlLeafLayout>({
       contentWidth,
       html: block.html,
       raw: block,
+      details,
     };
     return { height: metrics.height, width: contentWidth, layout };
   },

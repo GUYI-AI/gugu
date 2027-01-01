@@ -12,6 +12,8 @@ import { innerSidebarTopicsSlotKey, setInnerSidebarTopicsAll } from '../../../..
 import { readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { installSessionViewRequestBridge } from '../../../../apps/desktop/src/session/renderer/features/sessions/stores/session-view-requests'
 import { SCREEN_CONTENT_DRAG_TYPE } from '../../../../apps/desktop/src/session/renderer/lib/drag-screen-content'
+import { chatWindowStub } from '../../../support/chatWindowStub'
+import { stubVisibleIntersection } from '../../../support/visibleIntersection'
 import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders, typeInto, unread, waitForCondition } from '../../../support/testHarness'
 
 vi.mock('../../../../apps/desktop/src/platform', () => import('../../../support/capacitorPlatformTestDouble'))
@@ -86,6 +88,33 @@ describe('the inner sidebar topics slot', () => {
   })
   const rows = () => Array.from(document.querySelectorAll<HTMLElement>('[data-inner-sidebar-topics] [data-topic-row]')).map((row) => row.dataset.topicRow)
 
+  it('reads an unread topic\'s cursors once its row is shown and starts its read before opening the pane, never for a row action', async () => {
+    stubVisibleIntersection()
+    const start = vi.fn()
+    const prepareUnread = vi.fn(() => start)
+    const conversations = { ...chatWindowStub().conversations, prepareUnread }
+    const pinChat = vi.fn(async () => {})
+    const recent = topics.map((row) => (row.id === 'news' ? { ...row, last_message_at: at(0.5) } : row))
+    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...recent], conversations, pinChat } })
+    const slot = topicSlot()
+    try {
+      await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
+      const item = slot.querySelector<HTMLElement>('[data-topic-row="news"]')!
+      await waitForCondition(() => prepareUnread.mock.calls.length > 0, 'the unread topic row did not read ahead')
+      // Only unread rows read ahead, and reading ahead asks the server nothing.
+      expect(prepareUnread.mock.calls).toEqual([['news'], ['calls-me']])
+      expect(start).not.toHaveBeenCalled()
+      const pin = item.closest('[role="listitem"]')!.querySelector<HTMLElement>(`button[aria-label="${i18n.t('chatList.pin', { ns: 'messaging' })}"]`)!
+      await clickElement(pin)
+      expect(pinChat).toHaveBeenCalledWith('news', true)
+      expect(start).not.toHaveBeenCalled()
+      await clickElement(item)
+      expect(start).toHaveBeenCalledTimes(1)
+      expect(start.mock.invocationCallOrder[0]).toBeLessThan(openChat.mock.invocationCallOrder[0]!)
+      expect(openChat).toHaveBeenCalledExactlyOnceWith('news', false)
+    } finally { slot.parentElement!.remove(); vi.unstubAllGlobals() }
+  })
+
   it('draws level one into the slot (All expands every topic in place, with search; Back folds it) and opens a topic the existing way', async () => {
     // The two unread topics had activity just after t0, so level one shows them (in activity order) and their marks.
     const recent = topics.map((row) => (row.id === 'news' ? { ...row, last_message_at: at(0.5) } : row.id === 'calls-me' ? { ...row, last_message_at: at(0.6) } : row))
@@ -135,7 +164,7 @@ describe('the inner sidebar topics slot', () => {
     slot.parentElement!.remove()
   })
 
-  it('opens the topic in its own window on double-click without changing single-click navigation', async () => {
+  it('opens no window on a double-click (people set it off by accident)', async () => {
     const openChatInWindow = vi.fn()
     installSessionViewRequestBridge(window, { openChat, returnToChat: vi.fn(), openChatInWindow })
     await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] }, contacts: {} })
@@ -145,9 +174,8 @@ describe('the inner sidebar topics slot', () => {
       const row = slot.querySelector('[data-topic-row="t1"]')!.closest('[role="listitem"]') as HTMLElement
       await clickElement(slot.querySelector('[data-topic-row="t1"]') as HTMLElement)
       expect(openChat).toHaveBeenCalledWith('t1', false)
-      expect(openChatInWindow).not.toHaveBeenCalled()
       await act(async () => { row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })) })
-      expect(openChatInWindow).toHaveBeenCalledExactlyOnceWith('t1')
+      expect(openChatInWindow).not.toHaveBeenCalled()
     } finally { slot.parentElement!.remove() }
   })
 
@@ -167,7 +195,8 @@ describe('the inner sidebar topics slot', () => {
       await clickElement(slot.querySelector('[data-topic-row="t1"]') as HTMLElement)
       expect(openChatWithinWindow).toHaveBeenCalledExactlyOnceWith('w1', 't1')
       expect(openChat).not.toHaveBeenCalled()
-      await act(async () => { row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })) })
+      await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 })) })
+      await clickElement(document.querySelector('[data-testid="conversation-row-open-window"]') as HTMLElement)
       expect(openChatInWindow).toHaveBeenCalledExactlyOnceWith('t1', 'w1')
     } finally {
       await act(async () => readShellSlots()!.setSlot(key, null))

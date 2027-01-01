@@ -29,7 +29,7 @@ enum GuguIOSCloudOperation {
     /// A failed turn's notice (`deliveryDisclosureMessage`'s row): a system row under a stable id; a second post is a no-op.
     case postNotice([String: Any])
     case birthGroup(String)
-    case joinBirthGroup(chatId: String, agentId: String)
+    case joinBirthGroup(chatId: String, agentId: String, asTask: Bool)
     case resolveChat(String)
     case resolveUser(String)
     case chatFacts(chatId: String, agentId: String)
@@ -101,11 +101,22 @@ final class GuguIOSCloudBroker {
         guard let action = body["action"] as? String, ["catalog", "issue", "renew", "checkpoint", "revoke"].contains(action) else {
             completion(.failure(Self.noEffect(Self.failure("invalid_args", "Unknown model access operation")))); return
         }
-        platformModels { answer in
-            switch answer {
+        // A retired phone agent takes no turn: none gets or keeps a lease. What it holds is still settled. Asked anew for
+        // each turn, so a host that is already running stops, or goes on again, without a restart.
+        let takesTurn = action == "issue" || action == "renew"
+        offered("phone_agents_stopped", anew: takesTurn) { stopped in
+            switch stopped {
             case .failure(let error): completion(.failure(Self.noEffect(error)))
+            case .success(true) where takesTurn:
+                completion(.failure(Self.noEffect(Self.failure("phone_agents_stopped", "Phone agents have been retired"))))
             case .success:
-                self.request(binding: binding, path: "functions/v1/model-access", method: "POST", schema: nil, query: [], body: body, prefer: nil, completion: completion)
+                self.platformModels { answer in
+                    switch answer {
+                    case .failure(let error): completion(.failure(Self.noEffect(error)))
+                    case .success:
+                        self.request(binding: binding, path: "functions/v1/model-access", method: "POST", schema: nil, query: [], body: body, prefer: nil, completion: completion)
+                    }
+                }
             }
         }
     }
@@ -118,10 +129,11 @@ final class GuguIOSCloudBroker {
     }
 
     /// Official services run only where the installation names them in capabilities() (the answer the app reads too).
-    /// One answer per broker; a failed read lets the next call ask again.
-    private func offered(_ name: String, completion: @escaping (Result<Bool, Error>) -> Void) {
+    /// One answer per broker, kept until it is asked anew; a failed read lets the next call ask again, and leaves the
+    /// answer in hand standing.
+    private func offered(_ name: String, anew: Bool = false, completion: @escaping (Result<Bool, Error>) -> Void) {
         capabilityLock.lock(); let known = capabilities; capabilityLock.unlock()
-        if let known { completion(.success(known.contains(name))); return }
+        if !anew, let known { completion(.success(known.contains(name))); return }
         struct Answer: Decodable { let release: String; let capabilities: [String] }
         var request = URLRequest(url: root.appendingPathComponent("rest/v1/rpc/capabilities"))
         request.httpMethod = "POST"; request.httpBody = Data("{}".utf8); request.timeoutInterval = 15
@@ -131,7 +143,9 @@ final class GuguIOSCloudBroker {
         send(request) { bytes, response, error in
             guard error == nil, let response = response as? HTTPURLResponse, response.statusCode == 200, let bytes,
                   let answer = try? JSONDecoder().decode(Answer.self, from: bytes) else {
-                completion(.failure(Self.failure("capabilities_unavailable", "Installation capabilities are unavailable"))); return
+                if let known { completion(.success(known.contains(name))) }
+                else { completion(.failure(Self.failure("capabilities_unavailable", "Installation capabilities are unavailable"))) }
+                return
             }
             self.capabilityLock.lock(); self.capabilities = answer.capabilities; self.capabilityLock.unlock()
             completion(.success(answer.capabilities.contains(name)))
@@ -278,7 +292,7 @@ final class GuguIOSCloudBroker {
             let numeric = !target.isEmpty && target.allSatisfy { $0.isASCII && $0.isNumber }
             return Spec(path: "rest/v1/chats", method: "GET", schema: "chat", query: [.init(name: "select", value: "id,kind,status"), .init(name: numeric ? "public_id" : "id", value: "eq.\(numeric ? target : try id(target))")])
         // The person creating here was asked about the sandbox rule in the app.
-        case .joinBirthGroup(let chat, let agent): return rpc("add_group_agent_v2", ["p_chat_id": try id(chat), "p_agent_user_id": try id(agent), "p_message": NSNull(), "p_as_user_id": b.ownerId, "p_as_task": true, "p_confirmed": true], schema: "chat")
+        case .joinBirthGroup(let chat, let agent, let asTask): return rpc("add_group_agent_v2", ["p_chat_id": try id(chat), "p_agent_user_id": try id(agent), "p_message": NSNull(), "p_as_user_id": b.ownerId, "p_as_task": asTask, "p_confirmed": true], schema: "chat")
         case .resolveChat(let address):
             guard !address.isEmpty, address.allSatisfy({ $0.isASCII && $0.isNumber }), Int64(address) != nil else { throw Self.failure("invalid_args", "Chat public ID must be numeric") }
             return Spec(path: "rest/v1/chats", method: "GET", schema: "chat", query: [.init(name: "select", value: "id"), .init(name: "public_id", value: "eq.\(address)")])

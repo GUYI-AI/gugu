@@ -1,5 +1,6 @@
 import { foldTokenEntries } from '../token-fold';
 import { TOKEN_LOG_READERS } from '../token-readers/registry';
+import type { TokenLogReader } from '../token-readers/types';
 import { collectTokenEntries, createParsedFileMemory, hydrateParsedFileMemory } from '../token-scan';
 import type { FromWorker, ToWorker } from './protocol';
 
@@ -12,7 +13,7 @@ import type { FromWorker, ToWorker } from './protocol';
  */
 export function createTokenScanService(
   send: (message: FromWorker) => void,
-  readers: typeof TOKEN_LOG_READERS = TOKEN_LOG_READERS
+  readers: readonly TokenLogReader[] = TOKEN_LOG_READERS
 ): { handle(message: ToWorker): Promise<void> } {
   const memory = createParsedFileMemory();
   return {

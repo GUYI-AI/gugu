@@ -37,7 +37,7 @@ function handle(read: () => Promise<void> = async () => {}): FileHandle {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  vi.stubGlobal('caches', { open: async () => ({ match: at.kept }) })
+  vi.stubGlobal('caches', { match: at.kept })
   at.metadata.mockResolvedValue({ status: 'ready', revision })
   at.plugin.stage.mockImplementation(async ({ op }: { op: string }) => op === 'begin' ? { id: 'staged' } : undefined)
 })
@@ -50,7 +50,7 @@ it('reads the copy the phone holds, without downloading the file again', async (
   const read: number[] = []
   for await (const part of file.stream()) read.push(...part)
   expect(read).toEqual([...bytes])
-  expect(at.kept).toHaveBeenCalledWith(expect.stringContaining(`/account/me/sha256/${revision.sha256}`))
+  expect(at.kept).toHaveBeenCalledWith(expect.stringContaining(`/account/me/sha256/${revision.sha256}`), { cacheName: 'gugu-attachments-v1' })
   expect(at.managed).not.toHaveBeenCalled()
 })
 

@@ -79,7 +79,7 @@ it.each([
       id: 'q705-group', public_id: 7, creator_user_id: 'q705-owner',
       name, group_prompt: rules, description, my_role: 'member', can_manage: false, status: 'active',
       can_dissolve: false, can_archive_topic: false, default_agent_type: null, join_token: null, max_members: 100,
-      allow_member_invite: false, invite_link_enabled: false, agent_join_approval: false,
+      allow_member_invite: false, agent_join_approval: false,
       join_mode: 'approval', avatar_url: null, is_discoverable: false,
       agent_flood_threshold: null, agent_flood_threshold_effective: 5,
     },

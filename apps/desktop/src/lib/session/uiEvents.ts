@@ -14,3 +14,8 @@ export function openGroupMemberPicker(chatId: string, topicId?: string): void {
 export function openFriendRequest(detail: { id: string; name: string; avatarUrl?: string | null; currentUserId: string }): void {
   window.dispatchEvent(new CustomEvent(UI_EVENTS.requestFriend, { detail }))
 }
+
+/** The workspace and the shell are separate renderer roots in the same window. */
+export function revealWorkspace(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(UI_EVENTS.revealWorkspace))
+}

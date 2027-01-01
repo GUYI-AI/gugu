@@ -8,6 +8,10 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
 import { orderMessages } from '@gugu/core/shared/ui/messageTimeline'
 import { chatService } from '../../../../apps/desktop/src/lib/chat'
+import { ingestMessages, readMessagePage } from '../../../../apps/desktop/src/lib/messageIngest'
+import { createLocalMessageStore } from '../../../../apps/desktop/src/lib/messages/localMessageStore'
+import { bindMessageWindows } from '../../../../apps/desktop/src/store/chatDiskWindow'
+import { ChatWindowCache } from '../../../../apps/desktop/src/store/chatWindowCache'
 import { topicService } from '../../../../apps/desktop/src/lib/topics'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { openImRepository, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
@@ -89,8 +93,6 @@ function wiringHarness(messageId: string, overrides: Partial<OutboxWiringIo> = {
   let messages = [optimisticMessage(messageId)]
   const toast = vi.fn<OutboxWiringIo['toast']>((title, tier) => { notify({ title, tier }) })
   const sent = vi.fn<OutboxWiringIo['sent']>()
-  // @@@4439 — store 摄入 chokepoint 的替身:按 id 归并进主线(跳号重验证语义属 store 侧,
-  // 由 chatMessageWindow 的 seqJumpRepairCursor 纯函数测试钉住)。
   const appendMessage = vi.fn<OutboxWiringIo['appendMessage']>((message) => {
     messages = upsertMessageById(messages, message)
   })
@@ -283,22 +285,65 @@ describe('committed outbound reconciliation', () => {
     expect(harness.toast).not.toHaveBeenCalled()
   })
 
-  // @@@4439 — 权威 row 必须经 store 的单行摄入 chokepoint(appendMessage)落窗,那里承载跳号重验证;
-  // 若 wiring 绕开它直接 setMessagesAndCache,交错落库的入站行会沉到增量游标下方、三路取数全部漏掉。
-  it('routes the authoritative ack row through the store ingestion chokepoint (#4439)', async () => {
+  it.each([
+    ['delete', 1], ['delete', undefined],
+    ['retract', 1], ['retract', undefined],
+    ['edit', 1], ['edit', undefined],
+  ] as const)('preserves %s when a late send reply carries event %s', async (change, ev) => {
+    const original = persistedMessage('late-' + change + '-' + String(ev))
+    const { id, chat_id: room } = original
+    const owner = 'owner-1'
+    const reply = deferred<MessageItem>()
+    const send = vi.spyOn(chatService, 'sendMessage').mockReturnValue(reply.promise)
+    const cache = new ChatWindowCache(owner)
+    const harness = wiringHarness(id, {
+      setMessagesAndCache: (update, chatId) => { cache.update(chatId, update) },
+      appendMessage: item => { cache.update(room, previous => upsertMessageById(previous, item)) },
+    })
+    const repository = await harness.repository
+    bindMessageWindows(owner, cache)
+    const viewport = {}
+    const stop = cache.subscribe(room, vi.fn(), undefined, viewport)
+    const reopened = createLocalMessageStore()
+    try {
+      cache.update(room, rows => [...rows, optimisticMessage(id)])
+      await harness.wiring.enqueue(enqueueInput(id))
+      await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+      await ingestMessages(owner, { writes: [{ type: 'put', message: { ...original, ev: 1 } }] })
+      const newer = change === 'edit'
+        ? { ...original, ev: 2, content: 'edited', edited_at: '2026-07-27T00:01:00Z' }
+        : { ...original, ev: 2, content: null, retracted_at: '2026-07-27T00:01:00Z' }
+      await ingestMessages(owner, { writes: [change === 'delete' ? { type: 'delete', chatId: room, id } : { type: 'put', message: newer }] })
+      const visible = () => cache.view(room, viewport).messageWindow.messages.filter(row => row.id === id)
+      const expected = change === 'delete' ? [] : [expect.objectContaining({ id, ev: 2, content: newer.content, retracted_at: newer.retracted_at })]
+      expect(visible()).toEqual(expected)
+      reply.resolve(ev === undefined ? original : { ...original, ev })
+      await box.settled(id)
+      expect(visible()).toEqual(expected)
+      expect((await readMessagePage(owner, { ids: [id], limit: 1 })).rows).toEqual(expected)
+      expect((await reopened.windows(owner, [room], 120)).filter(row => row.id === id)).toEqual(expected)
+      if (change === 'delete') expect(harness.sent).not.toHaveBeenCalled()
+      else expect(harness.sent).toHaveBeenCalledExactlyOnceWith(expected[0])
+      expect(send).toHaveBeenCalledTimes(1)
+    } finally {
+      stop()
+      harness.wiring.dispose()
+      repository.close()
+      reopened.close()
+    }
+  })
+
+  it('appends exactly the row accepted by the message store', async () => {
     const row = persistedMessage('message-5') // 权威 seq=42
     vi.spyOn(chatService, 'sendMessage').mockResolvedValue(row)
     const harness = wiringHarness(row.id)
 
     await harness.wiring.enqueue(enqueueInput(row.id))
-    await vi.waitFor(() => {
-      expect(harness.appendMessage).toHaveBeenCalledWith(row)
-    })
-    expect(harness.appendMessage).toHaveBeenCalledTimes(1)
-    // #1884 — 水位推进不等重验证:appendMessage(同步返回)之后同一 tick 就推进。
-    await vi.waitFor(() => {
-      expect(harness.messages().find((m) => m.id === row.id)).toMatchObject({ seq: 42 })
-    })
+    await box.settled(row.id)
+    const [stored] = (await readMessagePage('owner-1', { ids: [row.id], limit: 1 })).rows
+    expect(stored).toMatchObject({ id: row.id, seq: 42, content: row.content })
+    expect(harness.appendMessage).toHaveBeenCalledExactlyOnceWith(stored)
+    expect(harness.messages().find(m => m.id === row.id)).toMatchObject({ seq: 42 })
   })
 
   it('a taken send goes to the list as the server took it, references and all', async () => {
@@ -308,7 +353,10 @@ describe('committed outbound reconciliation', () => {
     const harness = wiringHarness(row.id)
     await harness.wiring.enqueue({ ...enqueueInput(row.id), content: row.content })
     // Its line in the list is the row the server took, words and all (@@@mine-sent in the list's own tests).
-    await vi.waitFor(() => expect(harness.sent).toHaveBeenCalledExactlyOnceWith(row))
+    await box.settled(row.id)
+    const [stored] = (await readMessagePage('owner-1', { ids: [row.id], limit: 1 })).rows
+    expect(stored).toMatchObject({ id: row.id, content: row.content })
+    expect(harness.sent).toHaveBeenCalledExactlyOnceWith(stored)
     expect(harness.messages()[0]?.content).toBe(row.content)
   })
 })

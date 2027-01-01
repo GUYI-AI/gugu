@@ -179,6 +179,7 @@ export function miseDependency(
   // 命令文本里的工具名与执行层用的是同一个(`mise-installer.ts` 的 `miseToolName`)——
   // 界面上显示的那条命令必须就是真去跑的那条。
   const tool = opts.backend === 'npm' ? `npm:${opts.package}` : `http:gugu-${opts.id}`;
+  const installTool = opts.backend === 'npm' && opts.version ? `${tool}@${opts.version}` : tool;
   const backend =
     opts.backend === 'npm'
       ? ({ kind: 'npm', node: opts.node } as const)
@@ -197,8 +198,8 @@ export function miseDependency(
     if (!label) throw new Error(`npm registry has no label: ${registryId}`);
     return {
       method: 'mise',
-      command: `mise install ${tool}`,
-      updateCommand: `mise install ${tool}`,
+      command: `mise install ${installTool}`,
+      updateCommand: `mise install ${installTool}`,
       uninstallCommand: `mise uninstall ${tool}`,
       target: { kind: 'mise', package: opts.package, binary: opts.id, backend, ...(opts.version ? { version: opts.version } : {}) },
       // 历史上咕咕用 npm 装过同一家,那份副本归这条执行器接管(卸载时认得出来)。

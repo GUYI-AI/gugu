@@ -912,6 +912,39 @@ describe('gugu.cloud', () => {
   });
 });
 
+describe('gugu.account', () => {
+  it('watches a key once however many handlers, and gives a later one the value already heard', async () => {
+    let tell!: (key: string, value: unknown) => void;
+    const account = { get: vi.fn(async () => 'kept'), set: vi.fn(async () => undefined), watch: vi.fn(async (_key: string, _on: boolean) => undefined) };
+    const { gugu, raw } = build({ host: { account, onAccountValue: vi.fn((hear: typeof tell) => { tell = hear; return () => undefined; }) } });
+    const api = (gugu as unknown as { account: { get(key: string): Promise<unknown>; watch(key: unknown, fn: unknown): () => void } }).account;
+    await expect(api.get('front')).resolves.toBe('kept');
+    expect(thrown(() => api.watch('', vi.fn<Spy>()))).toMatchObject({ code: 'invalid' });
+    const first = vi.fn<Spy>(), second = vi.fn<Spy>();
+    const offFirst = api.watch('front', first);
+    tell('front', 'desk');
+    tell('other', 'lab');
+    const offSecond = api.watch('front', second);
+    await settle();
+    expect(account.watch.mock.calls).toEqual([['front', true]]);
+    expect(first.mock.calls).toEqual([['desk']]);
+    expect(second.mock.calls).toEqual([['desk']]);
+    offFirst();
+    expect(account.watch).toHaveBeenCalledTimes(1);
+    offSecond();
+    expect(account.watch.mock.calls.at(-1)).toEqual(['front', false]);
+
+    account.watch.mockImplementationOnce(() => Promise.reject(new Error('not signed in')));
+    api.watch('front', vi.fn<Spy>());
+    await settle();
+    expect(raw.reportError).toHaveBeenCalledWith('gugu.account.watch(front): not signed in');
+  });
+
+  it('is absent where the host has none', () => {
+    expect('account' in (build({}).gugu as object)).toBe(false);
+  });
+});
+
 describe('gugu.markdown', () => {
   it('loads the renderer once, for this very gugu', async () => {
     expect(build().gugu).not.toHaveProperty('markdown');

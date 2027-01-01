@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import { NEW_SESSION_PERMISSION_MODE } from '@gugu/session-core/acp';
 import { createLocalProject } from '@main/core/projects/operations/create-local-project';
@@ -116,14 +116,16 @@ async function resolveImportProject(workingDirectory: string) {
 // The database-owning host claims one native session at a time; other native sessions stay independent.
 const importClaims = new KeyedMutex();
 
-type PreparedCodexImport = { row: CodexTaskSourceRow; files: SelectedRollout[]; signal: AbortSignal; automatic: boolean };
+type PreparedCodexImport = { row: CodexTaskSourceRow; files: SelectedRollout[]; signal: AbortSignal; automatic: boolean;
+  /** The copy could not be brought up to this revision yet, so the revision is not claimed. */
+  behind?: boolean };
 
 /** Called under the import claim lock. Recheck ownership before any reattachment or journal update. */
-async function reuseCodexBinding({ row, files, signal, automatic }: PreparedCodexImport) {
-  const claim = (await codexImportIdentities([row], signal, { prepared: files })).get(row);
+async function reuseCodexBinding({ row, files, signal, automatic, behind }: PreparedCodexImport) {
+  const claim = (await codexImportIdentities([row], signal, { verify: false })).get(row);
   signal.throwIfAborted();
   if (!claim) return null;
-  if (claim.blocked || claim.verification === 'conflict') throw importError('codex-import-history-conflict', basename(row.relativePath));
+  if (claim.blocked) throw importError('codex-import-history-conflict', basename(row.relativePath));
   if (claim.currentState === 'unknown') throw importError('codex-import-index-unreadable');
   if (!claim.sourcePresent) throw importError('codex-import-source-changed');
   const { sessionId, projectId, currentId } = claim;
@@ -134,14 +136,14 @@ async function reuseCodexBinding({ row, files, signal, automatic }: PreparedCode
     }
   }
   await clearProviderSessionMissing(sessionId, claim.currentState === 'present' ? currentId! : row.id);
-  await commitCodexImport(row, sessionId, files);
+  if (!behind) await commitCodexImport(row, sessionId, files);
   return { projectId, sessionId };
 }
 
 /** Host-only binding after a source reader has validated the native metadata. Never accepts an RPC preview. */
 export async function bindLocalSession(
   params: ImportLocalSessionParams,
-  preview: Pick<LocalSessionPreview, 'providerSessionId' | 'title' | 'cwd'>,
+  preview: Pick<LocalSessionPreview, 'providerSessionId' | 'title' | 'cwd' | 'titleFromMessage'>,
   prepared?: PreparedCodexImport,
 ): Promise<ImportLocalSessionResult> {
   const providerSessionId = preview.providerSessionId.trim();
@@ -162,11 +164,15 @@ export async function bindLocalSession(
       if (!prepared || prepared.row.id !== providerSessionId) throw importError('codex-import-source-changed');
       const existing = await reuseCodexBinding(prepared);
       if (existing) return { ...existing, workingDirectory, alreadyImported: true };
-    } else {
-      const [existing] = await db.select({ id: sessions.id, projectId: sessions.projectId }).from(sessions)
-        .where(and(eq(sessions.provider, provider), eq(sessions.providerSessionId, providerSessionId))).limit(1);
-      if (existing) return { projectId: existing.projectId, sessionId: existing.id, workingDirectory, alreadyImported: true };
     }
+    // A stale batch can still refer to an archived session or a previous native id.
+    const [owner] = await db.select({ sessionId: sessions.id, projectId: sessions.projectId }).from(sessions)
+      .where(and(eq(sessions.provider, provider), or(
+        eq(sessions.providerSessionId, providerSessionId),
+        eq(sessions.id, providerSessionId),
+        eq(sql`json_extract(${sessions.config}, '$.nativeRecord.providerSessionId')`, providerSessionId),
+      ))).limit(1);
+    if (owner) return { ...owner, workingDirectory, alreadyImported: true };
 
     const project = await resolveImportProject(workingDirectory);
 
@@ -184,11 +190,12 @@ export async function bindLocalSession(
           id: sessionId,
           provider,
           // The engine's own title is the name the person knows this session by.
-          title,
+          title: preview.titleFromMessage ? undefined : title,
           // 导入保留原 ID，第一次启动就 resume。
           // Claude's record is found by its id under a config root; the imported file names the root it is in. (A Codex
           // record's place is stored when Codex reports it, `session-record-location.ts`.)
-          origin: { kind: 'import', providerSessionId: providerSessionId, ...(params.engine === 'claude-code' ? { recordPath: params.filePath } : {}) },
+          origin: { kind: 'import', providerSessionId,
+            ...(preview.titleFromMessage && { importNamingExcerpt: title }), ...(params.engine === 'claude-code' ? { recordPath: params.filePath } : {}) },
           type: runtime,
           // 档位显式写进记录:缺席时终端腿会退回「不加旗标」= harness 自己挑档(#7366)。与新建缺省同一个答案。
           permissionMode: NEW_SESSION_PERMISSION_MODE,

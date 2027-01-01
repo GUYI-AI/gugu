@@ -9,7 +9,7 @@ import { render } from 'solid-js/web';
 import { describe, expect, it } from 'vitest';
 import { applyTokensWithSoftWraps } from './Execute';
 import { collapseHeaderLabel } from '@session-chat/components/primitives/collapse-header.css';
-import { labelShortfall } from '@session-chat/tests/contract';
+import { codeTokenAtLeast, labelShortfall } from '@session-chat/tests/contract';
 import { executeBody, executeLine } from './execute.css';
 import { vars } from '@session-chat/styles/theme.css';
 import { executeUnitDef } from './execute.def';
@@ -282,8 +282,11 @@ describe('Execute command wrapping contract', () => {
   });
 
   it('reserves the measured gutter when expanded content needs a vertical scrollbar', async () => {
-    const item = executeItem(`printf ${'a'.repeat(720)}`);
-    const mounted = await mountExecute(item, 320, true);
+    const width = 320;
+    // At 6.5px per glyph, 720 letters plus the prompt fit the 16-line cap exactly.
+    const lineWidth = width - EXECUTE_SCROLLBAR_GUTTER_X;
+    const token = codeTokenAtLeast(lineWidth * (executeUnitDef.vars!.expandedMaxLines + 1));
+    const mounted = await mountExecute(executeItem(`printf ${token}`), width, true);
 
     try {
       const body = mounted.host.querySelector(`.${executeBody}`) as HTMLElement;

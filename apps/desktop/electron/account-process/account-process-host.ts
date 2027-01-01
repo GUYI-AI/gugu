@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { app, dialog, ipcMain, safeStorage, type BaseWindow } from 'electron'
-import type { HostCatalog } from '../../shared/host-localization'
+import { hostText, type HostCatalog } from '../../shared/host-localization'
 import { resolveGuguHome, type RuntimeAuth } from '@gugu/core'
 import { createLogger } from '../lib/logger'
 import { cloudMintGrant } from '../server/ssh-install/system'
@@ -16,6 +16,7 @@ import type { WindowAppearance } from '../foundation/window-appearance'
 import { answerWindowKeys } from './window-keys-host'
 import { VOICE_CALL_LEASE_MS } from '../agent-voice-call/one-call'
 import type { ConfirmedSleep } from '../session/main/core/activity/confirmed-sleep'
+import type { Contribution, ContributionResult } from '../../shared/asset-handoff'
 
 /**
  * How long after its end, or a start that failed, an account's process is started again: the n-th time in a row, the last
@@ -254,6 +255,10 @@ export function createAccountProcessHost(
       else if (active && taken) for (const id of calls.keys()) if (id !== callId) calls.delete(id)
       return taken
     },
+    async handoff(request: Contribution): Promise<ContributionResult> {
+      if (current !== request.accountId || processes.device(current) !== request.deviceId) return 'stale'
+      return processes.handoff(request)
+    },
     /** The sessions leaving the account on screen (or quitting) would interrupt: the working ones, and one on a call. */
     async busySessions(): Promise<string[]> {
       if (current === null) return []
@@ -365,6 +370,7 @@ export function createDesktopAccountProcessHost(options: {
 }): ReturnType<typeof createAccountProcessHost> | null {
   if (!accountProcessModeOn()) return null
   const log = createLogger('account-process')
+  let reportedOlderSessions = false
   const host = createAccountProcessHost(createAccountProcesses({
     userData: app.getPath('userData'),
     distDir: __dirname,
@@ -375,7 +381,17 @@ export function createDesktopAccountProcessHost(options: {
       // The window's device preferences adopt what the shared session database kept before the split moves it
       // (machine-record.ts @@@machine-record-account-process).
       readDevicePreferencesDelta()
-      makeAccountDirectory(app.getPath('userData'), accountId)
+      makeAccountDirectory(app.getPath('userData'), accountId, (root, acknowledge) => {
+        // A failing start retries. Show the same recovery information only once in this window.
+        if (reportedOlderSessions) return
+        const win = options.window()
+        if (!win || win.isDestroyed()) return
+        reportedOlderSessions = true
+        const text = options.copy().olderSessions
+        void dialog.showMessageBox(win, {
+          type: 'warning', message: text.title, detail: hostText(text.detail, { root }),
+        }).then(acknowledge).catch(error => log.warn({ error: String(error) }, 'could not show or record the older session notice'))
+      })
       const windowData = app.getPath('userData'), accountData = accountDirectory(windowData, accountId), machineHome = resolveGuguHome()
       const ended = left && await endWindowTerminals(accountData).catch((error: unknown) => log.warn({ accountId, error: String(error) }, 'could not end the terminals the window had started'))
       if (ended) log.info({ accountId, ended }, 'ended the terminals the window had started')

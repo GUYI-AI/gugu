@@ -41,7 +41,7 @@ describe('conversation hooks remain semantic process steps', () => {
     const v = mount([source]);
     await until('the reply appears', () => v.host.textContent?.includes('Fixture done.') === true);
     const head = v.host.querySelector<HTMLElement>('[data-conversation-part="head"]')!;
-    expect(head.textContent).toContain('Fixture agent');
+    expect(head.textContent).not.toContain('Fixture agent');
     expect(head.querySelector('[data-slot="conversation-quote-line"]')).toBeNull();
     expect(v.host.querySelectorAll('[data-conversation-part="head"]')).toHaveLength(1);
     expect(v.host.querySelector('[data-conversation-step="wake"]')).toBeNull();
@@ -91,7 +91,7 @@ describe('conversation hooks remain semantic process steps', () => {
     expect(v.host.querySelector('[data-expand-user-card="before-stop"]')).toBeNull();
     const heads = [...v.host.querySelectorAll<HTMLElement>('[data-conversation-part="head"]')];
     expect(heads).toHaveLength(2);
-    expect(heads[0].textContent).toContain('Fixture agent');
+    expect(heads[0].textContent).not.toContain('Fixture agent');
     expect(heads[1].textContent).not.toContain('Fixture agent');
     expect(heads[1].querySelector('[data-conversation-process]')).not.toBeNull();
     v.state.viewState.setCollapsed('hooks:process@stop-hook', true);

@@ -193,7 +193,7 @@ const RADIUS_SEMANTIC_EXPECTED: Record<string, string> = {
   surface: '12px',
   xl: '12px',
   dialog: '16px',
-  bubble: '20px',
+  bubble: '12px',
   thread: '24px',
   capsule: '9999px',
   circle: '50%',

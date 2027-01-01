@@ -306,11 +306,15 @@ export const codexTranscriptSource: JsonlTranscriptSourceSpec = {
     const context = view === 'context' ? { context: codexContext(entry, record) } : {}
     if (record.meta) {
       const { providerSessionId, cwd, sidechain } = record.meta
-      return { providerSessionId, cwd, ...context, ...(sidechain ? { sidechain: true } : {}) }
+      const meta = asRecord(entry.payload)
+      // Gugu can launch Codex with a personal subscription or a custom provider too.
+      const guguOrigin = meta?.originator === 'gugu' || meta?.model_provider === 'gugu_platform'
+      return { providerSessionId, cwd, ...context, ...(guguOrigin ? { guguOrigin: true } : {}), ...(sidechain ? { sidechain: true } : {}) }
     }
     // 摘录只要对话正文：工具调用/结果/思考一律不算。
     if (record.item?.kind !== 'text') return view === 'context' ? context : null
     const content = cleanText(record.item.text)
+    if (record.item.role === 'user' && content?.startsWith('Side conversation boundary. Everything before this boundary is inherited')) return view === 'context' ? context : null
     return content ? { ...context, turn: { role: record.item.role, content, createdAt: record.timestamp } } : view === 'context' ? context : null
   }
 }

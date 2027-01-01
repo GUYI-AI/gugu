@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { FILE_CHUNK_BYTES, requireFileRange } from '@gugu/core/shared/fileResolver';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -561,6 +562,33 @@ describe('a chat folder document previewed with its folder', () => {
     return result.success ? result.data : null;
   };
 
+  it('delivers the title before a large body, keeping each reader on its own revision', async () => {
+    const title = '<h1>初稿</h1>';
+    const prefix = title + 'x'.repeat(FILE_CHUNK_BYTES - Buffer.byteLength(title) - 1);
+    const html = prefix + '🌍' + '文'.repeat(FILE_CHUNK_BYTES) + '\uD800';
+    const created = (await preview('doc-1', html))!;
+    const response = await get(created.url);
+    expect(response.headers.get('Content-Security-Policy')).toContain("base-uri 'none'");
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    const reader = response.body!.getReader();
+    const first = await reader.read();
+    expect(first.value?.byteLength).toBe(FILE_CHUNK_BYTES - 1);
+    expect(new TextDecoder().decode(first.value)).toBe(prefix);
+
+    setPreviewDocument(created.previewId, '<h1>修订</h1>');
+    expect(await (await get(created.url + '?r=1')).text()).toBe(previewDocumentHtml('<h1>修订</h1>'));
+    const chunks = [first.value!];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      expect(value.byteLength).toBeLessThanOrEqual(FILE_CHUNK_BYTES);
+      chunks.push(value);
+    }
+    expect(Buffer.concat(chunks).equals(Buffer.from(previewDocumentHtml(html)))).toBe(true);
+    releasePreview(created.previewId);
+    expect((await get(created.url)).status).toBe(404);
+  });
+
   it('gives the document its folder: the files beside it are served, a video by ranges, nothing above the folder', async () => {
     folder.files.clear();
     folder.files.set('设计/证据/shot.png', { kind: 'file', bytes: new Uint8Array([1, 2, 3, 4]), type: 'image/png' });
@@ -641,6 +669,20 @@ describe('this machine\'s bytes of a sha, at an address that names only the sha'
     expect((await handlePreviewRequest(new Request(url), 'browser')).status).toBe(404);
     releasePreview(previewId);
     expect((await handlePreviewRequest(new Request(url), 'pane')).status).toBe(404);
+  });
+
+  it('streams a whole verified staging file without asking it for an oversized piece', async () => {
+    const size = FILE_CHUNK_BYTES * 2 + 9;
+    const read = vi.fn(async (offset: number, length: number) => {
+      requireFileRange(size, offset, length);
+      return new Uint8Array(length);
+    });
+    const { url, previewId } = createBytesPreview(sha, 'text/html', { size, read });
+    try {
+      const whole = await handlePreviewRequest(new Request(url), 'pane');
+      expect((await whole.blob()).size).toBe(size);
+      expect(read.mock.calls).toEqual([[0, FILE_CHUNK_BYTES], [FILE_CHUNK_BYTES, FILE_CHUNK_BYTES], [FILE_CHUNK_BYTES * 2, 9]]);
+    } finally { releasePreview(previewId); }
   });
 
   // A page previewed on this scheme is untrusted: it may not read a sha address, even one whose URL it got hold of.

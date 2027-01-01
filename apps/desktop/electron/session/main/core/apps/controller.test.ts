@@ -3,7 +3,7 @@ import { verifiedFileHandle } from '../../../../../../../tests/support/verifiedF
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 import { appsInventoryChangedChannel, appsQuitChangedChannel } from '@shared/extensions/marketEvents';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, renameSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,11 @@ import * as appPrograms from './app-programs';
 // 会话层测试也照样全绿,而真机上开关拨了却什么都没发生。
 //
 // 所以这里只用真 ExtensionsService(临时目录)+ 假 session,判的是**交出去的那份清单**。
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, renameSync: vi.fn(fs.renameSync) };
+});
 
 const userDataDir = mkdtempSync(join(tmpdir(), 'gugu-ext-controller-'));
 
@@ -147,7 +152,8 @@ import { appsController } from './controller';
 import { appSurfaceBindingForTests, registerAppBridge } from './app-bridge';
 import { EXTENSION_BRIDGE_CHANNEL } from '@shared/extensions/bridge-protocol';
 import { packAppArchive } from './app-archive';
-import { appsService } from './apps-root';
+import { appsRoot, appsService } from './apps-root';
+import { retireBrowserUse } from './first-run-apps';
 import { clearAppStorage } from './app-session';
 import { APP_DATA_DIR_NAME } from './app-data';
 import { cloudAppMarket } from './market-catalog-root';
@@ -1015,5 +1021,114 @@ describe('the product page listing', () => {
       error: 'demo-ext@1.0.0 has no store listing in the market',
     });
     market.mockRestore();
+  });
+});
+
+describe('Browser Use retirement at startup', () => {
+  const id = 'browser-use';
+  const source = { repo: 'GUYI-AI/gugu-apps', path: 'sources/browser-use/app', commit: 'a'.repeat(40) };
+  const output = join(userDataDir, APP_DATA_DIR_NAME, id, 'sessions', 'one');
+
+  function install(origin: 'market' | 'folder' | 'attachment', record?: typeof source) {
+    const bundle = writeBundle([]);
+    const file = join(bundle, 'manifest.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), id }));
+    const service = appsService();
+    service.installFromDirectory(bundle, service.inspectDirectory(bundle).manifestDigest, origin, undefined, undefined, record);
+    service.setEnabled(id, false);
+  }
+
+  it.each([source.repo, 'shuxueshuxue/gugu-apps'])('removes the disabled %s copy once through normal uninstall', async (repo) => {
+    install('market', { ...source, repo });
+    mkdirSync(output, { recursive: true });
+    await retireBrowserUse();
+    await retireBrowserUse();
+    expect(appsService().isInstalled(id)).toBe(false);
+    expect(appsService().disabledIds()).not.toContain(id);
+    expect(appsService().marketSource(id)).toBeNull();
+    expect(existsSync(output)).toBe(false);
+  });
+
+  it.each([
+    ['folder', undefined], ['attachment', undefined], ['market', undefined],
+    ['market', { ...source, repo: 'other/gugu-apps' }], ['market', { ...source, path: '.' }],
+    ['market', { ...source, commit: '' }],
+  ] as const)('keeps %s with source %j', async (origin, record) => {
+    install(origin, record);
+    await retireBrowserUse();
+    expect(appsService().isInstalled(id)).toBe(true);
+  });
+
+  it('keeps inactive forks even with upstream selected', async () => {
+    install('market', source);
+    const fork = { ...source, name: 'mine', base: '1.0.0', dir: null, sha256: '', bytes: 0 };
+    writeFileSync(join(appsRoot(), '.variants.json'), JSON.stringify({ [id]: { active: 'upstream', variants: [fork] } }));
+    await retireBrowserUse();
+    expect(appsService().variants(id).variants).toEqual([fork]);
+  });
+
+  it('leaves saved session files for manual review', async () => {
+    install('market', source);
+    mkdirSync(output, { recursive: true });
+    writeFileSync(join(output, 'capture.png'), 'saved');
+    await retireBrowserUse();
+    expect(appsService().isInstalled(id)).toBe(true);
+    expect(readFileSync(join(output, 'capture.png'), 'utf8')).toBe('saved');
+  });
+
+  it('restores market provenance when a locked bundle cannot move and retries next start', async () => {
+    install('market', source);
+    appsService().setDock([id]);
+    const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
+    vi.mocked(renameSync).mockImplementation((from, to) => {
+      if (from === join(appsRoot(), id)) throw new Error('bundle busy');
+      fs.renameSync(from, to);
+    });
+    try {
+      await expect(retireBrowserUse()).rejects.toThrow('bundle busy');
+      expect(appsService().isInstalled(id)).toBe(true);
+      expect(appsService().disabledIds()).toContain(id);
+      expect(appsService().origins()[id]).toBe('market');
+      expect(appsService().marketSource(id)).toEqual(source);
+      expect(appsService().dock()).toContain(id);
+    } finally {
+      vi.mocked(renameSync).mockReset();
+    }
+    await retireBrowserUse();
+    expect(appsService().isInstalled(id)).toBe(false);
+  });
+
+  it('finishes removing an App whose records could not all be written', async () => {
+    install('market', source);
+    const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
+    vi.mocked(renameSync).mockImplementation((from, to) => {
+      if (String(to).endsWith('.disabled-extensions.json')) throw new Error('disk full');
+      fs.renameSync(from, to);
+    });
+    emitted.length = 0;
+    try {
+      await expect(retireBrowserUse()).rejects.toThrow('disk full');
+    } finally {
+      vi.mocked(renameSync).mockReset();
+    }
+    expect(appsService().isInstalled(id)).toBe(false);
+    expect(emitted).toContainEqual({ name: appsInventoryChangedChannel.name, data: { extensionId: id } });
+  });
+
+  it('reports corrupt metadata and retries after repair', async () => {
+    install('market', source);
+    const disabled = join(appsRoot(), '.disabled-extensions.json');
+    const before = readFileSync(disabled);
+    writeFileSync(disabled, '{}');
+    try {
+      await expect(retireBrowserUse()).rejects.toThrow('not a list');
+      expect(appsService().isInstalled(id)).toBe(true);
+      expect(appsService().origins()[id]).toBe('market');
+      expect(appsService().marketSource(id)).toEqual(source);
+    } finally {
+      writeFileSync(disabled, before);
+    }
+    await retireBrowserUse();
+    expect(appsService().isInstalled(id)).toBe(false);
   });
 });

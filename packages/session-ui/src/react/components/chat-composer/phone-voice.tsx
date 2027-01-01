@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { SPEECH_LEVEL } from '@gugu/session-shared/voice-level'
-import { PhoneChatMic } from '../../../icons'
+import { ComposerMic, PhoneChatMic } from '../../../icons'
 import { useMessages } from '../../localization/message-provider'
 import type { ComposerVoice } from './composer-voice'
 import { ComposerToolbarButton } from './composer-toolbar-button'
@@ -93,7 +93,7 @@ function labelKey({ phase, offline }: ComposerVoice) {
   return phase ? 'voice.stop' : 'voice.start'
 }
 
-export function PhoneVoiceMicrophone({ voice, disabled }: { voice: ComposerVoice; disabled: boolean }) {
+export function PhoneVoiceMicrophone({ voice, disabled, desktop }: { voice: ComposerVoice; disabled: boolean; desktop?: boolean }) {
   const { translate } = useMessages()
   const MicrophoneButton = voice.button ?? ComposerToolbarButton
   const shake = useShake(voice.failures)
@@ -103,7 +103,7 @@ export function PhoneVoiceMicrophone({ voice, disabled }: { voice: ComposerVoice
     aria-disabled={phase === 'done' && !voice.offline || undefined}
     aria-label={translate(labelKey(voice))}
     onPointerDown={event => event.preventDefault()} onClick={() => tapOf(voice)?.()}>
-    <PhoneChatMic />
+    {desktop ? <ComposerMic /> : <PhoneChatMic />}
     <span data-phone-voice-wave aria-hidden="true">{[0, 1, 2, 3, 4].map(i => <i key={i} style={{ '--i': i } as CSSProperties} />)}</span>
   </MicrophoneButton>
 }

@@ -43,6 +43,8 @@ export interface TranscriptFrame {
    *  · 摘录（`readLocalTranscript`）：**逐条**跳过（元信息与轮次都不取），文件其余部分照常导入。
    */
   sidechain?: boolean
+  /** Engine metadata identifies a Gugu-created session even outside a managed home. */
+  guguOrigin?: boolean
   /** 会话 id。**首个非空值胜出**（见下方 `absorbFrame`）。 */
   providerSessionId?: string
   /** 会话运行时所在目录。首个非空值胜出。 */
@@ -101,6 +103,7 @@ export interface JsonlTranscriptSourceSpec {
    * 路径不受信任，围栏松一寸，导入面板就变成任意文件读取器（走 IPC 的那种）。
    */
   readonly recordsDir: string
+  readonly tailTitles?: boolean
   /**
    * 一行解析出的 JSON 对象 → 一帧。**纯函数**，不碰磁盘、不看上下文（通用层不保证顺序之外的
    * 任何东西）。解析不出 JSON 的行通用层已经滤掉，这里拿到的一定是对象。

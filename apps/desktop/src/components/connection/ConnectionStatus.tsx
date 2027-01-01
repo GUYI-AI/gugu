@@ -1,5 +1,7 @@
+import { useContext } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatRelativeTime } from '@/i18n/format'
+import { SurfaceShownContext } from '@/lib/retainedSurface'
 import type { ConnectionState } from './connectionState'
 import './connection-status.css'
 
@@ -39,11 +41,15 @@ export function ConnectionStatus({
   testId?: string
 }) {
   const { t } = useTranslation('common')
+  const shown = useContext(SurfaceShownContext)
   const seen = state === 'device_offline' && !detail && lastSeenAt ? formatRelativeTime(lastSeenAt) : null
   const trailing = state === 'online' ? null : detail ?? (seen ? t('connection.lastSeen', { time: seen }) : null)
   return (
     <span className="gg-conn-status" role="status" data-state={state} data-testid={testId}>
-      <span className="gg-conn-glyph" data-state={state} aria-hidden="true"><span className="gg-conn-glyph-inner" /></span>
+      <span className="gg-conn-glyph" data-state={state} aria-hidden="true">
+        {/* A retained page skips style updates. Remove the moving node so its animation ends immediately. */}
+        {shown && <span className="gg-conn-glyph-inner" />}
+      </span>
       {subject ? <span className="gg-conn-subject" title={subject}>{subject}</span> : null}
       <span className="gg-conn-word">{word ?? t(WORD_KEY[state])}</span>
       {trailing ? <span className="gg-conn-detail" title={trailing} data-testid={`${testId}-detail`}>{trailing}</span> : null}

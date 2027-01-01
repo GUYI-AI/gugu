@@ -1,5 +1,9 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
+import { ContextUsageIndicator, MessageProvider } from '@gugu/session-ui/react/components'
+import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import type { ReactNode, Ref } from 'react'
 import { useTranslation } from 'react-i18next'
+import { UI_EVENTS } from '@/lib/uiEvents'
 import { ChevronLeft } from '@/lib/icons'
 import { IconButton } from '@/components/ui/IconButton'
 import { PaneHeader } from '@/components/ui/Pane'
@@ -22,6 +26,7 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
  */
 export function AgentWatchScreen({
   title,
+  contextUsage,
   onBack,
   testId,
   children,
@@ -29,6 +34,8 @@ export function AgentWatchScreen({
   actions,
   subtitle,
   titleLeading,
+  detailsAgentId,
+  onOpenDetails,
   headerTestId,
   bodyFill,
   bodyRef,
@@ -37,6 +44,7 @@ export function AgentWatchScreen({
   backFrom,
 }: {
   title: ReactNode
+  contextUsage?: { used: number; size: number } | null
   onBack?: () => void
   testId: string
   children: ReactNode
@@ -46,6 +54,8 @@ export function AgentWatchScreen({
   /** Actual state or location belongs to the shared header subtitle. */
   subtitle?: ReactNode
   titleLeading?: ReactNode
+  detailsAgentId?: string | null
+  onOpenDetails?: () => void
   headerTestId?: string
   /**
    * body 交给内容自己铺满、自己滚（时间线页用）。
@@ -62,15 +72,25 @@ export function AgentWatchScreen({
   /** Set on a conversation's own page: its Back then shows what waits in the other conversations. */
   backFrom?: { conversationId: string | null }
 }) {
-  const { t } = useTranslation('main')
+  const { t, i18n } = useTranslation('main')
   return (
     <div className="gg-aw" data-testid={testId}>
       <PaneHeader
         mobile
         divider={Boolean(onBack) && !phoneHeaderRow}
-        title={title}
+        title={detailsAgentId ? (
+          <ButtonPrimitive type="button" className="gg-aw-open-details window-no-drag-region"
+            data-phone-header-capsule="" aria-label={t('agentWatch.sessions.agentDetails')} data-testid="agent-watch-title-details"
+            onClick={onOpenDetails ?? (() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentDetails, { detail: { agentUserId: detailsAgentId } })))}>
+            {title}
+            <MessageProvider locale={i18n.language} translate={translateSessionMessage}>
+              <ContextUsageIndicator compact usage={contextUsage && { ...contextUsage, costSource: 'unknown' }} />
+            </MessageProvider>
+          </ButtonPrimitive>
+        ) : title}
         subtitle={subtitle}
-        titleLeading={titleLeading}
+        data-phone-detail-header={centeredHeader && phoneHeaderRow === 'session' ? '' : undefined}
+        titleLeading={detailsAgentId ? undefined : titleLeading}
         titleLevel={onBack ? 'panel' : 'page'}
         data-testid={headerTestId}
         centered={centeredHeader}

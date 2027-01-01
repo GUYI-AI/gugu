@@ -1,11 +1,12 @@
+import { injectInput } from '../../../../foundation/person-input';
 import { isAbsolute } from 'node:path';
 import { requireAgentFileTreeAccess } from '@gugu/core/local/state/agentFileBoundary';
-import type { WebContents } from 'electron';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 import { pageNetworkEvent } from './page-network-events';
 import { cssPixelScreenshot } from './css-pixel-screenshot';
 import { pageNavigationAccess } from './page-navigation-access';
 import { pageProtocolMaintenance, pageTreeHasFrame } from './page-protocol-maintenance';
+import { endDebuggerBorrow, isDebuggerBorrowed } from './page-debugger';
 
 type PageEvent = (method: string, params: Record<string, unknown>, sessionId?: string) => void;
 type PageProtocolOptions = {
@@ -42,6 +43,34 @@ const PAGE_METHODS = new Set(`
   Log.enable Log.disable Performance.enable Performance.disable Performance.getMetrics
 `.trim().split(/\s+/));
 
+/** An event's listener, as Node's emitters take one: each event has its own arguments. */
+type Listener = Parameters<NodeJS.EventEmitter['on']>[1];
+
+/**
+ * What a lease needs of a page: Electron's `WebContents`, or a page of a Gugu server's own browser (`PageTarget`,
+ * server-session-browser.ts), which has these and no more.
+ */
+export interface LeasablePage {
+  readonly debugger: {
+    attach(protocolVersion?: string): void;
+    detach(): void;
+    isAttached(): boolean;
+    sendCommand(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown>;
+    on(event: string, listener: Listener): unknown;
+    removeListener(event: string, listener: Listener): unknown;
+  };
+  isDestroyed(): boolean;
+  once(event: 'destroyed', listener: () => void): unknown;
+  /** 'destroyed', the navigation events the shared guard watches and, of an Electron page, what its console says. */
+  on(event: string, listener: Listener): unknown;
+  removeListener(event: string, listener: Listener): unknown;
+  getTitle(): string;
+  getURL(): string;
+  isLoading(): boolean;
+  isLoadingMainFrame(): boolean;
+  readonly navigationHistory: { getAllEntries(): { url: string }[]; getActiveIndex(): number; removeEntryAtIndex(index: number): boolean };
+}
+
 /** A host-selected page, borrowed without owning its partition or presentation. */
 export interface PageProtocol {
   readonly attached: boolean;
@@ -57,7 +86,7 @@ export interface PageProtocol {
  * there is no contents-id lookup, target enumeration, Playwright adapter or browser tool here.
  * Closing/cancelling a lease releases its debugger, never the person's page or site login.
  */
-export function createPageProtocol(contents: WebContents, options: PageProtocolOptions = {}): PageProtocol {
+export function createPageProtocol(contents: LeasablePage, options: PageProtocolOptions = {}): PageProtocol {
   if (contents.isDestroyed()) throw new Error('the browser tab was closed');
   const debuggerApi = contents.debugger;
   const lifetime = new AbortController();
@@ -91,9 +120,10 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
   function ensureAttached(): Promise<void> {
     attaching ??= bounded(ready).then(async () => {
       assertLive();
-      if (debuggerApi.isAttached()) throw new Error('the page debugger is already in use');
+      if (debuggerApi.isAttached() && !isDebuggerBorrowed(debuggerApi)) throw new Error('the page debugger is already in use');
       await navigation.waitForIdle(lifetime.signal);
       assertLive();
+      endDebuggerBorrow(debuggerApi);
       if (debuggerApi.isAttached()) throw new Error('the page debugger is already in use');
       navigation.prepare();
       // Native attach can emit synchronously, before the first command is sent.
@@ -127,10 +157,13 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
       };
       remove(params.sessionId);
     }
+    // The pictures of a viewer on another computer (@@@page-frames): no driver starts a screencast or wants its frames.
+    if (method === 'Page.screencastFrame' || method === 'Page.screencastVisibilityChanged') return;
     const visible = pageNetworkEvent(method, params);
     for (const listener of messages) listener(method, visible, sessionId);
   }
-  const onDetach = (_event: unknown, reason: string) => close(`debugger detached: ${reason}`);
+  // Before this connection attached, a detach is someone else's: a borrowed attachment ending.
+  const onDetach = (_event: unknown, reason: string) => { if (attached) close(`debugger detached: ${reason}`); };
   const onDestroyed = () => close('the browser tab was closed');
   const onAbort = () => close('the browser connection was cancelled');
 
@@ -219,7 +252,7 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
       const native = method === 'Page.captureScreenshot' && !sessionId
         ? cssPixelScreenshot((name, values = {}) => name === 'Page.captureScreenshot' && options.capture
           ? options.capture(values) : debuggerApi.sendCommand(name, values), params)
-        : debuggerApi.sendCommand(method, nativeParams, sessionId);
+        : injectInput(() => debuggerApi.sendCommand(method, nativeParams, sessionId));
       options.sent?.(method, params, sessionId, native, signal);
       return bounded(native, signal);
     },

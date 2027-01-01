@@ -14,3 +14,9 @@ const TabAvatar = lazy(() => import('./session-tab-avatar').then((module) => ({ 
 export function LazySessionTabAvatar(props: ComponentProps<typeof TabAvatar>) {
   return <Suspense fallback={<span className="inline-block size-4 shrink-0" />}><TabAvatar {...props} /></Suspense>;
 }
+
+const Detail = lazy(() => import('./session-tab-avatar').then((module) => ({ default: module.SessionHeadingDetail })));
+
+export function LazySessionHeadingDetail({ sessionId }: { sessionId: string }) {
+  return <Suspense fallback={null}><Detail sessionId={sessionId} /></Suspense>;
+}

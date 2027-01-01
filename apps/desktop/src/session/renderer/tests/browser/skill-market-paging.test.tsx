@@ -6,7 +6,8 @@ import type { LibrarySkill } from '@shared/skill-library'
 import { queryClient } from '@/lib/replica'
 import { PhoneSkillInstalled, PhoneSkillMarket } from '@/mobile/market/PhoneSkillMarket'
 import { SkillMarket, SkillPage } from '@renderer/features/apps/skill-market/SkillMarket'
-import { skillPlace } from '@renderer/features/apps/skill-market/skill-market'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
+import { marketSkillDetail, skillPlace } from '@renderer/features/apps/skill-market/skill-market'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMainCatalog'
@@ -118,9 +119,14 @@ it.each(['desktop', 'phone'] as const)('%s: a refresh that failed and then worke
   await until('the next page is listed', () => rows(row) === 96)
 })
 
-it.each([390, 1000])('reserves skill facts until the detail arrives at %d px', async width => {
+it.each([
+  { width: 390, unread: false },
+  { width: 390, unread: true },
+  { width: 1000, unread: false },
+  { width: 1000, unread: true },
+])('reserves skill facts until the detail arrives at $width px (checks unread: $unread)', async ({ width, unread }) => {
   await page.viewport(width, 700)
-  const response = Promise.withResolvers<Response>()
+  let response = Promise.withResolvers<Response>()
   const real = window.fetch.bind(window)
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
     String(input).includes('skill-market?op=skill') ? response.promise : real(input, init))
@@ -142,17 +148,45 @@ it.each([390, 1000])('reserves skill facts until the detail arrives at %d px', a
   expect(rows('[data-testid="skill-action"]')).toBe(0)
   const header = document.querySelector('[data-testid="skill-page"] header')!
   expect(header.querySelectorAll('.mk-facts [data-unknown]')).toHaveLength(3)
-  const positions = () => ['.mk-acts', '.mk-dbody'].map(selector =>
+  const message = translateSessionMessage('skillMarket.checksUnread')
+  const pageBody = document.querySelector<HTMLElement>('[data-testid="skill-page"]')!
+  expect(pageBody.innerText).not.toContain(message)
+  const positions = () => ['.mk-acts', '.mk-dbody', '.mk-dbody > :first-child'].map(selector =>
     document.querySelector(`[data-testid="skill-page"] ${selector}`)!.getBoundingClientRect().top)
   const pending = positions()
   expect(header.textContent).toContain('skill-7')
   expect(header.textContent).toContain('o/r')
   expect([...header.querySelectorAll('button[title]')].map(link => link.getAttribute('title'))).toEqual(['https://github.com/o/r', 'https://skills.sh/o/r/skill-7'])
-  response.resolve(Response.json({ ...skill(7), description: 'Resolved body', commit: 'c', dir: '', updatedAt: null, skillMd: '', audits: [], siblings: [] }))
+  const detail = (unavailable: boolean) => Response.json({
+    ...skill(7), description: 'Resolved body', commit: 'c', dir: '', updatedAt: null, skillMd: '', audits: unavailable ? null : [], siblings: [],
+  })
+  response.resolve(detail(unread))
   await until('the same skill opens', () => !!document.body.textContent?.includes('Resolved body'))
   expect(rows(placeholder)).toBe(0)
-  expect(positions()).toEqual(pending)
-  expect(rows('[data-testid="skill-action"]')).toBe(1)
+  const checkPage = (unavailable: boolean) => {
+    expect(positions()).toEqual(pending)
+    expect(rows('[data-testid="skill-action"]')).toBe(1)
+    const note = pageBody.querySelector<HTMLElement>('[data-testid="skill-checks-unread"]')
+    if (unavailable) {
+      expect(note!.closest('[role="status"]')).not.toBeNull()
+      expect(pageBody.innerText.split(message)).toHaveLength(2)
+      const bounds = note!.getBoundingClientRect()
+      expect(bounds.top).toBeGreaterThanOrEqual(pageBody.querySelector('.mk-acts')!.getBoundingClientRect().bottom)
+      expect(bounds.bottom).toBeLessThanOrEqual(pending[2]!)
+      expect(note!.scrollWidth).toBeLessThanOrEqual(note!.clientWidth)
+    } else {
+      expect(note).toBeNull()
+      expect(pageBody.innerText).not.toContain(message)
+    }
+  }
+  checkPage(unread)
+  response = Promise.withResolvers<Response>()
+  const refreshing = marketSkillDetail.refresh('o/r/skill-7')
+  checkPage(unread)
+  response.resolve(detail(!unread))
+  await refreshing
+  await until('the checks refresh', () => pageBody.innerText.includes(message) !== unread)
+  checkPage(!unread)
 })
 
 it('says so when the desktop page cannot uninstall a skill', async () => {

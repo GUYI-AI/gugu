@@ -1,5 +1,6 @@
 import type { ProjectionFrame, ProjectionHostPacket, ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
 import type { ProjectionPresentation } from '@shared/extensions/projection-presentation';
+import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 
 /** A host-owned connection. App arguments must never choose its scope or transport. */
 export interface ProjectionConnection {
@@ -19,6 +20,8 @@ export class ProjectionViewer {
   private sent: ProjectionFrame | null = null;
   private pending: ProjectionFrame | null = null;
   private visible: ProjectionFrame | null = null;
+  /** The decoration of the picture still waiting here: it goes out after that picture, never ahead of it. */
+  private decoration: Extract<ProjectionHostPacket, { type: 'presentation' }> | null = null;
   private inputSequence = 0;
   private turn = 0;
   private off: () => void = () => {};
@@ -34,11 +37,16 @@ export class ProjectionViewer {
   /** This viewer's name to its source while it drives: a new one each time it lets go, as after a new connection. */
   get driver(): string { return this.turn ? `${this.generation}:${this.turn}` : this.generation; }
 
-  /** Returns the name whose held input the source must release. The pictures go on. */
-  letGo(generation: string): string {
+  /** The name this viewer acts under, checked against the connection a packet was sent on. */
+  named(generation: string): string {
     this.abort.signal.throwIfAborted();
     if (generation !== this.generation) throw new Error('Stale projection input');
-    const was = this.driver;
+    return this.driver;
+  }
+
+  /** Returns the name whose held input the source must release. The pictures go on. */
+  letGo(generation: string): string {
+    const was = this.named(generation);
     this.turn += 1;
     return was;
   }
@@ -55,11 +63,26 @@ export class ProjectionViewer {
     if (this.sent) { this.pending = frame; return; }
     this.sent = frame;
     this.post({ type: 'frame', generation: this.generation, frame });
+    const held = this.decoration;
+    this.decoration = null;
+    // One for a picture that was replaced before its turn goes with it.
+    if (held?.presentation?.frame.sequence === frame.sequence) this.post(held);
   }
 
+  /**
+   * The viewer keeps a picture's decoration only until one for a later picture arrives: told of pictures it is never
+   * sent, it would show none. A cleared one (`null`) is said at once.
+   */
   present(sourceId: string, revision: number, presentation: ProjectionPresentation | null): void {
     if (!this.connection.presentation) return;
-    this.post({ type: 'presentation', sourceId, generation: this.generation, revision, presentation });
+    const packet = { type: 'presentation' as const, sourceId, generation: this.generation, revision, presentation };
+    const waits = !!presentation && presentation.frame.sequence === this.pending?.sequence;
+    this.decoration = waits ? packet : null;
+    if (!waits) this.post(packet);
+  }
+
+  ask(ask: ProjectionAsk | null): void {
+    if (this.connection.presentation) this.post({ type: 'ask', generation: this.generation, ask });
   }
 
   ack(packet: Extract<ProjectionViewerPacket, { type: 'ack' }>): void {

@@ -413,11 +413,11 @@ export function outboxMessagePosition(repository: AccountImRepository, record: O
   return { ...record, preview: { ...record.preview, local_timeline: captureMessagePosition(rows, record.enqueuedAt) } }
 }
 
-/** A confirmed send: the authoritative message, written where messages are read. */
-export async function confirmSentMessage(repository: AccountImRepository, record: OutboxRecord, message: MessageItem): Promise<MessageItem> {
+/** Return the row the store accepted, or null when a deletion has already hidden the send. */
+export async function confirmSentMessage(repository: AccountImRepository, record: OutboxRecord, message: MessageItem): Promise<MessageItem | null> {
   if (message.id !== record.clientMessageId) throw new Error(`outbox ack id mismatch: ${record.clientMessageId} != ${message.id}`)
-  await ingestMessages(repository.accountId, { writes: [{ type: 'put', message }] })
-  return message
+  const [accepted] = await ingestMessages(repository.accountId, { writes: [{ type: 'put', message, sendConfirmation: true }] })
+  return accepted?.type === 'put' ? accepted.message : null
 }
 
 /**

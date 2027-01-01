@@ -175,10 +175,11 @@ export function followLink(raw: string | OpenTarget, source?: Pick<LinkSource, '
 }
 
 /**
- * A link the OS handed the app: any web page can, so only what names a place in this app is opened; nothing is said of
- * any other. Sign-in answers and invitations never come here (opened-link-mailbox.ts).
+ * A link the OS handed the app: any web page can, so only what names a place in this app, or a share link (it only
+ * opens where a scan of its code does, and the person confirms there), is opened; nothing is said of any other.
+ * Sign-in answers and the edition's account links never come here (opened-link-mailbox.ts).
  */
 export function followOpenedLink(raw: string): void {
-  const target = parseGuguLink(raw)
+  const target = resolveShareLinkRoute(raw) ? raw : parseGuguLink(raw)
   if (target) followLink(target)
 }

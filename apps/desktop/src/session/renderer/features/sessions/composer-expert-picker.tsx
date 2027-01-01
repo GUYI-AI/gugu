@@ -1,4 +1,5 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { Combobox } from '@gugu/session-ui/react/primitives';
+import { useContext, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, LayoutGrid, UserRound, ArrowUp, ArrowDown, Search } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
@@ -31,6 +32,7 @@ export function ComposerExpertPicker({ choice, onPick, onOpenMarket, disabled }:
   disabled?: boolean;
 }) {
   const { translate } = useSessionMessages();
+  const layout = useContext(Combobox.Layout);
   const [query, setQuery] = useState('');
   const { catalog, rows } = useExpertPickerList(query);
   // The choice as the catalog has it now, in the UI language of this moment.
@@ -43,8 +45,9 @@ export function ComposerExpertPicker({ choice, onPick, onOpenMarket, disabled }:
         <span className="truncate">{chosen ? chosen.name : translate('expert.none')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="top" align="start" className="flex w-[400px] min-w-0 max-w-[min(400px,calc(100vw-2rem))] flex-col !p-0"
-        style={{ maxHeight: 'min(var(--available-height), 560px)' }} data-testid="composer-expert-menu">
+      <DropdownMenu.Content side={layout?.side ?? 'top'} align={layout?.align ?? 'start'} sideOffset={layout?.sideOffset}
+        className={cn('flex w-[400px] min-w-0 max-w-[min(400px,calc(100vw-2rem))] flex-col !p-0', layout?.className)}
+        style={layout ? undefined : { maxHeight: 'min(var(--available-height), 560px)' }} data-testid="composer-expert-menu">
         <label className="mx-1 flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">
           <Search size={14} aria-hidden className="shrink-0 text-[var(--menu-icon)]" />
           <input value={query} onChange={(event) => setQuery(event.target.value)}

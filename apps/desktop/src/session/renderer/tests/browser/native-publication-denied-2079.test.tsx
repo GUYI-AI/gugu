@@ -45,6 +45,10 @@ it.each(['light', 'dark'] as const)('%s: real transcript shows independent input
     <ChatTranscript context={context} state={state} style={{ flex: 1 }} commands={{ onRetrySend: retry, onDiscardSend: discard }} />
   </SessionLocalizationProvider></ThemeProvider>, { auth: null });
   await until('both publication failures are visible', () => harness!.container.querySelectorAll('[data-testid="message-send-failed"]').length === 2);
+  for (const badge of harness!.container.querySelectorAll('[data-testid="message-send-failed"]')) {
+    expect(badge.textContent).toBe('同步失败');
+    expect(badge.getAttribute('aria-label')).toBe('同步失败');
+  }
   await page.screenshot({ path: `native-publication-denied-${theme}.png` });
   await act(async () => { await page.getByTestId('message-send-failed').first().click(); });
   await expect.element(page.getByTestId('message-send-failed-menu')).toHaveTextContent('这条消息未同步出去，重启咕咕后会自动再试一次。');

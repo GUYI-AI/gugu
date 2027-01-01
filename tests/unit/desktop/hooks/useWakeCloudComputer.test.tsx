@@ -32,7 +32,7 @@ it('offers a manual wake when a failed presence read recovers without waking on 
 
 function LostHeader() {
   const { issue, retry } = useCloudComputerWake({ device_id: 'host', cloud_computer: 'asleep' })
-  return <CloudWakeAction credit={null} lost={issue?.kind === 'computer_lost'} retry={issue ? retry : undefined} />
+  return <CloudWakeAction credit={null} final={issue?.kind === 'computer_lost'} retry={issue ? retry : undefined} />
 }
 
 it('offers no retry for a cloud computer the provider reclaimed', async () => {

@@ -20,6 +20,7 @@ import type {
 import { createLogger } from '../lib/logger'
 import type { SessionMessageDelivery } from '@shared/core/sessions/sessions'
 import { SessionArchivedError, type SessionArchivalState } from '@gugu/core/shared/sessionArchival'
+import { agentStartPhase } from '@shared/core/sessions/session-life'
 import { agentStatusFeed, type AgentStatusFeed } from './agent-status-feed'
 import { retryBackoffMs } from '@gugu/core/local/session-life/step'
 
@@ -535,6 +536,10 @@ export function createSessionpageDeliveryBridge(
     },
     // 这个 agent 此刻的读数只有一个来源:状态写入者 → 宿主按 agent 的流。❌ 再取传输自己的回合追踪做「或」。
     agentStatus: (agentUserId: string) => statusFeed.get(agentUserId)?.reading ?? null,
+    agentStartPhase: (agentUserId: string) => {
+      const entry = statusFeed.get(agentUserId)
+      return entry ? agentStartPhase(entry.life, entry.reading?.status ?? null) : null
+    },
     lastInteractedAt: (agentUserId: string) => statusFeed.get(agentUserId)?.lastInteractedAt ?? null,
     // #3938 The model the agent's card names: the same per-agent entry, so a change is announced by the same listener.
     modelName: (agentUserId: string) => statusFeed.get(agentUserId)?.modelName ?? null,

@@ -117,7 +117,8 @@ export function shallowEqualMessage(a: MessageItem, b: MessageItem): boolean {
     a.delivered === b.delivered &&
     a.delivery_status === b.delivery_status &&
     sameDeliveryBlocks(a.delivery_blocks, b.delivery_blocks) &&
-    a.local_send_state === b.local_send_state &&
+    // Stored rows omit local send state. Merging a confirmed row clears it to null.
+    (a.local_send_state ?? null) === (b.local_send_state ?? null) &&
     a.local_timeline?.afterSeq === b.local_timeline?.afterSeq && a.local_timeline?.createdAt === b.local_timeline?.createdAt &&
     sameReactions(a.reactions, b.reactions)
   )

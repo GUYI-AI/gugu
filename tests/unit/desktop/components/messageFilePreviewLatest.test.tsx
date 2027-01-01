@@ -227,3 +227,21 @@ it('skips decoding a superseded revision when it resolves after its replacement'
   expect(held.decode).not.toHaveBeenCalled()
   expect(harness.container.textContent).toContain('body v3')
 })
+
+it('reuses the decoding on reopen and still takes the preview down on refusal', async () => {
+  const body = new Blob(['same snapshot'])
+  const decode = vi.spyOn(body, 'text')
+  const server = Promise.withResolvers<void>()
+  const read = { status: 'ready', blob: body, link: {}, acknowledged: server.promise }
+  attachmentBytes.mockResolvedValueOnce(read).mockResolvedValueOnce(read)
+  await open()
+  await vi.waitFor(() => expect(harness.container.textContent).toContain('same snapshot'))
+  await harness.render(null)
+  await open()
+  await vi.waitFor(() => expect(harness.container.textContent).toContain('same snapshot'))
+  expect(attachmentBytes).toHaveBeenCalledTimes(2)
+  expect(decode).toHaveBeenCalledOnce()
+  await act(async () => { server.reject(new FileReadRevokedError('access')) })
+  await vi.waitFor(() => expect(harness.container.textContent).not.toContain('same snapshot'))
+  expect(harness.container.textContent).toContain('attachmentView.fileNoAccess')
+})

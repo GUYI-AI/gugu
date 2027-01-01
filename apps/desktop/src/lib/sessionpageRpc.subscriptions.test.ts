@@ -12,6 +12,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({
   desktop: false,
+  bridgeInstalled: true,
+  invoke: vi.fn(),
   machineEvents: [] as Array<{ deviceId: string; channel: string }>,
   machineLinks: [] as string[],
   phoneEvents: [] as string[],
@@ -21,7 +23,9 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => (state.desktop ? {} : null) }))
 vi.mock('@renderer/lib/machine-clients', () => ({
-  machineClient: () => ({ api: { eventOn: () => { throw new Error('a desktop subscription held on one client') } } }),
+  machineClient: () => state.bridgeInstalled ? {
+    api: { invoke: state.invoke, eventOn: () => { throw new Error('a desktop subscription held on one client') } },
+  } : null,
   machineEventOn: (deviceId: string, channel: string) => { state.machineEvents.push({ deviceId, channel }); return () => {} },
   machineLink: (deviceId: string) => {
     state.machineLinks.push(deviceId)
@@ -38,9 +42,10 @@ vi.mock('@/session/shared/lib/ipc/session-host-client', async (importOriginal) =
   }),
 }))
 
-const { onLinkChange, onMachineChannel, onMachineEvent, subscribeSessionErrors } = await import('./sessionpageRpc')
+const { onLinkChange, onMachineChannel, onMachineEvent, subscribeSessionErrors, unsubscribeSession } = await import('./sessionpageRpc')
 
 beforeEach(() => {
+  state.bridgeInstalled = true
   state.machineEvents = []
   state.machineLinks = []
   state.phoneEvents = []
@@ -59,6 +64,16 @@ describe('session page subscriptions on a machine', () => {
     ])
     expect(state.machineLinks).toEqual(['device-a'])
     expect(state.phoneEvents).toEqual([])
+  })
+
+  it('returns the host promise or rejects if switching accounts removed the bridge before cleanup', async () => {
+    state.desktop = true
+    const pending = Promise.resolve()
+    state.invoke.mockReturnValueOnce(pending)
+    expect(unsubscribeSession('device-a', 'first')).toBe(pending)
+
+    state.bridgeInstalled = false
+    await expect(unsubscribeSession('device-a', 'last')).rejects.toMatchObject({ code: 'unreachable' })
   })
 
   it('on the phone, go to its own window of that machine', () => {

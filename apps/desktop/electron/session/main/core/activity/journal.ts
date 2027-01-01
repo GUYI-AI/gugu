@@ -42,8 +42,16 @@ export class ActivityJournal {
   }
   failed(): void { this.fault = true; }
 
+  /** Only failures and waits belong to the notification feed, even with activity capture off. */
+  notify(input: ActivityObservation): void {
+    if (input.kind !== 'agent.status' || (input.status !== 'error' && input.status !== 'needs_user')) return;
+    this.sql.prepare(`INSERT INTO notification_feed (event_id, at, data)
+      VALUES (?, ?, ?) ON CONFLICT(event_id) DO NOTHING`).run(input.event_id, input.occurred_at ?? input.observed_at, JSON.stringify(input));
+  }
+
   append(input: ActivityObservation): void {
     const observed = activityObservationSchema.parse(input);
+    this.notify(observed);
     const projectId = this.projectOf(observed);
     const event: ActivityEvent = projectId === null ? observed : { ...observed, project_id: projectId };
     this.sql.prepare(`INSERT INTO activity_events (event_id, occurred_at, observed_at, kind, session_id, project_id, data)
@@ -83,11 +91,9 @@ export class ActivityJournal {
    * `seq` means the journal was replaced: an error, never an empty answer. `cursor`: where the next read starts.
    */
   attention(after: number | null, since: number) {
-    const high = (this.sql.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM activity_events').get() as { n: number }).n;
+    const high = (this.sql.prepare("SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'notification_feed'), 0) AS n").get() as { n: number }).n;
     if (after !== null && after > high) throw new Error(`${ATTENTION_CURSOR_AHEAD}: cursor ${after} is beyond this journal (last ${high})`);
-    const rows = this.sql.prepare(`SELECT seq, data FROM activity_events WHERE kind = 'agent.status'
-      AND json_extract(data, '$.status') IN ('error', 'needs_user') AND seq > ? AND seq <= ?
-      AND COALESCE(occurred_at, observed_at) >= ? ORDER BY seq LIMIT ?`).all(after ?? 0, high, after === null ? since : 0, ATTENTION_PAGE + 1) as Row[];
+    const rows = this.sql.prepare(`SELECT seq, data FROM notification_feed WHERE seq > ? AND seq <= ? AND at >= ? ORDER BY seq LIMIT ?`).all(after ?? 0, high, after === null ? since : 0, ATTENTION_PAGE + 1) as Row[];
     const page = rows.slice(0, ATTENTION_PAGE);
     const events = page.map(row => {
       const { event_id, occurred_at, observed_at, session_id, status, detail, unseen } = activityEventSchema.parse(JSON.parse(row.data));

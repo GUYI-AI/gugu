@@ -143,6 +143,16 @@ describe('importLocalSession', () => {
   });
 
   describe('会话绑定', () => {
+    it('仅将无名会话的摘句交给命名器，不作为待执行的首轮', async () => {
+      mocks.preview.mockResolvedValue({ ...previewOf({ title: '原件摘句' }), titleFromMessage: true });
+      await importLocalSession({ engine: 'claude-code', providerSessionId: CLAUDE_SESSION,
+        filePath: '/home/u/.claude/projects/-work-webapp/session.jsonl', title: '界面名称', cwd: '/work/webapp' });
+      const initial = lastCreateSessionParams().sessionConfig.initialSession;
+      expect(initial?.title).toBeUndefined();
+      expect(initial?.origin).toMatchObject({ kind: 'import', importNamingExcerpt: '原件摘句' });
+      expect(initial).not.toHaveProperty('initialPrompt');
+    });
+
     it('claude 会话用原会话 id 当 conversation id（claude CLI 就是拿它 resume 的）', async () => {
       const result = await importLocalSession({
         engine: 'claude-code',
@@ -352,6 +362,18 @@ describe('importLocalSession', () => {
   });
 
   describe('重复导入', () => {
+    it('原生绑定已变化的归档 Claude 会话仍按原 ID 去重', async () => {
+      fixture.sqlite.exec(`
+        INSERT INTO projects (id, name, path) VALUES ('project-1', 'webapp', '/work/webapp');
+        INSERT INTO sessions (id, project_id, provider, runtime, provider_session_id, archived_at)
+          VALUES ('${CLAUDE_SESSION}', 'project-1', 'claude', 'pty', 'new-id', CURRENT_TIMESTAMP);
+      `);
+      expect(await importLocalSession({ engine: 'claude-code', providerSessionId: CLAUDE_SESSION,
+        filePath: '/f.jsonl', title: '标题', cwd: '/work/webapp' }))
+        .toMatchObject({ alreadyImported: true, sessionId: CLAUDE_SESSION });
+      expect(mocks.createSession).not.toHaveBeenCalled();
+    });
+
     it('同一条会话再导入一次就回到已有的那个，不建第二个', async () => {
       fixture.sqlite.exec(`
         INSERT INTO projects (id, name, path) VALUES ('project-1', 'webapp', '/work/webapp');

@@ -5,8 +5,8 @@ import { createReactHarness, renderWithAppProviders } from '../../../../../../..
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import type { FileOption, FilePick } from '../../../../../shared/chat-file-actions'
 import { DesktopFileMenu } from '@/components/chat/DesktopFileMenu'
-import { Download } from '@/lib/icons'
-import { Menu, MenuItem } from '@/components/ui/Menu'
+import { Download, Reply } from '@/lib/icons'
+import { Menu } from '@/components/ui/Menu'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
@@ -20,10 +20,9 @@ async function openMenu(id: string) {
   harness = createReactHarness()
   vi.stubGlobal('electronAPI', {})
   await renderWithAppProviders(harness, <Menu x={20} y={20} onClose={() => {}} ariaLabel="File">
-    <DesktopFileMenu source={{ kind: 'item', itemId: id }} items={[{ key: 'download', label: 'Download', icon: Download }]}>{items => <>
-      {items.map(item => <MenuItem key={item.key} data-testid="ordinary">{item.label}</MenuItem>)}
-      <MenuItem data-testid="reply">Reply</MenuItem>
-    </>}</DesktopFileMenu>
+    <DesktopFileMenu source={{ kind: 'item', itemId: id }} items={[
+      { key: 'reply', label: 'Reply', icon: Reply }, { key: 'download', label: 'Download', icon: Download },
+    ]} />
   </Menu>)
 }
 
@@ -36,10 +35,12 @@ it('shows Reply immediately and keeps its position while the file is checked', a
   await openMenu('clip')
   await until('checking file', () => request.mock.calls.length > 0)
   expect(request.mock.calls).toEqual([['menu']])
-  expect(find('reply')?.textContent).toContain('Reply')
+  expect(find('message-action-reply')?.textContent).toContain('Reply')
   expect(find('file-reveal')?.getAttribute('aria-disabled')).toBe('true')
   const rows = rowOrder()
-  expect(rows).toEqual(['reply', 'file-open-with', 'file-reveal', 'file-copy', 'file-download'])
+  expect(rows).toEqual(['message-action-reply', 'file-open-with', 'file-reveal', 'file-copy', 'file-download'])
+  // The caller's rows and the file's are one row: every icon sits in the same slot.
+  expect(document.querySelectorAll('[role="menuitem"] > .gg-menu-item-icon')).toHaveLength(rowOrder().length)
   const pick = { action: 'reveal', sha: 'a'.repeat(64) } as const
   await act(async () => pending.resolve([{ label: 'Show in Finder', pick }]))
   await until('reveal enabled', () => find('file-reveal')?.getAttribute('aria-disabled') !== 'true')
@@ -58,7 +59,7 @@ it('asks for programs on submenu intent and passes the selected revision to the 
   expect(request.mock.calls).toEqual([['menu']])
   await userEvent.click(find('file-open-with')!)
   await until('programs requested', () => request.mock.calls.length === 2)
-  expect(find('reply')).not.toBeNull()
+  expect(find('message-action-reply')).not.toBeNull()
   await act(async () => pending.resolve([{ label: 'Open With', choices: [{ label: 'Player', pick }] }]))
   const player = () => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(row => row.textContent === 'Player')
   await until('programs ready', () => !!player())
@@ -69,12 +70,12 @@ it('asks for programs on submenu intent and passes the selected revision to the 
 it('keeps the ordinary download on an unavailable file without enabling local commands', async () => {
   request.mockResolvedValueOnce([])
   await openMenu('removed')
-  await until('message actions available', () => !!find('reply'))
+  await until('message actions available', () => !!find('message-action-reply'))
   expect(find('file-reveal')?.getAttribute('aria-disabled')).toBe('true')
   expect(find('file-copy')?.getAttribute('aria-disabled')).toBe('true')
   expect(document.querySelector('[data-unknown]')).toBeNull()
   expect(find('file-download')?.textContent).toContain('Download')
-  expect(find('ordinary')).toBeNull()
+  expect(find('message-action-download')).toBeNull()
 })
 
 it('reuses the same revision across menu opens and keeps native icons with their choices', async () => {

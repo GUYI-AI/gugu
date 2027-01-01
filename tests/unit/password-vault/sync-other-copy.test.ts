@@ -54,7 +54,7 @@ async function computer() {
       acquireFeatureGuard: async () => ({ status: 'ready', signal: new AbortController().signal, assertCurrent() {} }), invalidate: async event => { ended.push(event.reason) }, keys,
       sync: { publish: async change => { await port.sync!.publish(change); await published() }, opened: id => port.sync!.opened(id), wrote: id => port.sync!.wrote(id) } })
     const sync = port.sync = new VaultSync({ root: syncDirectory(files, owner), ownerId: owner, deviceId, keys, changed() {}, rpc: cloud.rpc,
-      vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes), startEmpty: () => vault.startEmpty(person) } })
+      vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes), startEmpty: () => vault.startEmpty(person), setAside: folder => vault.setAside(person, folder) } })
     const app = { vault, sync, ended, storage, stop: async () => { await vault.dispose(); await sync.close() } }
     running.push(app)
     return app

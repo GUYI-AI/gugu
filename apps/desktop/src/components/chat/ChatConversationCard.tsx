@@ -1,3 +1,4 @@
+import { IdentityDetail } from '@/components/IdentityDetail'
 import { useRosters } from '@/lib/rosterChanges'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
@@ -44,11 +45,10 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose }: {
   // A topic's「+」 is its group's picker on this topic.
   const addTo = chat.kind === 'topic' ? (chat.source_chat_id ? { group: chat.source_chat_id, topic: chat.id } : null) : chat.kind === 'group' ? { group: chat.id } : null
   const canAdd = chat.status === 'active' && groupInviteAccess(settings).showInvite ? addTo : null
-  // 设计稿名片第二行(群 / 话题):三个叠着的头像 + 「N 名成员」。私聊没有这一行。
+  // 设计稿名片第二行(群 / 话题):三个并排的头像 + 「N 名成员」。私聊没有这一行。
   const subtitle = room && (members || canAdd) ? <>
-    <span className="flex ps-1.5">{members?.slice(0, 3).map((id) => <span key={id} className="-ms-1.5 flex rounded-full ring-[1.5px] ring-[var(--popover)]">
-      <Avatar name={identitiesById[id]?.display_name ?? ''} avatarUrl={identitiesById[id]?.avatar ?? null} seed={id} size={18} />
-    </span>)}</span>
+    <span className="flex gap-1">{members?.slice(0, 3).map((id) =>
+      <Avatar key={id} name={identitiesById[id]?.display_name ?? ''} avatarUrl={identitiesById[id]?.avatar ?? null} seed={id} size={18} />)}</span>
     {members && <span className="min-w-0 truncate">{t(chat.kind === 'topic' ? 'groupDetails.topicSummary' : 'group.settings.memberCount', { count: members.length })}</span>}
     {canAdd && <IconButton aria-label={t('group.memberList.addMembers')} title={t('group.memberList.addMembers')} size="sm" shape="pill" tone="strong"
       data-testid="conversation-card-add" onClick={() => { onClose(); openGroupMemberPicker(canAdd.group, canAdd.topic) }}><Plus /></IconButton>}
@@ -59,7 +59,7 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose }: {
           size={44} testId="conversation-card-avatar" setAvatarUrl={setAvatarUrl} onError={(error) => { if (error) toast(error, 'error') }} />
       : <Avatar name={name} avatarUrl={avatar} seed={chat.peer_user_id ?? undefined} isAgent={isAgent} size={44} />}
     name={name}
-    subtitle={subtitle}
+    subtitle={room ? subtitle : <IdentityDetail id={chat.peer_user_id} placement="card" name={name} agent={isAgent} />}
     onRename={room && settings?.can_manage ? async (next) => { if (!(await update({ name: next }))) throw new Error('group rename failed') } : null}
     notify={seated ? { on: (chat.notification_level ?? 'all') !== 'none', set: (on) => void setChatNotificationLevel(chat.id, on ? 'all' : 'none') } : null}
     action={{ icon: <Search size={16} />, label: t(room ? 'header.searchHistory' : 'header.searchChat'), testId: 'conversation-card-search',

@@ -2,11 +2,12 @@ import { messageForUser } from '@/lib/userFacingError'
 import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { enablePhoneAgentHost, restartPhoneAgentHost, stopPhoneAgentHost, usePhoneDevice } from '../phone-device/phoneDeviceRuntime'
-import { usePhoneDeviceSettings } from '../phone-device/phoneDeviceSettings'
+import { phoneSettingsSaved, usePhoneDeviceSettings } from '../phone-device/phoneDeviceSettings'
 import { phoneAgentAvailable } from './nativeAgent'
 import { Capacitor } from '@capacitor/core'
 import { platform } from '@/platform'
-import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
+import { usePhoneAgentRetirement, usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
+import { PhoneAgentRetirementNotice } from './PhoneAgentRetirementNotice'
 import { PhoneAgentHostView } from './PhoneAgentHostView'
 import { phoneHostFailed } from './phoneHostFailed'
 const IOSPhoneAgentHostControl = lazy(() => import('./IOSPhoneAgentHostControl').then(module => ({ default: module.IOSPhoneAgentHostControl })))
@@ -65,8 +66,18 @@ function AndroidPhoneAgentHostControl({ ownerId, setup, summary }: { ownerId: st
 
 export function PhoneAgentHostControl(props: { ownerId: string; setup?: boolean; summary?: boolean }) {
   const phoneAgents = usePhoneAgentsOffered()
+  const retirement = usePhoneAgentRetirement()
+  const settings = usePhoneDeviceSettings(props.ownerId)
   if (!phoneAgents || !platform.capabilities?.phoneAgentHost) return null
-  return Capacitor.getPlatform() === 'ios'
-    ? <Suspense fallback={null}><IOSPhoneAgentHostControl {...props} /></Suspense>
-    : <AndroidPhoneAgentHostControl {...props} />
+  const ios = Capacitor.getPlatform() === 'ios'
+  // Retiring: Android offers nothing on a phone this account never chose anything about. A saved choice keeps the
+  // control, so a host that was turned off can go on again for the agents it has; the choices do not tell that phone
+  // from one only used for device actions, which therefore keeps it too. An iPhone runs agents from sign-in.
+  if (retirement && !ios && !settings.hostEnabled && !phoneSettingsSaved(props.ownerId)) return null
+  return <>
+    {retirement && !props.summary && <PhoneAgentRetirementNotice retirement={retirement} />}
+    {ios
+      ? <Suspense fallback={null}><IOSPhoneAgentHostControl {...props} /></Suspense>
+      : <AndroidPhoneAgentHostControl {...props} />}
+  </>
 }

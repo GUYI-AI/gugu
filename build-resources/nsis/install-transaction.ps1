@@ -221,12 +221,21 @@ function Load-State {
 function Remove-OwnedStage($s) {
   if ($s.stage -and (Test-Path -LiteralPath $s.stage)) { Retry-Files { Remove-Item -LiteralPath $s.stage -Recurse -Force } }
 }
-function Snapshot-Shortcuts {
+# The current-user copy's desktop and Start menu shortcuts, named as its registration recorded them.
+function Current-User-Shortcuts {
+  $registered = Get-ItemProperty -LiteralPath (Registry-Path 'HKCU' $InstallKey) -ErrorAction SilentlyContinue
+  if (-not $registered.ShortcutName) { return }
+  $file = "$($registered.ShortcutName).lnk"
+  Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) $file
+  Join-Path (Join-Path ([Environment]::GetFolderPath('Programs')) ([string]$registered.MenuDirectory)) $file
+}
+function Snapshot-Shortcuts([string[]]$Superseded) {
   $files = @(); $missing = @()
   if (-not $LinkManifest) { return @{ files=@(); missing=@() } }
-  foreach ($line in Get-Content -LiteralPath $LinkManifest -Encoding Unicode) {
-    if ($line -notmatch '^[^=]+=(.+)$') { continue }
-    $path = [IO.Path]::GetFullPath($Matches[1])
+  $listed = @(Get-Content -LiteralPath $LinkManifest -Encoding Unicode | ForEach-Object { if ($_ -match '^[^=]+=(.+)$') { $Matches[1] } })
+  foreach ($candidate in @($listed) + @($Superseded)) {
+    if (-not $candidate) { continue }
+    $path = [IO.Path]::GetFullPath($candidate)
     if ([IO.Path]::GetExtension($path) -ne '.lnk') { throw 'Invalid shortcut snapshot path' }
     if (@($files | Where-Object { $_.path -eq $path }).Count) { continue }
     $file = "shortcut-$($files.Count).lnk"
@@ -384,7 +393,9 @@ try {
       }
     }
     $s.registry = @($snapshots)
-    $s.shortcuts = Snapshot-Shortcuts
+    # An all-users install supersedes the current-user copy; snapshot its shortcuts so a rollback restores them.
+    $s.superseded = @(if ($Mode -eq 'all') { Current-User-Shortcuts })
+    $s.shortcuts = Snapshot-Shortcuts $s.superseded
     Save-State $s
     New-Item -ItemType Directory -Path $stage | Out-Null
   } elseif ($Phase -eq 'extract') {
@@ -419,6 +430,9 @@ try {
           & $reg delete "HKCU\$key" /f | Out-Null
           if ($LASTEXITCODE -ne 0) { throw 'Could not supersede current-user registration' }
         }
+      }
+      foreach ($link in $s.superseded) {
+        if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force }
       }
     }
     Finish-State $s

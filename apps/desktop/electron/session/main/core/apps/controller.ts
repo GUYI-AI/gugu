@@ -1,5 +1,7 @@
 import { liveWindowController } from './live-window-controller';
+import { commandAppPage, destroyAppPage, layoutAppPage, mountAppPage, snapshotAppPage, zoomAppPage } from '../app-pages/app-page-views';
 import { getMainWindow } from '../../../../foundation/main-window';
+import type { AppIdentity } from '@shared/extensions/app-identity';
 import type { ChatFileRef, MemberChange } from '@shared/extensions/app-files-core';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -108,6 +110,32 @@ function disclosureOf(manifests: readonly ExtensionManifest[]) {
  */
 /** marketRead 一次最多读这么多(精选截图几百 KB)。 */
 const MARKET_READ_MAX_BYTES = 2 * 1024 * 1024;
+
+/** Everything an App leaves running or stored once its bundle is gone. */
+async function cleanUpRemovedApp(appId: string, identity: AppIdentity | null) {
+  const stopped = revokeAppPrograms(appId).catch((error: unknown) => {
+    log.warn('Uninstalled App program cleanup failed', { extensionId: appId, error });
+  });
+  // F87: open group pages list again with the removed App's file claims withdrawn; device capability follows too,
+  // before asynchronous storage cleanup can yield to a heartbeat.
+  refreshAppLists();
+  if (forgetQuit(appId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
+  syncAppBackgrounds();
+  events.emit(appsInventoryChangedChannel, { extensionId: appId });
+  return onAppWindow({ kind: 'remove', appId }, async () => {
+    try {
+      await onAppWindow({ kind: 'unbind', appId });
+    } finally {
+      // Programs can still be writing. A concurrent reinstall owns its new account files.
+      await stopped;
+      const grants = identity ? await import('@main/core/apps/app-given') : null;
+      if (!appsService().isInstalled(appId)) {
+        if (identity) void grants!.forgetAccountGrants(identity);
+        await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(appId), appId);
+      }
+    }
+  });
+}
 
 export const appsController = createRPCController({
   ...liveWindowController,
@@ -508,6 +536,17 @@ export const appsController = createRPCController({
    * Only the renderer can measure this, and only for the surface it draws — the
    * webContents id is the surface, so a report can never describe someone else's.
    */
+  /** An App's tab page in a view of its own (@@@app-page-view). */
+  mountPage: (args: Parameters<typeof mountAppPage>[0]) => {
+    try { return { success: true as const, webContentsId: mountAppPage(args) }; }
+    catch (error) { log.warn('An App page could not be created', { error: String(error) }); return { success: false as const, error: String(error) }; }
+  },
+  layoutPage: (args: Parameters<typeof layoutAppPage>[0]) => { layoutAppPage(args); },
+  snapshotPage: async (pageId: string) => ({ dataUrl: await snapshotAppPage(pageId) }),
+  pageCommand: (args: { pageId: string; command: 'focus' | 'reload' }) => { commandAppPage(args.pageId, args.command); },
+  setPageZoom: (args: { pageId: string; factor: number }) => { zoomAppPage(args.pageId, args.factor); },
+  releasePage: (pageId: string) => { destroyAppPage(pageId); },
+
   reportLayout: async (args: {
     webContentsId: number;
     visible: boolean;
@@ -772,6 +811,9 @@ export const appsController = createRPCController({
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
+
+  copyForShelf: async (args: import('./app-shelf').ShelfSource) => (await import('./app-shelf')).copyForShelf(args),
+  installShelfApp: async (args: import('./app-shelf').ShelfSelection) => (await import('./app-shelf')).installShelfApp(args),
 
   /** #6646 The package's bytes, for the chat to send like any other attachment. */
   packInstalled: async (args: { extensionId: string }) => {
@@ -1192,31 +1234,16 @@ export const appsController = createRPCController({
   /** `lastAnywhere`: none of the person's other computers has it (the renderer looked) — its grants in chats go too (I10). */
   uninstall: async (args: { extensionId: string; lastAnywhere?: boolean }) => {
     try {
-      const identity = args.lastAnywhere ? appsService().identityOf(args.extensionId) : null;
-      appsService().uninstall(args.extensionId);
-      const stopped = revokeAppPrograms(args.extensionId).catch((error: unknown) => {
-        log.warn('Uninstalled App program cleanup failed', { extensionId: args.extensionId, error });
-      });
-      // F87: open group pages list again with the removed App's file claims withdrawn; device capability follows too,
-      // before asynchronous storage cleanup can yield to a heartbeat.
-      refreshAppLists();
       const { extensionId: appId } = args;
-      if (forgetQuit(appId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
-      syncAppBackgrounds();
-      events.emit(appsInventoryChangedChannel, { extensionId: appId });
-      const removal = await onAppWindow({ kind: 'remove', appId }, async () => {
-        try {
-          await onAppWindow({ kind: 'unbind', appId });
-        } finally {
-          // Programs can still be writing. A concurrent reinstall owns its new account files.
-          await stopped;
-          const grants = identity ? await import('@main/core/apps/app-given') : null;
-          if (!appsService().isInstalled(appId)) {
-            if (identity) void grants!.forgetAccountGrants(identity);
-            await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(appId), appId);
-          }
-        }
-      });
+      const identity = args.lastAnywhere ? appsService().identityOf(appId) : null;
+      const installed = appsService().isInstalled(appId);
+      let removal: unknown;
+      try {
+        appsService().uninstall(appId);
+      } finally {
+        // The App is gone once its bundle has moved, whether or not every record after that could be written.
+        if (installed && !appsService().isInstalled(appId)) removal = await cleanUpRemovedApp(appId, identity);
+      }
       return { success: true, ...(removal === APP_WINDOW_ABSENT ? { storagePending: true } : {}) };
     } catch (error) {
       log.error('Failed to uninstall extension:', error);

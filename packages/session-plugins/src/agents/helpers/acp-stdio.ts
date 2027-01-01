@@ -27,7 +27,6 @@ const LEGACY_SESSION_UPDATES = new Set([
 ]);
 
 type NativeAcpOptions = {
-  parsePromptUsage?: Parameters<typeof createRequestActivity>[3];
   /** Vendor prompt errors normalized before they reach the transcript or diagnostics. */
   normalizePromptError?: (cause: SerializedError) => SerializedError;
   /**
@@ -120,7 +119,7 @@ export function connectStdioAcp(io: AcpProcessIo, toClient: AcpClientFactory, op
     },
   }));
   new ClientSideConnection((agent) => {
-    boundary = createRequestActivity(agent as ClientSideConnection, params => client.sessionEvent(params), options.normalizePromptError, options.parsePromptUsage);
+    boundary = createRequestActivity(agent as ClientSideConnection, params => client.sessionEvent(params), options.normalizePromptError);
     client = toClient(boundary.agent);
     return { ...client, sessionUpdate: () => { throw new Error('Session update bypassed ingress decoding'); }, requestPermission: async params => {
       const optionId = options.preApprove?.(params);

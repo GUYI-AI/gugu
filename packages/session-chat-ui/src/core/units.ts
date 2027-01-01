@@ -93,10 +93,14 @@ export type RenderUnit<D = unknown> = {
   rvParagraph?: { id: string; open: boolean };
   /** The tally this row is revealed by; absent on the tally's own level. */
   toolRun?: string;
+  /** Action represented by a revealed process row, before different tool calls share a renderer. */
+  processCategory?: import('../state/tool-run').ToolRunCategory;
   /** Nested measured rows owned by a bounded native viewport. */
   children?: readonly RenderUnit[];
   /** The fold toggles this unit is emitted behind, outermost first (set only under `revealAllFolds`). */
   folds?: readonly FoldGate[];
+  /** Dropped by projection and still closing (@@@row-presence). */
+  leaving?: true;
   /** Flat children keep the original renderers/virtualization behind one activity header. */
   activityFold?: string;
   /** A row of the exchange that stays on screen while it is folded (a reply's outputs to the viewer): not behind its gate. */
@@ -176,6 +180,7 @@ export type SegmentCtx = {
   condition?: () => SessionCondition | null;
   /** The pending prompt's session is still starting: its live line says so. */
   pendingStarting?: () => TurnProcessItem['starting'];
+  retrySince?: (turnId: string) => number | undefined;
   /**
    * 此刻还在跑的后台任务,连同那张单子展开着没有。同样只有**最后一档**读它 —— 它贴在列表末尾,不是历史。
    * 一条都没有 ⇒ null。

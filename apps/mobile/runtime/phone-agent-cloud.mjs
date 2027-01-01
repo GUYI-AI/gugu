@@ -86,7 +86,7 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
       retryDelayMs = Math.min(60_000, retryDelayMs * 2)
     })
   }
-  const adopt = async (session, verified = false) => {
+  const adopt = async (session, verified = false, isCurrent) => {
     const claims = jwtClaims(session.access_token)
     if (claims.sub !== ownerId) throw new Error('owner token does not belong to this phone host')
     // A delayed WebView configure must never put a rotated token back.
@@ -101,6 +101,7 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
       user = await response.json()
       if (user.id !== ownerId) throw new Error('authenticated owner mismatch')
     }
+    if (isCurrent && !isCurrent()) return false
     const expiresAt = session.expires_at ?? localExpiry(claims)
     current = { ...session, user, token_type: session.token_type ?? 'bearer', expires_at: expiresAt, expires_in: Math.max(0, Number(expiresAt) - Math.floor(Date.now() / 1000)) }
     terminalError = null
@@ -140,15 +141,20 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
     return current.access_token
   }
   // Official services run only where the installation names them in capabilities() (the answer the desktop reads too).
-  // One answer per host; a failed read lets the next call retry.
-  let capabilities = null
-  const offered = async (name) => (await (capabilities ??= (async () => {
+  // One answer per host, kept until it is asked anew; a failed read lets the next call retry, and leaves the answer in
+  // hand standing.
+  let capabilities = null, reading = null
+  const read = () => reading ??= (async () => {
     const response = await timedFetch(`${root}/rest/v1/rpc/capabilities`, { method: 'POST', body: '{}',
       headers: { apikey: config.supabaseAnonKey, Authorization: `Bearer ${config.supabaseAnonKey}`, 'Content-Type': 'application/json' } })
     const answer = await response.json().catch(() => null)
     if (!response.ok || !Array.isArray(answer?.capabilities)) throw new Error(`capabilities() failed with HTTP ${response.status}`)
-    return answer.capabilities
-  })().catch((error) => { capabilities = null; throw error }))).includes(name)
+    capabilities = answer.capabilities
+  })().finally(() => { reading = null })
+  const offered = async (name, anew = false) => {
+    if (anew || !capabilities) await read().catch((error) => { if (!capabilities) throw error })
+    return capabilities.includes(name)
+  }
   // supabase-js asks for an initial realtime token in its constructor, before start() verifies
   // the owner. No data request or channel is opened until start() has succeeded.
   const client = createClient(root, config.supabaseAnonKey, { accessToken: async () => current ? token() : null, global: { fetch: timedFetch } })
@@ -158,8 +164,9 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
   const rpc = async (schema, name, args) => {
     const { data, error } = await (schema === 'identity' ? identity : chat).rpc(name, args)
     if (error) {
-      // The database's own refusal stays readable as it said it (hint, message), as the desktop's PostgREST writes keep it.
-      const failure = Object.assign(new Error(`${name}: ${error.message}`), { hint: error.hint, dbMessage: error.message })
+      // The database's own refusal stays readable as it said it (hint, message), as the desktop's PostgREST writes keep it,
+      // and its SQLSTATE goes along in `cause` (where isServerRefusal reads it).
+      const failure = Object.assign(new Error(`${name}: ${error.message}`, { cause: error }), { hint: error.hint, dbMessage: error.message })
       if (schema === 'chat' && name === 'publish_native_conversation_message'
         && error.code === '42501' && error.message === 'native_conversation_publication_denied') failure.code = error.message
       throw failure
@@ -187,10 +194,10 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
       await refresh()
       return current
     },
-    async configure(next) {
+    async configure(next, isCurrent) {
       if (next.ownerId !== ownerId || next.supabaseUrl.replace(/\/$/, '') !== root) throw new Error('phone host configure cannot change account or endpoint')
       await refreshing?.catch(() => undefined)
-      if (next.accessToken !== current?.access_token) await adopt({ access_token: next.accessToken, refresh_token: next.refreshToken, expires_at: next.expiresAt })
+      if (next.accessToken !== current?.access_token) await adopt({ access_token: next.accessToken, refresh_token: next.refreshToken, expires_at: next.expiresAt }, false, isCurrent)
     },
     async session(refreshToken) {
       // A request holding a retired token receives the latest session instead of rotating the retired one.
@@ -212,6 +219,9 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
       } catch (error) { paused = false; arm(); throw error }
     },
     async modelAccess(body) {
+      // A retired phone agent takes no turn: none gets or keeps a lease. What it holds is still settled. Asked anew for
+      // each turn, so a host that is already running stops, or goes on again, without a restart.
+      if ((body.action === 'issue' || body.action === 'renew') && await offered('phone_agents_stopped', true)) throw Object.assign(new Error('Phone agents have been retired'), { code: 'phone_agents_stopped', status: 403 })
       if (!await offered('platform_models')) throw Object.assign(new Error('This installation offers no official models'), { code: 'platform_models_unavailable', status: 503 })
       const response = await timedFetch(`${root}/functions/v1/model-access`, { method: 'POST', headers: headers(await token()), body: JSON.stringify(body) })
       const data = await response.json().catch(() => ({}))

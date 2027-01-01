@@ -36,6 +36,10 @@ vi.mock('../../../../apps/desktop/src/components/sessionpage/SessionSettingsSect
   },
 }))
 const wake = vi.hoisted(() => vi.fn(async () => {}))
+// Whether the market has the cloud computer tab is the billing server's answer: none here.
+vi.mock('../../../../apps/desktop/src/lib/billing/myCloudComputer', async (importOriginal) => ({
+  ...(await importOriginal<object>()), useCloudComputersTab: () => false,
+}))
 // The cloud computer reading the page is drawn with (the replica's three states; here always read).
 const shownCloud = vi.hoisted(() => ({ reading: { state: 'unknown' } as unknown }))
 vi.mock('../../../../apps/desktop/src/lib/cloudComputer', async (importOriginal) => ({

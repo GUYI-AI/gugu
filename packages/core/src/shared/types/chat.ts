@@ -246,8 +246,6 @@ export interface GroupChatSettings {
   description: string | null
   max_members: number
   allow_member_invite: boolean
-  // @@@invite-link-toggle (#851) — when false, token-bearing invite links/QR cannot join this group.
-  invite_link_enabled: boolean
   agent_join_approval: boolean
   // @@@group-join-mode (#1018 step3 #858) — open(直接加入) / approval(需审批) / invite_only(仅邀请)
   join_mode: GroupJoinMode
@@ -287,7 +285,6 @@ export interface UpdateGroupChatSettingsInput {
   description?: string | null
   max_members?: number
   allow_member_invite?: boolean
-  invite_link_enabled?: boolean
   agent_join_approval?: boolean
   join_mode?: GroupJoinMode
   // @@@1175 — 切换「公开到广场」（Explore 公开群发现 opt-in）
@@ -329,6 +326,8 @@ export interface Device {
    * `deviceAcceptsWork`。不是云电脑 = 缺席。
    */
   cloud_computer?: CloudComputerPresence
+  /** 这台是账号买来的云电脑(管家报了它的配置):它是一台给人用的机器,和别的机器一样列出、可选。不是 = 缺席。 */
+  cloud_computer_bought?: true
 }
 
 /** 摘要里的一条会话。只有状态，没有正文 —— 「内容不在手机落库」那条边界没有放开。 */
@@ -383,7 +382,7 @@ export interface DeviceCapabilities extends Partial<DeviceHostInfo> {
   actions?: DeviceActionsSummary
 }
 
-export type GuguSettingsScope = 'user' | 'prompts' | 'contact-groups' | `device:${string}` | `chat:${string}`
+export type GuguSettingsScope = 'user' | 'prompts' | 'contact-groups' | `device:${string}` | `chat:${string}` | `app:${string}`
 
 export interface GuguSettingsRow {
   scope: GuguSettingsScope

@@ -16,6 +16,7 @@ function Devices({ count, connect }: { count: number; connect: (index: number) =
   const [open, setOpen] = useState(false)
   const rows = Array.from({ length: count }, (_, index) => ({
     id: String(index), name: 'Device ' + (index + 1), state: 'available' as const, detail: '', start: () => connect(index),
+    machine: { id: String(index), label: 'Device ' + (index + 1), isLocal: false, isOnline: true, platform: 'linux' },
   }))
   return <MarketDevicePicker open={open} onOpenChange={setOpen} rows={rows} action="connect" />
 }

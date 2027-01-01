@@ -1,4 +1,5 @@
-import { insertTurn } from '@gugu/session-core/session-record/inserts'
+import { AcpTranscriptParser, decodeSessionUpdate } from '@gugu/session-core/acp'
+import { insertTurn, placeInsert, withInserts } from '@gugu/session-core/session-record/inserts'
 import { createChatContext } from '@session-chat/chat-context'
 import { createChatView } from '@session-chat/chat-view'
 import { DEFAULT_THEME } from '@session-chat/core/theme'
@@ -323,7 +324,7 @@ describe('session start with a first message', () => {
     state.transcript.history.seed([])
     state.transcript.activeTurn.set({ id: 'run', seq: 0, initiator: 'user', startedAt: input.sentAt, openedAt: Date.now(),
       items: [{ kind: 'message', role: 'user', id: input.id, seq: 0, text: input.text }] })
-    await until('only work is timed', () => !!header(host)?.textContent?.includes('Working for 0s'))
+    await until('only work is timed', () => !!header(host)?.textContent?.includes(agentConversation ? '0s' : 'Working for 0s'))
     expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)
     expect(host.querySelectorAll('[data-slot="turn-process"]')).toHaveLength(1)
   })
@@ -347,9 +348,9 @@ describe('session start with a first message', () => {
     state.session.setTurnStarting('starting')
     state.transcript.activeTurn.set({ id: 'native', seq: 0, initiator: 'user', startedAt: sentAt,
       items: [{ kind: 'message', id: 'echo', seq: 0, role: 'user', text: FIRST }] })
-    await until('the live turn is timed', () => !!host.querySelector('[data-user-card="echo"]') && (header(host)?.textContent ?? '').includes('Working for'))
+    await until('the live turn is timed', () => !!host.querySelector('[data-user-card="echo"]') && /^\d+s/.test(header(host)?.textContent ?? ''))
     state.session.setTurnStarting(null)
-    await until('the live turn keeps its label', () => !!header(host)?.textContent?.includes('Working for'))
+    await until('the live turn keeps its label', () => /^\d+s/.test(header(host)?.textContent ?? ''))
   })
 
   it('a first message the host has taken stays through a seed that does not hold it, and leaves with the one that does', async () => {
@@ -486,16 +487,99 @@ describe('incoming deliveries share the transcript layout', () => {
     if (busy) state.transcript.activeTurn.set(before)
     const input: PendingPrompt = { id: 'delivery', text: incomingText('source-a', 'Incoming instruction'), received: true, held: true, sentAt: Date.now(), delivery: { state: 'sending' } }
     state.session.setPendingMessages([input])
-    await until('incoming sending bubble appears once with sender', () => !!host.querySelector('[data-user-card="delivery"]') && !!host.querySelector('[data-send-state="sending"]') && host.textContent!.includes('Agent sender'))
+    // An agent's delivery is activity from its first frame, whatever the host still holds it at.
+    const row = () => host.querySelector<HTMLElement>('[data-agent-activity]')
+    const once = () => {
+      expect(host.querySelectorAll('[data-agent-activity]')).toHaveLength(1)
+      expect(host.querySelector('[data-user-card="delivery"], [data-user-card="provider-echo"]')).toBeNull()
+    }
+    await until('the incoming delivery appears as activity naming its sender', () => !!row()?.textContent?.includes('Agent sender'))
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    const top = host.querySelector('[data-user-card="delivery"]')!.getBoundingClientRect().top
+    const top = row()!.getBoundingClientRect().top
+    once()
     state.session.setPendingMessages([{ ...input, delivery: { state: 'accepted' } }])
-    await until('acceptance clears the spinner without removing the message', () => !host.querySelector('[data-send-state="sending"]'))
-    expect(host.querySelector('[data-user-card="delivery"]')!.getBoundingClientRect().top).toBe(top)
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    once()
+    expect(row()!.getBoundingClientRect().top).toBe(top)
     const native: TranscriptTurn = { ...(busy ? before : { id: 'native', seq: 0, initiator: 'agent' as const, startedAt: input.sentAt }), items: [...(busy ? before.items : []), { kind: 'message', id: 'provider-echo', seq: 1, role: 'user', text: input.text }] }
     state.transcript.activeTurn.set(native)
-    await until('native echo takes over without a duplicate', () => !!host.querySelector('[data-user-card="provider-echo"]') && !host.querySelector('[data-user-card="delivery"]'))
-    expect(host.querySelector('[data-user-card="provider-echo"]')!.getBoundingClientRect().top).toBe(top)
+    state.session.setPendingMessages([])
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await until('the native echo takes the same row', () => host.querySelectorAll('[data-agent-activity]').length === 1)
+    once()
+    expect(row()!.getBoundingClientRect().top).toBe(top)
+  })
+
+  it.each([
+    { delivery: false, timed: true, status: 'completed' },
+    { delivery: true, timed: true, status: 'failed' },
+    { delivery: false, timed: false, status: 'completed' },
+    { delivery: true, timed: false, status: 'failed' },
+  ])('clocks a queued input after $status (delivery=$delivery, timed=$timed)', async ({ delivery, timed, status }) => {
+    const { state, host } = mount('double', { agentConversation: true })
+    const now = Date.now()
+    const parser = new AcpTranscriptParser({ sessionId: 'held-during-compact' })
+    const update = (phase: string) => decodeSessionUpdate({ sessionUpdate: 'compaction_update', compactionId: 'current', status: phase })
+    parser.pushEvent(update('in_progress'), now - 169000)
+    const input = { id: 'delivery', text: delivery ? incomingText('held', 'Next instruction') : 'Next instruction', ...(timed ? { sentAt: now - 52000 } : {}),
+      delivery: { state: 'receiving' as const } }
+    const position = placeInsert(input, parser.activeTurn!)
+    const show = (accepted = false) => {
+      const insert = accepted ? { ...input, delivery: { state: 'accepted' as const } } : input
+      state.transcript.activeTurn.set(withInserts(parser.activeTurn!, [{ ...position, insert }], [insert]))
+    }
+    const step = () => host.querySelector('[data-slot="compaction-step"]')
+    const live = () => host.querySelector('[data-slot="turn-process"][data-live="true"]')
+    show()
+    await until('the held compression is visible', () => !!step())
+    if (!delivery) expect(host.querySelector('[data-user-card="delivery"]')).not.toBeNull()
+    expect(step()?.textContent).toMatch(/Compacting context… 2m/)
+    expect(live()).toBeNull()
+    expect(host.textContent).not.toMatch(/Working for|result unknown/)
+
+    parser.pushEvent(update(status), now)
+    parser.pushEvent(update(status), now + 2000)
+    expect(parser.activeTurn!.items[0]).toMatchObject({ status, completedAt: now })
+    show(true)
+    await until('the work clock starts after compaction', () => !!live())
+    expect(live()?.textContent).toMatch(/\b[0-9]s\b/)
+    expect(host.textContent).not.toContain('Compacting context')
+    if (!delivery) expect(host.querySelectorAll('[data-user-card="delivery"]')).toHaveLength(1)
+  })
+
+  it('only clocks the new compaction when an agent continues the previous process', async () => {
+    const { state, host } = mount('double', { agentConversation: true })
+    const now = Date.now()
+    const parser = new AcpTranscriptParser({ sessionId: 'compaction-continuation' })
+    parser.pushEvent({ kind: 'compaction', compactionId: 'earlier', status: 'in_progress' }, now - 169000)
+    parser.settleTurn({ kind: 'done' }, now - 70000)
+    parser.pushEvent({ kind: 'compaction', compactionId: 'next', status: 'in_progress' }, now - 52000)
+    const replay = () => {
+      state.transcript.history.seed(parser.history)
+      state.transcript.activeTurn.set(parser.activeTurn)
+    }
+    const statuses = () => [...host.querySelectorAll('[data-slot="compaction-step"]')].map(row => row.getAttribute('data-status'))
+    replay()
+    await until('both compactions are visible', () => statuses().length === 2)
+    expect(statuses()).toEqual(['historical', 'in_progress'])
+    parser.pushTail({ kind: 'compaction', compactionId: 'earlier', status: 'completed', summary: 'First result' }, now)
+    replay()
+    await until('the older row finishes without adding a third step', () => statuses()[0] === 'completed')
+    expect(statuses()).toEqual(['completed', 'in_progress'])
+  })
+
+  it('shows a retry only for an explicit failure in the classic layout', async () => {
+    const { state, host } = mount('double')
+    const compact = { kind: 'compaction' as const, id: 'c', seq: 0, compactionId: 'c', startedAt: 1, summary: '' }
+    const replay = (status: 'in_progress' | 'failed') => state.transcript.history.seed([
+      { id: 'turn', seq: 0, initiator: 'agent', endedAt: 2, items: [{ ...compact, status }] },
+    ])
+    replay('in_progress')
+    await until('classic boundary has no false running state', () =>
+      host.querySelector('[data-slot="compaction"]')?.getAttribute('data-status') === 'historical')
+    expect(host.querySelector('[data-slot="compaction-retry"]')).toBeNull()
+    replay('failed')
+    await until('the reported failure has a retry', () => !!host.querySelector('[data-slot="compaction-retry"]'))
   })
 
   it('clears delivered unknown receipts with compression and a cancelled turn, without duplicating native messages', async () => {
@@ -513,7 +597,7 @@ describe('incoming deliveries share the transcript layout', () => {
     expect(host.querySelectorAll('[data-user-card]')).toHaveLength(3)
     expect(host.querySelectorAll('[data-send-state="unknown"] button')).toHaveLength(0)
     // turn-1 only compacts: that step is the turn, with no process header over it (option A, owner 2026-11-30), ❌ a divider.
-    expect(host.querySelector('[data-slot="compaction-step"]')?.textContent).toContain('Compacting context…')
+    expect(host.querySelector('[data-slot="compaction-step"]')?.textContent).toBe('Context compaction')
     expect(host.querySelector('[data-slot="compaction"]')).toBeNull()
     expect(host.textContent).toContain('You stopped')
     expect(host.textContent).toContain('Host status remains visible')

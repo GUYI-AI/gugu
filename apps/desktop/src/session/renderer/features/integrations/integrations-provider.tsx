@@ -2,7 +2,7 @@ import { useConnectionReadNotice } from '@/lib/useConnectionReadNotice';
 import { ownerConnectionMetadataView } from '@/components/connections/owner-connection-metadata';
 import { builtinConnectionCatalog } from '@/components/connections/builtin-connection-catalog';
 import type { ConnectionMetadataSnapshot } from '@/lib/connection-metadata';
-import { chatChannels, configuredConnections, CONNECTIONS_ON_HOST, integrationsCatalog, integrationStatuses, useOwnerConnectionsReading } from '@/components/connections/connection-replicas';
+import { configuredConnections, CONNECTIONS_ON_HOST, integrationsCatalog, integrationStatuses, useOwnerConnectionsReading, watchConnectionChanges } from '@/components/connections/connection-replicas';
 import { EMPTY_INTEGRATION_SUMMARIES,useConnectionSummaries } from '@/components/connections/useConnectionSummaries';
 import { isConnectionReadRetryable } from '@gugu/core/cloud/connectionRead';
 import { refreshFailure, refreshTag, useReplica } from '@/lib/replica';
@@ -239,7 +239,7 @@ function useIntegrationActions(
  */
 export function IntegrationsProvider({ children }: { children: React.ReactNode }) {
   const host = keepLibraryHost(useLibraryHost());
-  useEffect(() => chatChannels.hold(), []);
+  useEffect(() => watchConnectionChanges(), []);
   const { setIntegrationMutating, isIntegrationMutating } = useIntegrationMutationTracker();
   const { metadata, ...readings } = useIntegrationReadings(host);
 

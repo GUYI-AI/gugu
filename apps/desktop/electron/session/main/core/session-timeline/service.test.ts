@@ -168,6 +168,8 @@ vi.mock('../sessions/session-row-readers', async (importOriginal) => {
 const originalTurn = vi.hoisted(() => Symbol());
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
   busyTurn: () => originalTurn,
+  historyOpened: async () => undefined,
+  said: () => undefined,
   read: () => ({ kind: state.lifeKind, pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }),
   enqueue: state.forkEnqueue,
 }) }));
@@ -337,7 +339,7 @@ vi.mock('./live-permissions', () => ({
 
 const { SessionWriteError } = await import('./write-bridge');
 const service = await import('./service');
-const { readNewestTurns } = await import('./timeline-entries');
+const { archivedPreview, readNewestTurns } = await import('./timeline-entries');
 const { log } = await import('@main/lib/logger');
 const broadcast = (channel: string, data: unknown) => {
   for (const tap of [...mainTaps]) tap(channel, data);
@@ -396,6 +398,9 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
       hasOlder: beforeTurnId === 'has-more',
     }),
     async *pages() { yield []; },
+    findTurn: async () => undefined,
+    hear: async () => [],
+    onSaid: () => () => {},
     subscribe: (_cursor, listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -543,6 +548,21 @@ describe('session timeline service', () => {
     expect(index.count).not.toHaveBeenCalled();
     ready();
     await expect(ran).resolves.toBe(true);
+  });
+
+  it('previews only archived records, without opening an active task', async () => {
+    const { timeline } = makeTimeline();
+    const base = await timeline.getSnapshot();
+    const factory = vi.fn(async () => timeline);
+    service.setSessionTimelineFactory(factory);
+    await expect(archivedPreview('conv-1')).rejects.toThrow('session_not_archived');
+    expect(factory).not.toHaveBeenCalled();
+    state.rows = [row()];
+    state.rows[0].session.archivedAt = '2026-12-29T00:00:00Z';
+    timeline.getSnapshot = async () => ({ ...base, turns: [{ id: 't', seq: 1, initiator: 'user', items: [
+      { kind: 'message', id: 'msg', seq: 0, role: 'user', text: 'preview', at: 300 },
+    ] }] });
+    await expect(archivedPreview('conv-1')).resolves.toEqual([{ id: 'msg', mine: true, text: 'preview' }]);
   });
 
   it('uses the open record to detect an already-started session while indexing is pending', async () => {

@@ -100,6 +100,17 @@ describe('initial non-conversation transcript', () => {
     expect(ids(units)).toContain('c1');
   });
 
+  it.each([false, true])('shows a provider retry only on its live turn (conversation %s)', agentConversation => {
+    const real = turn('live', [user('input')], undefined, { startedAt: 1000 })
+    const render = (turnId?: string) => {
+      const ctx = ctxWith({ active: true, agentConversation, retrySince: id => id === turnId ? 4000 : undefined })
+      return turnProcessLabel(header(flattenTier([real], ctx, SEGMENTERS))!, 7000, defaultChatTranslator)
+    }
+    expect(render('live')).toBe('Retrying for 3s')
+    expect(render('other')).toBe('Working for 6s')
+    expect(render()).toBe('Working for 6s')
+  })
+
   it.each([false, true])('uses the send date but only times real work across midnight (conversation %s)', agentConversation => {
     const sentAt = new Date(2026, 9, 16, 23, 59).getTime();
     const openedAt = sentAt + 4 * 3600000;
@@ -125,6 +136,16 @@ describe('initial non-conversation transcript', () => {
     const t = turn('work', [user('u'), tool('call')], outcome, { startedAt: 1, openedAt: 100000, endedAt: 107000 });
     const head = header(flattenTier([t], ctxWith({ agentConversation: true }), SEGMENTERS));
     expect(turnProcessLabel(head!, 999999, defaultChatTranslator)).toBe(expected);
+  });
+
+  it('retains elapsed time between provider warnings when a retry fails', () => {
+    const warnings = [0, 85_000, 171_000, 257_000].map((delay, i): ChatItem => ({
+      kind: 'session-notice', code: 'provider-notice', seq: i + 1, id: `retry-${i}`,
+      title: 'Reconnecting', detail: 'Lost stream', at: 1000 + delay,
+    }));
+    const failed = turn('timed-out', [user('u'), ...warnings], { kind: 'error' }, { startedAt: 1000, endedAt: 301_000 });
+    const head = header(flattenTier([failed], ctxWith({ agentConversation: true }), SEGMENTERS));
+    expect(turnProcessLabel(head!, 999_999, defaultChatTranslator)).toBe('Failed after 5m00s');
   });
 
   it('distinguishes an immediate turn failure from a failed delivery', () => {
@@ -314,7 +335,7 @@ describe('agent conversation segment process', () => {
     const record = turn('pings', [user('u'), bash('p1'), reply('mid'), bash('p2'), reply('final')], DONE);
     const units = conversation(record, false, true);
     expect(units.filter(unit => unit.kind === 'tool-run').map(unit => unit.data)).toMatchObject([
-      { stepCount: 1, label: '1 command' }, { stepCount: 1, label: '1 command' },
+      { stepCount: 1, label: 'Ran 1 command' }, { stepCount: 1, label: 'Ran 1 command' },
     ]);
     expect(ids(units).filter(id => ['p1', 'mid', 'p2', 'final'].includes(id))).toEqual(['p1', 'mid', 'p2', 'final']);
   });
@@ -329,7 +350,7 @@ describe('agent conversation segment process', () => {
     ], active ? undefined : DONE);
     const runs = conversation(record, active, !active).filter(unit => unit.kind === 'tool-run');
     expect(runs.map(unit => unit.data)).toMatchObject([
-      { stepCount: 5, label: '1 thought, 2 commands, 2 MCP tools' },
+      { stepCount: 5, label: '1 thought, ran 2 commands, 2 MCP tools' },
     ]);
   });
   it('keeps the failure outcome visible beside the same readable reply/process structure', () => {

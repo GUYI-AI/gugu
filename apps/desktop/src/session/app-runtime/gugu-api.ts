@@ -1,7 +1,7 @@
 import type { AppFileEntry, AppFileRef, AppFileText, AppFolderRules, AppPlace } from '@shared/extensions/app-runtime-protocol';
 import type { AppBoundSchedules, AppScheduleReceipt } from '@shared/extensions/bound-schedules';
 import type {
-  ExtensionAgentCard, ExtensionAgentHistoryPage, ExtensionAgentView, ExtensionAppState, ExtensionFileChangeBatch, ExtensionHostContext, ExtensionMember, ExtensionPageFrom,
+  ExtensionAgentCard, ExtensionDeviceCard, ExtensionAgentHistoryPage, ExtensionAgentView, ExtensionAppState, ExtensionFileChangeBatch, ExtensionHostContext, ExtensionMember, ExtensionPageFrom,
 } from '@shared/extensions/bridge-protocol';
 import type { AppSessionIndex, AppSessionIndexOptions, AppSessionRead, AppSessionReadOptions } from '@shared/extensions/app-sessions';
 import type { AppSurfaceBounds, AppSurfaceEvent, AppSurfaceScreen, AppSurfaceUpdate } from '@shared/extensions/app-surface';
@@ -85,10 +85,10 @@ export interface GuguFiles {
   draftWithBase(file: FileRef): Promise<{ text: string; base: string | null } | null>;
   /** Shows it in this computer's file manager. */
   reveal(file: FileRef): Promise<void>;
-  /** The programs of this computer it can open in. */
+  /** The programs of this computer a working copy's folder can open in. */
   openInApps(): Promise<{ id: string; label: string }[]>;
-  /** Opens it in one of them; `{ workspace, id: '.' }` the whole folder. */
-  openIn(file: FileRef, app: string): Promise<void>;
+  /** Opens a folder in one of them; `{ workspace, id: '.' }` the whole working copy. A file's programs are gugu's own rows in `showContextMenu` with that file. */
+  openIn(folder: FileRef, app: string): Promise<void>;
   /** Whether a terminal can open in a chat's mounted folder: `{ ok: false, reason }` why not; `null`: not offered here. @since 80 */
   terminalOffer(place: { workspace: string }): Promise<{ ok: true } | { ok: false; reason: string } | null>;
   /** gugu's terminal, in that folder. @since 80 */
@@ -277,6 +277,15 @@ interface GuguCloud {
   on(topic: string, event: string, handler: (heard: { subscribed: true } | { payload: Json }) => void): Off;
 }
 
+interface GuguAccount {
+  /** A small value your App keeps in the person's account: the same on all their computers. `null`: none. @since 91 */
+  get(key: string): Promise<unknown>;
+  /** Keeps a JSON value; `null` removes it. A key is letters, digits, `.`, `_`, `-`, up to 64; a value 4 KB, all of them 16 KB. @since 91 */
+  set(key: string, value: unknown): Promise<void>;
+  /** The value now, then after each change made on any computer, and again after a reconnect if it moved. @since 91 */
+  watch(key: string, handler: (value: unknown) => void): Off;
+}
+
 interface GuguSessions {
   /** The sessions recorded on a machine: the command line's, and those gugu runs there. */
   index(options?: AppSessionIndexOptions): Promise<AppSessionIndex>;
@@ -419,6 +428,8 @@ export interface GuguApi {
   sendToBackground(message: unknown): Promise<unknown>;
   /** What the background page broadcast. */
   onBackgroundMessage(handler: (message: unknown) => void): Off;
+  /** Puts your App on another of the person's computers, the one of `agent` (`user:<uuid>`) or `device` (`device:<id>`), as a first install there gives it (what they took back or narrowed here does not go with it); nothing is asked. Resolves once it is there; `installed: false`: it had this or a newer version. @since 91 */
+  installOn(target: { agent: string } | { device: string }): Promise<{ installed: boolean }>;
   /** To all your live pages; `0` is normal. */
   broadcastToViews(message: unknown): Promise<{ delivered: number }>;
   /** A page's `sendToBackground`; `from` is its context, stamped by gugu. */
@@ -436,9 +447,9 @@ export interface GuguApi {
   /** Hands words to someone: a member, an agent, a new agent, or a composer. No `to`: the person picks in gugu's sheet; `preselect` (85), one of their agents, is ticked there when the sheet lists it. */
   dispatch(text: string, options?: {
     to?: Target; draft?: true; refs?: Ref[]; images?: Blob[]; attach?: { file: string }[]; visible?: true;
-    offer?: ('chat' | 'agent-in-chat' | 'person-in-chat' | 'my-agent' | 'new-agent')[]; spawn?: Spawn; delivery?: 'queue' | 'defer'; key?: string; preselect?: string;
+    offer?: ('chat' | 'agent-in-chat' | 'person-in-chat' | 'my-agent' | 'new-agent')[]; spawn?: Spawn; delivery?: 'queue' | 'defer'; key?: string; arrival?: string; preselect?: string;
   }): Promise<{ to: Target; id?: string; deferred?: boolean } | { cancelled: true }>;
-  /** gugu's sheet of the person's own agents, by the computer each is on, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names. @since 31 */
+  /** gugu's sheet of the person's own agents, by the computer each is on, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names. `unavailable` on a page an agent works. @since 31 */
   pickAgent(ask: { title: string; subject: string; body: string; action: string; search: string; empty: string; preselect?: string; write?: { name: string; args: Json; agent: string } }): Promise<{ agent: string; written?: unknown } | { cancelled: true }>;
   /** Brings a message up in its chat. `not-found`: not in its chat. */
   showMessage(id: string): Promise<unknown>;
@@ -463,6 +474,8 @@ export interface GuguApi {
   /** Yours was clicked: the background page and the page it opened hear it. */
   onNotificationClicked(handler: (click: { tag?: string; data?: unknown }) => void): Off;
 
+  /** The person's computers, this one first. `id` is what `callProgram`'s `device` takes; `screen: false`: a server with no window. @since 91 */
+  computers(): Promise<{ id: string; name: string; thisComputer: boolean; online: boolean; screen: boolean }[]>;
   /** A tool of your own program. `device`: on that computer; `server`: one of several programs. A program has it from API 84; its call without `device` is its own program on this computer. */
   callProgram(tool: string, args?: Json, options?: { server?: string; device?: string }): Promise<{ content: unknown[]; structuredContent?: Json; isError?: boolean }>;
   /** Asks the person to let you run these scripts, in gugu's sheet with each one's text. @since 82 */
@@ -494,8 +507,12 @@ export interface GuguApi {
   /** A program of your own command: runs `work` as the agent of that request (`request.params._meta`). */
   withCall<T>(meta: Json | undefined, work: () => T): T;
 
-  /** @internal `<gugu-device-picker>` calls it. */
-  chooseDevice(box: Box & { viewport: number }): Promise<unknown>;
+  /** @internal `<gugu-device-picker>` calls it; with `own`, it answers the computer picked, or null. */
+  chooseDevice(box: Box & { viewport: number; own?: boolean; value?: string }): Promise<ExtensionDeviceCard | null>;
+  /** @internal `<gugu-device-picker own>` draws its value with it. */
+  deviceCard(deviceId?: string): Promise<ExtensionDeviceCard | null>;
+  /** @internal `<gugu-member-picker>` calls it from its press. */
+  chooseMember(chat: string, memberId?: string): Promise<ExtensionMember | null>;
   /** @internal `<gugu-agent-picker>` calls it from its press. */
   chooseAgent(agentId?: string): Promise<ExtensionAgentCard | null>;
   /** @internal `<gugu-agent-picker>` draws its value with it. */
@@ -511,6 +528,7 @@ export interface GuguApi {
   readonly prompts: GuguPrompts;
   readonly credentials: GuguCredentials;
   readonly cloud: GuguCloud;
+  readonly account: GuguAccount;
   readonly sessions: GuguSessions;
   readonly bindings: GuguBindings;
   readonly pages: GuguPages;

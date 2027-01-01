@@ -81,6 +81,9 @@ if (acceptance && !TIERS[tier]) {
   }
 }
 const t = TIERS[tier]
+// A pinned release can explicitly ship only the stock icon.
+const { applicationIconInputs } = require('./scripts/build/application-icon-catalog.mts')
+const hasApplicationIcons = applicationIconInputs(__dirname).ids.length > 0
 if (!t) {
   throw new Error(`Unknown GUGU_TIER '${tier}' — expected one of: ${Object.keys(TIERS).join(', ')} or acceptance[-<tag>]`)
 }
@@ -250,6 +253,7 @@ module.exports = {
     // @@@linux-window-identity - Electron's app_id / WM_CLASS must match the packaged desktop filename.
     desktopName: `${t.artifactPrefix}.desktop`,
     guguBuildDistribution: buildDistribution,
+    guguWindowsAppId: t.appId,
     ...(buildVersion ? { version: buildVersion } : {}),
   },
   directories: {
@@ -392,6 +396,13 @@ module.exports = {
     const appDir = packedAppDir(context)
     // Check the materialized dependency tree, including optional extraResources.
     // A top-level-only glob silently shipped both Claude CLI architectures in 0.3.0.
+    if (['win32', 'darwin'].includes(context.electronPlatformName)) {
+      const { prepareApplicationIcons } = await import('./scripts/build/application-icons.mts')
+      await prepareApplicationIcons(__dirname, context.electronPlatformName, path.join(path.dirname(appDir), 'application-icons'))
+      if (context.electronPlatformName === 'darwin' && hasApplicationIcons) {
+        require('./scripts/build/mac-dock-tile.cjs').installMacDockTile(context)
+      }
+    }
     const payload = verifyPackedClaudePayload(path.dirname(appDir))
     console.log(`[thin-claude-payload] checked ${payload.checkedDirectories} directories; native packages=${payload.nativePackages}`)
     const stray = [
@@ -549,6 +560,7 @@ module.exports = {
     // #7199 这台电脑能做的事:系统授权弹窗里说的「为什么要」。缺了这些键,日历 / 通讯录 / 定位的授权请求直接被拒(或进程被系统杀掉),
     // 「允许咕咕控制邮件」这类自动化授权在 hardened runtime 下也不会弹。
     extendInfo: {
+      ...(hasApplicationIcons ? { NSDockTilePlugIn: 'Gugu.docktileplugin' } : {}),
       NSCalendarsUsageDescription: 'Your agents can view and add events in your calendars, only after you connect Calendar in Gugu → Settings → Device control.',
       NSCalendarsFullAccessUsageDescription: 'Your agents can view and add events in your calendars, only after you connect Calendar in Gugu → Settings → Device control.',
       NSRemindersUsageDescription: 'Your agents can view and add reminders, only after you connect Reminders in Gugu → Settings → Device control.',
@@ -592,6 +604,8 @@ module.exports = {
     category: 'Network',
     target: [{ target: 'AppImage', arch: ['x64'] }]
   },
+  // AppImage 里菜单项那一行不带启动开关(打包器默认会带):要什么开关由 AppRun 每次启动按本机情况决定。
+  appImage: { executableArgs: [] },
   publish: {
     provider: 'generic',
     url: t.feedUrl,

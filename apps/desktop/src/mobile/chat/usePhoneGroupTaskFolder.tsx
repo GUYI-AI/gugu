@@ -4,7 +4,7 @@ import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { mountFolder } from '@/lib/groups/groupMounts'
 import { composerDrafts, NEW_SESSION_DRAFT_KEY } from '@renderer/features/sessions/composer-drafts'
 import { agentHasFolder, sameFolder, usableFirst } from '@renderer/features/sessions/agent-folder-default'
-import { useAgentPlaces } from '@renderer/features/sessions/agent-place'
+import { useAgentPlaces, useGroupFolderRemoval } from '@renderer/features/sessions/agent-place'
 import { rememberGroupFolder } from '@renderer/features/sessions/group-agent-folder'
 import { rendererLogger } from '@/lib/log'
 import { usePhoneAgentSwitch } from '../local-agent/usePhoneAgentSwitch'
@@ -69,6 +69,10 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const [chosenKey, setChosenKey] = useState(() => cardPick(draftKey))
   const [picker, setPicker] = useState<{ submit: boolean } | null>(null)
   const [browsed, setBrowsed] = useState<FolderPlace | null>(null)
+  const removal = useGroupFolderRemoval(chatId, mounts, folder => {
+    setBrowsed(before => sameFolder(before, folder) ? null : before)
+    setChosenKey(before => before === placeKey({ folder }) ? null : before)
+  })
   const pending = useRef<string | null>(null)
   // The phone was said to have failed: what waited for it goes with the next press, ❌ by itself if the phone comes up later.
   const { deviceId: myPhone, failed } = thisPhone
@@ -81,8 +85,8 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const { machine, cwd, placeReady } = startLocation(chosen, rowOf)
   const phoneOff = isPhoneOff(chosen)
   const collisionParent = chosen && !isPhone(chosen) ? folderCollisionParent(chosen.folder, offered) : undefined
-  // `available` is `deviceAcceptsWork` (create-target.ts). These rows never hold the cloud computer: the caller lists
-  // `visibleMachines`, which leaves it out.
+  // `available` is `deviceAcceptsWork` (create-target.ts). These rows never hold the hidden cloud home: the caller lists
+  // `visibleMachines`, which leaves it out (a bought cloud computer is a machine like the others).
   const anyComputer = rows.some(row => row.available && !isPhoneDevice(row.device))
   const pick = (key: string) => {
     pending.current = null
@@ -96,6 +100,22 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   async function startOn(key: string, off: boolean) {
     pending.current = key
     if (off && !await thisPhone.turnOn()) pending.current = null
+  }
+  function placeOverlay() {
+    const { dialog, request } = removal
+    if (dialog || !picker) return dialog
+    return <PhoneTaskPlaceMenu offered={offered} chosen={chosen} usable={usable} rowOf={rowOf}
+      computers={rows.filter(row => !isPhoneDevice(row.device))} last={remembered} onPick={pick} onClose={() => setPicker(null)}
+      onRemove={devicesRead && request ? (folder, computer) => {
+        pending.current = null
+        setPicker(null)
+        request(folder, computer)
+      } : undefined}
+      onBrowse={async folder => {
+        if (chatId && !places.some(place => sameFolder(place, folder))) await mountFolder({ chatId, ...folder })
+        setBrowsed(folder)
+        pick(placeKey({ folder }))
+      }} />
   }
   return {
     machine,
@@ -128,13 +148,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
       pending.current = null
       return true
     },
-    overlay: picker ? <PhoneTaskPlaceMenu offered={offered} chosen={chosen} usable={usable} rowOf={rowOf}
-      computers={rows.filter(row => !isPhoneDevice(row.device))} last={remembered} onPick={pick} onClose={() => setPicker(null)}
-      onBrowse={async folder => {
-        if (chatId && !places.some(place => sameFolder(place, folder))) await mountFolder({ chatId, ...folder })
-        setBrowsed(folder)
-        pick(placeKey({ folder }))
-      }} /> : null,
+    overlay: placeOverlay(),
     /** Read, and nothing to start in: no folder that can be used and no computer online. */
     unavailable: !waiting && !chosen && !anyComputer && !offered.some((place) => isPhone(place) && usable(place)),
     /** The folder this Agent started in is the next one's default, on the desktop's New Agent page too (not in a group). */
@@ -158,9 +172,9 @@ function cardPick(draftKey: string | null) {
 /** The phones to start on. Mine is one of them when it runs no agents now, too: without its machine, it is to be turned on. */
 function phonePlaces(rows: readonly CreateMachine[], mine: string | null, label: (device: CreateMachine['device']) => string, thisPhone: string): Place[] {
   const running = rows.filter((row) => row.available || row.device.device_id !== mine)
-    .map((machine) => ({ phone: { deviceId: machine.device.device_id, name: label(machine.device), machine } }))
+    .map((machine) => ({ phone: { deviceId: machine.device.device_id, name: label(machine.device), mine: machine.device.device_id === mine, machine } }))
   const on = !mine || running.some(({ phone }) => phone.deviceId === mine)
-  return on ? running : [{ phone: { deviceId: mine, name: thisPhone } }, ...running]
+  return on ? running : [{ phone: { deviceId: mine, name: thisPhone, mine: true } }, ...running]
 }
 
 /** The place's words: its computer (or the phone), and its folder (「notes · parent」 when names collide), when it has one. */

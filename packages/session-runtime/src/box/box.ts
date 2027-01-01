@@ -179,6 +179,14 @@ async function wrapped(srt: Srt, command: string, cwd: string, { write, read, de
   return [program, ...args];
 }
 
+// Hide each matching launch-path entry and its canonical target. Never interpret a rule as a command.
+export async function hiddenPrograms(path: string, names: readonly string[] = []): Promise<string[]> {
+  if (!names.length) return [];
+  if (names.some(name => !/^[a-zA-Z0-9_][a-zA-Z0-9_.+-]{0,63}$/.test(name))) throw new Error('Invalid program name');
+  const found = existing(path.split(':').filter(isAbsolute).flatMap(folder => names.map(name => join(folder, name))));
+  return [...new Set([...found, ...await Promise.all(found.map(file => realpath(file)))])];
+}
+
 /** This launch put inside, in this process, for as long as `scope`. */
 export async function boxed(
   spawn: AgentHostAcpSpawn,
@@ -187,7 +195,9 @@ export async function boxed(
   ask: AskHost,
   load: SrtLoader = loadSrt
 ): Promise<AgentHostAcpSpawn> {
-  const srt = await startSrt(load, ask, plan.failed, scope);
+  // startSrt checks non-public addresses before asking. Local model and host endpoints stay on their existing list.
+  const decide: AskHost = plan.network === 'allow' ? async () => true : plan.network === 'deny' ? async () => false : ask;
+  const srt = await startSrt(load, decide, plan.failed, scope);
   const home = await realpath(homedir());
 
   const commandId = randomBytes(16).toString('base64url');
@@ -202,6 +212,6 @@ export async function boxed(
   const inside = [`HOME=${plan.write[1]}`, ...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), ...here().env, ...plan.quiet.env, 'NODE_USE_ENV_PROXY=1', 'ELECTRON_GET_USE_PROXY=1',
     `GIT_CONFIG_GLOBAL=${await gitSettings(plan)}`];
   const [command, ...args] = await wrapped(srt, ['exec', 'env', ...[...inside, spawn.command, ...spawn.args, ...plan.quiet.args].map(quote)].join(' '), spawn.cwd,
-    { ...plan, read: [...plan.read, ...programs, ...await toolFolders(spawn.env.PATH ?? '', home)] }, commandId);
+    { ...plan, hide: [...plan.hide, ...await hiddenPrograms(spawn.env.PATH ?? '', plan.deniedPrograms)], read: [...plan.read, ...programs, ...await toolFolders(spawn.env.PATH ?? '', home)] }, commandId);
   return { ...spawn, command, args };
 }

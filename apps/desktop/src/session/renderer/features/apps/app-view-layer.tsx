@@ -15,6 +15,7 @@ import { AppAgentStage } from './app-agent-stage';
 import { AppActivationFailure, useAppActivation } from './app-activation';
 import { AppSettingsPage } from './app-settings-page';
 import { AppGuestBinding, type AppGuestTarget } from './app-guest-binding';
+import { AppPageView } from './app-page-view';
 import { nativeAppSurfaceMetrics } from './native-app-surface';
 import { mayBeCovered, watchPageOcclusion } from '../browser/browser-page-occlusion';
 import { pageCorners } from './page-corners';
@@ -613,13 +614,17 @@ export const AppPage = observer(function AppPage({
   }, [marked, pageKey]);
   // Not started yet, its box is still placed: the loading mark shows from the moment the page is asked for.
   if (!surface && !managed && inline) return null;
-  const page = managed && manifest ? <AppSettingsPage key={`${manifest.version}:${JSON.stringify(manifest.settings)}`} manifest={manifest} active={claimOf() !== undefined} /> : surface ? <webview
-    key={`${appId}:${surface.partition}`}
-    ref={attachWebview}
-    src={surface.entryUrl}
-    partition={surface.partition}
-    className={`h-full w-full bg-background ${unpainted ? 'opacity-0' : ''}`}
-  /> : null;
+  const page = managed && manifest ? <AppSettingsPage key={`${manifest.version}:${JSON.stringify(manifest.settings)}`} manifest={manifest} active={claimOf() !== undefined} /> : surface ? isInline
+    // In a message the page scrolls and is clipped with its bubble, which a view of its own cannot.
+    ? <webview
+      key={`${appId}:${surface.partition}`}
+      ref={attachWebview}
+      src={surface.entryUrl}
+      partition={surface.partition}
+      className={`h-full w-full bg-background ${unpainted ? 'opacity-0' : ''}`}
+    />
+    : <AppPageView key={`${appId}:${surface.partition}:${surface.entryUrl}`} onPage={attachWebview} src={surface.entryUrl} partition={surface.partition} className="h-full w-full bg-background" />
+  : null;
   if (inline) return <div ref={boxRef} className={`h-full w-full overflow-hidden ${unpainted ? '' : 'bg-background'}`} data-extension-view={kind} data-widget-message={inline.widget?.messageId}>{page}</div>;
   return (
     <div

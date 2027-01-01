@@ -77,7 +77,7 @@ describe('readable process rows at real split-column widths (#1036)', () => {
     }
   });
 
-  it('keeps the translated process summary within its offscreen measurement without a middle-dot join', async () => {
+  it('keeps the translated process summary within its offscreen measurement with a compact duration and step count', async () => {
     for (const width of [198, 430]) for (const chinese of [false, true]) for (const live of [false, true]) {
       const ctx = makeContractCtx({ width, theme: { ...DEFAULT_THEME, layout: { ...DEFAULT_THEME.layout, agentConversation: true } } });
       ctx.translate = (key, args) => key === 'metadata.separator' ? chinese ? '，' : ', ' : key === 'transcript.processSteps'
@@ -87,11 +87,11 @@ describe('readable process rows at real split-column widths (#1036)', () => {
       const result = await renderAndMeasureUnit(turnProcessUnitDef, {
         kind: 'turn-process', id: 'copy-summary', turnId: 't', live, steps: 9, startedAt, endedAt: startedAt + 39000,
       }, ctx, host => ({ ...textBounds(host),
-        hasSummary: host.textContent?.includes(chinese ? '39s，9 步' : '39s, 9 steps') ? 1 : 0,
-        hasSeparator: host.textContent?.includes('\u00b7') ? 1 : 0,
+        hasSummary: host.textContent?.includes(chinese ? '39s · 9 步' : '39s · 9 steps') ? 1 : 0,
+        hasArrow: host.textContent?.includes('›') ? 1 : 0,
       }), { conversationClock: () => startedAt + 39000 });
       expect(result.inspected.hasSummary).toBe(1);
-      expect(result.inspected.hasSeparator).toBe(0);
+      expect(result.inspected.hasArrow).toBe(0);
       expect(result.inspected.hidden).toBeLessThanOrEqual(1);
       expect(result.dom).toBe(result.computed);
       expect(result.spill).toBeLessThanOrEqual(1);
@@ -118,12 +118,12 @@ describe('readable process rows at real split-column widths (#1036)', () => {
         kind: 'turn-process', id: 'running', turnId: 't', live: true, steps: 7, startedAt: Date.now() - 39000,
       }, ctx, host => ({ ...textBounds(host),
         head: textBounds(host.querySelector<HTMLElement>('[data-conversation-process]')!).hidden,
-        chevron: host.querySelector<HTMLElement>('[data-slot="background-tasks-pill"]')!.lastElementChild!.getBoundingClientRect().width,
+        labelWidth: host.querySelector<HTMLElement>('[data-slot="background-tasks-pill"]')!.lastElementChild!.getBoundingClientRect().width,
         past: host.querySelector<HTMLElement>('[data-slot="background-tasks-pill"]')!.lastElementChild!.getBoundingClientRect().right - host.getBoundingClientRect().right,
       }));
-      // The line never wraps (#6670): at 198px the background words are cut, but their chevron stays there to be pressed.
+      // The line never wraps (#6670): at 198px the background words are cut, but the button remains usable.
       expect(result.inspected.head).toBeLessThanOrEqual(1);
-      expect(result.inspected.chevron).toBeGreaterThan(0);
+      expect(result.inspected.labelWidth).toBeGreaterThan(0);
       expect(result.inspected.past).toBeLessThanOrEqual(1);
       if (width > 198) expect(result.inspected.hidden).toBeLessThanOrEqual(1);
       expect(result.dom).toBe(result.computed);

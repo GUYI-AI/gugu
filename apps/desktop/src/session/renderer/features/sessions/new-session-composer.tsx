@@ -1,3 +1,5 @@
+import type { CreationHosts } from './agent-creation-body';
+import { rememberCreationComposer } from './creation-composer-motion';
 import { deepActiveElement } from '@renderer/features/sidebar/session-navigation-focus';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
 import { getRegisteredSessionData } from './stores/session-selectors';
@@ -17,6 +19,7 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import type { Expert } from '@/lib/experts';
+import { canCreateWithoutTurn } from './create-session-modal/first-turn-transport';
 import { useCreateSessionCallback, type CreatedSession } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
 import { useSessionSettings, type NewSessionSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
@@ -70,9 +73,11 @@ type NewSessionComposerProps = Parameters<typeof NewSessionComposerReady>[0];
 
 const NewSessionComposerReady = observer(function NewSessionComposerReady({
   sessionSettings,
+  agentName, savePicture, selectorHost,
   projectId,
   blockReason,
   blocked = false,
+  refusalShown,
   isContextPending,
   birthChatId,
   agentCardChatId,
@@ -90,6 +95,9 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   askFolder,
   composerRef,
 }: {
+  agentName?: string;
+  selectorHost?: CreationHosts;
+  savePicture?: (result: CreatedSession) => Promise<void>;
   /** The folder menu returns focus to this composer, not another box on the same page. */
   composerRef?: RefObject<HTMLDivElement | null>;
   projectId: string | undefined;
@@ -101,6 +109,8 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
    * (remote-hosts/machine-notice.ts),❌ 在这里再画一行 —— 它一变输入框就跟着动。
    */
   blocked?: boolean;
+  /** The exact rejection is already next to its action above the folder controls. */
+  refusalShown?: boolean;
   // 默认值读取期间只挡住提交，不渲染独立状态行；真实阻塞仍由 blockReason fail loud。
   isContextPending?: boolean;
   /** 建出来的 agent 一出生就进这个群(对话里派任务、选了「进群」)。 */
@@ -136,7 +146,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   /** The expert the new agent carries (AgentCreationBlock's expert chip). */
   expert?: Expert | null;
   /**
-   * No folder chosen yet (every Agent is born with one): send stays pressable, and pressing it asks for the folder here;
+   * When the input is ready but the folder is missing, pressing send asks for it here;
    * true = one was chosen, and the turn goes as soon as this box can send. A cancel sends nothing and says nothing.
    */
   askFolder?: () => Promise<boolean>;
@@ -144,6 +154,10 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
 }) {
   const { translate } = useSessionMessages();
   const { navigate } = useNavigate();
+  const openSession = useCallback((view: 'session', destination: CreatedSession) => {
+    if (agentName && !agentCardChatId) rememberCreationComposer(destination.sessionId, composerRef?.current ?? null);
+    navigate(view, destination);
+  }, [agentName, agentCardChatId, composerRef, navigate]);
   const repositoryWorkspaceId = (projectId ? asMounted(getProjectStore(projectId)) : undefined)?.data.repositoryWorkspaceId ?? null;
   // Repository store warms lazily; touching it keeps parity with the group page / modal.
   if (projectId) void getGitRepositoryStore(projectId);
@@ -202,9 +216,10 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   }, [tourTask]);
   const { handleCreateSession, canCreate, deliveryError } = useCreateSessionCallback({
     selectedProjectId: projectId,
+    agentName, savePicture,
     state,
     initialSession,
-    navigate,
+    navigate: openSession,
     onClose: () => {},
     onCreated: (result) => {
       onSessionCreated?.(result);
@@ -228,6 +243,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   // 「这一轮带了内容」把附件一并算上:只有附件、没有文字也是一条真首轮(#4325)。
   const hasTurnContent =
     initialSession.prompt.trim().length > 0 || initialSession.attachments.length > 0;
+  const allowEmpty = canCreateWithoutTurn(agentName, initialSession.sessionView);
   const unblocked =
     !waiting && !blocked &&
     !blockReason &&
@@ -237,9 +253,9 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     initialSession.modelKnown &&
     !initialSession.providerError &&
     !initialSession.engineOutdated &&
-    hasTurnContent;
+    (hasTurnContent || allowEmpty);
   const canSend = canCreate && unblocked && !askFolder;
-  // With no folder there is no project to create in yet (canCreate needs one): words and an agent are enough to ask.
+  // Before a folder is chosen, check the same input requirements without requiring a project.
   const canAsk = Boolean(askFolder) && Boolean(initialSession.provider) && unblocked;
   // A send that asked for the folder goes once the folder is in: the press already happened.
   const [sendWhenFolderChosen, setSendWhenFolderChosen] = useState(false);
@@ -272,14 +288,15 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   return (
     <div ref={composerRef} className={sessionComposerFrameClassName}>
       <InitialSessionField
+        selectorHost={selectorHost}
         state={initialSession}
-        placeholder={placeholder ?? translate('composer.messagePlaceholder')}
+        placeholder={placeholder ?? translate(allowEmpty ? 'composer.creationPlaceholder' : 'composer.messagePlaceholder')}
         verb={verb}
         // Permission profiles are capability-backed and apply to both task and message-page
         // creation. The surface only changes where the created session lands; it must not
         // hide the user's pre-dispatch permission choice.
         showAutoApproveToggle
-        onSubmit={submit}
+        onSubmit={() => { if (!blocked) submit(); }}
         canSubmit={canSend || canAsk}
       />
       {/* gugu #2525: 颜色走 --em-* arbitrary value,不用 text-foreground-destructive 这类 color key ——
@@ -299,7 +316,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
         sending={draft?.creating === true} failed={!!deliveryError} noticeTitle={deliveryError && !blocked ? creationFailureCopy(deliveryError, translate) : undefined}
         provider={initialSession.provider} device={machine?.label} retry={retryCreation}
         waiting={waiting} reconnected={!!waiting && remoteHostsStore.connectionState(waiting.id) === 'connected'} />}
-      <CreateDeliveryError failure={deliveryError} noticeKey={`session-create:${draftKey ?? projectId ?? 'new'}`} />
+      <CreateDeliveryError failure={refusalShown ? null : deliveryError} noticeKey={`session-create:${draftKey ?? projectId ?? 'new'}`} />
     </div>
   );
 });

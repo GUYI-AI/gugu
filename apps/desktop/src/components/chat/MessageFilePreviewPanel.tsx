@@ -35,14 +35,14 @@ import { lazy, Suspense, useCallback, useLayoutEffect, useContext, useEffect, us
 import { PaneContext } from '@renderer/features/tabs/pane-context'
 import { FileToolbar } from '@renderer/features/tabs/file-toolbar'
 import { Button as ToolbarButton } from '@renderer/lib/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { CsvTable } from '@renderer/lib/editor/csv-renderer'
 import { createFileZoomView, FileZoomViewContext, useFileZoom, type FileZoomKind } from '../preview/file-content-zoom'
 import { ZoomMenuRow } from '../preview/ZoomMenuRow'
 import { PreviewNotice } from '../preview/PreviewNotice'
 import { usePinchZoom } from '@/hooks/usePinchZoom'
-import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@/session/shared/preview/pinch-zoom'
+import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@gugu/session-shared/zoom'
 import type { HtmlPreviewRegistration } from '../preview/HtmlPreviewFrame'
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink'
 import { isDom } from '@shared/dom-realm'
@@ -53,7 +53,7 @@ const DocumentPreviewContent = lazy(() => import('./DocumentPreviewContent').the
 import { DesktopFileMenu } from './DesktopFileMenu'
 
 interface MessageFilePreviewPanelProps {
-  fileSource?: import('@gugu/core/shared/ui/attachmentModels').AttachmentSource
+  fileSource?: import('./fileTarget').FileTarget
   viewerRef?: Ref<HTMLElement>
   file: Pick<AttachmentMeta, 'fileName' | 'sizeBytes' | 'mimeType'>
   /** 视频:<video> 按需分段取的那个链接(❌ 整段读进内存)。 */
@@ -121,11 +121,10 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const desktopMenu = () => actions.length || onOpenExternal || props.fileSource || READING_ZOOM[kind] ? <DropdownMenu>
     <DropdownMenuTrigger render={<ToolbarButton size="icon-sm" variant="ghost" aria-label={translate('tabs.more')} title={translate('tabs.more')} />}><MoreHorizontal className="size-3.5" /></DropdownMenuTrigger>
     <DropdownMenuContent align="end">
-      <DesktopFileMenu source={props.fileSource} items={actions}>{items => <>
-        {items.map((item) => <DropdownMenuItem key={item.key} disabled={item.disabled} onClick={item.onSelect}><item.icon />{item.label}</DropdownMenuItem>)}
-        {onOpenExternal && <DropdownMenuItem onClick={onOpenExternal}><ExternalLink />{t('chatArea.filePreview.openExternal')}</DropdownMenuItem>}
-        {READING_ZOOM[kind] ? <><DropdownMenuSeparator /><ZoomMenuRow kind={READING_ZOOM[kind]} view={zoomView} /></> : null}
-      </>}</DesktopFileMenu>
+      {/* A file of this computer has Open With in its own rows. */}
+      <DesktopFileMenu source={props.fileSource} items={onOpenExternal && props.fileSource?.kind !== 'local'
+        ? [...actions, { key: 'openExternal', icon: ExternalLink, label: t('chatArea.filePreview.openExternal'), onSelect: onOpenExternal }] : actions} />
+      {READING_ZOOM[kind] ? <><DropdownMenuSeparator /><ZoomMenuRow kind={READING_ZOOM[kind]} view={zoomView} /></> : null}
     </DropdownMenuContent>
   </DropdownMenu> : null
   const fileToolbar = (() => tabbed && !mobile && pane && tabId

@@ -1,3 +1,5 @@
+import { useStableHandler } from '@/hooks/useStableHandler'
+import { myMounts } from '@/lib/groups/groupMounts'
 import { observer } from 'mobx-react-lite'
 import { PhoneExpertPicker } from './PhoneExpertPicker'
 import { expertCatalog, isInstalled } from '@/lib/experts'
@@ -28,10 +30,11 @@ import { ComposerExtrasProvider } from '@/components/assistant-ui/composer-extra
 import { Button } from '@/components/ui/Button'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { platform } from '@/platform'
+import { openCloudComputerOnPhone, useCloudComputerEntry } from '@/components/cloudComputer/entry'
 import { agentOpensFiles, isAgentHostDevice, isPhoneDevice, opensFile } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
-import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
+import { usePhoneAgentRetirement, usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
 import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
@@ -43,9 +46,10 @@ import { DeviceDirectoryRetry } from '../../components/session-watch/DeviceDirec
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { connectionStateOf } from '@/components/connection/connectionState'
+import { cloudComputerRetryHelps } from '@gugu/core/cloud/cloudComputer'
 import { CloudWakeAction } from '../../components/session-watch/CloudWakeAction'
 import { useCloudComputerWake } from '../../hooks/useWakeCloudComputer'
-import { guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-record/contract'
+import { guguReasonDetailInText, guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-record/contract'
 import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { guguReasonText } from '@renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
@@ -62,9 +66,14 @@ import { creationThinking } from '../../components/session-watch/creation-thinki
 import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { Sheet } from '@/components/ui/Sheet'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
-import { AgentCreationBody } from '@renderer/features/sessions/agent-creation-body'
+import { useCreationIdentity } from '@renderer/features/sessions/creation-identity'
+import { AgentCreationBody, CreationRoleSetting, CreationSetting } from '@renderer/features/sessions/agent-creation-body'
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
+import { AgentCapacity } from '@/components/usage/AgentCapacity'
+import { useAgentLimit } from '@/lib/usage/useLimitItems'
+import { resourceUsage } from '@/lib/usage/resources'
 import { MemoryReadFailed, agentPlaceTriggerClassName } from '@renderer/features/sessions/agent-place'
-import { ChevronDown, Folder } from '@/lib/icons'
+import { Folder, Shield, Sparkles } from '@/lib/icons'
 import { PhoneAgentsGlyph } from '../composer/PhoneSessionGlyphs'
 import { Unknown } from '@/components/ui/Unknown'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
@@ -74,6 +83,7 @@ import '../../components/session-watch/agent-watch.css'
 import '../../components/session-watch/phone-conversation.css'
 import {
   createBlocker,
+  createPermissionModes,
   createModelNeedsSignIn,
   runsOnOwnSignIn,
   withPickedModel,
@@ -191,7 +201,10 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const { devices: hosts, phones, loading, error } = useDevicesStore()
   const { isHome, label: machineLabel } = useMachineLabel()
   const phoneAgents = usePhoneAgentsOffered()
-  const devices = useMemo(() => [...new Map([...hosts, ...(phoneAgents ? phones ?? [] : [])].map((one) => [one.device_id, one])).values()], [hosts, phones, phoneAgents])
+  const retiring = !!usePhoneAgentRetirement()
+  // A phone that runs agents is among `hosts` too: where phone agents are retiring, no phone is a place for a new one.
+  const devices = useMemo(() => [...new Map([...hosts, ...(phoneAgents ? phones ?? [] : [])].map((one) => [one.device_id, one])).values()]
+    .filter((one) => !retiring || !isPhoneDevice(one)), [hosts, phones, phoneAgents, retiring])
   const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
   const rows = useMemo(() => createMachines(machines), [machines])
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
@@ -253,7 +266,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
 }: {
   /** The chosen place's machine; none while the place is unread or not chosen yet (a send asks for the folder). */
   device: Device | null
-  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'where' | 'hasFolder' | 'waiting' | 'control' | 'collisionParent' | 'placeReady' | 'unavailable' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
+  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'where' | 'waiting' | 'control' | 'collisionParent' | 'placeReady' | 'unavailable' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
   /** Why there is nothing to start in, said above the input. */
   placeNotice: ReactNode
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
@@ -362,10 +375,12 @@ const CreateOnMachine = observer(function CreateOnMachine({
       }))
     : null
   const creating = pendingText !== null
+  // Finishing an admitted session or reconciling a phone request needs no new slot.
+  const limit = useAgentLimit(!creating && !submittedAttempt && !!ownerId, !agentCardGroup)
   // The native retry journal is device-wide. A different group must never resume that request.
   const otherGroupAttempt = agentCardGroup !== null && phoneAttempt !== null && phoneAttempt.chatId !== agentCardGroup.chatId
   // No machine yet asks too: the folder decides it. Still reading the place, or no place at all: nothing to ask.
-  const canAskForFolder = !folder.placeReady && !folder.waiting && !folder.unavailable && (online || !device) && !phone && !creating && !otherGroupAttempt
+  const canAskForFolder = !limit.full && !folder.placeReady && !folder.waiting && !folder.unavailable && (online || !device) && !phone && !creating && !otherGroupAttempt
   // The market choice may still be installing. Resolve it against this account's actual
   // copy. An old computer or a phone host must never silently create a plain agent.
   const expert = draftKey ? expertChoices.get(draftKey) : null
@@ -378,7 +393,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
     : !installed && account.state === 'value' && isInstalled(expert) ? t('phoneMarket.expertRemoved')
     : !installed ? translateSessionMessage(account.state === 'error' || refreshFailure(account) ? 'apps.expertsUnavailable' : 'apps.loading')
     : null
-  const canSubmit = !expertNotice && folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !readingPickedModel && !modelNeedsSignIn
+  const canSubmit = !limit.full && !expertNotice && folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !readingPickedModel && !modelNeedsSignIn
   const reloadOptions = () => {
     if (!deviceId) return
     setChosen(null)
@@ -391,135 +406,159 @@ const CreateOnMachine = observer(function CreateOnMachine({
     [pendingText],
   )
 
+  const identity = useCreationIdentity(true)
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
     isRunning: creating,
     adapters: { attachments: attachmentAdapter?.attachments },
     messages,
     convertMessage: (message) => message,
-    onNew: async (message: AppendMessage) => {
-      const originalText = message.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n')
-      const files = message.attachments ?? []
-      const text = originalText.trim()
-      const submittedDraft = draft.current
-      // Where this draft keeps what its card already put into a chat's folder, across a try that made no session.
-      const creationDraft = draftKey ? composerDrafts.forKey(draftKey) : null
-      const picks = creationDraft?.picks
-      submittedDraft?.hold(originalText, files)
-      // Said before a session is made, ❌ a turn spent on a file its agent cannot open.
-      const opened = device ? agentOpensFiles(device) : 'all'
-      const unreadFiles = files.some(({ name, file, contentType }) => !opensFile(opened, { name, type: contentType, size: file?.size }))
-      // 还没读到选项 / 还有拦着的原因 → 如实报,❌ 不带着空 projectId 发过去让机器来拒。
-      if (expertNotice || !device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || readingPickedModel || modelNeedsSignIn || modelReadFailed || otherGroupAttempt || unreadFiles) {
-        setCreateError(expertNotice ?? (unreadFiles ? tFlow(opened === 'text' ? 'errors.phoneReadsTextOnly' : 'errors.phoneReadsNoFiles') : blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice ?? t('agentWatch.create.blocked.loading')))
+    onNew: submitCreation,
+  })
+  async function submitCreation(message: Pick<AppendMessage, 'content' | 'attachments'>) {
+    const originalText = message.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n')
+    const files = message.attachments ?? []
+    const text = originalText.trim()
+    const resident = !text && !files.length
+    const submittedDraft = draft.current
+    // Where this draft keeps what its card already put into a chat's folder, across a try that made no session.
+    const creationDraft = draftKey ? composerDrafts.forKey(draftKey) : null
+    const picks = creationDraft?.picks
+    submittedDraft?.hold(originalText, files)
+    if (limit.full) {
+      runtime.thread.composer.setText(originalText)
+      await submittedDraft?.restore(originalText, files)
+      return
+    }
+    // Said before a session is made, ❌ a turn spent on a file its agent cannot open.
+    const opened = device ? agentOpensFiles(device) : 'all'
+    const unreadFiles = files.some(({ name, file, contentType }) => !opensFile(opened, { name, type: contentType, size: file?.size }))
+    // 还没读到选项 / 还有拦着的原因 → 如实报,❌ 不带着空 projectId 发过去让机器来拒。
+    if (expertNotice || !device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || readingPickedModel || modelNeedsSignIn || modelReadFailed || otherGroupAttempt || unreadFiles) {
+      setCreateError(expertNotice ?? (unreadFiles ? tFlow(opened === 'text' ? 'errors.phoneReadsTextOnly' : 'errors.phoneReadsNoFiles') : blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice ?? t('agentWatch.create.blocked.loading')))
+      runtime.thread.composer.setText(originalText)
+      await submittedDraft?.restore(originalText, files)
+      return
+    }
+    setCreateError(null)
+    // Asked before anything is created (@@@invite-confirm); a try that already made its agent was asked then. On a no
+    // the words and files are back in the box.
+    if (agentCardGroup && !(draftKey && createdAwaitingFiles.get(draftKey))) {
+      const go = await confirmNewAgent(agentCardGroup.chatId, selection.sandbox).catch((error: unknown) => { setCreateError(messageForUser(error)); return null })
+      if (!go) {
         runtime.thread.composer.setText(originalText)
         await submittedDraft?.restore(originalText, files)
         return
       }
-      setCreateError(null)
-      // Asked before anything is created (@@@invite-confirm); a try that already made its agent was asked then. On a no
-      // the words and files are back in the box.
-      if (agentCardGroup && !(draftKey && createdAwaitingFiles.get(draftKey))) {
-        const go = await confirmNewAgent(agentCardGroup.chatId, selection.sandbox).catch((error: unknown) => { setCreateError(messageForUser(error)); return null })
-        if (!go) {
-          runtime.thread.composer.setText(originalText)
-          await submittedDraft?.restore(originalText, files)
-          return
-        }
+    }
+    setPendingText(text)
+    const sentAt = Date.now()
+    let submittedPhoneRequest: SessionpageSessionCreateRequest | null = null
+    try {
+      if (!ownerId) throw Object.assign(new Error(tFlow('errors.signInToCreate')), { code: 'local_signInToCreate' })
+      if (phoneAttempt && phoneAttempt.prompt !== text) throw Object.assign(new Error(tFlow('errors.sendOriginalFirst')), { code: 'local_sendOriginalFirst' })
+      const originals = files.map((entry) => {
+        if (!entry.file) throw new Error(translateSessionMessage('composer.attachmentUploadFailed'))
+        return entry.file
+      })
+      // An already created session keeps its first-turn destination on retry.
+      const awaiting = draftKey ? createdAwaitingFiles.get(draftKey) : undefined
+      const desktopFolder = !phone && cwd && !awaiting ? await prepareDesktopFolder(device.device_id, cwd) : undefined
+      // A first turn that lands as a card in a chat (on a computer) takes its files into that chat's folder before the
+      // session exists; one already there from a try that made no session is not placed again (the draft's record for
+      // that chat). Any other first turn with files is sent once the session and its agent's DM exist: the session is
+      // created with none (`fileNames`), the files go into the DM, then the turn goes as any later one.
+      const card = !phone && agentCardGroup && text && originals.length ? agentCardGroup.chatId : null
+      const cardFiles = card
+        ? await placeFolderFiles(originals, { chatId: card, owner: ownerId! }, creationDraft ? creationDraft.cardFilesIn(card) : new Map())
+        : []
+      const later = originals.length > 0 && !card
+      const request: SessionpageSessionCreateRequest = awaiting?.request ?? phoneAttempt ?? {
+        ...(phone ? { clientRequestId: crypto.randomUUID() } : {}),
+        // 手机任务宿主跑它自己报的那个工作区;电脑上不带 = 那台的任务工作区(或 cwd 那个文件夹)。
+        ...(phone && options.projects[0] ? { projectId: options.projects[0].id } : {}),
+        ...desktopFolder,
+        ...(installed ? { expertId: installed.id } : {}),
+        title: identity.name,
+        harness: selection.harness!,
+        prompt: withFileLinkLines(text, cardFiles),
+        // The host admits the first prompt under this id; the page's optimistic first bubble uses the same one.
+        ...(resident ? { resident: true } : { initialMessageId: crypto.randomUUID() }),
+        ...(selection.model ? { model: selection.model } : {}),
+        ...(selection.permissionMode ? { permissionMode: selection.permissionMode } : {}),
+        ...(selection.effort ? { effort: selection.effort } : {}),
+        ...(selection.sandbox ? { sandbox: true } : {}),
+        ...(creationThinking(models, selection).fastMode !== undefined ? { fastMode: creationThinking(models, selection).fastMode } : {}),
+        ...(agentCardGroup ? { chatId: agentCardGroup.chatId, ...(!resident && { taskChatId: agentCardGroup.chatId }) } : {}),
+        ...(later ? { fileNames: originals.map((file) => file.name || 'file') } : {}),
       }
-      setPendingText(text)
-      const sentAt = Date.now()
-      let submittedPhoneRequest: SessionpageSessionCreateRequest | null = null
-      try {
-        if (!ownerId) throw Object.assign(new Error(tFlow('errors.signInToCreate')), { code: 'local_signInToCreate' })
-        if (phoneAttempt && phoneAttempt.prompt !== text) throw Object.assign(new Error(tFlow('errors.sendOriginalFirst')), { code: 'local_sendOriginalFirst' })
-        const originals = files.map((entry) => {
-          if (!entry.file) throw new Error(translateSessionMessage('composer.attachmentUploadFailed'))
-          return entry.file
-        })
-        // An already created session keeps its first-turn destination on retry.
-        const awaiting = draftKey ? createdAwaitingFiles.get(draftKey) : undefined
-        const desktopFolder = !phone && cwd && !awaiting ? await prepareDesktopFolder(device.device_id, cwd) : undefined
-        // A first turn that lands as a card in a chat (on a computer) takes its files into that chat's folder before the
-        // session exists; one already there from a try that made no session is not placed again (the draft's record for
-        // that chat). Any other first turn with files is sent once the session and its agent's DM exist: the session is
-        // created with none (`fileNames`), the files go into the DM, then the turn goes as any later one.
-        const card = !phone && agentCardGroup && text && originals.length ? agentCardGroup.chatId : null
-        const cardFiles = card
-          ? await placeFolderFiles(originals, { chatId: card, owner: ownerId! }, creationDraft ? creationDraft.cardFilesIn(card) : new Map())
-          : []
-        const later = originals.length > 0 && !card
-        const request: SessionpageSessionCreateRequest = awaiting?.request ?? phoneAttempt ?? {
-          ...(phone ? { clientRequestId: crypto.randomUUID() } : {}),
-          // 手机任务宿主跑它自己报的那个工作区;电脑上不带 = 那台的任务工作区(或 cwd 那个文件夹)。
-          ...(phone && options.projects[0] ? { projectId: options.projects[0].id } : {}),
-          ...desktopFolder,
-          ...(installed ? { expertId: installed.id } : {}),
-          harness: selection.harness!,
-          prompt: withFileLinkLines(text, cardFiles),
-          // The host admits the first prompt under this id; the page's optimistic first bubble uses the same one.
-          initialMessageId: crypto.randomUUID(),
-          ...(selection.model ? { model: selection.model } : {}),
-          ...(selection.permissionMode ? { permissionMode: selection.permissionMode } : {}),
-          ...(selection.effort ? { effort: selection.effort } : {}),
-          ...(selection.sandbox ? { sandbox: true } : {}),
-          ...(creationThinking(models, selection).fastMode !== undefined ? { fastMode: creationThinking(models, selection).fastMode } : {}),
-          ...(agentCardGroup ? { chatId: agentCardGroup.chatId, taskChatId: agentCardGroup.chatId } : {}),
-          ...(later ? { fileNames: originals.map((file) => file.name || 'file') } : {}),
-        }
-        if (phone && !awaiting) {
-          rememberPhoneSessionCreate(ownerId!, device.device_id, request)
-          submittedPhoneRequest = request
-          setPhoneAttempt(request)
-        }
-        const result = awaiting?.result ?? await createSession(device.device_id, request, phone)
-        // That machine's last-used set changed: the next new session there starts from it.
-        void sessionCreateOptions.refresh(device.device_id)
-        if (phone && !awaiting) {
-          if (!result.session?.supported || result.session.conversationId !== result.conversationId) throw Object.assign(new Error(tFlow('errors.sessionRecordIncomplete')), { code: 'local_taskRecordIncomplete' })
-          forgetPhoneSessionCreate(ownerId!, device.device_id, request)
-          if (page.active) setPhoneAttempt(null)
-        }
-        let firstPrompt = request.initialMessageId ? { id: request.initialMessageId, text, sentAt } : undefined
-        if (later) {
-          const sent = await sendFirstTurnAfterCreation({ draftKey, deviceId: device.device_id, phone, request, result, files: originals, text })
-          firstPrompt = { id: sent.id, text, sentAt }
-        }
-        submittedDraft?.accepted(originalText, files)
-        if (draftKey && expert && expertChoices.get(draftKey) === expert) expertChoices.set(draftKey, null)
-        if (picks) creationDraft?.completeHandoff(picks)
-        if (page.active) onCreated(device, result.session, firstPrompt, result)
-      } catch (err) {
-        const code = err instanceof SessionpageRpcError ? err.code : err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : null
-        // Host errors may include private paths. Log only a locally declared code;
-        // preserve the original error for the existing retry and user-error contract.
-        createLog.warn(creationFailureDiagnostic(code), 'create session failed')
-        if (phone && ownerId && submittedPhoneRequest && code === 'phone_create_rejected') {
-          // The host explicitly proved it rejected before any durable provision was admitted.
-          forgetPhoneSessionCreate(ownerId, device.device_id, submittedPhoneRequest)
-          if (page.active) setPhoneAttempt(null)
-        }
-        if (!page.active) return
-        setPendingText(null)
-        // 签咕咕额度被拒:那台机器报的是原因码(#7103),按原因说(与新建框咕咕那一组同一份文案)。
-        const gugu = guguReasonInText(code)
-        const fallback = phone && code === 'host_call_timeout' ? tFlow('errors.createUnconfirmed')
-          : code === 'local_signInToCreate' ? tFlow('errors.signInToCreate')
-          : code === 'local_sendOriginalFirst' ? tFlow('errors.sendOriginalFirst')
-          : code === 'local_taskRecordIncomplete' ? tFlow('errors.sessionRecordIncomplete')
-          : code === 'harness_install_failed' ? t('agentWatch.create.failure.agent-install-failed')
-          : code === 'harness_runtime_missing' ? t('agentWatch.create.failure.agent-runtime-missing')
-          : gugu ? guguReasonText(gugu, translateSessionMessage)
-          : files.length ? t('agentWatch.composer.sendFailed') : t(`agentWatch.create.failure.${remoteFailureKind(code)}`)
-        setCreateError(messageForUser(err, { fallback }))
-        // 把那句话还回去。assistant-ui 发送时已经清空了输入框,这一步不做就等于吞掉用户输入。
-        await submittedDraft?.restore(phoneAttempt?.prompt ?? originalText, files)
-        if (!submittedDraft && !runtime.thread.composer.getState().text) runtime.thread.composer.setText(phoneAttempt?.prompt ?? originalText)
+      if (phone && !awaiting) {
+        rememberPhoneSessionCreate(ownerId!, device.device_id, request)
+        submittedPhoneRequest = request
+        setPhoneAttempt(request)
       }
-    },
-  })
+      const result = awaiting?.result ?? await createSession(device.device_id, request, phone)
+      // That machine's last-used set changed: the next new session there starts from it.
+      void sessionCreateOptions.refresh(device.device_id)
+      if (phone && !awaiting) {
+        if (!result.session?.supported || result.session.conversationId !== result.conversationId) throw Object.assign(new Error(tFlow('errors.sessionRecordIncomplete')), { code: 'local_taskRecordIncomplete' })
+        forgetPhoneSessionCreate(ownerId!, device.device_id, request)
+        if (page.active) setPhoneAttempt(null)
+      }
+      // The remote host owns the agent address. Never use a local project lookup for a phone request.
+      if (!awaiting && result.session.agent?.userId) void identity.savePhonePicture(result.session.agent.userId)
+      let firstPrompt = request.initialMessageId ? { id: request.initialMessageId, text, sentAt } : undefined
+      if (later) {
+        const sent = await sendFirstTurnAfterCreation({ draftKey, deviceId: device.device_id, phone, request, result, files: originals, text })
+        firstPrompt = { id: sent.id, text, sentAt }
+      }
+      submittedDraft?.accepted(originalText, files)
+      void resourceUsage.refresh(null)
+      if (draftKey && expert && expertChoices.get(draftKey) === expert) expertChoices.set(draftKey, null)
+      if (picks) creationDraft?.completeHandoff(picks)
+      // An idle private session has no first turn to open its DM and register the folder.
+      // The session already exists. A mount refresh must never turn success into a retry.
+      if (page.active && !awaiting && !phone && resident && !request.chatId) {
+        void ensureAgentChatOn(device.device_id, { projectId: result.projectId, sessionId: result.conversationId })
+          .then(() => myMounts.reread())
+          .catch(() => createLog.warn({}, 'idle agent folder refresh failed'))
+      }
+      if (page.active) onCreated(device, result.session, firstPrompt, result)
+    } catch (err) {
+      const code = err instanceof SessionpageRpcError ? err.code : err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : null
+      // Host errors may include private paths. Log only a locally declared code;
+      // preserve the original error for the existing retry and user-error contract.
+      createLog.warn(creationFailureDiagnostic(code), 'create session failed')
+      if (phone && ownerId && submittedPhoneRequest && code === 'phone_create_rejected') {
+        // The host explicitly proved it rejected before any durable provision was admitted.
+        forgetPhoneSessionCreate(ownerId, device.device_id, submittedPhoneRequest)
+        if (page.active) setPhoneAttempt(null)
+      }
+      if (!page.active) return
+      setPendingText(null)
+      // 签咕咕额度被拒:那台机器报的是原因码(#7103),按原因说(与新建框咕咕那一组同一份文案)。
+      const gugu = guguReasonInText(code)
+      const fallback = phone && code === 'host_call_timeout' ? tFlow('errors.createUnconfirmed')
+        : resident && code === 'prompt_empty' ? t('agentWatch.create.failure.first-message-required')
+        : code === 'local_signInToCreate' ? tFlow('errors.signInToCreate')
+        : code === 'local_sendOriginalFirst' ? tFlow('errors.sendOriginalFirst')
+        : code === 'local_taskRecordIncomplete' ? tFlow('errors.sessionRecordIncomplete')
+        : code === 'harness_install_failed' ? t('agentWatch.create.failure.agent-install-failed')
+        : code === 'harness_runtime_missing' ? t('agentWatch.create.failure.agent-runtime-missing')
+        : gugu ? guguReasonText(gugu, translateSessionMessage, null, guguReasonDetailInText(code))
+        : files.length ? t('agentWatch.composer.sendFailed') : t(`agentWatch.create.failure.${remoteFailureKind(code)}`)
+      const denied = resourceLimitMessage(err)
+      if (denied) void resourceUsage.refresh(null)
+      setCreateError(denied ?? messageForUser(err, { fallback }))
+      // 把那句话还回去。assistant-ui 发送时已经清空了输入框,这一步不做就等于吞掉用户输入。
+      await submittedDraft?.restore(phoneAttempt?.prompt ?? originalText, files)
+      if (!submittedDraft && !runtime.thread.composer.getState().text) runtime.thread.composer.setText(phoneAttempt?.prompt ?? originalText)
+    }
+  }
+
+  const submitEmpty = useStableHandler(() => submitCreation({ content: [], attachments: [] }))
 
   const editorApi = useRef<PromptEditorRef | null>(null)
-  const openAgentSheet = useRef<(() => void) | null>(null)
+  const openAgentSheet = useRef<((section?: 'harness' | 'permission') => void) | null>(null)
   // The same one composer and tray as every chat (owner 12-06: one input in and outside groups).
   const phoneTray = { scope: JSON.stringify([deviceId, draftKey]), enabled: !creating }
   const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
@@ -557,8 +596,9 @@ const CreateOnMachine = observer(function CreateOnMachine({
   const asked = useRef<readonly unknown[]>([])
   useEffect(() => {
     if (!canSubmit || creating || !consumePickedForSend() || !unchanged(asked.current, written(composer.getState(), expert?.id))) return
-    composer.send()
-  }, [canSubmit, composer, consumePickedForSend, creating, expert?.id])
+    if (composer.getState().isEmpty) void submitEmpty()
+    else composer.send()
+  }, [canSubmit, composer, consumePickedForSend, creating, expert?.id, submitEmpty])
   const beforeSubmit = () => {
     if (!canAskForFolder) return canSubmit
     asked.current = written(composer.getState(), expert?.id)
@@ -566,7 +606,8 @@ const CreateOnMachine = observer(function CreateOnMachine({
     return false
   }
 
-  const errorNotice = createError ? (
+  const shownRefusal = limit.full && createError === limit.item?.message ? createError : null
+  const errorNotice = createError && !shownRefusal ? (
     <div
       className="gg-aw-action-error"
       data-testid="agent-watch-create-error"
@@ -661,9 +702,17 @@ const CreateOnMachine = observer(function CreateOnMachine({
     </span>
   ) : null
 
-  const actions = <CloudWakeAction credit={wakeCredit} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
+  const actions = <CloudWakeAction credit={wakeCredit} final={!!wakeIssue && !cloudComputerRetryHelps(wakeIssue.kind)} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
   const targetBusy = creating || (submittedAttempt !== null && !otherGroupAttempt)
+  const engine = options?.harnesses.find(item => item.id === harness)
+  const hasTarget = deviceId && online && !(optionsError && !options)
+  const missingEngine = !phone && !engine
+  const missingModel = !selection.model && (missingEngine || !models || readingModelDefault)
+  const canSetPermission = !phone && engine && createPermissionModes(engine, models, modelsState, selection).length > 0
   const controls = <>
+    <AgentCapacity limit={limit} refusal={shownRefusal} onArchived={() => {
+      if (shownRefusal) setCreateError(current => current === shownRefusal ? null : current)
+    }} />
     {errorNotice}
     {optionsNotice}
     {online && harness && listReading.state === 'value'
@@ -674,34 +723,49 @@ const CreateOnMachine = observer(function CreateOnMachine({
     {groupRecoveryNotice}
     {placeNotice}
     {expertNotice && <p role="status" className="gg-aw-create-blocker">{expertNotice}</p>}
-    {/* Keep the optional expert in the same column as the folder and model. Its portrait shares their icon axis. */}
-    <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
-      {draftKey && <PhoneExpertPicker key={draftKey} choice={expert} onPick={(next, prompt) => {
-        pickExpert(draftKey, next)
-        if (prompt) composer.setText([composer.getState().text, prompt].filter(Boolean).join('\n'))
-      }} disabled={targetBusy} clearDisabled={creating || (!!installed && submittedAttempt?.expertId === installed.id)} />}
-      <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
-        aria-label={folder.waiting ? translateSessionMessage('groupAgent.chooseFolder') : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')}
-        data-collision-path={folder.collisionParent ? '' : undefined} aria-expanded={folder.control.open}
-        disabled={targetBusy || folder.control.disabled} onClick={folder.control.onFolder}>
-        <Folder aria-hidden />
-        {folder.waiting ? <Unknown className="w-20" />
-          : <><span className="truncate">{folder.where?.folder ?? folder.where?.device ?? translateSessionMessage('groupAgent.chooseFolder')}</span>
-            {folder.where?.folder && <span className="gg-phone-target-device truncate">{folder.where.device}</span>}</>}
-        <ChevronDown aria-hidden />
-      </ButtonPrimitive>
-      {/* owner 12-18: the model stays in sight as words by the place; while its catalogue is read it holds the unknown
-          slot (❌ a loading sentence above, a raw id, then the name). A computer that is offline, or whose options could not
-          be read, has no read under way: no words and no slot. */}
-      {deviceId && online && !(optionsError && !options) && <ButtonPrimitive className={`${agentPlaceTriggerClassName} gg-phone-target-model`} data-testid="phone-task-target-model"
-        // Tappable while the default is still read, as the only way to another engine; the sheet lists no model until then,
-        // so none picked here is overwritten by the default.
-        aria-haspopup="dialog" disabled={targetBusy} onClick={() => openAgentSheet.current?.()}>
-        <PhoneAgentsGlyph />
-        {readingModelDefault ? <Unknown className="w-16" />
-          : <span className="truncate">{[options?.harnesses.find((option) => option.id === harness)?.name, selectedModelName(models, selection) ?? t('agentWatch.create.modelDefault')].filter(Boolean).join(' · ')}</span>}
-        <ChevronDown aria-hidden />
-      </ButtonPrimitive>}
+    <div className="agent-creation-settings" data-testid="phone-task-target-caption">
+      <CreationSetting field="place" missing={!deviceId}>
+        <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
+          aria-label={folder.waiting ? translateSessionMessage('groupAgent.chooseFolder') : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')}
+          data-collision-path={folder.collisionParent ? '' : undefined} aria-expanded={folder.control.open}
+          disabled={targetBusy || folder.control.disabled} onClick={folder.control.onFolder}>
+          <Folder aria-hidden />
+          {folder.waiting ? <Unknown className="w-20" />
+            : <><span className="truncate">{folder.where?.folder ?? folder.where?.device ?? translateSessionMessage('groupAgent.chooseFolder')}</span>
+              {folder.where?.folder && <span className="gg-phone-target-device truncate">{folder.where.device}</span>}</>}
+        </ButtonPrimitive>
+      </CreationSetting>
+      <CreationSetting field="harness" missing={missingEngine}>
+        {hasTarget && <ButtonPrimitive data-testid="phone-task-target-harness" aria-haspopup="dialog"
+          disabled={targetBusy || phone || !options} onClick={() => openAgentSheet.current?.('harness')}>
+          <PhoneAgentsGlyph />
+          <span className="truncate">{engine?.name ?? (phone ? tFlow('phoneAgent') : '—')}</span>
+        </ButtonPrimitive>}
+      </CreationSetting>
+      <CreationSetting field="model" missing={!hasTarget || missingModel}>
+        {hasTarget && <ButtonPrimitive data-testid="phone-task-target-model" aria-haspopup="dialog"
+          disabled={targetBusy} onClick={() => openAgentSheet.current?.()}>
+          <Sparkles aria-hidden />
+          {readingModelDefault ? <Unknown className="w-16" />
+            : <span className="truncate">{selectedModelName(models, selection) ?? t('agentWatch.create.modelDefault')}</span>}
+        </ButtonPrimitive>}
+      </CreationSetting>
+      <CreationSetting field="expert">
+        {draftKey && <PhoneExpertPicker key={draftKey} choice={expert} onPick={(next, prompt) => {
+          pickExpert(draftKey, next)
+          if (prompt) composer.setText([composer.getState().text, prompt].filter(Boolean).join('\n'))
+        }} disabled={targetBusy} clearDisabled={creating || (!!installed && submittedAttempt?.expertId === installed.id)} />}
+      </CreationSetting>
+      <CreationRoleSetting />
+      <CreationSetting field="access">
+        <ButtonPrimitive data-testid="phone-task-target-permission" aria-haspopup="dialog"
+          disabled={targetBusy || !hasTarget || !canSetPermission} onClick={() => openAgentSheet.current?.('permission')}>
+          <Shield aria-hidden />
+          <span className={selection.permissionMode === 'full-access' ? 'full-access truncate' : 'truncate'}>
+            {selection.permissionMode ? t(`agentWatch.create.permission.${selection.permissionMode}.name`) : t('agentWatch.create.modelDefault')}
+          </span>
+        </ButtonPrimitive>
+      </CreationSetting>
     </div>
   </>
   const creationControls = target(targetBusy, {
@@ -717,13 +781,12 @@ const CreateOnMachine = observer(function CreateOnMachine({
     <AgentWatchScreen title={translateSessionMessage('session.newTask')} subtitle={subtitle} actions={actions}
       onBack={onBack} testId="agent-watch-create-page" phoneHeaderRow bodyFill>
       <AssistantRuntimeProvider runtime={runtime}>
-        <AgentCreationBody testId="agent-watch-create-thread"
-          draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder}
-          prompts={(online || !device) && draftKey ? expert?.quickPrompts : []} onStarter={prompt => composer.setText(prompt)}>
+        <AgentCreationBody testId="agent-watch-create-thread" identity={identity.editor}
+          draftKey={draftKey ?? ''} controls={controls}>
           {overlay}
           <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit} longPasteAsFile={!device || agentOpensFiles(device) !== 'none'}
             placeholder={t('agentWatch.create.placeholder')} extras={null}>
-            <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={folder.pickerOpen || (!canSubmit && !canAskForFolder)} />
+            <ThreadComposer autoFocus={false} submitOnEnter={false} onEmptySubmit={submitEmpty} sendDisabled={creating || folder.pickerOpen || (!canSubmit && !canAskForFolder)} />
           </ComposerExtrasProvider>
         </AgentCreationBody>
       </AssistantRuntimeProvider>
@@ -735,8 +798,12 @@ const CreateOnMachine = observer(function CreateOnMachine({
 function NoPlaceNotice({ group, phoneAgents }: { group: boolean; phoneAgents: boolean }) {
   const { t } = useTranslation('mobileTaskFlow')
   const onPhone = phoneAgents && platform.capabilities.phoneAgentHost
+  const cloud = useCloudComputerEntry()
   return <>
     <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{t(group ? 'noGroupComputer' : onPhone ? 'noOnlineComputer' : 'connectComputer')}</p>
+    {cloud && (
+      <Button variant="secondary" size="lg" data-testid="phone-task-cloud-computer" onClick={openCloudComputerOnPhone}>{[cloud.label, cloud.hint].filter(Boolean).join(' · ')}</Button>
+    )}
     {!group && <PhoneHostSetupEntry />}
   </>
 }

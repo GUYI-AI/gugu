@@ -485,7 +485,6 @@ export function collectAutomaticRunnerCommands({
   // `db` and `contract` are lower bounds from the paths alone (the classifier may also set them from file content).
   const dbDue = dispatch || dbRunDue(changedPaths)
   const contractDue = dispatch || contractRunDue(changedPaths)
-  const alternateUnitRoute = unitRoute === 'unit-hosted' ? 'unit-mac' : 'unit-hosted'
   const visit = (
     entry: WorkflowEntry,
     prefix = '',
@@ -535,7 +534,8 @@ export function collectAutomaticRunnerCommands({
         if ((jobGuard === 'db' || stepGuard === 'db') && !dbDue) continue
         if ((jobGuard === 'contract' || stepGuard === 'contract') && !contractDue) continue
         if ((jobGuard === 'browser' || stepGuard === 'browser') && !dispatch) continue
-        if (jobGuard === alternateUnitRoute || stepGuard === alternateUnitRoute) continue
+        // Mac coverage is additive. Both trusted and external PRs run every hosted shard.
+        if (unitRoute === 'unit-hosted' && (jobGuard === 'unit-mac' || stepGuard === 'unit-mac')) continue
         const workingDirectory =
           step['working-directory'] ??
           job.defaults?.run?.['working-directory'] ??
@@ -656,12 +656,16 @@ export function parsePlaywrightList(root: string, output: string): string[] {
 }
 
 export function collectRunnerFiles(root: string, command: RunnerCommand): string[] {
-  const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
   const env = { ...process.env, ...command.env, FORCE_COLOR: '0' }
   try {
+    // Resolve the declared JavaScript entry point to avoid executing Windows .cmd shims.
+    const requireFromRoot = createRequire(path.join(root, 'package.json'))
+    const manifestPath = requireFromRoot.resolve(`${command.runner}/package.json`)
+    const { bin } = requireFromRoot(manifestPath) as { bin: Record<string, string> }
+    const runnerEntry = path.resolve(path.dirname(manifestPath), bin[command.runner])
     if (command.runner === 'vitest') {
       const args = withoutOption(command.args, '--reporter')
-      const output = execFileSync(pnpm, ['exec', 'vitest', 'list', ...args, '--filesOnly'], {
+      const output = execFileSync(process.execPath, [runnerEntry, 'list', ...args, '--filesOnly'], {
         cwd: root,
         env,
         encoding: 'utf8',
@@ -670,12 +674,12 @@ export function collectRunnerFiles(root: string, command: RunnerCommand): string
       return parseVitestList(root, output)
     }
     const args = withoutOption(withoutOption(command.args, '--reporter'), '--list', false)
-    // stdout 是共享信道:链路上任何一环(pnpm、node、shell profile)都能往里写。
+    // stdout 是共享信道:runner 和它加载的配置都能往里写。
     // 让 Playwright 把报告写进独立文件,读文件而不是读 stdout —— 这一整类污染就没有入口了。
     const reportDir = mkdtempSync(path.join(tmpdir(), 'gugu-spec-coverage-'))
     const reportFile = path.join(reportDir, 'playwright-list.json')
     try {
-      execFileSync(pnpm, ['exec', 'playwright', 'test', ...args, '--list', '--reporter=json'], {
+      execFileSync(process.execPath, [runnerEntry, 'test', ...args, '--list', '--reporter=json'], {
         cwd: root,
         env: { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: reportFile },
         encoding: 'utf8',

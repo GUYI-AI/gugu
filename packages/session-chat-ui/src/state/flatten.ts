@@ -1,9 +1,10 @@
 import { readCommittedGroup, type CachePass } from './committed-groups';
 import { decorateConversationDensity, lastConversationMessage } from './conversation-density';
+import { toolRunCategory } from './tool-run';
 import { conversationOutput } from './conversation-process';
 import { sentMessagesOf } from './sent-replies';
 import { turnOutputs } from './turn-outputs';
-import { planConversationSegments } from './conversation-segments';
+import { inLatestTurn, planConversationSegments } from './conversation-segments';
 import { isSubagentChild, planEmitOps, prepareTierTurns, toolRunRow, type EmitOp, type TierPlanCache } from './flatten-tier-parts';
 import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomingActivity, outgoingActivity, pendingActivity,
   type AgentActivityEvent, type AgentActivityGroup } from './agent-activity';
@@ -15,7 +16,7 @@ import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomin
  */
 
 import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { agentSendOf, turnInputs, type TurnInputs } from '@gugu/session-core/session-record/reply-process';
+import { agentSendOf, isUnsettledSend, turnInputs, type TurnInputs } from '@gugu/session-core/session-record/reply-process';
 import { conversationGaps, resolveSeamGap } from '@session-chat/core/spacing';
 import type { FoldGate, ItemSegmenter, Margin, RenderUnit, SegmentCtx } from '@session-chat/core/units';
 import { hasConversationActions, RUN_LOG_GAP, runLogType } from '@session-chat/components/rows/message/conversation-body';
@@ -172,10 +173,16 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
   let conversationOwner: string | undefined;
   /** The paragraph being emitted (a conversation segment): every row it draws says so (render-verify). */
   let paragraph: { id: string; open: boolean } | undefined;
+  const liveProcess = (id: string) => group && (paragraph?.open ?? group.live) && inLatestTurn(group.turn, id);
   let activityEvent: AgentActivityEvent | undefined;
   // Incremental flattening carries the last utterance through the committed/live seam.
   let lastUtterance = seam.utterance;
   let lastStep: RunLogStep | null = null;
+
+  // A late result may still arrive. Stop its clock at the header's boundary without mutating the transcript.
+  const historicalCompaction = (item: ChatItem | SyntheticItem) =>
+    item.kind === 'compaction' && item.status === 'in_progress' && !liveProcess(item.id)
+      ? { ...item, status: 'historical' as const } : undefined;
 
   const processItem = (item: ChatItem | SyntheticItem, folds?: readonly FoldGate[], owner = conversationOwner): void => {
     if (isSubagentChild(item)) return;
@@ -189,9 +196,11 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
     stampGroupRoles(group);
     if (group.length === 0) return;
     const activity = activityEvent ?? (ctx.agentConversation && item.kind === 'message' ? incomingActivity(item, ctx) : null);
+    const historical = historicalCompaction(item);
     for (const unit of group) {
       if (owner) unit.conversationProcessOwner = owner;
       if (paragraph) unit.rvParagraph = paragraph;
+      if (historical) unit.data = historical;
       if (activity) unit.activityEvent = activity;
       if (ctx.revealAllFolds && folds) unit.folds = folds;
       if (chrome) unit.chrome ??= chrome;
@@ -270,9 +279,14 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       const expanded = ctx.revealAllFolds || ctx.isTurnProcessExpanded?.(runId);
       processItem(toolRunRow(op.rows, runId, turnId, ctx), folds);
       if (expanded) {
-        const start = out.length;
-        for (const row of op.rows) processItem(row, [...folds, { id: runId, stored: true }]);
-        for (const unit of out.slice(start)) unit.toolRun = runId;
+        for (const row of op.rows) {
+          const start = out.length;
+          processItem(row, [...folds, { id: runId, stored: true }]);
+          for (let i = start; i < out.length; i++) {
+            out[i].toolRun = runId;
+            if (ctx.agentConversation && i === start) out[i].processCategory = toolRunCategory(row, true) ?? 'tool';
+          }
+        }
       }
     }
   };
@@ -314,6 +328,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
 
   function emitTurn({ turn, items, hidden, latest, live, run, opened, openedItems, rewound }: DisplayTurnGroup) {
     if (!emitTurnLead(turn, items, hidden, latest)) return;
+    const retrySince = ctx.active ? ctx.retrySince?.(turn.id) : undefined;
     const completionResult = completedTurnResult(turn, ctx.active);
     const outsideProcess = (rows: readonly ChatItem[]) => rows.filter(item => !openedItems.has(item) && (ctx.active || !successfulFileDiff(item)));
     let inlineCompletion = false;
@@ -418,7 +433,8 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
           if (summary) processItem({ ...summary, id: `${block.id}:file-changes` }, undefined, owner);
           hasArtifacts = summary !== null;
         };
-        if (!output.reply && activityEvent && !ops.length) {
+        // A send in flight is no step, but its segment still has to carry the exchange's line.
+        if (!output.reply && activityEvent && !ops.length && !(block.live && block.items.some(item => 'toolCallId' in item && isUnsettledSend(item)))) {
           emitOutputs();
           emitArtifacts();
           activityEvent = undefined;
@@ -433,7 +449,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
           const sending = block.live && turn.sending;
           const starting = sending ? ctx.pendingStarting?.() : undefined;
           const said = output.rest.filter(item => item.id !== standIn?.id && item.kind === 'message' && item.role === 'assistant').map(item => item.id);
-          return { id: block.id, toggleId: toggle, ...(block.live ? { live: true } : {}),
+          return { id: block.id, toggleId: toggle, ...(block.live ? { live: true, retrySince } : {}),
             startedAt: block.startedAt, endedAt: block.endedAt, ...(idleMs ? { idleMs } : {}),
             ...(sending ? { sending, starting } : {}),
             ...(block === blocks.at(-1) && turn.outcome && !stoppedForMessage(turn) ? { outcome: turn.outcome.kind } : {}), steps: output.steps.length, ...(ops.length ? {} : { empty: true }), ...(said.length ? { foldedMessageIds: said } : {}) };
@@ -501,7 +517,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       };
       if (pending) {
         emitOps(planRows(outsideProcess(items.slice(0, pending.at))), turn.id);
-        processItem({ kind: 'turn-process', ...pending.header, turnId: turn.id, ...(turn.sending ? { starting: ctx.pendingStarting?.() } : {}) });
+        processItem({ kind: 'turn-process', ...pending.header, turnId: turn.id, retrySince, ...(turn.sending ? { starting: ctx.pendingStarting?.() } : {}) });
         emitTurnOutputs();
       } else if (!ctx.active && latest && isEmptyAgentTurn(turn)) {
         for (const item of items.filter(itemIsUser)) processItem(item);

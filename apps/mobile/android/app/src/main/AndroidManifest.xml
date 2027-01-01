@@ -27,10 +27,8 @@
                 <action android:name="app.gugu.chat.OPEN_PUSH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            <!-- The launcher filter is added by prepare-android-application-icons.mts.
+                 This activity stays enabled for explicit intents, sharing, notifications and links. -->
 
             <!-- product spec —— 别的 App 的「分享」选咕咕(SEND / SEND_MULTIPLE),
                  与微信对文件的「用其他应用打开」(VIEW content://)。收下之后做什么由页面决定,
@@ -102,6 +100,14 @@
             </intent-filter>
 
         </activity>
+
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- product spec —— 「后台守着」(下面第二个服务)与手机智能体宿主(第一个)各是一个前台服务,
              两个共用一条常驻通知:同一个通知 id,内容只由 GuguOngoingNotification 一处决定。

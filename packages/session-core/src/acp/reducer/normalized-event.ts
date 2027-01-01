@@ -44,9 +44,7 @@ export type NormalizedToolLocation = Pick<ToolCallLocation, 'path' | 'line'>;
 
 export type NormalizedEvent =
   | { kind: 'interrupted_for_message' }
-  | { kind: 'prompt_result'; requestId: string;
-      usage?: Pick<import('../api/runtime-contract').PromptUsageReceipt, 'input' | 'output' | 'read' | 'write'>;
-      _meta?: Readonly<Record<string, unknown>> | null;
+  | { kind: 'prompt_result'; requestId: string; _meta?: Readonly<Record<string, unknown>> | null;
       /** The agent's own id for the person's message this prompt added (ACP `PromptResponse.userMessageId`). */
       userMessageId?: string;
       error?: import('@gugu/session-shared').SerializedError }
@@ -480,6 +478,8 @@ export type NormalizedEvent =
        */
       kind: 'compaction';
       compactionId: string;
+      /** A record entry had no timestamp. Its ordering clock cannot start or finish a stopwatch. */
+      unclocked?: true;
       /**
        * agent 记录里记着这次压缩的那一行的 id(claude 适配器的 `_meta["_claude/transcriptUuid"]`):
        * 行上的 `compactionId` 换成它。缺席 = 没说,行上的照旧。

@@ -1,11 +1,13 @@
 import Database from 'better-sqlite3';
+import { join } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { createSessionRecordSource, TurnFold, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import { readCheckpoint } from '../session-timeline/fold';
 import type { RecordPlace } from '../session-timeline/record-place';
-import { createTurnStore } from '../session-timeline/turn-store';
+import { TurnDirectory } from '../session-timeline/turn-directory';
+import { readTurnLines } from '../session-timeline/turn-store';
 import { createSessionIndexStore, openSessionIndex, readIndexState } from './store';
 
 export type IndexSource = {
@@ -61,12 +63,16 @@ async function read(job: Extract<IndexCommand, { kind: 'read' }>) {
     if (folded.failure) throw Object.assign(new Error(folded.failure.message), { name: folded.failure.name });
     const checkpoint = await readCheckpoint(folded.checkpoint);
     if (!checkpoint) throw new Error(`session ${sessionId}: the fold wrote no checkpoint`);
-    const pages = TurnFold.readStored(checkpoint, { sessionId, turnStore: createTurnStore(folded.turns),
-      ...(hostEnds ? { hostTurnEnds: () => hostEnds } : {}) });
-    const kept = await store.replace(sessionId, pages);
+    const { generation, count } = checkpoint.stored;
+    await store.follow(sessionId, {
+      generation,
+      directory: count > 0 ? new TurnDirectory(join(folded.turns, generation)) : null,
+      read: (spans) => readTurnLines(folded.turns, generation, spans),
+      tail: TurnFold.checkpointTail(checkpoint, { sessionId, ...(hostEnds ? { hostTurnEnds: () => hostEnds } : {}) }),
+    });
     const after = await stamp();
     if (job.backfill && !active.get(sessionId)) return 'unchanged';
-    store.finish(sessionId, kept, before === after ? before : null);
+    store.mark(sessionId, before === after ? before : null);
     return 'indexed';
   } catch (error) {
     if (!(error instanceof Error) || error.name !== 'SessionRecordNotFoundError') throw error;
@@ -86,8 +92,8 @@ port.on('message', ({ id, command }: { id: number; command: IndexCommand }) => {
       else {
         if (command.kind === 'delete') store.drop(command.sessionId);
         else if (active.get(command.sessionId)) {
-          store.update(command.sessionId, command.turns, command.removed);
-          if (command.complete) store.finish(command.sessionId, new Set(command.turns.map(t => t.id)), null);
+          if (command.complete) store.only(command.sessionId, command.turns);
+          else store.update(command.sessionId, command.turns, command.removed);
         }
         port.postMessage({ id, result: 'indexed' } satisfies IndexReply);
       }

@@ -1,0 +1,15 @@
+.gg-phone-retirement {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-surface);
+  background: var(--warn-tint);
+  color: var(--fg);
+  font-size: var(--phone-font-note);
+  line-height: var(--lh-body);
+}
+.gg-phone-retirement p { margin: 0; }
+.gg-settings-page .gg-phone-retirement { margin: 0 0 12px; }

@@ -1,6 +1,6 @@
 import { useSelect } from '@/lib/selectStore';
 import { sessionStreams } from '@/components/session-watch/timeline-cache';
-import { syncingCachedTimeline } from '@/components/session-watch/session-stream';
+import { syncingCachedTimeline, timelineLabelCommitted } from '@/components/session-watch/session-stream';
 import { useCapability } from '@/lib/installationCapabilities';
 import { valueOf } from '@/lib/replica';
 import { hostNow } from '@/lib/devices/hostClocks';
@@ -70,6 +70,8 @@ type PanelCondition = Omit<ChatSessionCondition, 'actions'> & {
 import { rpc } from '@renderer/lib/ipc';
 import { machineLabel } from '@renderer/lib/machine-clients';
 import { machineUnavailableLabel } from '../machine-unavailable-label';
+import { useCloudComputerTalk } from '@/components/cloudComputer/talk';
+import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { readConversationFile } from '@/components/session-watch/sessionTimelineClient';
 import { readOpenedImageThumbnail } from '@/components/session-watch/opened-output-open';
@@ -171,7 +173,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   // click aborts the one before, which also drops it from the render queue.
   const mermaidViewerRender = useRef<AbortController | null>(null);
   const placementSessionRef = useRef<string | null>(null);
-  const placementWasEmptyRef = useRef<boolean | null>(null);
+  const placementHadWelcomeRef = useRef<boolean | null>(null);
   // True while the scroll viewport is at the tail. Defaults to true so the
   // button does not flash on mount before the first frame fires.
   /** 「这个模型要会员」那一行:由输入框那一格判出来报上来(它手上有目录),面板只负责挂条件行(#7056)。 */
@@ -220,7 +222,10 @@ export const AcpChatPanel = observer(function AcpChatPanel({
    */
   const handleReachStart = useCallback(() => sourceMessage.loadOlder(), [sourceMessage.loadOlder]);
 
-  const isSessionEmpty = useObserver(() => store?.isEmpty ?? false);
+  const showWelcome = useObserver(() => store?.showWelcome ?? false);
+  // Dock immediately after creation. Loading history can flip isEmpty
+  // twice before the first message, so only the welcome should move in the main chat.
+  const placement = !showWelcome ? 'bottom' : tabKind === 'side-chat' ? 'center' : 'bottom-with-hero';
   const activeSessionId = store?.sessionId ?? null;
   // Keyed on the conversation too: switching conversation re-runs an open query in the new one.
   const findBackend = useMemo<FindBackend | null>(
@@ -241,14 +246,13 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   useEffect(() => {
     if (!store || !chatView) return;
     const sameSession = placementSessionRef.current === store.sessionId;
-    const wasEmpty = placementWasEmptyRef.current === true;
-    const placement = isSessionEmpty ? 'center' : 'bottom';
+    const hadWelcome = placementHadWelcomeRef.current === true;
     chatView.setComposerPlacement(placement, {
-      animate: sameSession && wasEmpty && !isSessionEmpty,
+      animate: tabKind === 'side-chat' && sameSession && hadWelcome && !showWelcome,
     });
     placementSessionRef.current = store.sessionId;
-    placementWasEmptyRef.current = isSessionEmpty;
-  }, [store, activeSessionId, isSessionEmpty, chatView]);
+    placementHadWelcomeRef.current = showWelcome;
+  }, [store, activeSessionId, showWelcome, chatView, placement, tabKind]);
 
   // State-driven notification clearing: mark the active conversation as seen
   // immediately when the panel is showing it. This covers the split-pane case
@@ -327,8 +331,17 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   // open, that is what holds the page (「正在连接 X…」, offline, sign-in, too old), not the session.
   const machineLinkLabel = store ? machineUnavailableLabel(store.projectId) : null;
   const machineOffline = !!machine && remoteHostsStore.connectionState(machine) === 'offline';
+  const onHistorySyncCommit = useCallback((visible: boolean) => {
+    if (machine && activeSessionId && tabKind === 'acp-chat') timelineLabelCommitted({ deviceId: machine, sessionId: activeSessionId }, visible);
+  }, [machine, activeSessionId, tabKind]);
   const syncing = useSelect(sessionStreams, streams => !!machine && !!activeSessionId && !machineLinkLabel
     && tabKind === 'acp-chat' && syncingCachedTimeline({ deviceId: machine, sessionId: activeSessionId }, streams));
+  const wakeMachine = useCallback(() => { if (machine) void remoteHostsStore.wakeCloudComputer(machine); }, [machine]);
+  const cloudTrouble = useCloudComputerTalk(machine, {
+    wakeFailed: machine ? remoteHostsStore.wakeFailure(machine) : null,
+    wake: wakeMachine,
+    manage: () => openAppsLocation({ tab: 'computer' }),
+  });
   useEffect(() => {
     if (store?.loadError) log.error('Session condition failure', { sessionId: store.sessionId, error: store.loadError });
   }, [store, store?.loadError]);
@@ -343,6 +356,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     const error = store.loadError;
     // A turn left to reconcile says the same and more (below); a session failure other than the lost line is its own.
     if (machineLinkLabel && !store.reconcileAwaitingLink && (!error || error.kind === 'connection_lost')) {
+      // 买来的那台干不了活的原因,比「连不上」说得清,也带着能办的那一件。
+      if (cloudTrouble) return { code: 'machine-unreachable', label: cloudTrouble.text, detail: 'bought-computer', actions: cloudTrouble.action ? [cloudTrouble.action] : [] };
       return {
         code: 'machine-unreachable',
         label: machineLinkLabel,
@@ -563,7 +578,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       }
     })();
     return condition;
-  }, [store, store?.loadError, store?.reconcileAwaitingLink, store?.historyLost, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel, machineOffline]);
+  }, [store, store?.loadError, store?.reconcileAwaitingLink, store?.historyLost, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel, machineOffline, cloudTrouble?.text, cloudTrouble?.action?.label]);
   useEffect(() => {
     if (!store) return;
     conditionRuns.current = condition?.actions?.map((action) => action.run) ?? [];
@@ -704,7 +719,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       onChangePermission: () => setPermissionMenuRequest((value) => value + 1),
       // #7103 咕咕拒了这一轮的票:「回合失败」那一行按原因表说那一句、给那个按钮(与起会话失败同一张表)。
       // 这一行没有「重来」:要再发就是「取回指令」那一颗。
-      describeRefusal: (guguReason) => {
+      describeRefusal: (guguReason, guguDetail) => {
         const reason = guguReasonOf(guguReason);
         const [action] = reasonActions(reason, {
           switchModel: () => setModelMenuRequest((value) => value + 1),
@@ -712,7 +727,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           openModelSettings: () => openShellSettings('model', undefined, machine),
         }, translate);
         const modelName = guguReasonCopy(reason).action === 'join-membership' ? membershipLock?.modelName : null;
-        return { text: guguReasonText(reason, translate, modelName), ...(action ? { action } : {}) };
+        return { text: guguReasonText(reason, translate, modelName, guguDetail), ...(action ? { action } : {}) };
       },
       // 文件走的是与从前那枚正文 pill **一模一样**的打开路径 —— 它已经会先问一句「这条路径有没有副本」(见
       // `openExternalFilePath`),❌ 别在这儿另写一套解析。图片由会话视图统一打开(`openTranscriptImage`)。
@@ -835,7 +850,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   //    分叉失败时那条会话压根不存在 —— 摆一个发不出去的输入框比不摆更坏。
   //    真实会话不适用这条:它们的记录在库里,输入进队列等引擎就绪即可。
   const showComposer = !store.isTransient || store.loadError === null;
-  const showHero = showComposer && store.isEmpty;
+  const showHero = showComposer && showWelcome;
 
   return (
     <div
@@ -857,8 +872,9 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             context={store.chatContext}
             state={store.chatState}
             composer="slot"
+            onHistorySyncCommit={onHistorySyncCommit}
             historySyncLabel={syncing ? translate('session.syncingHistory') : undefined}
-            composerPlacement={store.isEmpty ? 'center' : 'bottom'}
+            composerPlacement={placement}
             stickToBottom
             onReady={handleReady}
             onDisposed={handleTranscriptGone}

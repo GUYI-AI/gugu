@@ -1,17 +1,16 @@
 import type { ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
-import { PhoneOwnServerButton } from '@/pages/login/OwnServer'
-import { NotConnected } from '@/components/connection/LinkDown'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { CLISpinner } from '@renderer/lib/components/cliSpinner'
+import { PhoneOwnServerButton } from '@/pages/login/OwnServer'
+import { NotConnected } from '@/components/connection/LinkDown'
+import { FilterControls } from '@renderer/features/sidebar/sidebar-conversation-filters'
 
 export function PhoneInboxTitle({ runningFilter }: { runningFilter?: ReactNode }) {
-  const { t } = useTranslation('main')
   return (
     <span className="gg-phone-inbox-title">
-      <span>{t('shell.messagesMobile')}</span>
+      <FilterControls phone />
       <PhoneOwnServerButton />
       <NotConnected />
       {runningFilter}

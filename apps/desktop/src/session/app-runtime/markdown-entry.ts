@@ -1,3 +1,4 @@
+import { markdownSiblingPath } from '@shared/extensions/markdown-sibling';
 import { loadOnce } from '../../lib/loadOnce';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import type { HighlightResult } from '@gugu/session-chat-ui/highlight';
@@ -125,21 +126,10 @@ function drawDiagrams(root: HTMLElement): void {
  */
 function siblingOf(file: unknown, href: string): { chat: string; name: string } | { workspace: string; name: string } | null {
   const entry = ((file as { entry?: unknown } | null)?.entry ?? file) as { chat?: unknown; workspace?: unknown; name?: unknown; path?: unknown } | null;
-  if (!entry || typeof entry !== 'object' || href.startsWith('/') || /^[a-z][a-z\d+.-]*:/i.test(href)) return null;
-  let path: string;
-  try {
-    path = decodeURIComponent(href.split(/[?#]/, 1)[0]!);
-  } catch {
-    return null;
-  }
+  if (!entry || typeof entry !== 'object') return null;
   const from = typeof entry.path === 'string' ? entry.path : typeof entry.name === 'string' ? entry.name : '';
-  const parts: string[] = [];
-  for (const part of `${from.slice(0, from.lastIndexOf('/') + 1)}${path}`.split('/')) {
-    if (part === '..' && parts.pop() === undefined) return null;
-    else if (part && part !== '.' && part !== '..') parts.push(part);
-  }
-  if (parts.length === 0) return null;
-  const name = parts.join('/');
+  const name = markdownSiblingPath(from, href);
+  if (!name) return null;
   if (typeof entry.chat === 'string') return { chat: entry.chat, name };
   if (typeof entry.workspace === 'string') return { workspace: entry.workspace, name };
   return null;

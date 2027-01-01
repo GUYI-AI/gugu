@@ -1,3 +1,4 @@
+import { activityCaptureAllowed } from '../activity/capture';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { activitySignal } from '../activity/signals';
 import * as fs from 'node:fs';
@@ -270,34 +271,43 @@ export class AppsService {
   private readonly unreadAuthorities = new Map<string, { scope: string; value: string }>();
   private readonly readings = new Map<string, { stamps: { file: string; stamp: FileStamp | null }[]; installed: InstalledApp }>();
 
+  /** The record files an uninstall prunes; each is read before the bundle moves. */
+  private readonly records: JsonFile<unknown>[] = [];
+
+  private record<T>(name: string, empty: '{}' | '[]', validate: (parsed: unknown) => T, mode?: number): JsonFile<T> {
+    const file = jsonFile(this.rootDir, name, empty, validate, mode);
+    this.records.push(file);
+    return file;
+  }
+
   constructor(private readonly rootDir: string) {
-    this.unreadBindingsFile = jsonFile(rootDir, '.conversation-unread-bindings.json', '{}', readUnreadBindings, 0o600);
-    this.bindingAuthorsFile = jsonFile(rootDir, BINDING_AUTHORS_FILENAME, '{}', mapOf<BindingAuthor>(BINDING_AUTHORS_FILENAME, 'binding authors',
+    this.unreadBindingsFile = this.record('.conversation-unread-bindings.json', '{}', readUnreadBindings, 0o600);
+    this.bindingAuthorsFile = this.record(BINDING_AUTHORS_FILENAME, '{}', mapOf<BindingAuthor>(BINDING_AUTHORS_FILENAME, 'binding authors',
       (value) => value === 'person' || (!!value && typeof value === 'object' && Object.keys(value).length === 1
         && (typeof (value as { host?: unknown }).host === 'string' || (value as { host?: unknown }).host === null))), 0o600);
-    this.credentialChoicesFile = jsonFile(rootDir, CREDENTIAL_CHOICES_FILENAME, '{}', mapOf<Record<string, string>>(CREDENTIAL_CHOICES_FILENAME, 'credential choices',
+    this.credentialChoicesFile = this.record(CREDENTIAL_CHOICES_FILENAME, '{}', mapOf<Record<string, string>>(CREDENTIAL_CHOICES_FILENAME, 'credential choices',
       (value) => !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every((id: unknown) => typeof id === 'string')), 0o600);
-    this.variantsFile = jsonFile(rootDir, '.variants.json', '{}', (value) => Object.assign(Object.create(null) as Record<string, AppVariants>, z.record(z.string(), appVariantsSchema).parse(value)));
-    this.grantsFile = jsonFile(rootDir, '.granted-permissions.json', '{}', (value) => z.record(z.string(), z.object({ capabilities: z.array(z.string()), network: z.array(z.string()) })).parse(value) as Record<string, NonNullable<ExtensionManifest['permissions']>>);
-    this.settingsFile = jsonFile(rootDir, SETTINGS_FILENAME, '{}', readAppSettings, 0o600);
-    this.revocationsFile = jsonFile(rootDir, REVOCATIONS_FILENAME, '{}', readRevocationsJson);
-    this.disabledFile = jsonFile(rootDir, DISABLED_FILENAME, '[]', stringList(DISABLED_FILENAME, 'extension ids'));
-    this.fullDisclosureFile = jsonFile(rootDir, FULL_DISCLOSURE_FILENAME, '[]', stringList(FULL_DISCLOSURE_FILENAME, 'extension ids'));
-    this.dockFile = jsonFile(rootDir, DOCK_FILENAME, '[]', stringList(DOCK_FILENAME, 'App ids'));
-    this.hiddenTabsFile = jsonFile(rootDir, HIDDEN_TABS_FILENAME, '{}', mapOf<string[]>(HIDDEN_TABS_FILENAME, 'hidden tab names', (tabs) => Array.isArray(tabs) && tabs.every((tab: unknown) => typeof tab === 'string')));
-    this.approvedScriptsFile = jsonFile(rootDir, APPROVED_SCRIPTS_FILENAME, '{}', mapOf<string[]>(APPROVED_SCRIPTS_FILENAME, 'script digests',
+    this.variantsFile = this.record('.variants.json', '{}', (value) => Object.assign(Object.create(null) as Record<string, AppVariants>, z.record(z.string(), appVariantsSchema).parse(value)));
+    this.grantsFile = this.record('.granted-permissions.json', '{}', (value) => z.record(z.string(), z.object({ capabilities: z.array(z.string()), network: z.array(z.string()) })).parse(value) as Record<string, NonNullable<ExtensionManifest['permissions']>>);
+    this.settingsFile = this.record(SETTINGS_FILENAME, '{}', readAppSettings, 0o600);
+    this.revocationsFile = this.record(REVOCATIONS_FILENAME, '{}', readRevocationsJson);
+    this.disabledFile = this.record(DISABLED_FILENAME, '[]', stringList(DISABLED_FILENAME, 'extension ids'));
+    this.fullDisclosureFile = this.record(FULL_DISCLOSURE_FILENAME, '[]', stringList(FULL_DISCLOSURE_FILENAME, 'extension ids'));
+    this.dockFile = this.record(DOCK_FILENAME, '[]', stringList(DOCK_FILENAME, 'App ids'));
+    this.hiddenTabsFile = this.record(HIDDEN_TABS_FILENAME, '{}', mapOf<string[]>(HIDDEN_TABS_FILENAME, 'hidden tab names', (tabs) => Array.isArray(tabs) && tabs.every((tab: unknown) => typeof tab === 'string')));
+    this.approvedScriptsFile = this.record(APPROVED_SCRIPTS_FILENAME, '{}', mapOf<string[]>(APPROVED_SCRIPTS_FILENAME, 'script digests',
       (value) => Array.isArray(value) && value.every((digest: unknown) => typeof digest === 'string')));
-    this.autoUpdateOffFile = jsonFile(rootDir, AUTO_UPDATE_OFF_FILENAME, '[]', stringList(AUTO_UPDATE_OFF_FILENAME, 'App ids'));
-    this.givenHereFile = jsonFile(rootDir, GIVEN_HERE_FILENAME, '{}', mapOf<string[]>(GIVEN_HERE_FILENAME, 'places',
+    this.autoUpdateOffFile = this.record(AUTO_UPDATE_OFF_FILENAME, '[]', stringList(AUTO_UPDATE_OFF_FILENAME, 'App ids'));
+    this.givenHereFile = this.record(GIVEN_HERE_FILENAME, '{}', mapOf<string[]>(GIVEN_HERE_FILENAME, 'places',
       (value) => Array.isArray(value) && value.every((place: unknown) => typeof place === 'string')));
-    this.originsFile = jsonFile(rootDir, ORIGINS_FILENAME, '{}', mapOf<AppOrigin>(ORIGINS_FILENAME, 'extension origins',
+    this.originsFile = this.record(ORIGINS_FILENAME, '{}', mapOf<AppOrigin>(ORIGINS_FILENAME, 'extension origins',
       (origin) => (APP_ORIGINS as readonly unknown[]).includes(origin)));
-    this.publishersFile = jsonFile(rootDir, PUBLISHERS_FILENAME, '{}', mapOf<AppPublisher>(PUBLISHERS_FILENAME, 'extension publishers',
+    this.publishersFile = this.record(PUBLISHERS_FILENAME, '{}', mapOf<AppPublisher>(PUBLISHERS_FILENAME, 'extension publishers',
       (value) => !!value && typeof value === 'object' && typeof (value as AppPublisher).id === 'string' &&
         ['string', 'undefined'].includes(typeof (value as AppPublisher).name)));
     this.openWithFile = jsonFile(rootDir, OPEN_WITH_FILENAME, '{}', mapOf<string>(OPEN_WITH_FILENAME, 'file kinds to tabs',
       (tabKind) => typeof tabKind === 'string'));
-    this.marketSourcesFile = jsonFile(rootDir, MARKET_SOURCES_FILENAME, '{}', mapOf<MarketInstallRecord>(MARKET_SOURCES_FILENAME, 'market sources',
+    this.marketSourcesFile = this.record(MARKET_SOURCES_FILENAME, '{}', mapOf<MarketInstallRecord>(MARKET_SOURCES_FILENAME, 'market sources',
       (value) => !!value && typeof value === 'object' && ['repo', 'path', 'commit'].every((key) => typeof (value as Record<string, unknown>)[key] === 'string')
         && ((value as MarketInstallRecord).release === undefined || isReleaseProof((value as MarketInstallRecord).release))));
   }
@@ -528,7 +538,7 @@ export class AppsService {
     const installed = this.get(manifest.id);
     this.forgetAuthorities(manifest.id);
     if (approval.resetUnreadBinding) this.forgetConversationUnreadBindings(manifest.id);
-    if (origin !== 'preinstalled') activitySignal({ event_id: randomUUID(), kind: firstInstall ? 'app.installed' : 'app.replaced',
+    if (origin !== 'preinstalled' && activityCaptureAllowed()) activitySignal({ event_id: randomUUID(), kind: firstInstall ? 'app.installed' : 'app.replaced',
       object_id: manifest.id, app_version: manifest.version, occurred_at: Date.now() });
     return installed;
   }
@@ -667,6 +677,12 @@ export class AppsService {
     // The installed version's binding was approved when it landed, so what is new is measured against it.
     const bindings = manifest.permissions?.bindings;
     return permissions ? { ...manifest, permissions: { ...permissions, ...(bindings ? { bindings } : {}) } } : manifest;
+  }
+
+  /** Uninstall removes even inactive forks. Read their record without requiring a still-supported manifest. */
+  hasLocalVariants(id: string): boolean {
+    const state = this.variantsFile.read()[id];
+    return !!state && (state.active !== 'upstream' || state.variants.some(({ name }) => name !== 'upstream'));
   }
 
   variants(id: string): AppVariants {
@@ -1019,13 +1035,11 @@ export class AppsService {
     if (this.origins()[appId] === 'preinstalled') {
       throw new Error(`"${appId}" is a preinstalled App and cannot be uninstalled.`);
     }
-    // Rename first so a partially deleted bundle can never be mistaken for an
-    // installed extension by a concurrent list().
-    // Before the bundle is touched, not after: reading this can throw, and a
-    // throw after the delete would leave the extension gone from disk while the
-    // caller sees a failure and skips the rest of its teardown — its cookies and
-    // localStorage would outlive it. Nothing is destroyed until every step that
-    // can fail has succeeded.
+    // Nothing changes until every record reads and the bundle has moved (the move is what fails in practice: Windows,
+    // a file in use), so either failure leaves the App as it was. Renaming also keeps a half deleted bundle out of list().
+    for (const record of this.records) record.read();
+    const trash = path.join(this.rootDir, `${TRASH_PREFIX}${appId}-${randomHex()}`);
+    fs.renameSync(target, trash);
     this.forgetAuthorities(appId);
     this.forgetConversationUnreadBindings(appId);
     this.forgetBindingAuthors(appId);
@@ -1049,17 +1063,14 @@ export class AppsService {
     this.variantsFile.write(variants);
     removeTreeSync(path.dirname(this.variantDirectory(appId, 'upstream')));
     const { [appId]: origin, ...origins } = this.origins();
-    if (origin) this.originsFile.write(origins);
     const { [appId]: publisher, ...publishers } = this.publishers();
     if (publisher) this.publishersFile.write(publishers);
     const { [appId]: marketSource, ...marketSources } = this.marketSourcesFile.read();
-    if (marketSource) this.marketSourcesFile.write(marketSources);
     // Same reason: "off" was a decision about something that no longer exists,
     // and a reinstall must not arrive switched off.
     // #6984 Pruned here, not through setEnabled / setDisclosure: those read the manifest first, and an App
     // whose manifest no longer reads (an older apiVersion) is exactly the one the person is trying to remove.
     const disabled = this.disabledFile.read();
-    if (disabled.includes(appId)) this.disabledFile.write(disabled.filter((id) => id !== appId));
     const full = this.fullDisclosureFile.read();
     if (full.includes(appId)) this.fullDisclosureFile.write(full.filter((id) => id !== appId));
     const dock = this.dock();
@@ -1069,8 +1080,9 @@ export class AppsService {
     const autoUpdateOff = this.autoUpdateOffFile.read();
     if (autoUpdateOff.includes(appId)) this.autoUpdateOffFile.write(autoUpdateOff.filter((id) => id !== appId));
 
-    const trash = path.join(this.rootDir, `${TRASH_PREFIX}${appId}-${randomHex()}`);
-    fs.renameSync(target, trash);
+    if (origin) this.originsFile.write(origins);
+    if (marketSource) this.marketSourcesFile.write(marketSources);
+    if (disabled.includes(appId)) this.disabledFile.write(disabled.filter((id) => id !== appId));
     removeTreeSync(trash);
   }
 

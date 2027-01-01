@@ -6,7 +6,6 @@ export type BrowserPageLease = {
   ready: Promise<void>;
   setActive(active: boolean): void;
   capture(params: Record<string, unknown>): Promise<unknown>;
-  snapshot(): Promise<NativeImage>;
   dispose(): void;
 };
 
@@ -40,6 +39,7 @@ export class BrowserPageRuntime {
     view.setVisible(false);
     runtimes.set(this.contents, this);
     this.contents.once('destroyed', () => this.finish(false));
+    this.contents.on('did-frame-navigate', () => this.wake());
   }
 
   get inUse(): boolean { return this.users.size > 0; }
@@ -158,7 +158,6 @@ export class BrowserPageRuntime {
       capture: params => disposed
         ? Promise.reject(new Error('the browser connection was closed'))
         : this.capture(() => this.contents.debugger.sendCommand('Page.captureScreenshot', params), lifetime.signal),
-      snapshot: () => disposed ? Promise.reject(new Error('the browser connection was closed')) : this.snapshot(lifetime.signal),
       dispose: () => {
         if (disposed) return;
         disposed = true;
@@ -170,8 +169,8 @@ export class BrowserPageRuntime {
     };
   }
 
-  snapshot(consumer?: AbortSignal): Promise<NativeImage> {
-    return this.capture(() => this.contents.capturePage(undefined, { stayHidden: true }), consumer);
+  snapshot(): Promise<NativeImage> {
+    return this.capture(() => this.contents.capturePage(undefined, { stayHidden: true }));
   }
 
   close(): void { this.finish(true); }
@@ -256,8 +255,24 @@ export class BrowserPageRuntime {
     if (this.closed || this.contents.isDestroyed()) return;
     const throttled = this.active.size === 0;
     if (throttled === this.throttled) return;
-    this.contents.setBackgroundThrottling(throttled);
     this.throttled = throttled;
+    if (throttled) this.contents.setBackgroundThrottling(true);
+    else this.wake();
+  }
+
+  /**
+   * @@@hidden-frames - A load can give the page new render widgets, the page's own and its frames', that are hidden.
+   * After each one they are brought up again (measured on Electron 45):
+   * - Electron hands a new widget the unthrottled flag but does not un-hide it; only setBackgroundThrottling(false)
+   *   does, so it is called again, for a shown view too. A screencast on a hidden widget answers that it runs and sends
+   *   nothing.
+   * - A hidden view also has to have been shown, or its new widgets produce no frames. Shown and hidden at once, nothing
+   *   is drawn on screen and the page hears of neither.
+   */
+  private wake(): void {
+    if (this.closed || this.throttled) return;
+    this.contents.setBackgroundThrottling(false);
+    if (!this.shown && this.state === 'ready' && this.host && !this.host.isDestroyed()) this.prepareViewport();
   }
 
   private assertLive(): void {

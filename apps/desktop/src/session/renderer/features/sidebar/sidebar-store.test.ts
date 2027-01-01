@@ -179,7 +179,7 @@ describe('SidebarStore', () => {
       runInAction(() => { sessionAgentBindings.isLoaded = false; });
       expect(store.standaloneSessions(() => false), 'not known yet: none rather than a row that is about to move').toEqual([]);
       runInAction(() => { sessionAgentBindings.isLoaded = true; });
-      expect(store.standaloneSessions(() => false)).toEqual([
+      expect(store.standaloneSessions(() => false).map(({ presentation: _status, ...row }) => row)).toEqual([
         { projectId: home, sessionId: 'no-identity-new', agentUserId: null, time: Date.parse('2026-01-01T00:00:03.000Z'), title: 'no-identity-new' },
         { projectId: home, sessionId: 'with-identity', agentUserId: 'agent-1', time: Date.parse('2026-01-01T00:00:02.000Z'), title: 'with-identity' },
         { projectId: home, sessionId: 'no-identity-old', agentUserId: null, time: Date.parse('2026-01-01T00:00:01.000Z'), title: 'no-identity-old' },

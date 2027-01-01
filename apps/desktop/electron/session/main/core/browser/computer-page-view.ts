@@ -1,8 +1,7 @@
-import type { WebContents } from 'electron'
 import { z } from 'zod'
 import { ariaLines, centreOf, readNodes, type AXNode } from './page-outline'
-import { nativePageKeyboard } from './native-page-input'
 import { leasePageProtocol } from './leased-page-protocol'
+import type { LeasablePage } from './page-protocol'
 import { dialogWords, type PageDialogs } from './browser-page-dialogs'
 import { cssPixelScreenshot } from './css-pixel-screenshot'
 
@@ -71,9 +70,6 @@ function chord(said: string) {
   return { modifiers, key: last, windowsVirtualKeyCode: last.toUpperCase().charCodeAt(0), text: modifiers & ~8 ? undefined : last }
 }
 
-/** The element that has a document's keyboard, through shadow roots and the same site's frames. */
-const FOCUSED = `(() => { let at = document.activeElement; for (let inside; (inside = at?.shadowRoot?.activeElement ?? at?.contentDocument?.activeElement);) at = inside; return at })()`
-
 /** What code run in the page answered, or its own reason for refusing. */
 function valueOf(reply: unknown): unknown {
   const { result, exceptionDetails } = reply as { result: { value?: unknown; description?: string }; exceptionDetails?: unknown }
@@ -95,7 +91,7 @@ function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
  * One borrowed page, worked by fixed commands. The page protocol stays in here: a script gets numbers, text and
  * pictures, never the debugger, and cannot name a command of its own. `allows` is what the page may show while it is held.
  */
-export function computerPageView(page: WebContents, options: {
+export function computerPageView(page: LeasablePage, options: {
   ready: Promise<void>; capture(params: Record<string, unknown>): Promise<unknown>; allows?(url: string): boolean
   /** A phone's page: a click is a finger's tap. */
   touch?: boolean
@@ -219,34 +215,12 @@ export function computerPageView(page: WebContents, options: {
       }
     }
     const focus = (id: number) => { const { frame, node } = lineOf(id); return within(frame)('DOM.focus', { backendNodeId: node.backendDOMNodeId }) }
-    /** The session of the other site's frame that holds the cursor, however deep; `session` itself where none does. */
-    const holding = async (session?: string): Promise<string | undefined> => {
-      const { result } = await within({ session })('Runtime.evaluate', { expression: FOCUSED }) as { result: { objectId?: string } }
-      if (!result.objectId) return session
-      const { node } = await within({ session })('DOM.describeNode', { objectId: result.objectId }) as { node: { frameId?: string } }
-      const inner = node.frameId && apart.get(node.frameId)
-      return inner ? holding(inner) : session
-    }
-    /**
-     * @@@keys-stay-in-page - Where an action's keys and text go: the element of `id`, else the cursor. An App's page is a
-     * <webview>, so they go through its own WebContents (native-page-input.ts). That does not reach another site's frame,
-     * which its own session does.
-     */
-    const keyboard = async (id?: number) => {
-      if (page.getType() !== 'webview') return cdp
-      const session = (id === undefined ? undefined : lineOf(id).frame.session) ?? await holding()
-      if (session) return within({ session })
-      return (method: string, params: Record<string, unknown>) => {
-        signal.throwIfAborted()
-        return nativePageKeyboard(page, method, params, { skipIfUnhandled: true })
-      }
-    }
     const onNode = async (id: number, functionDeclaration: string, args: unknown[] = []) => {
       const { frame, node } = lineOf(id)
       const { object } = await within(frame)('DOM.resolveNode', { backendNodeId: node.backendDOMNodeId }) as { object: { objectId: string } }
       return valueOf(await within(frame)('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration, arguments: args.map(value => ({ value })), returnByValue: true }))
     }
-    const key = async (send: Awaited<ReturnType<typeof keyboard>>, said: string) => {
+    const key = async (send: typeof cdp, said: string) => {
       const { text: typed, ...event } = chord(said)
       await send('Input.dispatchKeyEvent', { ...event, type: typed ? 'keyDown' : 'rawKeyDown', ...(typed ? { text: typed } : {}) })
       await send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' })
@@ -297,9 +271,8 @@ export function computerPageView(page: WebContents, options: {
           return true
         }`, [action.text])
         if (set) return
-        const send = await keyboard(action.index)
-        if (action.text) await send('Input.insertText', { text: action.text })
-        else await key(send, 'Backspace')
+        if (action.text) await cdp('Input.insertText', { text: action.text })
+        else await key(cdp, 'Backspace')
       },
       select: async action => {
         const found = await onNode(action.index, `function (text, prefix, suffix, selection) {
@@ -326,12 +299,11 @@ export function computerPageView(page: WebContents, options: {
       },
       type: async action => {
         if (action.index !== null) await into(action.index)
-        const send = await keyboard(typeof action.index === 'number' ? action.index : undefined)
-        await send('Input.insertText', { text: action.text })
+        await cdp('Input.insertText', { text: action.text })
       },
       key: async action => {
         if (action.index !== null) await into(action.index)
-        await key(await keyboard(typeof action.index === 'number' ? action.index : undefined), action.key)
+        await key(cdp, action.key)
       },
       navigate: async action => {
         const { errorText } = await cdp('Page.navigate', { url: action.url }) as { errorText?: string }

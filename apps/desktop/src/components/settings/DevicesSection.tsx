@@ -1,3 +1,5 @@
+import { atCapacity, useLimitItems } from '@/lib/usage/useLimitItems'
+import { resourceUsage } from '@/lib/usage/resources'
 import { notifyCopied } from '@/lib/copyFeedback'
 import { billingLinksAvailable } from '../../lib/appLinks'
 import { useAccountCanPurchase } from '../../lib/billing/purchaseFact'
@@ -56,7 +58,7 @@ import { useDeviceRemoval } from './useDeviceRemoval'
 import { SettingsGroup, SettingsNote, SettingsPage } from './SettingsPrimitives'
 import { DeviceActionsPage } from './DeviceActionsPage'
 import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
-import { withoutCloudComputer } from '../../lib/cloudComputerDevice'
+import { canRemoveDevice, withoutCloudComputer } from '../../lib/cloudComputerDevice'
 import { deviceMachineFor, deviceMachines } from '@gugu/core/shared/deviceMachines'
 import { useDeviceMachineSections } from '../../lib/deviceMachines'
 import { DeviceMachineArchive } from '../devices/DeviceMachineArchive'
@@ -102,7 +104,12 @@ export function DevicesSection({
   ), [machines, inspectedEndpoint])
   // A reinstall or a new data directory leaves the old row behind: the online row that may have replaced it (a hint only).
   const replaced = useMemo(() => supersededBy(devices), [devices])
-  const { addressOf, openRemove, openUninstall, openVersions, configurationActions, dialogs } = useDeviceRemoval(machines)
+  const usage = useLimitItems(['devices', 'tunnels'])
+  const devicesUsed = usage?.find(item => item.key === 'devices')
+  const deviceCount = devicesUsed?.limit != null
+    ? t('usage.resources.machines', { amount: `${devicesUsed.used}/${devicesUsed.limit}` }) : null
+  const { addressOf, openRemove, openUninstall, openVersions, configurationActions, dialogs } =
+    useDeviceRemoval(machines, { onRemoved: () => { void resourceUsage.refresh(null) } })
 
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const canAddServer = desktopIpc() !== null
@@ -117,6 +124,7 @@ export function DevicesSection({
   const nameWhenAppears = useNameWhenAppears(devices, rename)
   const onServerAdded = useCallback((added: AddedServer) => {
     setAddingServer(null)
+    void resourceUsage.refresh(null)
     if (added.deviceId && added.name) nameWhenAppears({ deviceId: added.deviceId, name: added.name })
   }, [nameWhenAppears])
   const [query, setQuery] = useState('')
@@ -249,7 +257,13 @@ export function DevicesSection({
         {canAddServer && !addingServer && <AddServerButton defaultOpen={addMenuFromIntent} onPick={setAddingServer} />}
       </div>
     )}
-    {showTools && <SegmentedTabs items={filterItems} value={filter} onChange={setFilter} variant={presentation.filter} ariaLabel={t('devices.filter.label')} />}
+    {usage?.map(item => item.warning && !atCapacity(item) && item.message
+      ? <div key={item.key} role="status" className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">{item.message}</div>
+      : null)}
+    {showTools && <div className="flex items-center gap-2">
+      <SegmentedTabs items={filterItems} value={filter} onChange={setFilter} variant={presentation.filter} ariaLabel={t('devices.filter.label')} />
+      {deviceCount && <span data-testid="device-capacity" className="ms-auto shrink-0 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{deviceCount}</span>}
+    </div>}
   </>
 
   return (
@@ -258,10 +272,11 @@ export function DevicesSection({
         <AddServerPanel
           key={relogin?.deviceId ?? 'add'}
           method={addingServer}
+          checkCapacity={atCapacity(devicesUsed) || (addingServer === 'tunnel' && atCapacity(usage?.find(item => item.key === 'tunnels')))}
           onMethodChange={setAddingServer}
           onClose={() => { setAddingServer(null); setRelogin(null) }}
           onAdded={(added) => { setRelogin(null); onServerAdded(added) }}
-          onUpgrade={billingLinksAvailable() ? onUpgrade : undefined}
+          onUpgrade={!mobile && billingLinksAvailable() ? onUpgrade : undefined}
           relogin={relogin ?? undefined}
         />
       )}
@@ -544,7 +559,8 @@ function DeviceRow({
   }
 
   const connection = model.connection.via
-  const kind = t(`devices.kind.${model.kind}`)
+  // A computer the account bought is called what it is; 「你的咕咕」 is the one the personal assistant lived on.
+  const kind = t(device.cloud_computer_bought ? 'devices.kind.boughtComputer' : `devices.kind.${model.kind}`)
   const method = ssh || connection === 'sshElsewhere' ? t('devices.addServer.method.ssh')
     : model.kind === 'server' && connection === 'cloud' ? t('devices.via.tunnel') : null
   const bootNotice = useDeviceBootNotice(device)
@@ -562,7 +578,7 @@ function DeviceRow({
   const detailsId = `device-recovery-${device.device_id}`
   const renderRemovalItems = () => {
     const multiple = configurationCount > 1
-    if (!multiple && (configurationCount !== 1 || model.kind === 'this')) return null
+    if (!multiple && (configurationCount !== 1 || !canRemoveDevice(device))) return null
     return <>
       <MenuSeparator />
       <MenuItem key={multiple ? "versions" : "device"} danger icon={<Unplug size={16} />}
@@ -768,7 +784,7 @@ function DeviceRow({
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedDetail.current = null
       }}>
       {bootNotice}
-      {replacedBy && <ReplacedHint by={replacedBy} onRemove={onRemove} />}
+      {replacedBy && canRemoveDevice(device) && <ReplacedHint by={replacedBy} onRemove={onRemove} />}
       {ssh ? <DeviceRecoveryPanel key={device.device_id + recovery} deviceId={device.device_id} state={recovery} name={device.label}
         version={model.version} address={sshAddress} progress={upgradePercent} onDone={closeDetails} listFacts={renderFacts()} /> : <>
         {(update || signedOutText) && <div className="gg-device-update">

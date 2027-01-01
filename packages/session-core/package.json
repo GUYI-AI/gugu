@@ -27,6 +27,7 @@
     "./acp/native-prompt": "./src/acp/native-prompt.ts",
     "./acp/inline-file-images": "./src/acp/inline-file-images.ts",
     "./session-record/contract": "./src/session-record/contract.ts",
+    "./session-record/opencode-store": "./src/session-record/sources/opencode-store.ts",
     "./session-record/spawn-tree-home": "./src/session-record/spawn-tree-home.ts",
     "./session-record/credit-exhaustion": "./src/session-record/credit-exhaustion.ts",
     "./session-record/window-cache/*": "./src/session-record/window-cache/*.ts",

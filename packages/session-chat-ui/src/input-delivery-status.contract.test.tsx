@@ -28,6 +28,15 @@ it.each([false, true])('unknown recovery only sends on an explicit click (Chines
   expect(resend).toHaveBeenCalledExactlyOnceWith('input-one');
 });
 
+it('asks for the input itself where the history shows it under an id of its own', async () => {
+  const resend = vi.fn(), canDiscard = vi.fn(() => false);
+  status('unknown', true, { onRetrySend: resend, canDiscardSend: canDiscard, onInputSendFailureMount: vi.fn() }, false, false, false,
+    { id: 'copy-in-the-history', sendStatus: { state: 'unknown', retryable: true, input: 'input-one' } });
+  await page.getByRole('button', { name: 'Resend', exact: true }).click();
+  expect(resend).toHaveBeenCalledExactlyOnceWith('input-one');
+  expect(canDiscard).toHaveBeenCalledWith('input-one');
+});
+
 it('preserves the failed-message row geometry and button style', () => {
   const unknown = status('unknown', true, { onRetrySend: vi.fn() });
   const failed = status('failed', true, { onRetrySend: vi.fn() });
@@ -43,6 +52,12 @@ it('does not expose an unsupported resend on an older host or with no command', 
   const detached = status('unknown', true, {});
   expect(old.querySelector('button')).toBeNull(); expect(detached.querySelector('button')).toBeNull();
   expect(old.textContent).toContain('Failed to send'); expect(detached.textContent).toContain('Failed to send');
+});
+
+it('labels an accepted input that failed to sync without offering a resend', () => {
+  const host = status('failed', true, { onRetrySend: vi.fn() }, false, true);
+  expect(host.textContent).toBe('Sync failed');
+  expect(host.querySelector('button')).toBeNull();
 });
 
 it('mounts a reason-only disclosure for a publication failure without retrying or discarding engine input', () => {

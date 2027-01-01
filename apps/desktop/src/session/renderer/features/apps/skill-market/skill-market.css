@@ -13,6 +13,17 @@
 .mk-dh-by .mk-ext { font-weight: 400; font-size: var(--font-body); }
 .mk-sec-h.is-shut { margin-bottom: 0; }
 
+/* Use the usual space before the body. Only a visible notice that wraps can need more. */
+.skill-checks {
+  display: grid;
+  align-items: center;
+  min-height: var(--mk-body-gap);
+  color: var(--foreground-muted);
+  overflow-wrap: anywhere;
+}
+.skill-checks > p { margin: 0; }
+.skill-checks + .mk-dbody { margin-top: 0; }
+
 /* The phone: source and installs on one line, icons at the list's size, a full-width action, links a finger can hit. */
 .skill-row-sub { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .skill-row-sub > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

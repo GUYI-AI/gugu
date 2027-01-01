@@ -1,5 +1,6 @@
 import type { AttachmentUploadIpc } from './attachmentUploadHost'
 import { OWN_SERVER_BUSY_CHANNEL, OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_LOOK_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type BroughtAlong, type OwnServerHost } from '../shared/own-server'
+import { APPLICATION_ICON_CHANNEL } from '../shared/application-icon'
 import { storeLook } from '../shared/brand-storage'
 import { keepServerAnswer } from '@gugu/core/cloud/serverAnswer'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
@@ -108,8 +109,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   lostPageSignIn: (accountId: string, disabled?: boolean): Promise<void> => ipcRenderer.invoke('page-sign-ins:lost', accountId, disabled),
   openPageSignIn: (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId),
   renewPageSignIn: (accountId: string, tokens: { access_token: string; refresh_token: string }): Promise<void> => ipcRenderer.invoke('page-sign-ins:renewed', accountId, tokens),
-  leavePageSignIn: (next: unknown): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next),
-  moveToPageSignIn: (accountId: string, server: string | null): Promise<void> => ipcRenderer.invoke('page-sign-ins:move', accountId, server),
+  leavePageSignIn: (next: unknown, reviewed?: number | null): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next, reviewed),
+  moveToPageSignIn: (accountId: string, server: string | null, reviewed?: number | null): Promise<void> => ipcRenderer.invoke('page-sign-ins:move', accountId, server, reviewed),
   arrivingPageSignIn: (): string | null => ipcRenderer.sendSync('page-sign-ins:arriving'),
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
@@ -191,6 +192,7 @@ function readHostSystemLanguages(): readonly string[] {
 }
 
 // @@@own-server - read synchronously: the renderer creates its backend clients while its modules load.
+contextBridge.exposeInMainWorld('guguApplicationIcon', (id: string) => ipcRenderer.invoke(APPLICATION_ICON_CHANNEL, id))
 contextBridge.exposeInMainWorld('guguOwnServer', ipcRenderer.sendSync(OWN_SERVER_CURRENT_CHANNEL))
 // What the server just joined wears, and what it offers, go into this page's storage before anything there reads it.
 const lookStorage = documentStorage(globalThis)

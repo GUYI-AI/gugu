@@ -13,7 +13,7 @@ import type { InstructionsNav } from '../../components/agentsettings/instruction
 
 const SHELL_SLOTS_KEY = '__GUGU_SHELL_SLOTS__' as const
 
-interface ShellSlots {
+export interface SlotRegistry {
   /** 会话页:这一格的 DOM 节点挂上 / 摘掉(null)。 */
   setSlot(key: string, element: HTMLElement | null, label?: string): void
   /** Presentation text updates through the existing slot notification, without replacing its identity. */
@@ -22,35 +22,45 @@ interface ShellSlots {
   subscribeSlots(listener: () => void): () => void
 }
 
-type SlotsWindow = Window & { [SHELL_SLOTS_KEY]?: ShellSlots }
-
-let slots = new Map<string, HTMLElement>()
-const labels = new Map<string, string>()
-const listeners = new Set<() => void>()
-
-const registry: ShellSlots = {
-  setSlot: (key, element, label) => {
-    if ((slots.get(key) ?? null) === element && labels.get(key) === label) return
-    const next = new Map(slots)
-    if (element) next.set(key, element)
-    else next.delete(key)
-    if (element && label !== undefined) labels.set(key, label)
-    else labels.delete(key)
-    slots = next
-    for (const listener of listeners) listener()
-  },
-  getSlots: () => slots,
-  getSlotLabel: key => labels.get(key),
-  subscribeSlots: (listener) => {
-    listeners.add(listener)
-    return () => {
-      listeners.delete(listener)
-    }
-  },
+interface ShellSlots extends SlotRegistry {
+  /** Row mounts change continuously on scroll and have no effect on the other shell surfaces. */
+  identityDetails?: SlotRegistry
 }
 
+type SlotsWindow = Window & { [SHELL_SLOTS_KEY]?: ShellSlots }
+
+function createSlotRegistry(): SlotRegistry {
+  let slots = new Map<string, HTMLElement>()
+  const labels = new Map<string, string>()
+  const listeners = new Set<() => void>()
+
+  return {
+    setSlot: (key, element, label) => {
+      if ((slots.get(key) ?? null) === element && labels.get(key) === label) return
+      const next = new Map(slots)
+      if (element) next.set(key, element)
+      else next.delete(key)
+      if (element && label !== undefined) labels.set(key, label)
+      else labels.delete(key)
+      slots = next
+      for (const listener of listeners) listener()
+    },
+    getSlots: () => slots,
+    getSlotLabel: key => labels.get(key),
+    subscribeSlots: (listener) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+}
+
+const registry: ShellSlots = createSlotRegistry()
+
 /** 壳:装上(幂等)。 */
-export function installShellSlots(w: Window = window): void {
+export function installShellSlots(w: Window = window, options?: { identityDetails: boolean }): void {
+  if (options?.identityDetails) registry.identityDetails ??= createSlotRegistry()
   const target = w as SlotsWindow
   if (target[SHELL_SLOTS_KEY] !== registry) target[SHELL_SLOTS_KEY] = registry
 }
@@ -103,7 +113,7 @@ export const chatPartSlotKey = (part: ChatPart, chatId: string) => `chat-${part}
 
 /**
  * 对话块里一枚页签此刻在屏上的那一格(群文件夹、App、文件、话题):会话页的页签引擎留格子,壳把这一枚的内容画进来
- * (components/chat/ChatTabPortals.tsx)。只有在屏上的页签有格子。
+ * (components/appSlot/ChatTabHosts.tsx)。只有在屏上的页签有格子。
  */
 const CHAT_TAB_SLOT_PREFIX = 'chat-tab:'
 export const chatTabSlotKey = (chatId: string, tabId: string) => `${CHAT_TAB_SLOT_PREFIX}${chatId}/${tabId}`

@@ -1,3 +1,5 @@
+import { IdentityDetail } from '@/components/IdentityDetail'
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
@@ -7,13 +9,13 @@ import { TAB_ICON_PX } from '@/lib/session/tabIcon'
 import { Popover } from '../ui/Popover'
 import { ChatConversationCard } from './ChatConversationCard'
 import { useGroupDetailsEntryHint } from '@/lib/messages/groupDetailsEntryHint'
+import { toggleRoomDetails } from '@renderer/features/chats/chat-tabs/chat-layouts'
 import './group-details-entry-hint.css'
 
 /**
  * gugu-dev#181 聊天画在会话页一块里(对话块,见 ChatSlotHost)时的头:对话的头像和名字画进第一枚页签
  * (`title`)。格子还没挂上 = 不画。
- * 第 16 版:顶上只留对话的名字这一颗(#8),点它出名片(#37),名片里「详情 ›」进右边的详情页签;原来页签条右端那排
- * (成员、话题、应用、⋯)都搬进了详情页(ChatSettingsPanel 的 ChatDetailsQuickActions),这里不再画。
+ * 群和话题的居中标题直接开关详情。单聊名片和完整页签的右键入口照旧。
  */
 const tabbed = (trigger: Element | null) => !trigger?.closest('[data-chat-workspace-title]') && !!trigger?.closest('[data-chat-workspace-conversation-tab]')
 
@@ -40,8 +42,16 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
     tab.addEventListener('contextmenu', card)
     return () => tab.removeEventListener('contextmenu', card)
   }, [host.title])
+  const label = <>
+    <span className="min-w-0 truncate">{name}</span>
+    {!room && <IdentityDetail id={chat.peer_user_id} placement="heading" />}
+    {showDetailsHint && <span aria-hidden="true" data-testid="group-details-entry-dot" className="group-details-entry-dot" />}
+  </>
   return host.title ? createPortal(
-    <><Popover.Root open={open} modal={false} onOpenChange={(next, details) => {
+    <>{room && host.title.closest('[data-chat-workspace-title]') ?
+      <ButtonPrimitive type="button" className="relative flex h-full min-w-0 cursor-pointer items-center" data-chat-block-title=""
+        data-testid="conversation-capsule" onClick={() => toggleRoomDetails(chat.id)}>{label}</ButtonPrimitive> :
+    <Popover.Root open={open} modal={false} onOpenChange={(next, details) => {
       // On the conversation's tab a press is the tab's (back to the conversation) and the card is its right click: one
       // gesture, one meaning (owner 12-02). ❌ the first press switching and a second opening the card.
       if (next && details.reason === 'trigger-press' && tabbed(trigger.current)) return
@@ -49,8 +59,7 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
     }}>
       <Popover.Trigger ref={trigger} nativeButton={false} data-testid="conversation-capsule"
         render={<span className="relative flex h-full min-w-0 items-center" data-chat-block-title="" />}>
-        <span className="min-w-0 truncate">{name}</span>
-        {showDetailsHint && <span aria-hidden="true" data-testid="group-details-entry-dot" className="group-details-entry-dot" />}
+        {label}
       </Popover.Trigger>
       {/* Under the capsule, centred; under the conversation's tab (one shared strip), from the tab's left edge like any tab's
           menu, ❌ centred on its name (it spilled left over the column, owner 12-02). */}
@@ -60,7 +69,7 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
           <ChatConversationCard chat={chat} name={name} avatar={avatar} isAgent={isAgent} onClose={() => setOpen(false)} />
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
-    </Popover.Root>
+    </Popover.Root>}
     {/* The face goes in a slot of its own: where the conversation is a tab, the tab draws it as its icon (TabChip preSlot),
         so its size and gap are the tab's like any other tab's, ❌ a size of this head's. */}
     {/* A topic names its source itself: one not joined has no summary for its chat id to be looked up in. */}

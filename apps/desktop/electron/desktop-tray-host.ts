@@ -3,6 +3,15 @@ import { join } from 'path'
 import { hostCopy } from './host-locale-store'
 import { OVERLAY_BADGE_SIZE, buildOverlayBadgeBitmap, formatBadgeCount, paintBadgeOnBitmap } from './tray-badge'
 
+// One tray per desktop process. The first icon can arrive before startTray.
+let windowsTrayIcon: NativeImage | null = null
+let redrawWindowsTray: (() => void) | undefined
+
+export function setWindowsTrayIcon(icon: NativeImage | null): void {
+  windowsTrayIcon = icon?.resize({ width: 16, height: 16 }) ?? null
+  redrawWindowsTray?.()
+}
+
 export function createDesktopTrayHost({ state, focusMainWindow, setDockBadge, setTaskbarBadge }: {
   state: Readonly<{ mainWindow: BrowserWindow | null }>
   focusMainWindow: () => void
@@ -12,6 +21,7 @@ export function createDesktopTrayHost({ state, focusMainWindow, setDockBadge, se
   let tray: Tray | null = null
 
   function loadTrayIcon(): NativeImage {
+    if (process.platform === 'win32' && windowsTrayIcon) return windowsTrayIcon
     let asset = 'tray-iconTemplate.png'
     if (process.platform !== 'darwin') {
       const tone = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
@@ -87,6 +97,7 @@ export function createDesktopTrayHost({ state, focusMainWindow, setDockBadge, se
 
   function startTray(): void {
     tray = new Tray(loadTrayIcon())
+    if (process.platform === 'win32') redrawWindowsTray = applyUnreadBadge
     refreshTrayChrome()
     applyUnreadBadge()
     // 2026-12-26: either button opens the window on macOS. Other platforms keep the right-click menu.

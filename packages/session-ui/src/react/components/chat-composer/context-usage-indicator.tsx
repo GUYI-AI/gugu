@@ -63,11 +63,15 @@ function AutoCompactSetting({ threshold, limits }: { threshold: ContextThreshold
 }
 
 export function ContextUsageIndicator({
+  compact,
+  graded = compact,
   usage,
   threshold,
   harness,
   disabled,
 }: {
+  compact?: boolean;
+  graded?: boolean;
   usage?: ContextUsage | null;
   threshold?: ContextThreshold;
   harness?: { name: string; icon?: ReactNode };
@@ -80,6 +84,18 @@ export function ContextUsageIndicator({
   const providerCost = usage && providerCostForRoute(usage);
   const title = usage ? translate('composer.contextWindowUsed', { percent: pct }) : translate('composer.contextUsage');
   const triggerLabel = harness ? `${harness.name} · ${title}` : title;
+
+  const level = usageLevel(graded, fraction);
+  const ring = (
+    <svg width={compact ? 14 : 18} height={compact ? 14 : 18} viewBox="0 0 18 18" fill="none" aria-hidden="true"
+      data-level={level} className={styles.usageRing}>
+      <circle className={styles.usageRingTrack} cx="9" cy="9" r="7" strokeWidth="2" />
+      {fraction > 0 && <circle cx="9" cy="9" r="7" pathLength="100" stroke="currentColor"
+        strokeWidth="2" strokeLinecap="round" strokeDasharray={`${fraction * 100} 100`}
+        transform="rotate(-90 9 9)" />}
+    </svg>
+  );
+  if (compact) return <span data-slot="context-title-ring" role="img" aria-label={title} title={title} style={{ display: 'flex' }}>{ring}</span>;
 
   return (
     <Popover.Root>
@@ -94,13 +110,7 @@ export function ContextUsageIndicator({
             aria-label={triggerLabel}
             title={triggerLabel}
           >
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"
-              className={cx(styles.usageRing, fraction >= 0.9 && styles.usageRingWarn)}>
-              <circle className={styles.usageRingTrack} cx="9" cy="9" r="7" strokeWidth="2" />
-              {fraction > 0 && <circle cx="9" cy="9" r="7" pathLength="100" stroke="currentColor"
-                strokeWidth="2" strokeLinecap="round" strokeDasharray={`${fraction * 100} 100`}
-                transform="rotate(-90 9 9)" />}
-            </svg>
+            {ring}
           </Button>
         }
       />
@@ -141,4 +151,9 @@ export function ContextUsageIndicator({
       </Popover.Content>
     </Popover.Root>
   );
+}
+
+function usageLevel(graded: boolean | undefined, fraction: number) {
+  return !graded ? (fraction >= 0.9 ? 'high' : 'normal')
+    : fraction > 0.9 ? 'critical' : fraction > 0.75 ? 'warning' : fraction > 0.5 ? 'info' : 'normal';
 }

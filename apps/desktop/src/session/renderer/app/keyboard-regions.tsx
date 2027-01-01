@@ -107,7 +107,7 @@ const sameBlock = (block: HTMLElement, pane: HTMLElement) => blockIdOf(pane) ===
 /** Whether `element` is in this region. An App's page is drawn in a layer over the pane it belongs to, so it goes by place. */
 function holds(frame: HTMLElement, element: Element): boolean {
   if (frame.contains(element) || headOf(frame)?.contains(element)) return true;
-  if (element.localName !== 'webview' || frame.ownerDocument !== element.ownerDocument) return false;
+  if (!element.matches('webview, [data-app-page]') || frame.ownerDocument !== element.ownerDocument) return false;
   const inner = elementBox(element), outer = elementBox(frame);
   const x = inner.left + inner.width / 2, y = inner.top + inner.height / 2;
   return x > outer.left && x < outer.left + outer.width && y > outer.top && y < outer.top + outer.height;
@@ -207,7 +207,7 @@ function enter(frame: HTMLElement): void {
     focusRow(frame, open ?? (last && rows.includes(last) ? last : newest));
     return;
   }
-  const surface = all(frame, SURFACE).find(drawn) ?? all(rootOf(frame.ownerDocument), 'webview').find((page) => drawn(page) && holds(frame, page));
+  const surface = all(frame, SURFACE).find(drawn) ?? all(rootOf(frame.ownerDocument), 'webview, [data-app-page]').find((page) => drawn(page) && holds(frame, page));
   sessionNavigationFocus.setFocusLayer(surface ? 'composer' : 'nav');
   // The line comes after focus for a surface: focusing it may first move focus out of the region before.
   (surface ?? frame).focus({ preventScroll: true });

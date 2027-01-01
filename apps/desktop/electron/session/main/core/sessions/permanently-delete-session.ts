@@ -114,7 +114,7 @@ export async function permanentlyDeleteSessions(
         // removal and that release, so an already-removed identity is released again (idempotent) before the row goes.
         const removed = sessionArchivalState(ref.sessionId)?.removedIdentity;
         if (removed) await host.release(removed);
-        else await archiveOneLocked(ref.projectId, ref.sessionId, false, true);
+        else await archiveOneLocked(ref.projectId, ref.sessionId, false, true, undefined, true);
         const current = sessionArchivalState(ref.sessionId)?.removedIdentity ?? null;
         if (host.historyIdentities) return host.historyIdentities(ref.sessionId, current);
         if (current) throw new Error('This host cannot delete the task\'s cloud history');

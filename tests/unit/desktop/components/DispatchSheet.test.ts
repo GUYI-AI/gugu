@@ -29,7 +29,7 @@ const agent = (id: string, display_name: string) => ({ id, display_name, avatar:
 let owned: Array<Record<string, unknown>> = []
 const unplaced = () => [agent('a-other', 'Codex 5'), agent('a-sibling', 'Same project'), agent('a-here', 'This page')]
 const on = (id: string, name: string, device_id: string) => ({ ...agent(id, name), desired_status: null, device_id })
-vi.mock('../../../../apps/desktop/src/components/settings/channels/channelAgents', () => ({ useOwnedAgents: () => owned }))
+vi.mock('../../../../apps/desktop/src/hooks/useOwnedAgents', () => ({ useOwnedAgents: () => owned }))
 
 const computers = [
   { device_id: 'first', label: 'First computer', is_online: true },

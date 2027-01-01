@@ -1,8 +1,9 @@
-#import <AppKit/AppKit.h>
+#import "dock-icon.h"
 #import <objc/runtime.h>
 #include <node_api.h>
 #include <sys/sysctl.h>
 #include <cerrno>
+#include <unistd.h>
 
 // The handle comes from BrowserWindow.getNativeWindowHandle() in Electron's main process.
 static napi_value SetSpacing(napi_env env, napi_callback_info info) {
@@ -45,6 +46,44 @@ static napi_value SetSpacing(napi_env env, napi_callback_info info) {
       [button setFrameOrigin:NSMakePoint(x, NSMinY(button.frame))];
       x += NSWidth(button.frame) + gap - trim;
     }
+  }
+  return nullptr;
+}
+
+// Chromium's own ways of making a view's tracking area: its content view, and BaseView under each page.
+@interface NSView (GuguChromiumTracking)
+- (void)updateCursorTrackingArea;
+- (void)disableTracking;
+- (void)enableTracking;
+@end
+
+// AppKit stops delivering mouse moves to a tracking area once NSWindowStyleMaskTitled has been removed or put back
+// with the pointer over the window (electron/electron#54816). A new area restores them; adding the same object back
+// does not. Each view makes its own: Chromium holds the area, and the area alone keeps its event target alive.
+static void RenewTrackingAreas(NSView* view) {
+  if (view.trackingAreas.count) {
+    if ([view respondsToSelector:@selector(updateCursorTrackingArea)]) {
+      [view updateCursorTrackingArea];
+    } else if ([view respondsToSelector:@selector(enableTracking)]) {
+      [view disableTracking];
+      [view enableTracking];
+    }
+  }
+  for (NSView* child in view.subviews) RenewTrackingAreas(child);
+}
+
+static napi_value RebuildTrackingAreas(napi_env env, napi_callback_info info) {
+  napi_value arg;
+  size_t count = 1;
+  void* data;
+  size_t length;
+  if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) != napi_ok || count != 1 ||
+      napi_get_buffer_info(env, arg, &data, &length) != napi_ok || length != sizeof(void*)) return nullptr;
+
+  @autoreleasepool {
+    void* handle;
+    memcpy(&handle, data, sizeof(handle));
+    RenewTrackingAreas((__bridge NSView*)handle);
   }
   return nullptr;
 }
@@ -145,10 +184,72 @@ static napi_value DaemonStart(napi_env env, napi_callback_info info) {
   return result;
 }
 
+static napi_value SetApplicationIcon(napi_env env, napi_callback_info info) {
+  @autoreleasepool {
+    napi_value arg, result;
+    size_t argc = 1, length = 0;
+    char data[34];
+    if (!NSThread.isMainThread || !NSApp || napi_get_cb_info(env, info, &argc, &arg, nullptr, nullptr) != napi_ok ||
+        argc != 1 || napi_get_value_string_utf8(env, arg, data, sizeof(data), &length) != napi_ok || length > 32) {
+      napi_throw_type_error(env, nullptr, "Expected a Dock icon ID on the app main thread");
+      return nullptr;
+    }
+    NSString *key = [[NSString alloc] initWithBytes:data length:length encoding:NSASCIIStringEncoding];
+    NSBundle *app = NSBundle.mainBundle;
+    NSURL *selection = GuguDockSelection(app);
+    BOOL reset = [key isEqualToString:@"default"];
+    if (!selection || !GuguDockIdentifier(key) || (!reset && ![app objectForInfoDictionaryKey:@"NSDockTilePlugIn"])) {
+      napi_throw_error(env, nullptr, "Invalid Dock icon selection or missing plug-in");
+      return nullptr;
+    }
+    static NSString *applied;
+    napi_get_undefined(env, &result);
+    if ([key isEqualToString:applied]) return result;
+    if (reset) {
+      // An upgrade may drop all icons and the plug-in. Clear only our single
+      // marker, never a directory, and create nothing on a stock installation.
+      if (applied || [NSFileManager.defaultManager fileExistsAtPath:selection.path]) {
+        // nil can expose the old plug-in tile until quit. Use the original icon
+        // that afterPack ships, without a second layer of Finder decoration.
+        NSImage *original = GuguDockImage(app, key);
+        if (!original) {
+          napi_throw_error(env, nullptr, "Cannot load the installed application icon");
+          return nullptr;
+        }
+        if (unlink(selection.fileSystemRepresentation) != 0 && errno != ENOENT) {
+          napi_throw_error(env, nullptr, strerror(errno));
+          return nullptr;
+        }
+        NSApp.applicationIconImage = original;
+      }
+    } else {
+      NSImage *image = GuguDockImage(app, key);
+      if (!image) {
+        napi_throw_error(env, nullptr, "Cannot load bundled Dock icon");
+        return nullptr;
+      }
+      NSError *error = nil;
+      if (![NSFileManager.defaultManager createDirectoryAtURL:selection.URLByDeletingLastPathComponent
+              withIntermediateDirectories:YES attributes:nil error:&error] ||
+          ![key writeToURL:selection atomically:YES encoding:NSASCIIStringEncoding error:&error]) {
+        napi_throw_error(env, nullptr, error.localizedDescription.UTF8String);
+        return nullptr;
+      }
+      NSApp.applicationIconImage = image;
+    }
+    applied = key;
+    return result;
+  }
+}
+
 static napi_value Init(napi_env env, napi_value exports) {
   napi_value setter;
+  napi_create_function(env, "setApplicationIcon", NAPI_AUTO_LENGTH, SetApplicationIcon, nullptr, &setter);
+  napi_set_named_property(env, exports, "setApplicationIcon", setter);
   napi_create_function(env, "setSpacing", NAPI_AUTO_LENGTH, SetSpacing, nullptr, &setter);
   napi_set_named_property(env, exports, "setSpacing", setter);
+  napi_create_function(env, "rebuildTrackingAreas", NAPI_AUTO_LENGTH, RebuildTrackingAreas, nullptr, &setter);
+  napi_set_named_property(env, exports, "rebuildTrackingAreas", setter);
   napi_value observer;
   napi_create_function(env, "observeExit", NAPI_AUTO_LENGTH, ObserveExit, nullptr, &observer);
   napi_set_named_property(env, exports, "observeExit", observer);

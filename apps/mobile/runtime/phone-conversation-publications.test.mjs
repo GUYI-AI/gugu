@@ -243,6 +243,19 @@ test('a denied old reply cannot block later inputs, including admissions while t
   } finally { await pump.close() }
 }))
 
+test('a publication the server refuses is not asked again on a timer or by the next kick', () => fixture(async store => {
+  await admitPhoneJob(store, input(), context)
+  const sent = []
+  const pump = publisher(store, async (_schema, _name, args) => {
+    sent.push(args.p_message_id)
+    throw Object.assign(new Error('native_conversation_publication_conflict', { cause: { code: '23505' } }))
+  })
+  try {
+    await pump.kick(); await pump.kick()
+    assert.equal(sent.length, 1)
+  } finally { await pump.close() }
+}))
+
 test('a pending phone publication waits for its original live binding, even across an async reply check', () => fixture(async store => {
   const job = await admitPhoneJob(store, input(), context)
   job.status = 'running'
@@ -274,7 +287,7 @@ test('a refused publication stays pending through heartbeats without blocking th
   let refused = true
   const pump = publisher(store, async (_schema, _name, args) => {
     sent.push(args.p_message_id)
-    if (refused && args.p_message_id === first) throw Object.assign(new Error('refused'), { code: 'native_conversation_publication_denied' })
+    if (refused && args.p_message_id === first) throw Object.assign(new Error('refused', { cause: { code: '42501' } }), { code: 'native_conversation_publication_denied' })
     return receipt(args)
   })
   try {

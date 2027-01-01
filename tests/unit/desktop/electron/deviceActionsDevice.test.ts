@@ -10,6 +10,7 @@ import { createDeviceFamily } from '../../../../apps/desktop/electron/device-act
 import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron/device-actions/grants-store'
 import { NativeCallError } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
+import { installLocationPolicy } from '../../../../apps/desktop/edition-api/lib/locationPolicy'
 import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 
 let dir: string
@@ -105,6 +106,27 @@ describe('位置', () => {
     expect(await s.invoke('location.get', {})).toEqual({ ok: true, data: fix })
     expect(s.helperCall).toHaveBeenLastCalledWith('location.get', {}, expect.objectContaining({ timeoutMs: 45_000 }))
     expect(s.notes).toEqual(['正在定位…'])
+  })
+
+  it('location.get:团队没开、查不到团队设置、规则读一半出错,都不去问助手;重新打开后马上能用', async () => {
+    const fix = { latitude: 39.9, longitude: 116.4 }
+    const s = setup(async (method) => (method === 'permissions.request' ? { status: 'granted' } : fix))
+    await s.p.connect('location')
+    const auth = { userId: 'member', accessToken: 'token' }
+    const allowed = vi.fn<(who: typeof auth) => Promise<boolean>>()
+    installLocationPolicy(() => ({ getAuth: async () => auth }) as never, allowed as never)
+    try {
+      allowed.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined as never)
+      for (let i = 0; i < 3; i++) {
+        expect(await s.invoke('location.get', {})).toMatchObject({ ok: false, code: 'not_granted', message: expect.stringContaining('这次没有取位置') })
+      }
+      expect(s.helperCall.mock.calls.filter(([method]) => method === 'location.get')).toEqual([])
+      expect(s.notes).toEqual([])
+      allowed.mockResolvedValue(true)
+      expect(await s.invoke('location.get', {})).toEqual({ ok: true, data: fix })
+      expect(allowed).toHaveBeenCalledTimes(4)
+      expect(allowed).toHaveBeenLastCalledWith(auth)
+    } finally { installLocationPolicy(() => null, undefined) }
   })
 
   it('location.get 时授权被收回:os_permission,并把「位置」标成不可用', async () => {

@@ -1,3 +1,6 @@
+import { edition } from '@gugu/edition/main'
+import { installAgentPolicy } from '../edition-api/lib/agentPolicy'
+import { installLocationPolicy } from '../edition-api/lib/locationPolicy'
 import { registerAgentVoiceCall } from './agent-voice-call'
 import { createVoiceCallGateway } from './agent-voice-call/gateway'
 import { oneVoiceCall } from './agent-voice-call/one-call'
@@ -91,8 +94,6 @@ import { bindElectronSupabaseAuth, onElectronAccessTokenExpired, refreshElectron
 import { requestRendererAuthRenewal } from './ipc-bridge'
 import { createAccountResumeHandler, createDesktopSleepRecorder } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
-import './wechat/handoff' // load order only: used by ./wechat/handoff-host
-import './wechat/store' // load order only: used by ./wechat/handoff-host
 import './device-command-wake' // load order only: used by ./device-runtime-start
 import './owned-agent-changes' // load order only: used by ./sessionpage/desktop-owner-connections
 import './sessionpage/cloud-session-names' // load order only: used by ./sessionpage/desktop-identity-boot
@@ -120,7 +121,7 @@ import {
 } from '@gugu/core'
 import { createDeviceSelfHost } from './device-self-host'
 import { edition as windowEdition } from '@gugu/edition/window'
-import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
+import { registerApplicationIcon } from './application-icon'
 import { isOwnPage, registerAuxWindowShow } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
 import './phone-device-file' // load order only: used by ./local-session-actions
@@ -284,7 +285,6 @@ import { registerWebImageHost } from './web-image-host'
 import { registerStickerTextIpc } from './sticker-text-ipc'
 import { provideBrowserKeychainHelper } from './sessionpage/host-api/browser-keychain'
 import { createCloudComputerClientHost } from './cloud-computer-client-host'
-import { createWechatHandoffHost } from './wechat/handoff-host'
 
 // ── Dual-instance support ────────────────────────────────────────────────────
 
@@ -292,6 +292,7 @@ import { acquireDesktopInstance } from './desktop-startup-maintenance'
 import './working-directory' // load order only: used by ./desktop-startup-environment
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
 import { installDesktopFileHost } from './sessionpage/desktop-file-host'
+import { registerAssetHandoff } from './asset-handoff/ipc'
 import { createPrimaryDeviceRpcHost } from './sessionpage/primary-device-rpc-host'
 import { createRecordingStreamHandlers } from './recording-stream'
 import { createShellChannelRegistry, registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
@@ -326,7 +327,7 @@ import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/deskt
 import { createAccountRestart, scheduleDesktopRelaunch } from './desktop-relaunch'
 import { OWN_SERVER_BUSY_CHANNEL } from '../shared/own-server'
 import { TERMINALS_LEFT_MS } from '../shared/account-switch'
-import { confirmInterrupt, showTerminalStillRunning } from './confirm-interrupt'
+import { confirmInterrupt, needsAccountConfirmation, showTerminalStillRunning } from './confirm-interrupt'
 import { interruptCopy } from '../shared/host-localization'
 import { quitCaller } from './quit-caller'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
@@ -488,6 +489,7 @@ if (SERVER_MODE) {
     // The shim's powerMonitor never fires on its own: whatever listens to it here hears the window's.
     hostResumed: () => { powerMonitor.emit('resume') },
     busySessions: () => sessionBridge().sessionsLeavingInterrupts(),
+    handoff: async request => (await import('./asset-handoff/contribute')).contribute(request, readAuth),
     stopTerminals: () => sessionBridge().stopTerminalsBeforeLeaving(),
   })
 }
@@ -525,7 +527,6 @@ ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ??
 const pageSignIns = accountProcessHost && createPageSignIns(app.getPath('userData'))
 
 const cloudComputerClient = createCloudComputerClientHost(readAuth)
-const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
 bindElectronSupabaseAuth(async (forceRefresh) =>
   (await readAuth({ forceRefresh }))?.accessToken ?? null)
 // The backend refused a main request's token as expired: the window that pushed it renews it (no window: a server, whose own
@@ -788,6 +789,10 @@ const {
   appActionsFor,
 })
 
+if (!SERVER_MODE && accountProcessHost) {
+  registerAssetHandoff(ipcMain, () => state.mainWindow, readAuth, accountProcessHost, desktopFiles.uploadHeld)
+}
+
 // The window's calls and the ones phones make through this computer are all announced here, so here a new one replaces the last.
 const voiceCalls = oneVoiceCall()
 /** A voice call told to a session this process hosts. A replaced call no longer speaks for its session. */
@@ -847,7 +852,6 @@ const onHumanAuthSessionChanged = createDesktopAccountChangeHandler({
   notifyDevice: () => state.deviceRuntimeHost?.notifyAuthChanged(),
   notifyTunnels: () => state.tunnelMachines?.accountChanged(),
   localDeviceId,
-  handOffWechat: handOffWechatIfAny,
   refreshPlatformCredentials: () => refreshPlatformCredentials(),
 })
 const { refresh: refreshPlatformCredentials, watchBoot: watchPlatformCredentialsBoot } = createPlatformCredentialRefresh()
@@ -953,9 +957,9 @@ async function terminalsGivenTimeToStop(): Promise<void> {
   if (left !== null) relaunchLogger.warn({ reason: left }, 'The account was left with a Claude terminal running')
 }
 /** Before another account is shown, on this server or another: the person agrees to what it interrupts. */
-async function mayLeaveAccount(): Promise<boolean> {
+async function mayLeaveAccount(reviewed?: unknown): Promise<boolean> {
   const count = await accountProcessHost!.busySessions().then((sessions) => sessions.length, () => null)
-  if (count !== 0 && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
+  if (needsAccountConfirmation(count, reviewed) && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
   return terminalsStopped()
 }
 if (accountProcessHost) setServerLeaveGate(mayLeaveAccount)
@@ -975,6 +979,7 @@ registerAccountSessionIpcHandlers({
 })
 
 registerDialogIpcHandlers({ mainWindow: () => state.mainWindow })
+if (!SERVER_MODE) registerApplicationIcon(() => state.mainWindow)
 
 // ── Auto-updater ──────────────────────────────────────────────────────────────
 // Switches, feed and start-up housekeeping: ./update-host (configureAutoUpdater).
@@ -1252,6 +1257,8 @@ registerSessionpageAgentIpcHandlers({
 function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? [] : [T]): void {
   state.mainWindow?.webContents.send(event.name, ...payload)
 }
+installAgentPolicy(desktopAuthProvider, edition.agentPolicy)
+installLocationPolicy(desktopAuthProvider, edition.locationAllowed)
 installSessionTitleNaming(desktopAuthProvider)
 const statusLines = installSessionStatusLines(desktopAuthProvider)
 const { tellRenamedAgentsSession } = installSessionIdentityEvents({

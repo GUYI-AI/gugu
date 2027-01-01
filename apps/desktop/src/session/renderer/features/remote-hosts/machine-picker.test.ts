@@ -309,8 +309,8 @@ describe('每个按机器的页面只有一个选择器(#6264)', () => {
     expect(read('features/sessions/composer-context-tray.tsx')).not.toContain('ComposerDevicePicker');
   });
 
-  it('选机器的地方全用同一个组件:新建框也是它;会话历史不再选机器(全部机器一起列,机器只是筛选)', () => {
-    expect(read('features/session-history/session-history-view.tsx')).not.toContain('<MachinePicker');
+  it('选机器的地方全用同一个组件:新建框也是它;归档页列出所有机器', () => {
+    expect(read('features/session-history/archived-agents-dialog.tsx')).not.toContain('<MachinePicker');
     // 新建页与群里建 Agent 是同一块(agent-creation-block.tsx):电脑写在文件夹那一格里,旁边没有电脑选择器(owner 12-06);
     expect(read('features/sessions/new-session-page.tsx')).toContain('<AgentCreationBlock');
     expect(read('features/sessions/group-agent-creation.tsx')).toContain('<AgentCreationBlock');

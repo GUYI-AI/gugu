@@ -303,7 +303,7 @@ export function useComposerSlashItems({ store, promptLibrary, promptOverrides, t
         prompts: translate('chat.promptCommandsGroup') };
       const prompts = promptSlashItems(promptLibrary, promptOverrides, sections.prompts, normalized, true);
       const labels = { model: 'composer.model', mcp: 'mcpSession.commandDescription',
-        effort: 'composer.effort', resume: 'sidebar.sessionHistory', plan: 'composer.planCommandDescription' } as const;
+        effort: 'composer.effort', resume: 'sessionImport.restoreOrImport', plan: 'composer.planCommandDescription' } as const;
       const controls = planOffered ? [...CLIENT_SLASH_COMMANDS, 'plan' as const] : CLIENT_SLASH_COMMANDS;
       const local = store.queuedPromptEdit ? [] : filterSlashCommands(controls.map((name): CommandItem => ({
         id: `client:${name}`, name, token: `/${name}`, label: `/${name}`, description: translate(labels[name]),

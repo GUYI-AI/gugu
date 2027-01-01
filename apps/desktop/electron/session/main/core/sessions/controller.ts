@@ -18,7 +18,6 @@ import { setSessionParent } from './session-family';
 import { switchSessionRuntime } from './switch-session-runtime';
 import { sendMessage } from './sendMessage';
 import { sessionLife } from './session-life';
-import { nativePendingInputLookup } from './session-pending-history';
 import { stopSessionByPerson } from './session-transport-stop';
 import { ensurePlatformSessionReady } from './platform-recovery-gate';
 import { recordLiveSessionSetting } from './record-live-session-setting';
@@ -42,6 +41,9 @@ export const sessionController = createRPCController({
   restartSession,
   switchSessionRuntime,
   // 人手动收起与自动清理共用归档;任务历史与绑定保留。
+  // A distinct method keeps old hosts from interpreting detach as permanent identity removal.
+  archiveRetainingIdentity: (projectId: string, sessionId: string, options?: { withChildren?: boolean }) =>
+    archiveSession(projectId, sessionId, { withChildren: options?.withChildren, removeSocialIdentity: true }),
   archiveSession: (projectId: string, sessionId: string, options?: Parameters<typeof archiveSession>[2]) =>
     archiveSession(projectId, sessionId, options),
   // spec session-graph:UI 上没有恢复入口(owner 2026-09-11),但接口在 —— 归档不是删除,
@@ -79,12 +81,9 @@ export const sessionController = createRPCController({
   },
   // session-life: the ACP lifecycle projection (later changes arrive on sessionLifeViewChannel) and the person's
   // explicit start — the only way a page brings an ACP session up.
-  lifeView: async (sessionId: string) => {
-    await sessionLife().reconcileUnknownRows(sessionId, nativePendingInputLookup(sessionId));
-    return sessionLife().read(sessionId);
-  },
+  lifeView: async (sessionId: string) => sessionLife().read(sessionId),
   lifeStart: async (sessionId: string, origin?: 'retry') => { sessionLife().start(sessionId, origin === 'retry' ? 'retry' : 'user-open'); },
-  lifeRetryUnknown: (sessionId: string, messageId: string, options?: import('@shared/core/sessions/session-life').NativeInputRetryOptions) => sessionLife().retryUnknownRow(sessionId, messageId, nativePendingInputLookup(sessionId), options),
+  lifeRetryUnknown: (sessionId: string, messageId: string, options?: import('@shared/core/sessions/session-life').NativeInputRetryOptions) => sessionLife().retryUnknownRow(sessionId, messageId, options),
   lifeStop: (sessionId: string, confirmedVersion?: number) => stopSessionByPerson(sessionId, confirmedVersion),
   lifeDiscard: async (sessionId: string, messageId: string) => { await sessionLife().discardRow(sessionId, messageId); },
   // A side chat is a fork entry of Life: opened by its page, fed through the same custody send, ended when the

@@ -4,7 +4,7 @@ import { runtimeEgress } from '@gugu/core/shared/egress'
 
 vi.mock('@/lib/attachmentServer', () => ({ attachmentsEndpoint: async () => ({ supabaseUrl: 'https://api.invalid', fetch: runtimeEgress().fetch }) }))
 vi.mock('@/lib/attachmentUploads', () => ({ beginAttachmentUpload: vi.fn() }))
-vi.mock('@/lib/imagePreview', () => ({ imagePreview: vi.fn(), imageSize: vi.fn() }))
+vi.mock('@/lib/imagePreview', () => ({ imagePreview: vi.fn(), mediaPreview: vi.fn(), imageSize: vi.fn() }))
 vi.mock('@/i18n', () => ({ i18n: { t: (key: string) => key } }))
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 

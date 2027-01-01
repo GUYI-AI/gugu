@@ -5,6 +5,7 @@ import { serverDenial, messageForUser } from '@/lib/userFacingError'
 import type { TransientNoticeSpec } from '@/lib/notices'
 import { folderRuleSendRefusal } from '@/lib/files/folderRuleRefusal'
 import { transferBudgetText } from '@/lib/files/transferBudgetText'
+import { fileLimitNotice } from '@/lib/files/fileLimitNotice'
 
 /** Diagnostics stay in the send log. Only recognized failures select user copy. */
 export function chatSendFailureReason(error: unknown, t: TFunction<'messaging'>): string {
@@ -42,7 +43,11 @@ export function chatSendFailureNotice(files: File[], error: unknown, t: TFunctio
   const guidance = chatSendFailureReason(error, t)
   const words = unreturned ? <p className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words select-text">{unreturned}</p> : undefined
   if (files.length === 0) return { tier: 'error', title: t('composer.sendFailed', { guidance }), description: words }
-  if (files.length === 1) return { tier: 'error', title: t('composer.fileSendFailed', { file: fileLabel(files[0], t), guidance }), description: words }
+  if (files.length === 1) {
+    const notice = fileLimitNotice('send', files[0].name, error)
+    if (notice) return { ...notice, description: words }
+    return { tier: 'error', title: t('composer.fileSendFailed', { file: fileLabel(files[0], t), guidance }), description: words }
+  }
   return {
     tier: 'error',
     title: t('composer.filesSendFailed', { count: files.length, guidance }),

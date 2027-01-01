@@ -8,8 +8,11 @@ vi.mock('electron', () => ({ dialog: { showMessageBox: (_host: unknown, options:
   new Promise((resolve) => { boxes.push({ options, press: (response) => resolve({ response }) }); }) } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('@main/core/host-copy', () => ({ sessionHostCopy: () => hostCatalog('en-US').sessionHost }));
+const remote = vi.hoisted(() => ({ ask: null as null | (() => () => void) }));
+vi.mock('./page-remote-hand', () => ({ askRemotePerson: () => remote.ask?.() ?? null }));
 
 import { wirePageDialogs } from './browser-page-dialogs';
+import { borrowDebugger } from './page-debugger';
 import { leavePage } from './page-leaving';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -168,6 +171,17 @@ describe('a page that asks before it is left', () => {
 describe('a dialog on the page its person is looking at', () => {
   beforeEach(() => { boxes.length = 0; });
 
+  it.each([
+    ['https://shop.example.com', 'shop.example.com says'],
+    ['http://localhost:5173', 'localhost:5173 says'],
+    ['null', 'This page says'],
+    ['gugu-preview://abc', 'This page says'],
+  ])('says whose words it shows (%s)', (origin, heading) => {
+    const { page } = open();
+    page.emit('-run-dialog', { dialogType: 'alert', messageText: 'Sign in again', frame: { origin } }, vi.fn());
+    expect(boxes[0]!.options).toMatchObject({ message: heading, detail: 'Sign in again' });
+  });
+
   it.each([['alert', 'Saved'], ['confirm', 'Say "yes"']] as const)('is told and answered from outside (%s), and leaves the screen', async (dialogType, messageText) => {
     const { page, dialogs } = open();
     const callback = vi.fn();
@@ -197,5 +211,31 @@ describe('a dialog on the page its person is looking at', () => {
     page.emit('-run-dialog', { dialogType: 'alert', messageText: 'Saved' }, callback);
     expect(callback.mock.calls).toEqual([[true, '']]);
     expect(dialogs.waiting()).toBeUndefined();
+  });
+});
+
+describe('a dialog while another computer watches the page', () => {
+  beforeEach(() => { boxes.length = 0; remote.ask = null; });
+
+  it('is not taken for the agent\'s when the debugger hearing of it is only borrowed', () => {
+    const { page } = open(false);
+    let attached = false;
+    Object.assign(page.debugger, { isAttached: () => attached, attach: () => { attached = true; }, detach: () => { attached = false; } });
+    borrowDebugger(page.debugger as never);
+    page.debugger.emit('message', {}, 'Page.javascriptDialogOpening', { type: 'alert' });
+    const callback = vi.fn();
+    page.emit('-run-dialog', { dialogType: 'alert', messageText: 'Saved' }, callback);
+    // Nobody will answer through that debugger: off screen, the alert is kept for its person as any other.
+    expect(callback.mock.calls).toEqual([[true, '']]);
+  });
+
+  it('stays with the viewer it went to when a debugger lets go', () => {
+    remote.ask = () => () => {};
+    const { page, dialogs } = open(false);
+    const callback = vi.fn();
+    page.emit('-run-dialog', { dialogType: 'confirm', messageText: 'Sure?' }, callback);
+    page.debugger.emit('detach');
+    expect(callback).not.toHaveBeenCalled();
+    expect(dialogs.waiting()).toBe('confirm "Sure?"');
   });
 });

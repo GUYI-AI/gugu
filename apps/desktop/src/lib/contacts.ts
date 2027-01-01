@@ -80,7 +80,6 @@ type DiscoverableGroupRpcRow = {
   join_mode: string | null
   join_request_status: string | null
   join_token: string | null
-  invite_link_enabled: boolean | null
   creator_name: string | null
 }
 
@@ -144,7 +143,7 @@ function firstRpcRow<T>(data: T | T[] | null): T | null {
 }
 
 // 按群号加群的可穷举结局。RPC 抛的是稳定 ASCII 标识(❌ 不是给人看的话),UI 据此选自己的文案。
-const JOIN_BY_ID_REFUSALS = ['group_self_serve_closed', 'group_invite_only', 'group_not_found'] as const
+const JOIN_BY_ID_REFUSALS = ['group_invite_only', 'group_not_found'] as const
 const joinRpcMessage = (error: { message?: string | null }) => error.message
 export type JoinGroupByIdRefusal = typeof JOIN_BY_ID_REFUSALS[number]
 type JoinGroupByIdOutcome =
@@ -152,12 +151,12 @@ type JoinGroupByIdOutcome =
   | { status: 'refused'; reason: JoinGroupByIdRefusal }
 
 /**
- * 凭邀请链接直接入群被服务端拒(join_public_group 抛的稳定 ASCII 标识):群主关了自助入群 / 该群仅限邀请。
+ * 凭邀请链接直接入群被服务端拒(join_public_group 抛的稳定 ASCII 标识):该群仅限邀请。
  * 这是正常结果,不是故障 —— 抛成可穷举的类型,让 UI 翻成产品文案,❌ 把服务端原文贴给用户。
  */
 export class GroupJoinRefusedError extends Error {
-  constructor(public readonly reason: 'invite_only' | 'invite_link_closed') {
-    super(reason)
+  constructor() {
+    super('group_invite_only')
     this.name = 'GroupJoinRefusedError'
   }
 }
@@ -203,8 +202,7 @@ export const contactsService = {
       // (群主刚把 open 改成 approval):需审批 ⇒ 改走申请,用户看到「已提交申请」,而不是一句报错。
       const message = joinRpcMessage(error)
       if (message?.includes('group_join_requires_approval')) return this.requestGroupJoin(publicId, token)
-      if (message?.includes('group_invite_only')) throw new GroupJoinRefusedError('invite_only')
-      if (message?.includes('group_self_serve_closed')) throw new GroupJoinRefusedError('invite_link_closed')
+      if (message?.includes('group_invite_only')) throw new GroupJoinRefusedError()
       throw new Error(messageForUser(error), { cause: error })
     }
     const row = firstRpcRow(data)
@@ -228,6 +226,10 @@ export const contactsService = {
       p_join_token: token,
       p_message: message?.trim() || null,
     })
+    if (error && joinRpcMessage(error)?.includes('group_join_requires_approval')) {
+      const outcome = await this.requestGroupJoinByPublicId(id, message)
+      if (outcome.status !== 'refused') return outcome
+    }
     if (error) throw new Error(messageForUser(error), { cause: error })
     const status = data === 'joined' ? 'joined' : 'pending'
     const lookup = await this.lookupPublicGroupInvite(id)
@@ -284,8 +286,6 @@ export const contactsService = {
           ? row.join_request_status
           : null,
       join_token: row.join_token ?? null,
-      // @@@1874 — 缺列（迁移未 apply 前的旧 RPC）默认 true = 沿用旧「显示加入」行为，迁移后按真值置灰。
-      invite_link_enabled: row.invite_link_enabled ?? true,
       creator_name: row.creator_name ?? null,
     }))
   },

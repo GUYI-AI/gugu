@@ -14,6 +14,8 @@ import { APP_SHOW_SESSION_EVENT, folderWorkspace } from '@/session/shared/extens
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // Destructive actions ask first (lib/confirmDanger); here the person confirms.
 const confirmDangerMock = vi.hoisted(() => vi.fn(async (_args: unknown) => true))
+// The resource read is exercised with its own RPC in ResourceUsage.test.ts.
+vi.mock('@/components/usage/ResourceUsage', () => ({ ResourceUsage: () => null }))
 vi.mock('../../../apps/desktop/src/lib/confirmDanger', async (original) => ({ ...(await original<object>()), confirmDanger: confirmDangerMock, confirmConversationAction: vi.fn(async () => true) }))
 // The panel runs here without the task page's app state (no sessions on this machine): an agent's own group is not known.
 vi.mock('../../../apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-scope', async (original) => ({ ...(await original<object>()), agentHomeGroup: () => null }))
@@ -86,7 +88,7 @@ function settingsRow(overrides: Partial<GroupChatSettings> = {}): GroupChatSetti
     my_role: 'owner', can_manage: true, can_dissolve: true, can_archive_topic: false,
     id: 'chat-1', public_id: 7, creator_user_id: 'owner-1', name: '产品组', status: 'active',
     group_prompt: '先写 spec 再开工\n第二条', default_agent_type: null, join_token: '0123456789abcdef0123456789abcdef', description: null,
-    max_members: 100, allow_member_invite: false, invite_link_enabled: false, agent_join_approval: false,
+    max_members: 100, allow_member_invite: false, agent_join_approval: false,
     join_mode: 'approval', avatar_url: null, is_discoverable: false,
     agent_flood_threshold: null, agent_flood_threshold_effective: 5,
     ...overrides,
@@ -351,8 +353,8 @@ describe('settings held above the panel (the chat area): opening the panel reads
 
 describe('#6418 群聊设置 —— 谁看得到什么', () => {
   // @@@group-share 链接 / 二维码只在「邀请」那张单里(群头部一步就到),群信息里不再放第二份。
-  it('邀请链接开着时,群信息里也不另放一份链接(成员和群主都一样)', async () => {
-    await renderDrawer('member-1', {}, true, { invite_link_enabled: true })
+  it('群能用链接进时,群信息里也不另放一份链接(成员和群主都一样)', async () => {
+    await renderDrawer('member-1', {}, true, { join_mode: 'open' })
     expect(q('[data-testid="group-invite-link"]')).toBeNull()
   })
 
@@ -398,7 +400,8 @@ describe('群成员 / 群公告是设置栈里的一页', () => {
     await click(q(`[data-testid="${testId}"]`))
     expect(page()).toBe(target)
     expect(closeButton()).toBeNull()
-    await click(backButton())
+    // 标题就在返回钮里:点标题也回去,❌ 只有小箭头可点。
+    await click(q('[aria-label="返回"] span'))
     expect(page()).toBe('main')
     expect(props.onClose).not.toHaveBeenCalled()
   })
@@ -483,19 +486,20 @@ describe('the first page after the header cleanup', () => {
   const text = () => q('[data-group-settings-page]')?.textContent ?? ''
   const picker = () => [...document.querySelectorAll('[role="dialog"]')].find((dialog) => dialog.textContent?.includes('添加群成员')) ?? null
 
-  it('lists members, the folder, then the settings; search is not here; leaving sits at the bottom (第 16 版: no danger heading)', async () => {
+  it('lists members then the settings; search is not here; leaving sits at the bottom (第 16 版: no danger heading)', async () => {
     await renderDrawer('member-1')
     expect(text()).not.toContain('查找聊天记录')
-    const order = ['群成员', '文件', '群公告', '协作规则', '群描述', '消息通知', '置顶对话', '退出群聊'].map((label) => [label, text().indexOf(label)] as const)
+    const order = ['群成员', '群公告', '协作规则', '群描述', '消息通知', '置顶对话', '退出群聊'].map((label) => [label, text().indexOf(label)] as const)
     expect(order.filter(([, at]) => at < 0), 'every row is on the page').toEqual([])
     expect(order.map(([, at]) => at)).toEqual([...order.map(([, at]) => at)].sort((a, b) => a - b))
   })
 
-  it('the folder tile opens this group\'s folder, the same action as the header menu\'s item', async () => {
+  it('keeps the device and folder settings without the group shortcut row', async () => {
     await renderDrawer('member-1')
-    await click(q('[data-testid="chat-details-folder"]'))
-    expect(panels.openPanelItem).toHaveBeenCalledExactlyOnceWith('chat-1', expect.anything())
-    expect(page(), 'the info page stays where it was').toBe('main')
+    expect(q('[data-testid="group-settings-devices-folders"]')).not.toBeNull()
+    for (const key of ['search', 'folder', 'apps', 'topics']) {
+      expect(q(`[data-testid="chat-details-${key}"]`)).toBeNull()
+    }
   })
 
   it('the 「+」 on the members row is the group add menu; 添加成员 opens the picker over this page and closing it comes back here', async () => {

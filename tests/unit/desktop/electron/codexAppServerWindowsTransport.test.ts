@@ -926,10 +926,10 @@ setInterval(() => {}, 1_000)
     await expect(failure).rejects.toThrow('late Codex startup failure')
     await expect(failure).rejects.not.toThrow('Codex stderr 可能不完整')
     // #7103 归类:咕咕先握手超时、再拆进程,拆的时候 codex 打的那一行只进原文与日志 ——
-    // 这一次是咕咕的错,到界面是「咕咕这边出错了」,❌ 把那一行当成 codex 的原话。
+    // 这一次不是 codex 拒的,到界面是「原因未知」,❌ 把那一行当成 codex 的原话。
     const error = await failure.then(() => null, (thrown: unknown) => thrown)
     expect(error).not.toBeInstanceOf(HarnessStartupError)
-    expect(String(startupFailureForUser(error))).toBe('Error: gugu-models:service-unavailable')
+    expect(String(startupFailureForUser(error))).toBe('Error: gugu-models:unknown')
     await waitForProcessExit(record.pid)
   })
 

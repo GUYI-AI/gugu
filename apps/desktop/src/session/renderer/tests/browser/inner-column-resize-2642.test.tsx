@@ -272,3 +272,63 @@ it('folding the column takes its handle and guard away and leaves the expand but
   await settled(ui, 320);
   expect(ui.handles()).toHaveLength(1);
 });
+
+it('allows a drag past the fold boundary to come back before release', async () => {
+  const ui = await renderBlock({ width: 750 });
+  await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
+  const handle = ui.handle()!;
+  const start = centreX(handle);
+  pointer('pointerdown', handle, start);
+  pointer('pointermove', handle, start + 120);
+  await settled(ui, capAt(750));
+  expect(ui.handle()).toBe(handle);
+  expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBeUndefined();
+  pointer('pointermove', handle, start);
+  await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
+  pointer('pointerup', handle, start);
+  expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(INNER_SIDEBAR_DEFAULT_WIDTH_PX);
+});
+
+it('folds on release and keeps a manually opened wide column across small window changes', async () => {
+  const ui = await renderBlock({ width: 750 });
+  await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
+  const handle = ui.handle()!;
+  const start = centreX(handle);
+  pointer('pointerdown', handle, start);
+  pointer('pointermove', handle, start + 120);
+  await settled(ui, capAt(750));
+  pointer('pointerup', handle, start + 120);
+  await settled(ui, 0);
+  expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(capAt(750));
+  await act(async () => ui.expand()!.click());
+  await settled(ui, capAt(750));
+  for (const width of [699, 700, 699]) {
+    blockBox.style.width = width + 'px';
+    await settled(ui, capAt(width));
+    expect(ui.handle()).not.toBeNull();
+  }
+});
+
+it('discards an unfinished resize when a shortcut switches to a DM before release', async () => {
+  const saved = 240;
+  writeInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY, saved);
+  const ui = await renderBlock({ width: 750 });
+  await settled(ui, saved);
+  const handle = ui.handle()!;
+  const x = centreX(handle);
+  pointer('pointerdown', handle, x);
+  pointer('pointermove', handle, x + 60);
+  await settled(ui, 300);
+  const switchTo = (chatId: string) => act(async () => {
+    screenLayout.restore({ layout: { pane: 'b' }, blocks: { b: { kind: 'chat', chatId } }, focused: 'b', entry: `chat:${chatId}` });
+  });
+  await switchTo('dm');
+  expect(ui.handle()).toBeNull();
+  pointer('pointerup', document.body, x + 60);
+  await switchTo('group');
+  await settled(ui, saved);
+  expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(saved);
+  blockBox.style.width = '700px';
+  await settled(ui, 0);
+  expect(ui.expand()).not.toBeNull();
+});

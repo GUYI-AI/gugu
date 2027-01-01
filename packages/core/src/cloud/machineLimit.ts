@@ -8,6 +8,7 @@
  * 这里只管把两种形状读成同一个对象、说成同一句人话(server 终端与日志用;桌面走 i18n,措辞一致)。
  */
 
+import { resourceLimitMessage } from './resourceLimit'
 import { REMOTE_TUNNEL_OPEN } from './remoteTunnel'
 import { serverCommand } from './serverCommand'
 
@@ -28,6 +29,7 @@ export type MachineLimitRefusal = {
   /** 除了这台之外已经连着几台。 */
   used: number
   max: number
+  message?: string
   machine_id: string
   via: 'ssh' | 'tunnel'
   machines: MachineLimitMachine[]
@@ -70,12 +72,14 @@ export function parseMachineLimitRefusal(value: unknown): MachineLimitRefusal | 
       || !machine.device_ids.every((id: unknown): id is string => typeof id === 'string' && id.length > 0)) return null
     machines.push({ machine_id: machine.machine_id, label: machine.label, device_ids: machine.device_ids })
   }
-  return { limit, used, max, machine_id, via, machines }
+  const message = resourceLimitMessage(record.message)
+  return { limit, used, max, machine_id, via, machines, ...(message && { message }) }
 }
 
 /** 心跳被拒的那句(`DEVICE_LIMIT_REACHED: {...}`)→ 上限原因;不是这一种错误 = null。 */
 export function machineLimitRefusalFromError(error: unknown): MachineLimitRefusal | null {
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  const message = typeof error === 'string' ? error : (error as { message?: unknown } | null)?.message
+  if (typeof message !== 'string') return null
   const at = message.indexOf(DEVICE_LIMIT_REACHED_PREFIX)
   if (at < 0) return null
   const json = message.slice(at + DEVICE_LIMIT_REACHED_PREFIX.length).replace(/^\s*:\s*/, '')
@@ -85,6 +89,7 @@ export function machineLimitRefusalFromError(error: unknown): MachineLimitRefusa
 
 /** 哪条上限、用了几台。与确认页(gugu-backend server-login/page.ts)同一套措辞。 */
 export function machineLimitMessage(refusal: MachineLimitRefusal | null): string {
+  if (refusal?.message) return refusal.message
   if (refusal?.limit === 'tunnel') {
     return `经咕咕云连接（远程隧道）的咕咕 server 最多 ${refusal.max} 台，你已经连了 ${refusal.used} 台。从咕咕桌面用远程 SSH 添加的机器不占这个名额。`
   }

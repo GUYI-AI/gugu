@@ -429,7 +429,7 @@ export default {
     },
     "create": {
       "pickMachine": "选择设备",
-      "placeholder": "输入任务内容",
+      "placeholder": "发消息或留空创建",
       "harness": "智能体类型",
       "model": "模型",
       "permission": {
@@ -479,6 +479,7 @@ export default {
         "agent-not-found": "该设备上没有此智能体，请选择其他智能体。",
         "model-unavailable": "所选模型在该设备上不可用，请选择其他模型。",
         "option-rejected": "该设备上的智能体不支持某项设置，请修改后重试。",
+        "first-message-required": "所选设备上的咕咕暂不支持留空创建。请更新电脑端，或输入第一条消息后创建。",
         "folder-unavailable": "无法在该设备上打开文件夹。请确认文件夹存在，或选择其他文件夹。",
         "machine-unreachable": "该设备无响应，请确认设备在线后重试。",
         "start-failed": "智能体启动失败，请重试。"
@@ -604,12 +605,13 @@ export default {
     "diagnostics": "开发诊断（错误堆栈，仅开发构建可见）",
     "reload": "重新加载",
     "shell": {
-      "feedbackSend": "发送错误摘要",
+      "feedbackSend": "发送错误报告",
       "feedbackSending": "正在发送…",
       "feedbackSent": "已发送",
-      "feedbackNote": "通过当前账号发送反馈，包含报错、组件名、版本、平台和时间，不附聊天、日志或截图。",
-      "feedbackOffline": "网络没连上，摘要没发出去。联网后再发一次。",
-      "feedbackFailed": "摘要没发出去，请稍后再发一次。",
+      "feedbackNote": "用当前账号发送报错和调用栈、最近的错误日志、版本、机型系统和当时页面。其中可能有聊天内容、文件路径、邮箱或网络地址；能识别出的密钥和令牌会先抹掉。",
+      "feedbackLogsNote": "电脑版在可用时还会附上最近十分钟的应用主进程和会话日志，所有级别都在内。",
+      "feedbackOffline": "网络没连上，报告没发出去。联网后再发一次。",
+      "feedbackFailed": "报告没发出去，请稍后再发一次。",
       "description": "主界面渲染时遇到错误，应用的其它部分仍在运行。可以先重试；若持续出现，请重新加载应用。",
       "reload": "重新加载",
       "retry": "重试",
@@ -618,6 +620,7 @@ export default {
     "title": "发生错误"
   },
   "phoneMarket": {
+    "computer": "云电脑",
     "updateOn": "{{devices}} 可更新",
     "installedOn": "已装在 {{devices}} 上",
     "latestVersion": "最新版本",
@@ -752,7 +755,7 @@ export default {
       "notificationsAndroidUnconfirmed": "测试通知发送失败。请检查系统通知设置。",
       "notificationsAndroidOpen": "打开设置",
       "terminal": "允许以终端（TUI）模式启动智能体",
-      "terminalDescription": "开启后，新建智能体时可以选「通用」或「终端」，默认仍是通用；已有智能体不受影响。",
+      "terminalDescription": "开启后，新建成员时可以选「通用」或「终端」，默认仍是通用；已有智能体不受影响。",
       "helpImprove": "帮助改进咕咕",
       "helpImproveDescription": "自动发送错误摘要（错误类型、代码位置、版本、系统、出错时间）和使用步骤（如在首页点了什么、智能体类型是否装好、智能体是否建成、用时），不含对话和文件内容。",
       "helpImproveFailed": "保存失败，请重试。",
@@ -914,7 +917,7 @@ export default {
         "help": "帮助"
       },
       "items": {
-        "newAgent": "新建智能体",
+        "newAgent": "新建成员",
         "settings": "设置",
         "exit": "退出",
         "undo": "撤销",
@@ -980,10 +983,10 @@ export default {
       "previous": "上一张"
     },
     "my": "我的",
-    "newAgent": "新建智能体",
-    "newTask": "新建智能体",
+    "newAgent": "新建成员",
+    "newTask": "新建成员",
     "sessionExpired": {
-      "description": "正在自动重试。恢复连接前，无法发送消息或新建智能体。",
+      "description": "正在自动重试。恢复连接前，无法发送消息或新建成员。",
       "title": "无法连接服务器"
     },
     "settings": "设置",

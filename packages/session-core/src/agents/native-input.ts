@@ -26,8 +26,8 @@
  *    wait the engine has for any input (the host's engine-input wait): with no ack by then, or if the terminal ends
  *    first, its outcome is unknown, never a refusal, and it leaves the line so later messages go on. The session
  *    lifecycle records the unknown row, starts the session again for the rows behind it, and reconciles the row by its
- *    `id` against the harness's own record (`readNativeInputTail`): there, it is read; absent, it stays for the person
- *    to resend.
+ *    `id` against the harness's own record (`TurnFold.hear`): there, it is read; absent, it stays for the person to
+ *    resend.
  * 6. No poll open within the wait = the channel is not there: the host answers not-ready and the message stays unread.
  *
  * How each harness meets it:

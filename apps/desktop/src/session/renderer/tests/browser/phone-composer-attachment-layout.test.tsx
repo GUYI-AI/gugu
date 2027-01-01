@@ -39,28 +39,28 @@ async function clearComposer(editor: HTMLElement) {
     await until('empty editor transaction committed', () => committed && engine.isEmpty && !editor.textContent?.trim())
   } finally { engine.off('update', updated) }
 }
-it('keeps the plus below the draft when Send appears without moving or remounting the editor', async () => {
+it('keeps the plus aligned with Send without moving or remounting the editor', async () => {
   const { editor, composer, attach, blur } = await mount()
-  const send = () => composer.querySelector<HTMLElement>('[data-phone-send]')
+  const send = () => composer.querySelector<HTMLButtonElement>('[data-phone-send]')
   expect(attach()).not.toBeNull()
-  expect(send()).toBeNull()
+  expect(send()).not.toBeNull()
   await page.getByTestId('chat-composer').fill('一行文字')
-  await until('one-line draft committed', () => !!send())
+  await until('one-line draft committed', () => composer.hasAttribute('data-phone-has-text'))
   expect(attach()).not.toBeNull()
-  expect(attach()!.getBoundingClientRect().top).toBeGreaterThanOrEqual(send()!.getBoundingClientRect().bottom)
+  expect(attach()!.getBoundingClientRect().top).toBeCloseTo(send()!.getBoundingClientRect().top, 0)
   const engine = (editor as HTMLElement & { editor: ComposerEngine }).editor
   engine.commands.setContent('<p>第一行</p><p>第二行</p><p>第三行</p>')
   await until('three lines laid out', () => composer.hasAttribute('data-phone-multiline'))
   expect(attach()).not.toBeNull()
   expect(host!.querySelector('[contenteditable]')).toBe(editor)
   await clearComposer(editor)
-  await until('empty draft drops Send', () => !composer.hasAttribute('data-phone-has-text') && !send())
+  await until('empty draft retains Send', () => !composer.hasAttribute('data-phone-has-text') && !!send())
   expect(attach()).not.toBeNull()
   expect(host!.querySelector('[contenteditable]')).toBe(editor); expect(document.activeElement).toBe(editor); expect(blur).not.toHaveBeenCalled()
 })
 it('opens the photo picker from the attachment sheet with or without a draft', async () => {
   const { composer, attach } = await mount()
-  const input = host!.querySelector<HTMLInputElement>('input[accept="image/*"][multiple]')!
+  const input = host!.querySelector<HTMLInputElement>('input[accept="image/*,video/*"][multiple]')!
   const pick = vi.spyOn(input, 'click').mockImplementation(() => {})
   await page.elementLocator(attach()!).click()
   await page.getByTestId('chat-composer-attach-photos').click()
@@ -72,16 +72,16 @@ it('opens the photo picker from the attachment sheet with or without a draft', a
   expect(pick).toHaveBeenCalledTimes(2)
   expect(host!.querySelector('[contenteditable]')?.textContent).toBe('一行文字')
 })
-it('shows the third-line expand control while composing without replacing the input, losing the caret or ending the composition', async () => {
+it('shows the fourth-line expand control while composing without replacing the input, losing the caret or ending the composition', async () => {
   const { editor, composer, blur, end } = await mount()
   await page.getByTestId('chat-composer').fill('第一行\n第二行')
   await until('two committed lines with Send', () => composer.hasAttribute('data-phone-multiline') && !!composer.querySelector('[data-phone-send]'))
   editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
   const engine = (editor as HTMLElement & { editor: { commands: { setContent: (text: string) => void } } }).editor
-  engine.commands.setContent('<p>第一行</p><p>第二行</p><p>正在输入中文</p>')
+  engine.commands.setContent('<p>第一行</p><p>第二行</p><p>第三行</p><p>正在输入中文</p>')
   const selection = getSelection()!, node = editor.lastElementChild!.firstChild!, range = document.createRange()
   range.setStart(node, 2); range.collapse(true); selection.removeAllRanges(); selection.addRange(range)
-  await until('third-line expand while composing', () => composer.hasAttribute('data-phone-attachment-row') && !!composer.querySelector('[data-phone-editor-toggle]'))
+  await until('fourth-line expand while composing', () => composer.hasAttribute('data-phone-attachment-row') && !!composer.querySelector('[data-phone-editor-toggle]'))
   expect(host!.querySelector('[contenteditable]')).toBe(editor)
   expect(selection.anchorNode).toBe(node); expect(selection.anchorOffset).toBe(2)
   expect(document.activeElement).toBe(editor); expect(blur).not.toHaveBeenCalled(); expect(end).not.toHaveBeenCalled()

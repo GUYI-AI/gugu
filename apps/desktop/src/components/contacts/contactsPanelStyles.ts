@@ -52,7 +52,7 @@ export const profileCardStyles = {
     'gg-c-cpane-card flex flex-col items-center animate-[ggCNaPop_var(--dur-med)_var(--ease)_both]',
   avatarBase:
     'gg-c-cpane-av flex h-[var(--avatar-xl)] w-[var(--avatar-xl)] shrink-0 items-center justify-center overflow-hidden',
-  avatarRound: 'rounded-full',
+  avatarShape: 'rounded-[var(--radius-avatar)]',
   name:
     'gg-c-cpane-name mt-5 flex max-w-full items-center gap-2 text-center text-xl font-semibold text-[var(--fg)]',
   statusBase:

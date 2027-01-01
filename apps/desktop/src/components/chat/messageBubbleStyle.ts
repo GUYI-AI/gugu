@@ -15,8 +15,7 @@ export function buildBubbleStyle(
   joinedPrev = false,
   bubbleless = false,
 ): CSSProperties {
-  // 照 Telegram:离头像远的一侧两角都是大圆角;靠头像一侧,上角在挨着同组上一条时收小,下角总是小的 ——
-  // 组里中间几条挨着下一条,组尾那条由尾巴(messageBubbleChrome.css 的 [data-bubble-tail])盖住这个角。
+  // 离头像远的一侧两角都是大圆角;靠头像一侧,上角在挨着同组上一条时收小,下角总是小的(@@@bubble-radius)。
   const big = 'var(--radius-bubble)', joined = 'var(--radius-bubble-joined)'
   const top = joinedPrev ? joined : big
   const borderRadius = isMine ? `${big} ${top} ${joined} ${big}` : `${top} ${big} ${big} ${joined}`

@@ -197,3 +197,18 @@ it.each([
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   expect(!!document.querySelector('[data-testid="context-usage-trigger"]')).toBe(ring);
 });
+
+it.each([
+  [0, 'normal'], [50, 'normal'], [51, 'info'], [75, 'info'],
+  [76, 'warning'], [90, 'warning'], [91, 'critical'], [100, 'critical'],
+] as const)('keeps title and detail context rings in sync at %i percent', async (used, level) => {
+  render(<MessageProvider locale="en-US" translate={translate}>
+    <ChatComposer onSubmit={() => {}} compactDesktop
+      contextUsage={{ used, size: 100, costSource: 'platform' }}
+      renderSelectors={({ usage, ring }) => <>{usage}{ring}</>} />
+  </MessageProvider>);
+  await expect.element(page.getByTestId('context-usage-trigger')).toBeVisible();
+  const rings = mount!.querySelectorAll('svg[data-level]');
+  expect(rings.length).toBe(2);
+  for (const ring of rings) expect(ring.getAttribute('data-level')).toBe(level);
+});

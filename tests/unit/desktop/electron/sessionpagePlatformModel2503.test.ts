@@ -103,6 +103,7 @@ vi.mock('../../../../apps/desktop/electron/model-access', async (importOriginal)
   // 失败分类用真的(签发失败 → 给 agent 看的哪一句,判据就在这两个里)。
   ModelAccessHttpError: (await importOriginal<Record<string, unknown>>()).ModelAccessHttpError,
   modelAccessFailureReason: (await importOriginal<Record<string, unknown>>()).modelAccessFailureReason,
+  modelAccessRefusalDetail: (await importOriginal<Record<string, unknown>>()).modelAccessRefusalDetail,
   checkpointPlatformModelAccess: (...args: unknown[]) => checkpointPlatformModelAccess(...args),
   issuePlatformModelAccess: (...args: unknown[]) => issuePlatformModelAccess(...args),
   resolveAgentModelLaunch: (...args: unknown[]) => resolveAgentModelLaunch(...args),
@@ -152,6 +153,7 @@ const { HostLocaleStore, installHostLocaleStore } = await import('../../../../ap
 // The refusal sentences are host copy; these cases read the Chinese host's.
 installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 const { ModelAccessHttpError } = await import('../../../../apps/desktop/electron/model-access')
+const { PlatformCredentialUnavailableError } = await import('../../../../apps/desktop/electron/sessionpage/platform-issue-backoff')
 const { edition } = await import('@gugu/edition/main')
 const { RuntimeAuthError } = await import('@gugu/core')
 const { acpPlatformInjectionSchema } = await import('../../../../packages/session-core/src/acp/api/runtime-contract')
@@ -789,7 +791,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
       expect(response.status).toBe(402)
       const body = await response.json() as { type: string; error: { type: string; code: string; message: string } }
       expect(body).toMatchObject({ type: 'error', error: { type: 'permission_error', code: 'gugu_credential_unavailable' } })
-      expect(body.error.message).toMatch(/^咕咕:当前使用的咕咕模型需要开通会员/)
+      expect(body.error.message).toMatch(/^当前使用的咕咕模型需要开通会员/)
       // 退避窗口内的第二个请求不再打控制面。
       expect((await send()).status).toBe(402)
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
@@ -907,7 +909,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
     // 表上 agent_not_owned 不出话;真落到界面就是「咕咕这边出错了」,原文 ❌ 上屏。
     // 会自己重试的失败不带话:群里的消息照旧等着,不出失败行。
     await expect(start()).rejects.not.toHaveProperty('data')
-    await expect(start()).rejects.toThrow('gugu-models:service-unavailable')
+    await expect(start()).rejects.toThrow('gugu-models:refused:403/agent_not_owned')
     expect(resolveAgentModelLaunch).toHaveBeenCalledTimes(1)
     listAgents.mockResolvedValue([{ gugu_user_id: 'agent-y', cache: { emdash_session_id: SESSION } }])
     platformLaunch('glm-5.2-codex', 60_000, 1_000_000)
@@ -1296,7 +1298,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
     loadEngine.mockResolvedValue({ id: 'opencode', modelConfigInjection: 'opencode-config-content' })
     await expect(platformModelForSession({
       surface: 'tui', sessionId: SESSION, providerId: 'opencode', authProvider,
-    })).rejects.toThrow('gugu-models:service-unavailable')
+    })).rejects.toThrow('gugu-models:local-failure')
     expect(revokePlatformModelAccess).toHaveBeenCalledExactlyOnceWith(authProvider, 'sess-1')
     expect(heldPlatformModelForSession(SESSION)).toBeNull()
   })
@@ -1861,12 +1863,12 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     expect(heldPlatformModelForSession(SESSION)?.accessSessionId).toBe('sess-1')
   })
   it.each([
-    ['membership', new ModelAccessHttpError('model glm-5.2 requires a membership', 403, 'membership_required'), '咕咕:当前使用的咕咕模型需要开通会员'],
-    ['signed out', new ModelAccessHttpError('unauthorized', 401), '咕咕:登录已失效'],
+    ['membership', new ModelAccessHttpError('model glm-5.2 requires a membership', 403, 'membership_required'), '当前使用的咕咕模型需要开通会员'],
+    ['signed out', new ModelAccessHttpError('unauthorized', 401), '登录已失效'],
     ['model gone', new ModelAccessHttpError('no channel sells it', 409, 'model_unavailable'), '咕咕:该模型当前不可用'],
-    ['service down', new ModelAccessHttpError('boom', 503, 'internal'), '咕咕:咕咕服务出错'],
+    ['service down', new ModelAccessHttpError('boom', 503, 'internal'), '咕咕服务出错'],
     // #7103 不带 reason 的(老服务端的 429)❌ 猜成「额度用完」。
-    ['no reason', new ModelAccessHttpError('会员额度与不过期积分都已用完', 429), '咕咕:咕咕服务出错'],
+    ['no reason', new ModelAccessHttpError('会员额度与不过期积分都已用完', 429), '咕咕拒绝了这次请求（429），原因未知'],
   ] as const)('when issuing fails (%s) the helper fails fast with a plain reason and backs off', async (_label, failure, copy) => {
     const observations = vi.fn()
     const helper = await startClaudeHelperSession(observations)
@@ -1923,12 +1925,12 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       issuePlatformModelAccess.mockRejectedValue(new ModelAccessHttpError('model glm-5.2 requires a membership', 403, 'membership_required'))
       const failure = helperFailure(helper)
       await called.promise
-      const membership = { code: 'gugu-models:membership-required', said: expect.stringMatching(/^咕咕:当前使用的咕咕模型需要开通会员/) }
+      const membership = { code: 'gugu-models:membership-required', said: expect.stringMatching(/^当前使用的咕咕模型需要开通会员/) }
       expect(told).toEqual([membership])
       expect(statuses, '递送还挂着,403 不能先出去').toEqual([])
       held.resolve({ delivered: true })
       const failed = await failure
-      expect(failed.stderr.trim()).toMatch(/^咕咕:当前使用的咕咕模型需要开通会员/)
+      expect(failed.stderr.trim()).toMatch(/^当前使用的咕咕模型需要开通会员/)
       expect(statuses).toEqual([403])
       // 同一轮里后来签出来了(窗口过了、原因没了):先撤掉,再交票。
       called = deferred<void>()
@@ -1965,7 +1967,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       await vi.advanceTimersByTimeAsync(1_999)
       expect(statuses).toEqual([])
       await vi.advanceTimersByTimeAsync(1)
-      await expect(failure).resolves.toMatchObject({ code: 1, stderr: expect.stringMatching(/^咕咕:登录已失效/) })
+      await expect(failure).resolves.toMatchObject({ code: 1, stderr: expect.stringMatching(/^登录已失效/) })
       expect(statuses).toEqual([403])
       expect(logged.mock.calls.some(([, message]) => String(message).includes('没递进会话'))).toBe(true)
     } finally {
@@ -1981,9 +1983,9 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       vi.setSystemTime(Date.now() + TTL_MS + 1)
       issuePlatformModelAccess.mockRejectedValue(new ModelAccessHttpError('unauthorized', 401))
       configurePlatformCredentialRefusalSink(async () => ({ delivered: false }))
-      await expect(helperFailure(helper)).resolves.toMatchObject({ code: 1, stderr: expect.stringMatching(/^咕咕:登录已失效/) })
+      await expect(helperFailure(helper)).resolves.toMatchObject({ code: 1, stderr: expect.stringMatching(/^登录已失效/) })
       configurePlatformCredentialRefusalSink(async () => { throw new Error('acp runtime is gone') })
-      await expect(helperFailure(helper)).resolves.toMatchObject({ code: 1, stderr: expect.stringMatching(/^咕咕:登录已失效/) })
+      await expect(helperFailure(helper)).resolves.toMatchObject({ code: 1, stderr: expect.stringMatching(/^登录已失效/) })
     } finally {
       configurePlatformCredentialRefusalSink(null)
       logged.mockRestore()
@@ -2165,13 +2167,17 @@ describe('按需签发失败:分类、退避与盲续上限的测试口', () => 
     // #7056 这一档用不了这个模型:单独一类,说清要会员、给去路 —— ❌ 混进「这个模型现在用不了」。
     expect(classifyCredentialIssueFailure(new ModelAccessHttpError('x', 403, 'membership_required'))).toBe('membership')
     // #7103 只认 reason:不带 reason 的 4xx ❌ 再按状态码猜成「额度用完」「这个模型用不了」。
-    expect(classifyCredentialIssueFailure(new ModelAccessHttpError('x', 429))).toBe('serviceUnavailable')
-    expect(classifyCredentialIssueFailure(new ModelAccessHttpError('x', 400))).toBe('serviceUnavailable')
-    expect(classifyCredentialIssueFailure(new ModelAccessHttpError('x', 403))).toBe('serviceUnavailable')
+    expect(classifyCredentialIssueFailure(new ModelAccessHttpError('x', 429))).toBe('refused')
+    expect(classifyCredentialIssueFailure(new ModelAccessHttpError('x', 400))).toBe('refused')
+    expect(classifyCredentialIssueFailure(new ModelAccessHttpError('x', 403))).toBe('refused')
   })
-  it('anything else is the service being unavailable', () => {
+  it('only a 5xx is the service failing; a failure on this computer is its own', () => {
     expect(classifyCredentialIssueFailure(new ModelAccessHttpError('x', 502))).toBe('serviceUnavailable')
-    expect(classifyCredentialIssueFailure(new Error('anything else'))).toBe('serviceUnavailable')
+    expect(classifyCredentialIssueFailure(new Error('anything else'))).toBe('localFailure')
+  })
+  it('a refusal carries the status and a code, never a sentence', () => {
+    expect(new PlatformCredentialUnavailableError('refused', new ModelAccessHttpError('x', 403, 'agent_not_owned')).detail).toBe('403/agent_not_owned')
+    expect(new PlatformCredentialUnavailableError('refused', new ModelAccessHttpError('x', 403, 'agent is not owned by caller')).detail).toBe('403')
   })
   it('backs off 10s, 20s, 40s … and never waits more than five minutes', () => {
     expect([1, 2, 3, 4, 5, 6, 7, 50].map(credentialIssueBackoffMs))

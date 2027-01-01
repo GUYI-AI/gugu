@@ -23,7 +23,7 @@ describe('window.gugu and the App guide', () => {
   it('gugu-api.ts has what gugu has, and nothing else', () => {
     const there = new Set(Object.values(hosts()).flatMap((members) => [...members]))
     const declared = new Set(apiMembers().keys())
-    const internal = ['chooseDevice', 'chooseAgent', 'agentCard', ...Object.keys(DISPATCH_GONE)]
+    const internal = ['chooseDevice', 'deviceCard', 'chooseMember', 'chooseAgent', 'agentCard', ...Object.keys(DISPATCH_GONE)]
     expect([...there].filter((name) => !declared.has(name) && !internal.includes(name)).sort()).toEqual([])
     expect([...declared].filter((name) => !there.has(name)).sort()).toEqual([])
   })

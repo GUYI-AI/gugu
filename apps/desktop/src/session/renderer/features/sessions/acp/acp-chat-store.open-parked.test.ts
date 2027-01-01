@@ -120,6 +120,14 @@ vi.mock('../stores/session-life-views', async () => {
       if (!views.has(sessionId)) runInAction(() => views.set(sessionId, { kind: 'dormant', hold: null, version: 0, failure: null, resumes: resumes(sessionId), pending: { items: [], count: 0 } } as View));
       return views.get(sessionId)!;
     },
+    // One link here: versions compare as they are (session-life-views compares them within a link epoch).
+    lifeNewer: (view: View, than: View | null) => than === null || view.version > than.version,
+    lifeSettledAfter: async (sessionId: string, before: View) => {
+      const { when } = await import('mobx');
+      const settled = (view: View | undefined) => !!view && view.kind !== 'starting' && view.kind !== 'stopping' && view.version > before.version;
+      await when(() => settled(views.get(sessionId)));
+      return views.get(sessionId)!;
+    },
     startSessionLife: (sessionId: string) => life.start(sessionId),
     discardSessionLifeRow: (sessionId: string, messageId: string) => life.discard(sessionId, messageId),
     stopSessionLife: (sessionId: string) => life.stop(sessionId),
@@ -290,6 +298,30 @@ describe('a session this page created, before the host has prepared it', () => {
     pages.set(store.sessionId, runInAction(() => observableStub({ state: 'unregistered', phase: 'creating', bornHere: true, data: { ...data, id: store.sessionId } })));
     return store;
   };
+
+  it('binds an empty desktop agent without flashing a welcome or asking for a follow-up', async () => {
+    const { store } = storeFor({ providerId: 'codex', startupOrigin: 'session-page' });
+    try {
+      host.storedPages = [page()];
+      store.bootstrap();
+      await parked(store);
+      expect(store.isEmpty).toBe(true);
+      expect(store.showWelcome).toBe(false);
+      life.pend(store.sessionId, 'starting', []);
+      expect(store.affordances.canCancel).toBe(true);
+      expect(store.canStopFromComposer).toBe(false);
+      expect(store.awaitingFirstMessage).toBe(true);
+      expect(store.showWelcome).toBe(false);
+      life.pend(store.sessionId, 'ready', []);
+      expect(store.awaitingFirstMessage).toBe(true);
+      expect(store.showWelcome).toBe(false);
+      life.pend(store.sessionId, 'starting', [{ seq: 1, messageId: 'first', text: 'hello', preview: 'hello',
+        kind: 'ordinary', state: 'dispatching', failure: null }]);
+      expect(store.awaitingFirstMessage).toBe(false);
+      expect(store.affordances.isWorking).toBe(true);
+      expect(store.canStopFromComposer).toBe(true);
+    } finally { store.dispose(); }
+  });
 
   it.each(['empty', 'stand-in', 'other-id', 'held', 'finished', 'background', 'before-attach'] as const)(
     'keeps Stop only through this creation dispatch until the live turn takes over (%s)', async (mode) => {
@@ -1784,6 +1816,29 @@ describe('reattaching after a host restart', () => {
       expect(life.start).not.toHaveBeenCalled();
     } finally {
       store.dispose();
+    }
+  });
+
+  it('opens an empty side chat of a child session', async () => {
+    const { store: source } = storeFor({
+      providerId: 'codex',
+      providerSessionId: 'child-on-host',
+      spawnedBySessionId: 'parent-session',
+      firstUtterance: 'Continue the investigation',
+    });
+    const side = new AcpChatStore(source.sessionId, source.projectId, { id: 'side-of-child', forkFromProviderSessionId: 'child-on-host' });
+    create.mockResolvedValueOnce(liveSession());
+
+    try {
+      side.bootstrap();
+      await vi.waitFor(() => expect(life.start).toHaveBeenCalledWith('side-of-child'));
+      life.settle('side-of-child', 'ready');
+      await vi.waitFor(() => expect(side.session ?? side.loadError).not.toBeNull());
+
+      expect(side.loadError).toBeNull();
+    } finally {
+      side.dispose();
+      source.dispose();
     }
   });
 

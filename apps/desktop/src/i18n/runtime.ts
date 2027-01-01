@@ -139,8 +139,8 @@ export function applyLocalePreference(next: LocalePreference, broadcast: boolean
   applySnapshot({ preference: next, resolvedLocale: resolveLocale(next, hostLanguages()) }, broadcast)
 }
 
-export function registerLocaleNamespace(namespace: string, catalog: LocaleCatalog): void {
+export function registerLocaleNamespace(namespace: string, catalog: LocaleCatalog, overwrite = true): void {
   for (const locale of ['zh-CN', 'en-US'] as const) {
-    i18n.addResourceBundle(locale, namespace, catalog[locale], true, true)
+    i18n.addResourceBundle(locale, namespace, catalog[locale], true, overwrite)
   }
 }

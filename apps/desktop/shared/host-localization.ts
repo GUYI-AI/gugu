@@ -17,6 +17,13 @@ const HOST_CATALOG = {
     browserFeedback: {
       operating: '正在操作网页',
       finished: '网页操作已结束',
+      /** 人在画面上的输入没送到网页时,画面上写的那一句。 */
+      input: { notSent: '刚才的输入没有送到', unconfirmed: '不确定刚才的输入有没有送到，请看一下网页' },
+      /** 网页在问什么的时候，看着它的那一端说的话（另一台电脑上的网页）。 */
+      ask: {
+        file: '这个网页要选文件，只能在网页所在的电脑上选', print: '打印只能在网页所在的电脑上做', download: '已下载到网页所在的电脑：{name}', copyTooLarge: '内容太大，没有复制到这台设备',
+        copy: '复制', copyLink: '复制链接', copyImage: '复制图片地址', openLink: '打开链接', openImage: '打开图片', reload: '重新加载', copyPicture: '复制画面截图',
+      },
       running: {
         move: '正在移动光标', scroll: '正在滚动', click: '正在点击', type: '正在输入',
         key: '正在按键', navigate: '正在打开网页', reload: '正在刷新网页', view: '正在查看网页',
@@ -26,9 +33,18 @@ const HOST_CATALOG = {
         key: '已按键', navigate: '已打开网页', reload: '已刷新网页', view: '已查看网页',
       },
     },
+    assetHandoff: {
+      title: '将所选内容交给当前组织？',
+      detail: '确认后会上传以下智能体的工作对话或补交下列群文件。请先确认其中没有不应交出的个人信息或密钥。',
+      records: '工作对话　{name}', file: '群文件　{name}', cancel: '取消', confirm: '同意并上传',
+    },
     /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
     accountProcess: {
       title: '这个账号的任务没能启动',
+      olderSessions: {
+        title: '发现旧版任务资料',
+        detail: '继续使用本账号原有的任务。如果你在旧版中新增或修改过任务，这些更改尚未导入。如需找回，请先退出咕咕，备份下方整个资料文件夹，再联系支持。\n\n{root}',
+      },
       previousRunning: { title: '上一个账号还没停下来', detail: '它一停，这个账号就会自动打开。如果一直没好，请重启电脑。' },
     },
     fatalBoot: {
@@ -107,6 +123,8 @@ const HOST_CATALOG = {
     },
     barcodeScan: {
       hint: '将二维码放入框内',
+      album: '相册',
+      noCodeInPicture: '这张图片里没有找到二维码',
       cancel: '取消',
     },
     /** 安卓通知渠道名 —— 用户在系统「设置 → 应用 → 咕咕 → 通知」的类别列表里看到的名字(product spec)。 */
@@ -133,6 +151,7 @@ const HOST_CATALOG = {
      * 用设备的语言)。
      */
     sessionHost: {
+      commandNotice: { requested: '智能体请求执行 Bash 命令。', finished: 'Bash 调用已完成。', failed: 'Bash 调用失败。' },
       finderFailed: '无法在访达中显示文件，请确认访达可以正常打开。',
       /** 给 agent 的话里点到一档权限时,用界面上的叫法(和渲染层 sessionSettings.permission* 一字不差;`own` 只剩老会话记着,界面上没有这一项)。 */
       permissionTier: {
@@ -156,7 +175,7 @@ const HOST_CATALOG = {
         invalidated: '你的密码保存请求已失效：咕咕切换了账号或重启过。先用 password_credentials 查有没有存上；没有的话，需要时重新发起。',
       },
       /** 网页自己弹的对话框(session/main/core/browser/browser-page-dialogs.ts)。 */
-      pageDialog: { ok: '确定', cancel: '取消', leave: '离开', leaveTitle: '要离开此网站吗？', leaveDetail: '你所做的更改可能不会保存。' },
+      pageDialog: { says: '{site} 显示', pageSays: '此网页显示', ok: '确定', cancel: '取消', leave: '离开', leaveTitle: '要离开此网站吗？', leaveDetail: '你所做的更改可能不会保存。' },
       /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
       linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
@@ -505,6 +524,7 @@ const HOST_CATALOG = {
       permissions: { calendar: '日历', reminders: '提醒事项', contacts: '通讯录' },
       permissionPending: 'macOS 尚未响应：请在这台电脑的系统弹窗中允许咕咕使用「{permission}」，然后再次点击「连接」',
       permissionDenied: 'macOS 未允许咕咕使用「{permission}」：请在 系统设置 → 隐私与安全性 → {permission} 中开启咕咕，然后再次点击「连接」',
+      locationTeamOff: '团队没有开放获取设备位置，或者现在查不到团队的设置，这次没有取位置。要用的话请团队管理员打开。',
       locationOff: '这台 Mac 的「定位服务」总开关是关的：去 系统设置 → 隐私与安全性 → 定位服务 把它打开、并允许咕咕，再点一次「连接」',
       locationPending: 'macOS 没有给出答复（可能根本没弹出定位授权框）。如果这台电脑上弹了窗，点「允许」后再点一次「连接」；没看到弹窗的话，去 系统设置 → 隐私与安全性 → 定位服务，找到咕咕并打开，再点一次「连接」',
       locationDenied: 'macOS 没允许咕咕使用定位：去 系统设置 → 隐私与安全性 → 定位服务 里打开咕咕，再点一次「连接」',
@@ -564,23 +584,28 @@ const HOST_CATALOG = {
       /**
        * 会话跑到一半、咕咕额度的凭据签不出来时,agent 自己界面上显示的那一句(claude 显示为
        * `apiKeyHelper failed: exited 1: <这一句>`,codex / opencode 显示为请求被拒的原因)。
-       * 句首带「咕咕」:这一行夹在 agent 自己的报错里,得让人认得出是谁说的。
+       * 这一行夹在 agent 自己的报错里:句首「咕咕:」只在正文没提咕咕时用来认出是谁说的,正文提了就不叠;
+       * 说智能体那台机器出错的几句不带。
        */
       credentialUnavailable: {
-        signedOut: '咕咕:登录已失效。请在咕咕中重新登录后重新发送',
+        signedOut: '登录已失效。请在咕咕中重新登录后重新发送',
         modelUnavailable: '咕咕:该模型当前不可用。请切换模型后重新发送',
-        membership: '咕咕:当前使用的咕咕模型需要开通会员。请切换模型或开通会员后重新发送',
-        membershipUnbuyable: '咕咕:当前账号无法使用这个咕咕模型。请切换模型后重新发送。如有需要，请联系管理员',
-        unreachable: '咕咕:无法连接咕咕服务。请稍后重新发送',
-        serviceUnavailable: '咕咕:咕咕服务出错。请稍后重新发送',
+        membership: '当前使用的咕咕模型需要开通会员。请切换模型或开通会员后重新发送',
+        membershipUnbuyable: '当前账号无法使用这个咕咕模型。请切换模型后重新发送。如有需要，请联系管理员',
+        unreachable: '无法连接咕咕服务。请稍后重新发送',
+        serviceUnavailable: '咕咕服务出错。请稍后重新发送',
+        refused: '咕咕拒绝了这次请求（{code}）',
+        refusedUncoded: '咕咕拒绝了这次请求（{code}），原因未知',
+        localFailure: '智能体所在的机器没拿到模型凭证，请重新发送',
+        hostFailure: '智能体所在的机器上出了错，请重新发送',
       },
       /**
        * 启动被拒、只有主人能解决时,发在来源聊天里的那一句。消息留着、能启动后自己送达,所以 ❌ 叫人重发;
        * 群里人人看得到,所以点明要谁处理。`allowance` 的 {said} 是版本自己说的那句(`funding.stop`),那里的「你」指主人。
        */
       startHeld: {
-        membership: '咕咕:这个智能体用的咕咕模型需要开通会员。请它的主人开通会员或换一个模型。消息已保留，能启动后自动送达，不用重发',
-        membershipUnbuyable: '咕咕:这个智能体主人的账号无法使用它用的咕咕模型。请主人换一个模型，如有需要请联系管理员。消息已保留，能启动后自动送达，不用重发',
+        membership: '这个智能体用的咕咕模型需要开通会员。请它的主人开通会员或换一个模型。消息已保留，能启动后自动送达，不用重发',
+        membershipUnbuyable: '这个智能体主人的账号无法使用它用的咕咕模型。请主人换一个模型，如有需要请联系管理员。消息已保留，能启动后自动送达，不用重发',
         modelUnavailable: '咕咕:这个智能体用的模型当前不可用。请它的主人换一个模型。消息已保留，能启动后自动送达，不用重发',
         allowance: '咕咕:这个智能体要它的主人处理：{said}消息已保留，能启动后自动送达，不用重发',
       },
@@ -590,6 +615,12 @@ const HOST_CATALOG = {
     browserFeedback: {
       operating: 'Working in the page',
       finished: 'Finished working in the page',
+      input: { notSent: 'Your input was not sent.', unconfirmed: 'Your input may not have arrived. Check the page.' },
+      ask: {
+        file: 'This page wants a file. Choose it on the computer the page is on.', print: 'Printing works only on the computer the page is on.',
+        download: 'Downloaded to the computer the page is on: {name}', copyTooLarge: 'Too much to copy to this device; nothing was copied.',
+        copy: 'Copy', copyLink: 'Copy Link', copyImage: 'Copy Image Address', openLink: 'Open Link', openImage: 'Open Image', reload: 'Reload', copyPicture: 'Copy Screenshot',
+      },
       running: {
         move: 'Moving the pointer', scroll: 'Scrolling', click: 'Clicking', type: 'Typing',
         key: 'Pressing a key', navigate: 'Opening the page', reload: 'Reloading the page', view: 'Reading the page',
@@ -599,8 +630,17 @@ const HOST_CATALOG = {
         key: 'Pressed a key', navigate: 'Opened the page', reload: 'Reloaded the page', view: 'Read the page',
       },
     },
+    assetHandoff: {
+      title: 'Share the selected items with this organization?',
+      detail: 'This uploads the listed agents’ work conversations or the selected group files. Check for personal data or credentials before continuing.',
+      records: 'Work conversations  {name}', file: 'Group file  {name}', cancel: 'Cancel', confirm: 'Agree and upload',
+    },
     accountProcess: {
       title: "This account's tasks could not start",
+      olderSessions: {
+        title: 'Task data from an older version found',
+        detail: 'Gugu will use the tasks already stored for this account. If you added or edited tasks in the older version, those changes have not been imported. To recover them, quit Gugu, back up the entire folder below, and contact support.\n\n{root}',
+      },
       previousRunning: { title: 'The previous account is still stopping', detail: 'This account opens by itself once it has stopped. If that never happens, restart the computer.' },
     },
     fatalBoot: {
@@ -674,6 +714,8 @@ const HOST_CATALOG = {
     },
     barcodeScan: {
       hint: 'Place the QR code inside the frame',
+      album: 'Photos',
+      noCodeInPicture: 'No QR code found in this picture',
       cancel: 'Cancel',
     },
     notificationChannels: {
@@ -692,6 +734,7 @@ const HOST_CATALOG = {
       unsureOther: 'New messages in {count} conversations',
     },
     sessionHost: {
+      commandNotice: { requested: 'The agent requested a Bash command.', finished: 'Bash call completed.', failed: 'Bash call failed.' },
       finderFailed: 'Could not reveal the file. Check that Finder can open.',
       permissionTier: {
         plan: 'Plan', 'read-only': 'Ask for approval', edit: 'Accept edits', 'ai-review': 'Approve for me', 'full-access': 'Full access',
@@ -712,7 +755,7 @@ const HOST_CATALOG = {
         expired: 'Your request to save a password expired without an answer. Request again if needed.',
         invalidated: 'Your request to save a password is no longer valid: Gugu switched accounts or restarted. Check password_credentials for whether it was saved; if not, request again if needed.',
       },
-      pageDialog: { ok: 'OK', cancel: 'Cancel', leave: 'Leave', leaveTitle: 'Leave site?', leaveDetail: 'Changes you made may not be saved.' },
+      pageDialog: { says: '{site} says', pageSays: 'This page says', ok: 'OK', cancel: 'Cancel', leave: 'Leave', leaveTitle: 'Leave site?', leaveDetail: 'Changes you made may not be saved.' },
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',
@@ -1039,6 +1082,7 @@ const HOST_CATALOG = {
       permissions: { calendar: 'Calendars', reminders: 'Reminders', contacts: 'Contacts' },
       permissionPending: 'macOS is still waiting for an answer. Allow 咕咕 to use {permission} in the dialog on this computer, then click Connect again.',
       permissionDenied: 'macOS has not allowed Gugu to use {permission}. Turn on 咕咕 in System Settings → Privacy & Security → {permission}, then click Connect again.',
+      locationTeamOff: 'Your team does not allow reading device location, or its setting could not be checked, so no location was read. A team administrator can turn it on.',
       locationOff: 'Location Services is off on this Mac. Turn it on in System Settings → Privacy & Security → Location Services, allow 咕咕, then click Connect again.',
       locationPending: 'macOS gave no answer, and may not have asked at all. If a dialog is open on this computer, click Allow, then click Connect again. Otherwise turn on 咕咕 in System Settings → Privacy & Security → Location Services, then click Connect again.',
       locationDenied: 'macOS has not allowed Gugu to use your location. Turn on 咕咕 in System Settings → Privacy & Security → Location Services, then click Connect again.',
@@ -1093,16 +1137,20 @@ const HOST_CATALOG = {
     },
     sessionPlatform: {
       credentialUnavailable: {
-        signedOut: 'Gugu: you are signed out. Sign in again in Gugu, then resend',
+        signedOut: 'You are signed out. Sign in again in Gugu, then resend',
         modelUnavailable: 'Gugu: this model is currently unavailable. Switch to another model, then resend',
-        membership: 'Gugu: the Gugu model you are using needs a membership. Switch models, or get a membership, then resend',
-        membershipUnbuyable: 'Gugu: the current account cannot use this Gugu model. Switch models and send again. Contact your administrator if you need it.',
-        unreachable: 'Gugu: cannot reach the Gugu service. Resend later',
-        serviceUnavailable: 'Gugu: the Gugu service returned an error. Resend later',
+        membership: 'The Gugu model you are using needs a membership. Switch models, or get a membership, then resend',
+        membershipUnbuyable: 'The current account cannot use this Gugu model. Switch models and send again. Contact your administrator if you need it.',
+        unreachable: 'Cannot reach the Gugu service. Resend later',
+        serviceUnavailable: 'The Gugu service returned an error. Resend later',
+        refused: 'Gugu refused this request ({code})',
+        refusedUncoded: 'Gugu refused this request ({code}), cause unknown',
+        localFailure: 'The agent\'s computer could not get a model credential. Send again',
+        hostFailure: 'Something went wrong on the agent\'s machine. Send again',
       },
       startHeld: {
-        membership: "Gugu: the Gugu model this agent uses needs a membership. Its owner needs to get one or switch models. The message is kept and will be delivered once the agent can start; no need to resend",
-        membershipUnbuyable: "Gugu: the account of this agent's owner cannot use its Gugu model. The owner needs to switch models, and can contact their administrator. The message is kept and will be delivered once the agent can start; no need to resend",
+        membership: "The Gugu model this agent uses needs a membership. Its owner needs to get one or switch models. The message is kept and will be delivered once the agent can start; no need to resend",
+        membershipUnbuyable: "The account of this agent's owner cannot use its Gugu model. The owner needs to switch models, and can contact their administrator. The message is kept and will be delivered once the agent can start; no need to resend",
         modelUnavailable: "Gugu: the model this agent uses is currently unavailable. Its owner needs to switch models. The message is kept and will be delivered once the agent can start; no need to resend",
         allowance: "Gugu: this agent needs its owner: {said} The message is kept and will be delivered once the agent can start; no need to resend",
       },
@@ -1118,6 +1166,12 @@ export function isResolvedLocale(value: unknown): value is SupportedLocale {
 
 export function hostCatalog(locale: SupportedLocale): HostCatalog {
   return HOST_CATALOG[locale]
+}
+
+/** What the native iPhone host says itself, as its build writes it: sentences only, the one shape it reads. */
+export function nativePhoneTexts(locale: SupportedLocale) {
+  const { questions, taskNotice: _turns, preparationFailed: _preparing, ...texts } = hostCatalog(locale).phoneHost
+  return { ...texts, approveOnce: questions.approve, cancel: questions.cancel }
 }
 
 /** Fill `{name}` placeholders of a host catalog sentence. A placeholder without a value is a wiring error. */

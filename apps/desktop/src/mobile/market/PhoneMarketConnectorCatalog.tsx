@@ -9,13 +9,11 @@ import { PhoneMarketAction, PhoneMarketFilters, PhoneMarketRow } from './PhoneMa
 
 export type PhoneConnectorCatalogMode = 'market' | 'installed'
 
-export function PhoneMarketConnectorCatalog({ apps, connectionKnown, mode, open, openable, icon }: {
+export function PhoneMarketConnectorCatalog({ apps, connectionKnown, mode, open, icon }: {
   apps: readonly ConnectedApp[]
   connectionKnown: boolean
   mode: PhoneConnectorCatalogMode
   open?: (app: ConnectedApp) => void
-  /** Which rows `open` takes; absent = every row. */
-  openable?: (app: ConnectedApp) => boolean
   icon: (app: ConnectedApp, size: number) => ReactNode
 }) {
   const { t, i18n } = useTranslation('main')
@@ -37,7 +35,7 @@ export function PhoneMarketConnectorCatalog({ apps, connectionKnown, mode, open,
       choices={choices} category={activeCategory} onCategoryChange={setCategory} />
     <div>
       {rows.map(app => {
-        const onOpen = open && (!openable || openable(app)) ? () => open(app) : undefined
+        const onOpen = open ? () => open(app) : undefined
         return <PhoneMarketRow key={app.id} name={app.name} description={app.description} icon={icon(app, 40)}
           testId={`phone-market-connector-${app.id}`} onOpen={onOpen} action={
             app.state === 'connected'

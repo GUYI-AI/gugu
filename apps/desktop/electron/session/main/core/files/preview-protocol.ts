@@ -4,6 +4,7 @@
 
 import { protocol, session, type Session } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
+import { FILE_CHUNK_BYTES } from '@gugu/core/shared/fileResolver';
 import { FileSystem } from '@gugu/session-core/files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
 import { previewAssetChannel } from '@shared/core/fs/fsEvents';
@@ -141,9 +142,6 @@ function rendererOrigin(): string {
   return dev ? new URL(dev).origin : 'gugu-app://app';
 }
 
-/** One read of a bytes registration's file while it streams. */
-const BYTES_READ = 1024 * 1024;
-
 function serveBytes(registration: BytesPreviewRegistration, pathname: string, range: string | null): Response {
   if (pathname !== `/${registration.sha256}`) return notFound('not this file');
   const { file } = registration;
@@ -155,7 +153,8 @@ function serveBytes(registration: BytesPreviewRegistration, pathname: string, ra
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       if (offset > end) return controller.close();
-      const piece = await file.read(offset, Math.min(BYTES_READ, end - offset + 1));
+      // The verified staging file enforces the same read limit even for a whole response.
+      const piece = await file.read(offset, Math.min(FILE_CHUNK_BYTES, end - offset + 1));
       if (piece.byteLength === 0) throw new Error('File ended before its size');
       controller.enqueue(piece);
       offset += piece.byteLength;
@@ -717,12 +716,30 @@ function readRemoteChunk(
   });
 }
 
+// A string Response has to encode the entire document before Chromium gets even its title.
+// Encode on demand from this request's immutable snapshot. encodeInto stops at a code point boundary.
+function htmlBody(text: string): string | ReadableStream<Uint8Array> {
+  if (text.length * 3 <= FILE_CHUNK_BYTES) return text; // At most three UTF-8 bytes per UTF-16 code unit.
+  const encoder = new TextEncoder();
+  let offset = 0;
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      const bytes = new Uint8Array(Math.min(FILE_CHUNK_BYTES, (text.length - offset) * 3));
+      const { read, written } = encoder.encodeInto(text.slice(offset), bytes);
+      offset += read;
+      controller.enqueue(bytes.subarray(0, written));
+      if (offset === text.length) controller.close();
+    },
+  }, { highWaterMark: 0 });
+}
+
 /**
  * 被打开的那一份文档。链接拦截只注给它 —— 页内锚点与相对资源现在归浏览器管,这段脚本
  * 只剩一件事:把「要离开这个预览」的点击交还给宿主(外链开浏览器面板、本机文件开新 tab)。
  */
 function htmlResponse(html: string, registration: PreviewRegistration | DocumentPreviewRegistration): Response {
-  return new Response(registration.source.kind === 'page' ? html : previewDocumentHtml(html, registration.source.kind === 'document'), {
+  const document = registration.source.kind === 'page' ? html : previewDocumentHtml(html, registration.source.kind === 'document');
+  return new Response(htmlBody(document), {
     status: 200,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',

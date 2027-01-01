@@ -245,6 +245,17 @@ export const heroSlotVisibleClass = style({
   transform: 'translateY(0)',
 });
 
+// Only the welcome takes the free space. A tall set of suggestions scrolls
+// independently and never pushes the editor off the bottom edge.
+export const heroAboveComposerClass = style({
+  flex: '1 1 0',
+  minHeight: 0,
+  display: 'grid',
+  alignItems: 'safe center',
+  overflowY: 'auto',
+  marginBottom: 0,
+});
+
 export const heroSlotHiddenClass = style({
   position: 'absolute',
   opacity: 0,

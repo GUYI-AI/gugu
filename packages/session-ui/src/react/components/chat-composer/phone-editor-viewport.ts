@@ -36,7 +36,7 @@ export function compactPhoneEditor(root: HTMLElement): DOMRect {
   return card;
 }
 
-/** Every edge runs on one curve between the compact card and the full editor, so the bottom row of keys never moves down. */
+/** Every edge runs on one curve between the compact card and the full editor, keeping the keys aligned even when the compact form is centered. */
 export function growPhoneEditor(root: HTMLElement, compact: DOMRect, direction: 'normal' | 'reverse'): Animation[] {
   const timing: KeyframeAnimationOptions = { duration: 250, easing: direction === 'normal' ? 'cubic-bezier(.4, 0, .2, 1)' : 'cubic-bezier(.8, 0, .6, 1)', direction, fill: direction === 'normal' ? 'backwards' : 'both' };
   const bar = root.querySelector<HTMLElement>('[data-slot="composer-bar"]')!;
@@ -49,9 +49,19 @@ export function growPhoneEditor(root: HTMLElement, compact: DOMRect, direction: 
   const fade = messages ? [messages.animate([{ opacity: 1 }, { opacity: 0 }], timing)] : [];
   // From where the multiline card holds its keys (phone-chat-draft.css: right 4px, bottom 4px), so they start in place.
   const keys = row ? [tools.animate([{ right: '4px', bottom: '4px' }, { right: row.right, bottom: row.bottom }], timing)] : [];
-  // The line that says who is notified keeps its place in that row, beside the editor key (composer-notification.css: left 44px, bottom 6px).
+  if (root.hasAttribute('data-phone-inline-tools')) {
+    for (const key of bar.querySelectorAll<HTMLElement>(':scope > :is([data-phone-attachment], [data-phone-expressions])')) {
+      const end = getComputedStyle(key);
+      const side = key.hasAttribute('data-phone-attachment') ? 'left' : 'right';
+      keys.push(key.animate([{ [side]: side === 'left' ? '4px' : '76px', bottom: '4px' }, { [side]: end[side], bottom: end.bottom }], timing));
+    }
+  }
+  // The line that says who is notified keeps its place in that row, beside the editor key (composer-notification.css: left 44px, bottom 6px; where
+  // the attach key is in the card, left 84px and held by its middle one caption line up).
   const place = line && getComputedStyle(line);
-  const notice = place ? [line.animate([{ left: '44px', bottom: '6px' }, { left: place.left, bottom: place.bottom }], timing)] : [];
+  const inline = root.hasAttribute('data-phone-inline-tools');
+  const held = inline ? { left: '84px', bottom: 'var(--lh-caption)', maxWidth: 'calc(100% - 92px - var(--gg-phone-draft-inline-end, 44px))' } : { left: '44px', bottom: '6px' };
+  const notice = place ? [line.animate([held, { left: place.left, bottom: place.bottom, ...(inline && { maxWidth: place.maxWidth }) }], timing)] : [];
   return [bar.animate([
     { left: `${compact.left}px`, top: `${compact.top}px`, width: `${compact.width}px`, height: `${compact.height}px`, padding: '0px', borderRadius: '20px' },
     { left: full.left, top: full.top, width: full.width, height: full.height, padding: full.padding, borderRadius: full.borderRadius },

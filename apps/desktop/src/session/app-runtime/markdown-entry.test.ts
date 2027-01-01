@@ -303,6 +303,26 @@ describe('gugu.markdown(): an image naming a file is drawn in its chip, read thr
     expect(gugu.files.openWith).toHaveBeenCalledExactlyOnceWith({ chat: 'chat-a', name: 'docs/p.png' });
   });
 
+  it.each([
+    ['docs/paper.md', 'docs/'],
+    ['/papers/paper.md', '/papers/'],
+    ['C:\\papers\\paper.md', 'C:/papers/'],
+  ])('draws both figures beside %s and follows links from the same folder', async (path, folder) => {
+    const workspace = 'session:example';
+    gugu.files.open.mockImplementation(async () => stored('figure', 'chat-a'));
+    const box = rendered('![one](figures/test.png) ![two](./figures/a%20b.png?v=1#top) [notes](notes.md)', {
+      file: { workspace, path, id: path, name: 'paper.md' },
+    });
+    await settle();
+    expect(gugu.files.open.mock.calls).toEqual([
+      [{ workspace, name: folder + 'figures/test.png' }],
+      [{ workspace, name: folder + 'figures/a b.png' }],
+    ]);
+    expect([...box.querySelectorAll('img')].map(img => img.alt)).toEqual(['one', 'two']);
+    click(box.querySelector('a[href="notes.md"]'));
+    expect(gugu.files.openWith).toHaveBeenCalledWith({ workspace, name: folder + 'notes.md' });
+  });
+
   it('a picture drawn opens as the named image it was read as, never as a bare link the host must look up first', async () => {
     const picture = async (ref: unknown) => stored((ref as { id?: string }).id ?? 'p-1', 'chat-a');
     gugu.files.open.mockImplementationOnce(picture).mockImplementationOnce(picture);

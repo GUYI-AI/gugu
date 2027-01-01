@@ -10,7 +10,7 @@
    text colour, not the button's secondary one. */
 [data-slot='voice-stop-glyph'] { width: 6px; height: 6px; border-radius: 1px; background: var(--fg); }
 [data-slot='voice-offline'] { position: absolute; left: 54px; right: 90px; background: var(--card); color: var(--text-secondary); font-size: var(--font-body); line-height: 20px; }
-[data-slot='composer'][data-voice-recording] [data-slot='composer-input'] { max-height: 176px; }
+[data-slot='composer'][data-voice-recording]:where(:not([data-inline-voice])) [data-slot='composer-input'] { max-height: 176px; }
 [data-voice-microphone] { position: relative; }
 /* Optical alignment: the Lucide capsule carries more visual weight above its thin stand. */
 [data-slot='composer'] [data-voice-microphone] > svg { translate: 0 1px; }

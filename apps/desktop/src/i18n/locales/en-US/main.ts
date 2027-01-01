@@ -444,7 +444,7 @@ export default {
     },
     "create": {
       "pickMachine": "Choose machine",
-      "placeholder": "Describe the task…",
+      "placeholder": "Optional message",
       "harness": "Agent type",
       "model": "Model",
       "permission": {
@@ -494,6 +494,7 @@ export default {
         "agent-not-found": "The device does not have this agent. Choose another agent.",
         "model-unavailable": "The selected model is not available on the device. Choose another model.",
         "option-rejected": "The agent on the device does not support one of the settings. Change it and try again.",
+        "first-message-required": "The selected device requires a first message. Update the desktop app or enter a message to create the agent.",
         "folder-unavailable": "Could not open the folder on the device. Check that it exists, or choose another folder.",
         "machine-unreachable": "The device did not respond. Check that it is online and try again.",
         "start-failed": "Could not start the agent. Try again."
@@ -619,12 +620,13 @@ export default {
     "diagnostics": "Developer diagnostics (error stack, development builds only)",
     "reload": "Reload",
     "shell": {
-      "feedbackSend": "Send error summary",
+      "feedbackSend": "Send error report",
       "feedbackSending": "Sending…",
       "feedbackSent": "Sent",
-      "feedbackNote": "Sends the error, component names, app version, platform and time with your signed-in feedback. No chats, logs or screenshots.",
-      "feedbackOffline": "You're offline, so the summary wasn't sent. Send it again once you're back online.",
-      "feedbackFailed": "The summary wasn't sent. Please send it again later.",
+      "feedbackNote": "Sends the error, stack traces, recent error logs, app version, device and current screen with your account. They can contain chat text, file paths, email or network addresses; recognised keys and tokens are removed.",
+      "feedbackLogsNote": "When available, the desktop app also attaches its main-process and session logs from the last ten minutes, at every level.",
+      "feedbackOffline": "You're offline, so the report wasn't sent. Send it again once you're back online.",
+      "feedbackFailed": "The report wasn't sent. Please send it again later.",
       "description": "The main screen failed to render. The rest of the app is still running. Try again first; if it keeps happening, reload the app.",
       "reload": "Reload",
       "retry": "Try again",
@@ -633,6 +635,7 @@ export default {
     "title": "An error occurred"
   },
   "phoneMarket": {
+    "computer": "Cloud",
     "updateOn": "Updates on {{devices}}",
     "installedOn": "Installed on {{devices}}",
     "latestVersion": "Latest version",
@@ -932,7 +935,7 @@ export default {
         "help": "Help"
       },
       "items": {
-        "newAgent": "Create agent",
+        "newAgent": "New member",
         "settings": "Settings",
         "exit": "Exit",
         "undo": "Undo",
@@ -998,8 +1001,8 @@ export default {
       "previous": "Previous image"
     },
     "my": "Me",
-    "newAgent": "Create agent",
-    "newTask": "New agent",
+    "newAgent": "New member",
+    "newTask": "New member",
     "sessionExpired": {
       "description": "Retrying automatically. Messages cannot be sent and agents cannot be created until the connection is restored.",
       "title": "Cannot connect to the server"

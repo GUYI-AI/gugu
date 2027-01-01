@@ -1,6 +1,7 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { makeObservable, observable, reaction, runInAction, toJS } from 'mobx';
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit';
 import { notify } from '@/lib/notices';
 import { match } from 'ts-pattern';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
@@ -134,6 +135,8 @@ export class ProjectSessionsStore {
   private readonly _settingsStore: ProjectSettingsStore;
   private _loadPromise: Promise<void> | null = null;
   private _provisionPromises = new Map<string, Promise<void>>();
+  /** Sessions this window has asked for and not yet been answered about. */
+  private readonly _creating = new Set<string>();
   private readonly _offs: Array<() => void>;
   private _disposeRepositoryReaction: (() => void) | null = null;
 
@@ -169,8 +172,13 @@ export class ProjectSessionsStore {
       // ❌ 让它的视图自己听 —— 这里先拆掉它,它那条监听就再也轮不到(同一个事件里被退订),屏上只剩一块空白。
       onMachineEvent(machine, sessionChangedChannel, ({ sessionId, projectId: evtProjectId, changes }) => {
         if (evtProjectId !== this.projectId || !changes.archivedAt) return;
+        // An offline restore can be refused on reconnect, after its original dialog is gone.
+        const refusal = resourceLimitMessage(changes.restoreRefusal);
+        if (refusal) notify({ tier: 'error', title: refusal });
         rememberSession(sessionId, true);
-        leaveSessionView(sessionId);
+        // A refused creation is withdrawn (archived) before its answer says why: the person goes back to where they
+        // asked from, where that reason and their words are, ❌ to an empty screen.
+        leaveSessionView(sessionId, this._creating.has(sessionId) ? 'new-session' : 'screen');
         this._removeSessionLocally(sessionId);
       }),
       onMachineEvent(machine, sessionProvisionProgressChannel, ({ sessionId, projectId: evtProjectId, message }) => {
@@ -428,6 +436,7 @@ export class ProjectSessionsStore {
       });
     }
 
+    this._creating.add(id);
     const pending = this._completeCreateSession(params, optimistic);
     this._provisionPromises.set(id, pending);
     try {
@@ -435,6 +444,7 @@ export class ProjectSessionsStore {
       await pending;
       if (!drawn) options?.onOptimistic?.();
     } finally {
+      this._creating.delete(id);
       if (this._provisionPromises.get(id) === pending) this._provisionPromises.delete(id);
     }
   }

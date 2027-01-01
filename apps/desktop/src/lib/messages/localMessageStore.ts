@@ -1,4 +1,5 @@
 import { requireMessagePageLimit as requireReadLimit } from '../../session/shared/core/im-message-page-limit';
+import { isDeepEqual } from '@gugu/session-shared'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ImMessageBatch, ImMessagePage, ImMessagePageResult, ImMessageWrite, MessageStore } from '../../session/shared/core/im-messages'
 import { chatsOfBatch, messageStoreOperations, requireId, type AgentSender, type ChatAccessRow, type MessageStoreAdapter, type SeqRange } from '../../session/shared/core/im-message-store'
@@ -141,7 +142,8 @@ class AccountRows {
         const value: MessageRecord = { accountId, id: message.id, chatId: message.chat_id, message }
         this.messages.set(message.id, value)
         ids.add(message.id)
-        record({ store: 'messages', put: value })
+        // A refreshed quote can be unchanged. Compare the full stored value, including ev, and skip only the disk put.
+        if (!previous || !isDeepEqual(previous.message, message)) record({ store: 'messages', put: value })
         return message
       },
       deleteRows: (chatId, ids) => {
@@ -473,18 +475,20 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
 
   // Pages consist of multiple short transactions. Retry if any writer (including a writer in another window)
   // committed while it was assembled; coverage and overlays must not come from a different generation than rows.
-  async function stableRead<T>(accountId: string, read: (db: IDBDatabase, held?: AccountRows) => Promise<T>): Promise<T> {
+  async function stableRead<T>(accountId: string, read: (db: IDBDatabase) => Promise<T>,
+    snapshot?: (rows: AccountRows) => T | undefined): Promise<T> {
     requireId(accountId)
     const db = await handle.get()
     const attempt = async (): Promise<{ result: T } | null> => {
+      // A settled writer already holds one generation. Copy it synchronously, then validate that
+      // generation and retirement together. A stale copy cannot escape or seed the disk read.
+      const cached = snapshot && !writes.has(accountId) ? accounts.get(accountId) : undefined
+      const rows = cached && await cached
+      const revision = rows?.revision
+      const copy = rows && accounts.get(accountId) === cached && !writes.has(accountId) ? snapshot?.(rows) : undefined
       const before = await activeRevision(db, accountId)
-      // The writer already has the chat it just committed. A pending transaction can have changed its rows
-      // before it commits, or an abort can have discarded them. Only use the settled, matching generation.
-      const cached = accounts.get(accountId)
-      const rows = cached && !writes.has(accountId) ? await cached : undefined
-      const held = rows && rows.revision === before && accounts.get(accountId) === cached && !writes.has(accountId)
-        ? rows : undefined
-      const result = await read(db, held)
+      if (copy !== undefined && revision === before) return { result: copy }
+      const result = await read(db)
       if (before !== await activeRevision(db, accountId)) return null
       return { result }
     }
@@ -562,12 +566,10 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       const chunks = new Map<string, MessageItem[]>()
       // A window contains independent chat tails; an update in one chat cannot invalidate already-read other tails.
       for (const chatId of new Set(chatIds)) {
-        chunks.set(chatId, await stableRead(accountId, async (db, held) => {
-          // Detach the returned rows just as IndexedDB does. A viewport must never mutate the writer's copy.
-          if (held?.loaded.has(chatId)) return structuredClone(operations(held).windows([chatId], limit))
+        chunks.set(chatId, await stableRead(accountId, async db => {
           const messages = await streamRows(db, accountId, chatId, null, 0, Number.MAX_SAFE_INTEGER + 1, limit, false)
           return (await pageOperations(db, accountId, messages, [{ chatId, root: '' }])).windows([chatId], limit)
-        }))
+        }, rows => rows.loaded.has(chatId) ? structuredClone(operations(rows).windows([chatId], limit)) : undefined))
       }
       return [...chatIds].sort().flatMap(chatId => chunks.get(chatId)!)
     },
@@ -589,8 +591,7 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
         const rows = await streamRows(db, accountId, page.chatId!, page.threadRootId ?? null, after, before, page.limit, page.afterSeq !== undefined)
         return (await pageOperations(db, accountId, rows, [{ chatId: page.chatId!, root: page.threadRootId ?? '' }])).page(page)
       }),
-    coverage: (accountId: string, chatId: string) => stableRead(accountId, async (db, held) => {
-      if (held?.loaded.has(chatId)) return operations(held).coverage(chatId)
+    coverage: (accountId: string, chatId: string) => stableRead(accountId, async db => {
       requireId(chatId)
       const rows = new AccountRows(accountId)
       const ranges: RangeRecord[] = []
@@ -602,7 +603,7 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       if (access) rows.access.set(chatId, access)
       rows.fill(chatId, [], ranges, departure ? [departure] : [], [])
       return operations(rows).coverage(chatId)
-    }),
+    }, rows => rows.loaded.has(chatId) ? operations(rows).coverage(chatId) : undefined),
     async clearAccount(accountId: string) {
       await run(accountId, () => [], rows => operations(rows).clear(), true)
       accounts.delete(accountId)

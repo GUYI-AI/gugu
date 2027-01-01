@@ -1,8 +1,9 @@
-import { Fragment, type ReactNode } from 'react';
-import { ListTree, X } from '@/lib/icons';
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuGroup, DropdownMenuSeparator } from '@/components/ui/Menu';
+import { NotificationSlot } from '@/components/needsYou/NotificationSlot';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { ChevronDown, ListTree, X } from '@/lib/icons';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuGroup, DropdownMenuSeparator, MenuSearch, useMenuSearch, searchableMenuClassName } from '@/components/ui/Menu';
 import { Button } from '@/components/ui/Button';
-import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, toggleSidebarFilter, useSidebarFilters, type SidebarFilter } from '@/lib/sidebarChatsBridge';
+import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, toggleSidebarFilter, useSidebarFilters, useSidebarGroupAgents, useSidebarBirthGroup, setSidebarBirthGroup, type SidebarFilter } from '@/lib/sidebarChatsBridge';
 import { sidebarRailTextOpacity, useSidebarProgressFollow } from '@renderer/lib/layout/layout-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
@@ -23,13 +24,13 @@ export function SidebarConversationFilters() {
   return (
     <div ref={rowRef} className="grid shrink-0" data-sidebar-filters="">
       <div className="min-h-0">
-        <FilterControls />
+        <FilterControls extra={<NotificationSlot part="toggle" location="filters" tone="strong" />} />
       </div>
     </div>
   );
 }
 
-export function FilterControls({ phone = false, extra }: { phone?: boolean; extra?: ReactNode }) {
+export function FilterControls({ phone = false, chipsOnly = false, extra }: { phone?: boolean; chipsOnly?: boolean; extra?: ReactNode }) {
   const { translate } = useSessionMessages();
   const filters = useSidebarFilters();
   const label = translate('sidebar.filterTypes');
@@ -44,10 +45,11 @@ export function FilterControls({ phone = false, extra }: { phone?: boolean; extr
     },
   ];
   const activeOptions = groups.flatMap(group => group.options).filter(option => filters.includes(option.key));
-  const showMessages = activeOptions.length === 0;
+  const Container = phone ? 'span' : 'div';
+  const showMessages = phone || activeOptions.length === 0;
   return (
-    <div className={phone ? "gg-phone-filters" : "flex flex-wrap items-center justify-start gap-1 pl-(--sidebar-line) pr-2 pb-1.5"} data-testid={phone ? "phone-inbox-filters" : undefined}>
-      <DropdownMenu.Root modal={false}>
+    <Container className={phone ? "gg-phone-filters" : "flex flex-wrap items-center justify-start gap-1 pl-(--sidebar-line) pr-2 pb-1.5"} data-testid={phone ? chipsOnly ? "phone-filter-chips" : "phone-inbox-filters" : undefined}>
+      {!chipsOnly && <DropdownMenu.Root modal={false}>
         <FilterTrigger phone={phone} label={label} allLabel={translate('sidebar.filterMessage.all')} showMessages={showMessages} />
         <DropdownMenu.Content align="start" sideOffset={phone ? 0 : 3} aria-label={label}
           className={phone ? "gg-phone-filter-menu" : undefined} data-testid={phone ? "phone-filter-menu" : undefined}>
@@ -65,12 +67,58 @@ export function FilterControls({ phone = false, extra }: { phone?: boolean; extr
             </Fragment>
           ))}
         </DropdownMenu.Content>
-      </DropdownMenu.Root>
+      </DropdownMenu.Root>}
       {extra}
-      {activeOptions.map(option => <FilterChip key={option.key} option={option} phone={phone}
+      {(!phone || chipsOnly) && activeOptions.map(option => <FilterChip key={option.key} option={option} phone={phone}
         label={translate('sidebar.removeFilter', { name: option.label })} />)}
-    </div>
+      {!phone && filters.includes('agent') && <BirthGroupPicker />}
+    </Container>
   );
+}
+
+function BirthGroupPicker() {
+  const { translate } = useSessionMessages();
+  const agents = useSidebarGroupAgents();
+  const groups = new Map(agents.map(({ home }) => [home.chatId, home.name]));
+  const selected = useSidebarBirthGroup();
+  const all = translate('sidebar.allBirthGroups');
+  const label = translate('sidebar.birthGroup');
+  const name = selected ? groups.get(selected) : undefined;
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (selected && name === undefined) setSidebarBirthGroup(null);
+  }, [selected, name]);
+  return (
+    <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
+      <DropdownMenu.Trigger aria-label={label} render={
+        <Button variant="ghost" size="sm" title={name || all} className={`${filterButtonClass} ml-auto min-w-0 max-w-full !gap-1 !px-2 text-xs`}>
+          <span className="shrink-0 text-[var(--muted-fg)]">{label}</span>
+          <span className="truncate">{name || all}</span>
+          <ChevronDown className="shrink-0 opacity-60" size={12} />
+        </Button>
+      } />
+      <DropdownMenu.Content align="end" sideOffset={4} className={searchableMenuClassName}>
+        {open && <GroupChoices groups={groups} selected={selected} label={label} all={all} />}
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
+  );
+}
+
+function GroupChoices({ groups, selected, label, all }: {
+  groups: ReadonlyMap<string, string>; selected: string | null; label: string; all: string;
+}) {
+  const { search, shown } = useMenuSearch([...groups], ([, name]) => name);
+  return <>
+    {search && <MenuSearch {...search} />}
+    <DropdownMenuGroup label={label}>
+      <DropdownMenuCheckboxItem closeOnClick checked={!selected} onCheckedChange={() => setSidebarBirthGroup(null)}>{all}</DropdownMenuCheckboxItem>
+      {shown.map(([id, title]) => (
+        <DropdownMenuCheckboxItem key={id} closeOnClick checked={selected === id} onCheckedChange={() => setSidebarBirthGroup(id)}>
+          <span className="max-w-56 truncate">{title}</span>
+        </DropdownMenuCheckboxItem>
+      ))}
+    </DropdownMenuGroup>
+  </>;
 }
 
 function FilterTrigger({ phone, label, allLabel, showMessages }: { phone: boolean; label: string; allLabel: string; showMessages: boolean }) {

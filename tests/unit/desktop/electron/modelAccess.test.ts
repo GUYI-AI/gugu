@@ -303,6 +303,16 @@ describe('listPlatformModels', () => {
   })
 
   // #7056 服务端照列、标 requires_membership 与 hidden(他在设置「模型」页关掉的);只认 true。
+  it('only carries a literal catalog suggestion for new sessions', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      models: ['yes', true].map((suggested_for_new, i) => ({
+        id: ['glm-5.2', 'deepseek-v4-flash'][i], display_name: 'Example', protocols: ['anthropic-messages'],
+        enabled: true, suggested_for_new,
+      })),
+    }))
+    expect((await listPlatformModels({} as never)).map(row => row.suggestedForNew)).toEqual([undefined, true])
+  })
+
   it('carries requires_membership and hidden, reading only true', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       models: [

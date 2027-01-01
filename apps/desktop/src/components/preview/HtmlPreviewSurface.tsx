@@ -3,10 +3,9 @@ import { createPortal } from 'react-dom';
 import { HTML_SELECTION_EVENT, htmlSelections } from './html-preview-selection';
 import { useHtmlPreviewAnnotations, type HtmlPreviewAnnotationContext } from './use-html-preview-annotations';
 import { PREVIEW_LINK_MESSAGE_TYPE, PREVIEW_SCROLL_MESSAGE_TYPE, PREVIEW_RESTORE_MESSAGE_TYPE, PREVIEW_RESTORED_MESSAGE_TYPE, PREVIEW_ZOOM_MESSAGE_TYPE, PREVIEW_SET_ZOOM_MESSAGE_TYPE, PREVIEW_SELECTION_MESSAGE_TYPE } from '@/session/shared/preview/preview-link-script';
-import { isFileZoomCommand } from '@/session/shared/preview/file-zoom';
+import { isZoomCommand, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM, pinchZoom, clampZoom, zoomForCommand } from '@gugu/session-shared/zoom';
 import { isPhonePreviewPageUrl, isPreviewPageUrl } from '@/session/shared/preview/preview-url';
-import { DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM, pinchZoom, clampZoom } from '@/session/shared/preview/pinch-zoom';
-import { useFileZoom, zoomForCommand } from './file-content-zoom';
+import { useFileZoom } from './file-content-zoom';
 import { followLink } from '@/lib/guguLinks';
 import { notify } from '@/lib/notices';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -65,8 +64,10 @@ export function HtmlPreviewSurface({ fileName, url, document: pageDocument, onLi
       if (source === visible) handleVisibleMessage(data, frame, onLink, setZoom, scroll);
       if (type === PREVIEW_RESTORED_MESSAGE_TYPE && source === url) setVisible(url);
     }
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    // A sandbox posts to its own parent window, including when the preview lives in a portal.
+    const parent = rootRef.current?.ownerDocument.defaultView;
+    parent?.addEventListener('message', onMessage);
+    return () => parent?.removeEventListener('message', onMessage);
   }, [url, visible, onLink, scroll, setZoom]);
   return <>
     {annotations.toolbar && (annotation?.toolbar ? createPortal(annotations.toolbar, annotation.toolbar)
@@ -126,12 +127,12 @@ function handleVisibleMessage(data: PreviewFrameMessage | null, frame: HTMLIFram
       break;
     case PREVIEW_LINK_MESSAGE_TYPE:
       // @@@link-gesture — Untrusted HTML can post this message itself. Require active user input and focus in its frame.
-      if (typeof data.href === 'string' && navigator.userActivation?.isActive && document.activeElement === frame) openPreviewLink(data.href, onLink);
+      if (typeof data.href === 'string' && frame.ownerDocument.defaultView?.navigator.userActivation?.isActive && frame.ownerDocument.activeElement === frame) openPreviewLink(data.href, onLink);
       break;
     case PREVIEW_ZOOM_MESSAGE_TYPE: {
       const { deltaY, command } = data;
       if (typeof deltaY === 'number' && Number.isFinite(deltaY)) setZoom(value => pinchZoom(value, deltaY, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM));
-      else if (isFileZoomCommand(command)) setZoom(value => clampZoom(zoomForCommand(value, command), DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM));
+      else if (isZoomCommand(command)) setZoom(value => clampZoom(zoomForCommand(value, command), DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM));
       break;
     }
     case PREVIEW_SCROLL_MESSAGE_TYPE:

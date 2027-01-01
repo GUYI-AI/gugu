@@ -206,12 +206,11 @@ import {
   releaseBrowserPage,
   runBrowserPageCommand,
   snapshotBrowserPage,
-  toDip,
-  visibleHostOfPage,
   browserPagePresentation,
   onBrowserPagePresentation,
   setBrowserPageZoom,
 } from './browser-page-views';
+import { toDip, visibleHostOfPage } from './placed-page';
 import { acquireBrowserPage } from './browser-page-runtime';
 import { windowLayerResponse } from '../../../../foundation/window-layers';
 import { agentBadgeOfFrame, agentBadgeWindowName, buildTagWindowName, isBuildTagWindowName } from '@shared/aux-window';
@@ -362,7 +361,7 @@ describe('#7274 网页在窗口里的样子跟着页签走', () => {
     mainWindow.visible = true;
     mainWindow.emit('show');
     expect(state.boxes).toHaveLength(1);
-    expect(state.boxes[0]).toMatchObject({ parent: mainWindow, options: { message: 'saved' } });
+    expect(state.boxes[0]).toMatchObject({ parent: mainWindow, options: { detail: 'saved' } });
   });
 
   it('#72 停着的网页弹的 alert:切回这个页签(窗一直露着)就挂到那扇窗上', () => {
@@ -372,7 +371,7 @@ describe('#7274 网页在窗口里的样子跟着页签走', () => {
     expect(state.boxes).toHaveLength(0);
     layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'shown' });
     expect(state.boxes).toHaveLength(1);
-    expect(state.boxes[0]).toMatchObject({ parent: mainWindow, options: { message: 'later' } });
+    expect(state.boxes[0]).toMatchObject({ parent: mainWindow, options: { detail: 'later' } });
   });
 
   it('切换显示状态只改变 view,不创建或移动到额外原生窗口', () => {
@@ -713,6 +712,39 @@ describe('App-native presentation lease', () => {
     const count = changes.mock.calls.length;
     appHost.emit('show'); expect(changes).toHaveBeenCalledTimes(count); off();
   });
+  it('draws the page over the App page, whichever of the two was attached to the window first', async () => {
+    const { view } = mount('b1'); await settled(view);
+    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'background' });
+    const appView = {};
+    // The page's own tab attached it, the App's page came after, on the same window.
+    mainWindow.contentView.addChildView(appView);
+    const lease = leaseBrowserPagePresentation('b1', mainWindow as never);
+    lease.layout(RECT);
+    expect(mainWindow.children).toEqual([appView, view]);
+    // Off screen the App's page keeps its order: nothing to show over it.
+    mainWindow.contentView.addChildView(appView);
+    lease.layout(null);
+    expect(mainWindow.children).toEqual([view, appView]);
+    lease.layout(RECT);
+    expect(mainWindow.children).toEqual([appView, view]);
+    lease.close();
+  });
+
+  it('leaves another page\'s full screen on top when the App moves the borrowed page', async () => {
+    const borrowed = mount('b1').view; await settled(borrowed);
+    const video = mount('b2').view; await settled(video);
+    layoutBrowserPage({ browserId: 'b2', windowName: '', rect: RECT, mode: 'shown' });
+    const lease = leaseBrowserPagePresentation('b1', mainWindow as never);
+    lease.layout(RECT);
+    video.webContents.emit('enter-html-full-screen');
+    lease.layout({ ...RECT, x: 99 });
+    expect(mainWindow.children.at(-1)).toBe(video);
+    video.webContents.emit('leave-html-full-screen');
+    lease.layout(RECT);
+    expect(mainWindow.children.at(-1)).toBe(borrowed);
+    lease.close();
+  });
+
   it('a page has one view: the App draws it while the App is on screen, its own tab while it is not', async () => {
     const { view } = mount('b1'); await settled(view);
     const tab = (mode: 'shown' | 'background', rect = RECT) => layoutBrowserPage({ browserId: 'b1', windowName: '', rect, mode });

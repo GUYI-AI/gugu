@@ -1,14 +1,17 @@
+import { IdentityDetail } from '@/components/IdentityDetail'
 import { markdownPlainText, type PreviewLinkName } from '@/lib/markdownPlainText'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
-import { memo, useEffect, useRef, type KeyboardEventHandler, type ReactNode } from 'react'
+import { memo, useRef, type KeyboardEventHandler, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BellOff, PanelLeft } from '@/lib/icons'
+import { GroupAgentDetail, OtherGroups } from './GroupAgentRow'
+import type { GroupAgentRow } from './groupAgentRows'
 import { ListRow } from '../../ui/ListRow'
 import { useAuth } from '../../../store/auth'
 import { previewLinkName } from '../composerLinkNamesModel'
-import { useChatStore, useChatStoreReader, useChatStoreSelect } from '../../../store/chatContext'
+import { useChatStore, useChatStoreReader } from '../../../store/chatContext'
 import { ChatRowContextMenu } from '../ChatRowContextMenu'
-import { useNearViewport } from '../useNearViewport'
+import { useUnreadOpenRead } from '../useUnreadOpenRead'
 import { warmRowAuthority } from '../useGroupChatSettings'
 import { chatPreviewText } from '../../../lib/systemNoticeText'
 import { supportNoticeTitle, useSupport } from '@/features/support/supportContext'
@@ -45,8 +48,8 @@ export interface ChatRowActions {
   /** `beside`: a Ctrl/Cmd-click: opens beside what the screen view shows, as a sidebar or topic row's does (desktop sidebar only). */
   activate: (chat: ChatItem, beside?: boolean) => void
   /**
-   * A double-click: the conversation opens in a window of its own — an agent of mine as its task's 在新窗口打开. Only in
-   * the desktop sidebar (absent elsewhere, where there are no windows).
+   * The row menu's 在新窗口打开 — an agent of mine opens as its task's. Only in the desktop sidebar (absent elsewhere,
+   * where there are no windows). ❌ A double-click: people set it off by accident (owner 12-30).
    */
   openInWindow?: (chat: ChatItem) => void
   pin: (chat: ChatItem) => void
@@ -79,6 +82,7 @@ interface ChatRowProps {
   joinPos?: SidebarJoin['pos']
   joinOnScreen?: boolean
   /** #2548 this agent is pinned to the one list (固定到左侧栏): where it lives, said before its preview. */
+  groupAgent?: GroupAgentRow
   pinnedHome?: string
   /** …and the pinned session, which its menu unpins. */
   pinnedSessionId?: string
@@ -88,7 +92,7 @@ interface ChatRowProps {
 
 // @@@chat-row-memo - 一条消息只重画它那一行:props 只有这一行自己的数据(store 里没变的会话行是同一个对象,
 // 见 applyFetchedChatList 的结构共享) + 一份稳定的动作。❌ 每次渲染新建的闭包 / 对象 props —— 那会让一次更新重画整列。
-export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId, picked }: ChatRowProps) {
+export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, groupAgent, pinnedHome, pinnedSessionId, picked }: ChatRowProps) {
   const picking = picked !== undefined
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
@@ -96,15 +100,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const resolveLink: PreviewLinkName = link => previewLinkName(account, getStore, link)
   const menu = useRowContextMenu()
   const element = useRef<HTMLDivElement>(null)
-  const startRead = useRef<(() => void) | undefined>(undefined)
-  const unread = !picking && !pinnedHome && chat.kind === 'group' && chat.first_unread?.message_id
-  // Phone lists mount every row. Warm only the visible unread groups' local cursors, never their network reads.
-  const prepare = useChatStoreSelect(store => store.conversations.prepareUnread)
-  const visible = useNearViewport(element, !!prepare && !!unread, '0px', true)
-  useEffect(() => {
-    if (visible && unread) startRead.current = prepare?.(chat.id)
-    return () => { startRead.current = undefined }
-  }, [chat.id, unread, visible, prepare])
+  const startUnreadRead = useUnreadOpenRead(element, chat.id, !picking && !pinnedHome && chat.kind === 'group' ? chat.first_unread?.message_id : null)
   const longPress = useLongPress(at => { if (mobile && !picking) menu.openMenu(at) })
   const { identity: peerIdentity, isAgent: isAgentChat } = useConversationPeer(chat, identitiesById)
   // @@@5856 这四处判的都是「这是不是一个**场所**」(有自己的名字/头像/成员),不是「是不是群」。
@@ -115,7 +111,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const displayName = chatDisplayName(chat, peerName)
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
   const preview = supportNoticeTitle(chat, useSupport()) || chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
-  const newsDot = chatLineNews(chat, unreadCount)
+  const newsDot = !!groupAgent?.unread || chatLineNews(chat, unreadCount)
   const faceSize = mobile || oneList ? ONE_LIST_AVATAR_PX : AVATAR_PX.sm
   // The phone pushes a separate page. Keep the current chat for navigation, not a persistent row tint.
 
@@ -139,15 +135,13 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         data-popup-open={menu.menuPos ? '' : undefined}
         tabIndex={tabIndex}
         onClick={(event) => picking ? actions.toggle(chat.id) : actions.activate(chat, event.metaKey || event.ctrlKey)}
-        onDoubleClick={actions.openInWindow && !picking ? () => actions.openInWindow!(chat) : undefined}
         onFocus={() => actions.focus(chat.id)}
         onKeyDown={(event) => { if (event.target === event.currentTarget) actions.keyDown(event, chat) }}
-        onContextMenu={picking ? preventMenu : menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
+        onContextMenu={picking ? (mobile ? preventMenu : undefined) : menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
         {...(mobile && !picking ? longPress : {})}
         onClickCapture={event => {
           if (mobile && !picking) longPress.onClickCapture(event)
-          if (unread && !event.defaultPrevented) startRead.current?.()
-          startRead.current = undefined
+          startUnreadRead(event)
         }}
         leading={
           // Avatar — agent status lives in the corner badge (AvatarStatusBadge); the old
@@ -170,13 +164,14 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
           <>
             {isAgentChat && chat.peer_user_id && <AgentHostStaleBadge agentUserId={chat.peer_user_id} size={13} />}
             {shownName}
+            {!isRoom && <IdentityDetail id={chat.peer_user_id} placement="list" />}
           </>
         }
-        accessory={mobile && chat.is_muted ? <BellOff size={14} aria-label={t('chatList.muted')} /> : undefined}
+        accessory={groupAgent ? <OtherGroups agent={groupAgent} /> : mobile && chat.is_muted ? <BellOff size={14} aria-label={t('chatList.muted')} /> : undefined}
         // 界面减法 #66: the one list shows no time; a row pinned to it keeps the menu item's sidebar glyph.
         meta={pinnedSessionId !== undefined ? <PanelLeft size={13} strokeWidth={1.8} aria-hidden="true" /> : oneList ? undefined : formatCalendarDay(chatActivityAt(chat))}
         subtitle={
-          draft ? (
+          groupAgent ? <GroupAgentDetail agent={groupAgent} /> : draft ? (
             <>
               {pinnedHome !== undefined && `${pinnedHome} · `}
               <span style={{ color: 'var(--color-draft)' }}>{t('chatList.draft')}</span>
@@ -205,6 +200,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
           onSetNotificationLevel={(level) => actions.setNotificationLevel(chat.id, level)}
           onHide={() => actions.remove(chat.id)}
           onSelect={() => actions.select(chat.id)}
+          onOpenInWindow={actions.openInWindow ? () => actions.openInWindow!(chat) : undefined}
         />
       )}
     </>

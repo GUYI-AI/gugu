@@ -11,7 +11,8 @@ import { replica, useReplica, valueOf } from '@/lib/replica'
 import { cancelSessionTurn, changeSessionQueue, machineRpc } from '@/lib/sessionpageRpc'
 import { messageForUser } from '@/lib/userFacingError'
 import { useShellIdentity } from '@/lib/shellIdentity'
-import { readSessionLife, startSessionLife } from '../stores/session-life-views'
+import { readLifeVia, readSessionLife, startSessionLife, watchLife } from '../stores/session-life-views'
+import { phoneLifeRoute } from '@/components/session-watch/phoneLifeRoute'
 import { prepareCallSession, type CallSessionFailure } from './prepare-call-session'
 import { App } from '@capacitor/app'
 import { createPortal } from 'react-dom'
@@ -19,7 +20,6 @@ import { Phone } from '@/lib/icons'
 import { Hint } from '@/components/ui/Tooltip'
 import type { VoiceCallEnd, VoiceCallOffer } from '../../../../../../shared/agent-voice-call'
 import { VoiceCallToolbar } from './voice-call-toolbar'
-import { CallDialog } from './call-dialog'
 import { useVoiceCallSlot } from './voice-call-slot'
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
@@ -182,42 +182,46 @@ async function microphoneRefusal(translate: SessionTranslate): Promise<Pick<Noti
 }
 
 /**
- * Every press asks again whether a call can start: credit or the plan may have changed since the last one. The dialog
- * opens at once and waits for the answer; after a refusal the answer comes first, so the reason shows without it.
+ * Every press asks again whether a call can start: credit or the plan may have changed since the last one. The call
+ * bar shows at once, waiting for the answer, and its hang-up takes the press back; after a refusal the answer comes
+ * first, so the reason shows without the bar. Resolves true when the call is to start.
  */
 function useCallPress(deviceId: string | null, canCall: boolean, reachable: boolean, refusedBefore: boolean) {
   const { translate } = useSessionMessages()
-  const [asking, setAsking] = useState(false)
-  const [offered, setOffered] = useState<'asking' | 'ready' | null>(null)
+  const [asking, setAsking] = useState<'bar' | 'silent' | null>(null)
   const turn = useRef(0)
   const leave = useCallback(() => {
     turn.current++
-    setAsking(false)
-    setOffered(null)
+    setAsking(null)
   }, [])
-  // Leaving the conversation drops the question and the dialog.
+  // Leaving the conversation drops the question.
   useEffect(() => canCall ? leave : undefined, [canCall, leave])
   const press = async () => {
     dismissNotice('voice-call')
     if (!reachable) {
       refuseCall({ description: () => deviceId ? i18n.t('connection.deviceOffline', { ns: 'common' }) : translate('voice.call.otherComputer') }, translate)
-      return
+      return false
     }
     const mine = ++turn.current
-    const refuse = (notice: Parameters<typeof refuseCall>[0]) => { leave(); refuseCall(notice, translate) }
-    setAsking(true)
+    const refuse = (notice: Parameters<typeof refuseCall>[0]) => { leave(); refuseCall(notice, translate); return false }
+    setAsking('silent')
     const microphone = await microphoneRefusal(translate)
-    if (mine !== turn.current) return
+    if (mine !== turn.current) return false
     if (microphone) return refuse(microphone)
-    if (!refusedBefore) setOffered('asking')
+    if (!refusedBefore) setAsking('bar')
     const answer = await voiceCallAvailability.reread(deviceId).catch(() => null)
-    if (mine !== turn.current) return
+    if (mine !== turn.current) return false
     if (!answer) return refuse({ description: () => translate('integrations.errorNetwork') })
     if (!answer.available) return refuse(refusalNotice(answer.reason, translate))
-    setAsking(false)
-    setOffered('ready')
+    setAsking(null)
+    return true
   }
-  return { asking, offered, press, leave }
+  // The bar of a press still waiting for its answer.
+  const waitingBar = asking !== 'bar' ? null : {
+    connecting: true, muted: false, level: 0, doing: 'listening' as const, startedAt: null, activeDual: false,
+    onMute: () => {}, onEnd: leave,
+  }
+  return { asking: asking !== null, waitingBar, press, leave }
 }
 
 function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reachable, deviceId, agentId, agentName, panel, panelRef, send, store, turns, mobileState }: VoiceCallEntryProps & { account: string; callerName?: string | null }) {
@@ -239,8 +243,9 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
   const shown = eligible && transport !== null && appActive && supportsVoiceCapture()
   const canCall = shown && reachable
   const { open, refusedBefore, canUseRealtime } = useVoiceService(deviceId, shown, reachable)
-  const { asking, offered, press, leave } = useCallPress(deviceId, canCall, reachable, refusedBefore)
-  const [mode, setMode] = useState<CallMode>('single')
+  const { asking, waitingBar, press } = useCallPress(deviceId, canCall, reachable, refusedBefore)
+  // The answer to a press comes renders later: it starts the call with what is current then.
+  const startRef = useRef<(mode: CallMode) => void>(() => {})
   const slot = useVoiceCallSlot(sessionId)
   const [activeDual, setActiveDual] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'connecting' | 'active'>('idle')
@@ -305,6 +310,8 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
     setDoing('listening')
     setStartedAt(null)
     const callSettings = readCallSettings()
+    // A realtime session takes its voice when it opens; an ordinary call reads the settings as it speaks.
+    const openingPreferences = readCallDefaults(account).preferences
     setActiveDual(dual)
     let lease: (() => void) | undefined
     let observe: (() => void) | undefined
@@ -317,11 +324,14 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
         greeting: () => pickCallGreeting(translate, callerName),
         greetOnConnect: callSettings.greetOnConnect,
         realtimeInstructions: dual ? callSettings.prompt : undefined,
-        singleVoicePrompt: dual ? undefined : callSettings.singlePrompt,
+        preferences: dual ? () => openingPreferences : () => readCallDefaults(account).preferences,
+        singleVoicePrompt: dual ? undefined : () => readCallSettings().singlePrompt,
         prepare: signal => {
           if (deviceId) {
-            const sessions = machineRpc(deviceId).sessions
-            return prepareCallSession(() => sessions.lifeView(sessionId), () => sessions.lifeStart(sessionId), signal)
+            const route = phoneLifeRoute(deviceId, false, false)
+            const release = watchLife(route, sessionId)
+            return prepareCallSession(() => readLifeVia(route, sessionId), () => machineRpc(deviceId).sessions.lifeStart(sessionId), signal)
+              .finally(release)
           }
           return prepareCallSession(() => readSessionLife(sessionId), () => startSessionLife(sessionId), signal)
         },
@@ -377,7 +387,6 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
           setPhase('idle')
         },
       })
-      instance.setPreferences(readCallDefaults(account).preferences)
       call.current = instance
       if (turns) instance.observeMobileTimeline(turns, mobileIdle)
       if (store) {
@@ -426,42 +435,45 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
     }
   }
 
-  const dial = (preselected?: CallMode) => {
-    setMode(preselected ?? readCallDefaults(account).mode ?? 'single')
-    void press()
+  startRef.current = start
+
+  const dial = async (chosen?: CallMode) => {
+    setError(null)
+    if (!await press()) return
+    if (chosen) saveCallDefaults(account, { mode: chosen })
+    startRef.current(chosen ?? readCallDefaults(account).mode ?? 'single')
   }
 
+  // The bar this entry draws itself: a phone's call, or a press still waiting for its answer.
+  const ownBar = mobileCall ? {
+    agentId, agentName, muted, level, doing, startedAt, activeDual, connecting: phase === 'connecting',
+    onMute: () => { call.current?.mute(!muted); setMuted(!muted); setLevel(0) },
+    onEnd: () => call.current?.close(),
+  } : waitingBar
+
   return <>
-    <CallDialog {...{ offered, account, canUseRealtime, mode }} onMode={setMode} onClose={leave} start={() => {
-      leave()
-      if (canUseRealtime) saveCallDefaults(account, { mode })
-      start(mode)
-    }} />
-    <CallButton slot={open && !desktopCall && !mobileCall ? slot : null} phone={deviceId !== null} disabled={asking} onClick={() => dial()} />
-    <CallSurface {...{ portalTarget, desktopCall, error }} phone={deviceId !== null} dismiss={() => setError(null)} retrySingle={() => dial('single')}
-      mobileCall={mobileCall ? {
-        agentId, agentName, muted, level, doing, startedAt, activeDual, connecting: phase === 'connecting',
-        onMute: () => { call.current?.mute(!muted); setMuted(!muted); setLevel(0) },
-        onEnd: () => call.current?.close(),
-      } : null} />
+    <CallButton slot={open && !desktopCall && !ownBar ? slot : null} phone={deviceId !== null} disabled={asking} onClick={() => void dial()} />
+    <CallSurface {...{ portalTarget, desktopCall, ownBar, error }} settings={{ account, canUseRealtime }}
+      phone={deviceId !== null} dismiss={() => setError(null)} retrySingle={() => void dial('single')} />
   </>
 }
 
 /** The bar of a live call over the top of its conversation, and what ended it. */
-function CallSurface({ portalTarget, phone, desktopCall, mobileCall, error, dismiss, retrySingle }: {
+function CallSurface({ portalTarget, phone, desktopCall, ownBar, settings, error, dismiss, retrySingle }: {
   portalTarget?: HTMLElement | null
   phone: boolean
   desktopCall: WindowCall | null
-  mobileCall: ComponentProps<typeof VoiceCallToolbar> | null
+  ownBar: Omit<ComponentProps<typeof VoiceCallToolbar>, 'settings'> | null
+  settings: ComponentProps<typeof VoiceCallToolbar>['settings']
   error: { kind: CallError; detail?: string } | null
   dismiss: () => void
   retrySingle: () => void
 }) {
-  if (!portalTarget || !(desktopCall || mobileCall || error)) return null
+  if (!portalTarget || !(desktopCall || ownBar || error)) return null
   return createPortal(
     <div className={`pointer-events-none absolute inset-x-2 ${phone ? 'top-2' : 'top-14'} z-[var(--z-float)] flex flex-col items-center gap-2`}>
-      {desktopCall && <div ref={trackCallSurface} className="pointer-events-auto max-w-full"><VoiceCallToolbar {...desktopCall.controls} agentId={desktopCall.agentId} agentName={desktopCall.agentName} startedAt={desktopCall.startedAt} /></div>}
-      {mobileCall && <div className="pointer-events-auto max-w-full"><VoiceCallToolbar {...mobileCall} /></div>}
+      {desktopCall && <div ref={trackCallSurface} className="pointer-events-auto max-w-full"><VoiceCallToolbar {...desktopCall.controls} settings={settings} agentId={desktopCall.agentId} agentName={desktopCall.agentName} startedAt={desktopCall.startedAt} /></div>}
+      {ownBar && <div className="pointer-events-auto max-w-full"><VoiceCallToolbar {...ownBar} settings={settings} /></div>}
       {error && <CallErrorNote {...{ error, retrySingle, dismiss }} />}
     </div>, portalTarget)
 }

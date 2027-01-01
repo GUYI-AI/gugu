@@ -3,6 +3,7 @@ import { ShellTitlebar } from '@renderer/lib/components/titlebar/shell-titlebar'
 import { observer } from 'mobx-react-lite';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useParams } from '@renderer/lib/layout/navigation-provider';
+import { GroupWarning } from '@/components/usage/AgentCapacity';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { AgentCreationBlock } from './agent-creation-block';
@@ -36,6 +37,7 @@ export const NewSessionPage = observer(function NewSessionPage({
   const first = useFirstScreen({ enabled: !agentSelection, draftKey: NEW_SESSION_DRAFT_KEY, askedDeviceId: asked ?? undefined });
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <GroupWarning />
       <AgentCreationBlock
         key={asked ?? 'default'}
         testId="new-agent-creation"

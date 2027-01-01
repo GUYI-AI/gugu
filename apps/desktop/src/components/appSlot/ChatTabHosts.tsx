@@ -29,31 +29,36 @@ export const ChatPaneContent = observer(function ChatPaneContent({ chatId, tabId
 
 
 /**
- * In a block, each tab of the chat that is on screen has a slot the session page's engine left for it (chat-tab-providers'
- * ShellTabSlots): what it shows is drawn into it here, in the chat's own tree — its state, its Apps.
+ * Chat panels draw into the slots left by ShellTabSlots. An inline panel lives with the conversation;
+ * a panel in its own window lives with that window, even when the conversation leaves the screen.
  */
-export const ChatTabPortals = observer(function ChatTabPortals({ chatId, panel, info }: {
+export const ChatTabPortals = observer(function ChatTabPortals({ chatId, panel, info, windowPaneId }: {
+  windowPaneId?: string
   chatId: string
   panel: (tab: ChatPanelTab) => ReactNode
-  info: () => ReactNode
+  info?: () => ReactNode
 }) {
   const slots = readShellSlots()
   const entries = useSyncExternalStore(
     (listener) => slots?.subscribeSlots(listener) ?? (() => undefined),
     () => slots?.getSlots() ?? EMPTY,
   )
-  const infoTab = infoTabOf(chatId)
+  const infoTab = info ? infoTabOf(chatId) : null
   const infoSlot = infoTab ? entries.get(chatTabSlotKey(chatId, infoTab.tabId)) : undefined
   return (
     <>
       {panelTabsOf(chatId).map((tab) => {
+        if (tab.inWindow !== (windowPaneId !== undefined)) return null
         const element = entries.get(chatTabSlotKey(chatId, tab.tabId))
         const layout = chatLayoutOf(chatId)
-        const owner = [...layout.groups, ...layout.windowPanes.values()].find(({ pane }) => pane.entries.has(tab.tabId))
+        const owner = windowPaneId === undefined
+          ? layout.groups.find(({ pane }) => pane.entries.has(tab.tabId))
+          : layout.windowPanes.get(windowPaneId)
+        if (!owner?.pane.entries.has(tab.tabId)) return null
         // A portal inherits the shell's React context, not the pane around its DOM slot.
-        return element && owner ? portalToPaneSlot(<PaneValueProvider pane={owner.pane} paneId={owner.paneId} isFocusedPane={tab.focused && tab.shown}><ChatPaneContent chatId={chatId} tabId={tab.tabId} className="contents">{panel(tab)}</ChatPaneContent></PaneValueProvider>, element, tab.tabId) : null
+        return element ? portalToPaneSlot(<PaneValueProvider pane={owner.pane} paneId={owner.paneId} isFocusedPane={tab.focused && tab.shown}><ChatPaneContent chatId={chatId} tabId={tab.tabId} className="contents">{panel(tab)}</ChatPaneContent></PaneValueProvider>, element, tab.tabId) : null
       })}
-      {infoTab && infoSlot ? portalToPaneSlot(<ChatPaneContent chatId={chatId} tabId={infoTab.tabId} className="contents">{info()}</ChatPaneContent>, infoSlot, infoTab.tabId) : null}
+      {info && infoTab && infoSlot ? portalToPaneSlot(<ChatPaneContent chatId={chatId} tabId={infoTab.tabId} className="contents">{info()}</ChatPaneContent>, infoSlot, infoTab.tabId) : null}
     </>
   )
 })

@@ -135,6 +135,8 @@ it('the old way is what the occlusion probe catches: the global store from insid
   try {
     mount(<PageModalFrame><MarketDetailDialog onClose={() => undefined}><GlobalAsk /></MarketDetailDialog></PageModalFrame>);
     await until('the details are open', () => document.querySelector('[data-testid="ask"]') !== null);
+    // The probe measures once the confirmation has settled; the details over it must have settled too.
+    await waitForEntranceSettled(document.querySelector('[data-testid="market-detail-dialog"]')!);
     document.querySelector<HTMLButtonElement>('[data-testid="ask"]')!.click();
     await until('the probe reports the global confirmation', () => reports.found.some((found) => found.owner === 'session-modal'));
     const found = reports.found.find((item) => item.owner === 'session-modal')!;

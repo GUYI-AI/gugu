@@ -17,6 +17,8 @@ type Picture = {
   watchClosed: boolean;
   opening: Promise<void> | null;
   frozenView: Awaited<ReturnType<typeof mountProjection>> | null;
+  /** The person's zoom into it, kept while the picture is closed and opened again. */
+  zoom: { scale: number; x: number; y: number };
 };
 export class LiveWindowConversation {
   readonly model: LiveWindowModel;
@@ -117,12 +119,12 @@ export class LiveWindowConversation {
             element.dataset.liveWindowPicture = descriptor.id;
             picture = { descriptor, source: { id: descriptor.id, kind: descriptor.type === 'task-page' ? 'browser' : 'computer',
               deviceId: this.context.deviceId, sessionId: this.context.sessionId, agentId: this.context.agentId,
-              title: descriptor.title, size: descriptor.size, activity: descriptor.activity, status: 'finished' },
-              element, present: true, epoch: 0, view: null, viewPainted: false, watchClosed: false, opening: null, frozenView: null };
+              title: descriptor.title, size: null, activity: descriptor.activity, status: 'finished' },
+              element, present: true, epoch: 0, view: null, viewPainted: false, watchClosed: false, opening: null, frozenView: null, zoom: { scale: 1, x: 0, y: 0 } };
             this.pictures.set(descriptor.id, picture);
           }
           picture.present = true; picture.descriptor = descriptor;
-          picture.source = { ...picture.source, title: descriptor.title, size: descriptor.size ?? picture.source.size, activity: descriptor.activity };
+          picture.source = { ...picture.source, title: descriptor.title, activity: descriptor.activity };
         }
         for (const [id, picture] of this.pictures) if (!picture.present) {
           this.freeze(picture); void picture.frozenView?.close().catch(this.report); picture.element.remove(); this.pictures.delete(id);
@@ -174,8 +176,8 @@ export class LiveWindowConversation {
         let mounted: Awaited<ReturnType<typeof mountProjection>>;
         try { mounted = await mountProjection(host, next, picture.descriptor.id, {
           decorations: (page, phase) => browserPageActionCaption(getLocaleSnapshot().resolvedLocale, page, phase),
-          interactive: false,
-          localTouchViewing: this.model.platform === 'phone' && picture.source.kind === 'computer',
+          interactive: this.takesInput(picture),
+          touch: picture.source.kind === 'computer' ? 'screen' : 'page', zoom: picture.zoom,
           state: state => {
             // A browser may close before the agent finishes its surrounding turn.
             // Re-read host resources; a stopped viewer alone does not prove the source was removed.
@@ -188,10 +190,16 @@ export class LiveWindowConversation {
               if (!painted) {
                 painted = picture.viewPainted = true;
                 next.style.visibility = '';
+                // The person working in the frozen picture goes on in the new one: the keyboard moves with it.
+                const typing = picture.element.contains(document.activeElement);
                 picture.element.replaceChildren(next);
+                if (typing) next.querySelector('textarea')?.focus({ preventScroll: true });
                 if (picture.frozenView === previous) picture.frozenView = null;
                 void previous?.close().catch(this.report);
               }
+              // @@@size-is-the-painted-picture - A source has a size only once this view holds a picture of it, so nothing
+              // draws a box for one with nothing in it. ❌ The descriptor's size: that is the host's last frame, kept
+              // after its window is gone, when no new frame ever comes.
               picture.source = { ...picture.source, size: { width: frame.width, height: frame.height } };
               this.publish();
             }
@@ -223,9 +231,17 @@ export class LiveWindowConversation {
       if (!displayed.has(picture.source.id) && (picture.view || picture.opening)) this.freeze(picture);
     }
     this.startPictures();
-    // The small window is only watched; input goes through the enlarged phone window or the desktop picture tab.
-    const interactive = snapshot.visible && snapshot.connected && (state?.mode === 'enlarged' || this.sourceTab === 'picture');
-    for (const picture of this.pictures.values()) picture.view?.setInteractive(interactive && snapshot.source?.id === picture.source.id);
+    // A frozen picture still on screen follows too: shrunk back to the watched window, it lets the keyboard go.
+    for (const picture of this.pictures.values()) (picture.view ?? picture.frozenView)?.setInteractive(this.takesInput(picture));
+  }
+  /**
+   * The small window is only watched; input goes through the enlarged phone window or the desktop picture tab. A lost
+   * connection does not turn the picture into a watched one: it is frozen, keeps the keyboard and says input was not sent.
+   */
+  private takesInput(picture: Picture): boolean {
+    const snapshot = this.model.getSnapshot();
+    return snapshot.visible && (snapshot.presentation?.mode === 'enlarged' || this.sourceTab === 'picture')
+      && snapshot.source?.id === picture.source.id;
   }
   private freeze(picture: Picture): void {
     picture.epoch++;

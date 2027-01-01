@@ -54,7 +54,7 @@ const ResultAvatar = observer(function ResultAvatar({ hit, name, size, me }: { h
   if (system) return <IdentityPlaceholder size={size} />
   if (senderId) return <PersonFace userId={senderId} name={name} size={size} />
   return (
-    <span className="grid shrink-0 place-items-center rounded-full bg-foreground/[0.07] font-medium text-foreground/55" style={{ width: size, height: size }}>
+    <span className="gg-avatar-shape grid shrink-0 place-items-center bg-foreground/[0.07] font-medium text-foreground/55" style={{ width: size, height: size }}>
       {file ? <FileMark name={hit.fileName ?? ''} size={size > AVATAR_PX.sm ? 22 : 18} /> : Array.from(name)[0]}
     </span>
   )

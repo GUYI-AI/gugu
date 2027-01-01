@@ -4,6 +4,7 @@ import { useVoiceInput } from '@/lib/voice/use-voice-input'
 import type { VoiceAccess } from '@/lib/voice/voice-access'
 import { createGatewayVoiceAccess } from '@/lib/voice/voice-models'
 import { useCapability } from '@/lib/installationCapabilities'
+import { ComposerToolbarButton } from './ComposerAttachButton'
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 
 /** All three hosts retain their existing drafts, send handlers and model controls. */
@@ -45,7 +46,7 @@ export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess
   return <ChatComposer {...props} editorApiRef={receive}
     editorOptions={{ ...props.editorOptions, ...(active() ? { clearOnSubmit: false } : {}) }}
     onSubmit={text => send(text)} onSubmitWhileWorking={props.onSubmitWhileWorking ? (text, chord) => send(text, true, chord) : undefined}
-    voice={voiceOffered ? { ...voice, button: voiceButton,
+    voice={voiceOffered ? { ...voice, button: voiceButton ?? (props.compactDesktop ? ComposerToolbarButton : undefined),
       start: () => { leaveKeyboardDown(); voice.start() }, stop: () => { leaveKeyboardDown(); voice.stop() },
       dismiss: () => { leaveKeyboardDown(); voice.dismiss?.() }, send: () => { void send(editor.current?.getText() ?? '', !!props.isWorking) } } : undefined} />
 }

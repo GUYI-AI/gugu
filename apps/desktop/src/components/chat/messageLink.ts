@@ -1,8 +1,9 @@
 import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { localFileUrlPath, showLocalPath } from '@/lib/messages/followMessageLink'
+import type { LocalFile } from './fileTarget'
 import { isWebLink } from '@/session/shared/link-menu'
 import { openWebLink } from '@renderer/lib/open-web-link'
-import { openPathWithFailureToast, revealPathWithFailureToast } from '@renderer/lib/local-file-actions'
+import { revealPathWithFailureToast } from '@renderer/lib/local-file-actions'
 import { platform } from '@/platform'
 import { allDirectoryRows, deviceSessionsOf, directoryDevices, liveDeviceSessions } from '@renderer/lib/remote-sessions/session-directory'
 import { homeDirectory } from '@renderer/lib/machine-paths'
@@ -42,6 +43,12 @@ export function placedFile(place: LinkFilePlace | null, named: string): { path: 
   return { path, reveal, openWithApp: reveal || inWorkingCopy }
 }
 
+/** A placed file's menu target: absent where this computer can do nothing with it but copy its path. */
+export function localFileOf({ path, reveal, openWithApp }: ReturnType<typeof placedFile>): LocalFile | undefined {
+  if (!reveal && !openWithApp) return undefined
+  return { kind: 'local', path, open: openWithApp, ...(reveal ? { reveal: () => void revealPathWithFailureToast(path) } : {}) }
+}
+
 /**
  * A group message's files are its sender's. The message does not say which of its tasks wrote it: the files are on this
  * computer only when every task of that agent of mine is here — and that is known only once every machine's list has been
@@ -57,7 +64,7 @@ export function senderFilePlace(senderId: string | null | undefined): LinkFilePl
   return { local: read && tasks.length > 0 && tasks.every(row => row.deviceId === here) }
 }
 
-type LinkActions = Pick<MessageActionTarget, 'linkKind' | 'fileSource' | 'onOpenLinkSystem' | 'onOpenLinkWithApp' | 'onRevealLink' | 'onCopyLink'>
+type LinkActions = Pick<MessageActionTarget, 'linkKind' | 'fileSource' | 'onOpenLinkSystem' | 'onCopyLink'>
 
 /**
  * The link rows of a message's menu (@@@link-menu) for the link under the pointer, in group and task messages alike: what
@@ -73,20 +80,15 @@ export function messageLinkActions(link: HTMLAnchorElement | null, placeOf: () =
   if (isWebLink(href)) return { linkKind: 'web', onOpenLinkSystem: act(() => openWebLink(href, 'system')), onCopyLink: act(() => copy(href)) }
   // A `file:` link is this computer's path, whoever sent it (`@@@local-file-url`): its file manager, and the path to copy.
   const localPath = localFileUrlPath(href)
-  if (localPath) return { linkKind: 'path', onRevealLink: act(() => showLocalPath(localPath)), onCopyLink: act(() => copy(localPath)) }
+  if (localPath) return { linkKind: 'path', fileSource: { kind: 'local', path: localPath, reveal: () => showLocalPath(localPath) }, onCopyLink: act(() => copy(localPath)) }
   const file = classifyFileLink(href)
   if (file.kind === 'group-file') return {
     linkKind: 'other', fileSource: { kind: 'item', itemId: file.itemId }, onCopyLink: act(() => copy(href)),
   }
   if (file.kind !== 'workspace-file') return { linkKind: 'other', onCopyLink: act(() => copy(href)) }
   const place = placeOf()
-  const { path, reveal, openWithApp } = placedFile(place, file.path)
-  return {
-    linkKind: 'path',
-    ...(openWithApp ? { onOpenLinkWithApp: act(() => void openPathWithFailureToast(path, place?.workspace)) } : {}),
-    ...(reveal ? { onRevealLink: act(() => void revealPathWithFailureToast(path)) } : {}),
-    onCopyLink: act(() => copy(path)),
-  }
+  const placed = placedFile(place, file.path), local = localFileOf(placed)
+  return { linkKind: 'path', ...(local ? { fileSource: local } : {}), onCopyLink: act(() => copy(placed.path)) }
 }
 
 /** A chat menu's `act`: each row does its work, then closes the menu. */

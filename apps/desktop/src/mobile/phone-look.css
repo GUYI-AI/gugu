@@ -22,14 +22,10 @@
 /* A phone has no such keys to press, so its buttons and menus show no key hints. */
 :root[data-phone-root] [data-slot='shortcut'] { display: none; }
 [data-phone-shell] {
-  --conversation-bubble-mine: var(--ta-bubble-mine);
-  --conversation-bubble-mine-fg: var(--fg);
-  --conversation-bubble-mine-color-scheme: dark;
   --bubble-own: var(--ta-bubble-mine);
   --bubble-agent: var(--ta-bubble-other);
 }
 [data-theme='light'] [data-phone-shell], :root[data-phone-root][data-theme='light'] {
-  --conversation-bubble-mine-color-scheme: light;
   --phone-highlight: color-mix(in srgb, var(--color-white) 40%, transparent);
 }
 

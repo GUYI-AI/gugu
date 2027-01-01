@@ -50,9 +50,9 @@ async function allPages(timeline: SessionTimeline): Promise<TranscriptTurn[]> {
 }
 /** What the index reads: the checkpoint and its store, neither source opened. */
 async function stored(checkpoint: FoldCheckpoint, turns: string): Promise<TranscriptTurn[]> {
-  const out: TranscriptTurn[] = [];
-  for await (const page of TurnFold.readStored(checkpoint, { sessionId: 'session', turnStore: createTurnStore(turns) })) out.push(...page);
-  return out;
+  const { generation, count } = checkpoint.stored;
+  const kept = count > 0 ? (await createTurnStore(turns).read(generation, 0, count)).map((one) => one.turn) : [];
+  return [...kept, ...TurnFold.checkpointTail(checkpoint, { sessionId: 'session' })];
 }
 const userLine = (parentUuid: string) => JSON.stringify({
   type: 'user', uuid: 'f1b2c3d4-0000-4000-8000-0000000000ff', parentUuid, sessionId: SESSION_ID, isSidechain: false,
@@ -227,7 +227,7 @@ describe('fold off the main thread', () => {
     const again = await folded(request, warning => warnings.push(warning));
     expect(warnings).toEqual([expect.stringContaining(`checkpoint not resumed, the record was read whole: generation ${broken.stored.generation}`),
       expect.stringMatching(/^read from the start in \d+ ms: \d+ characters of the record and journal, record file \d+ bytes$/)]);
-    expect(warnings[0]).toContain('ENOENT');
+    expect(warnings[0]).toContain('are gone');
     await again.write();
     expect(JSON.parse(await readFile(checkpoint, 'utf8')).stored.generation).toBe(again.fold.generation);
     expect(await readdir(turns)).toEqual([again.fold.generation]);

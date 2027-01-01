@@ -14,6 +14,19 @@ function lines(items: ChatItem[], active: boolean, endedAt?: number) {
   return planConversationSegments(turn, active).map(block => block.kind === 'input' ? block.item.id : block.items.map(item => item.id));
 }
 
+it('starts work after recorded compaction time without inventing a clock for undated events', () => {
+  const after = (unclockedStart?: true) => {
+    const turn = { id: 't', seq: 0, initiator: 'user', startedAt: 0, items: [
+      { kind: 'compaction', id: 'c', compactionId: 'c', seq: 0, summary: '', status: 'completed', startedAt: 0,
+        durationMs: 120_000, unclockedStart }, say('queued', 60_000),
+    ] } as TranscriptTurn;
+    const block = planConversationSegments(turn, true).at(-1);
+    return block?.kind === 'segment' ? block.startedAt : undefined;
+  };
+  expect(after()).toBe(120_000);
+  expect(after(true)).toBe(60_000);
+});
+
 describe('an answered approval', () => {
   it('stands on its own ahead of the call it answered, which stays in the work below', () => {
     const asked = { ...run('write', 3, 4), approval: { title: 'write', answer: 'allow_once' } } as ChatItem;

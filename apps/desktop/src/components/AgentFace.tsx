@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
+import { faceImageUrl, identityFace } from '@/lib/identityFace'
+import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { Avatar } from './Avatar'
 import { Unknown } from './ui/Unknown'
 
@@ -8,7 +10,7 @@ import { Unknown } from './ui/Unknown'
  * the host prepares the task that created it, so anything drawn from the send — its sidebar row, the card that says who
  * a piece of work is assigned to — has no face to draw at first, and no id to draw one from.
  *
- * Until then the place holds what every value not read yet holds: `<Unknown>`, round and the size of the face, drawn from
+ * Until then the place holds what every value not read yet holds: `<Unknown>`, the shape and size of the face, drawn from
  * the row's first frame (`.gg-unknown-now`, not @@@placeholder-reveal's 150 ms wait and slow fade: an identity is never
  * minted that fast, so the wait only left the slot empty for ~0.6 s, gugu-dev#2337). The face then arrives in that same
  * place, fading in over `--dur-fast` (`.gg-face-in`); ❌ growing, sliding,
@@ -21,18 +23,21 @@ import { Unknown } from './ui/Unknown'
  * stays until the face has finished fading in. Swapping on the id alone left the place empty in between (设计 B, 12-06:
  * a faint placeholder at +328 ms, nothing at all at +363 ms, the face at +381 ms).
  */
-export function AgentFace({ agentUserId, name, size }: {
+export function AgentFace({ agentUserId, name, size, status }: {
   /** The agent, or null while the host has not minted its identity yet. */
   agentUserId: string | null
   /** What the face stands for until it has a picture (its letter and colour). */
   name: string
+  /** The agent's status, marked on the face's corner. */
+  status?: AgentDisplayStatus
   /** The face's size in px, as the surface draws every other face beside it. */
   size: number
 }) {
   const identity = useAvatarIdentity(agentUserId ?? '')
   const picture = identity?.avatar ?? null
-  // A face with no picture of its own is drawn from its id and name, so it paints with its element.
-  const paintable = usePaintable(picture)
+  // Wait for the actual WebP or upload, never a retired preset that Avatar will not display.
+  const url = agentUserId ? faceImageUrl(identityFace({ id: agentUserId, avatar: picture, type: 'agent' }), 'agent placeholder') : null
+  const paintable = usePaintable(url)
   const shown = agentUserId !== null && paintable
   const [arrived, setArrived] = useState(false)
   const fading = useRef<HTMLSpanElement | null>(null)
@@ -49,16 +54,15 @@ export function AgentFace({ agentUserId, name, size }: {
 
   // The face sizes the box, in flow, and the placeholder covers it — the geometry is classes, ❌ inline style (@@@ui-ruler).
   // Both are positioned, so they paint in source order: the placeholder first, the face fading in over it.
-  // Until the face can be painted its box is held open but nothing of it is drawn (`invisible`): Avatar draws a face
-  // from the seed alone, and that face is not this agent's — it must never be what the placeholder gives way to.
+  // Before provisioning reserve the same box, without picking a face from a temporary id or name.
   return (
     <span className="relative inline-flex">
-      {arrived ? null : <Unknown className="gg-unknown-now absolute inset-0 h-full w-full rounded-full" />}
+      {shown && arrived ? null : <Unknown className="gg-unknown-now gg-avatar-shape absolute inset-0 h-full w-full" />}
       {/* `flex`: the face is an inline image, and a line box around it is ~5px taller than the face. That height
-          reaches the placeholder through the container, and `rounded-full` on a 40x45 box is an ellipse whose
-          bottom edge shows under the face as a pale crescent (设计 12-06). A flex box is exactly the face. */}
+          reaches the placeholder through the container, and the shape stretched over a 40x45 box
+          shows under the face as a pale edge (设计 12-06). A flex box is exactly the face. */}
       <span ref={fading} data-agent-face={shown ? 'drawn' : 'waiting'} className={shown ? 'relative flex gg-face-in' : 'flex invisible'}>
-        <Avatar name={name} avatarUrl={picture} seed={agentUserId ?? name} size={size} isAgent />
+        {agentUserId ? <Avatar name={name} avatarUrl={picture} seed={agentUserId} size={size} isAgent agentStatus={status} /> : <svg aria-hidden width={size} height={size} />}
       </span>
     </span>
   )
@@ -66,21 +70,20 @@ export function AgentFace({ agentUserId, name, size }: {
 
 /** Whether what goes here can be painted now: nothing to load, or the picture is decoded (one that fails still paints its empty face). */
 function usePaintable(url: string | null): boolean {
-  const [ready, setReady] = useState(url === null)
+  const [decoded, setDecoded] = useState<string | null>(null)
   useEffect(() => {
-    if (url === null) { setReady(true); return }
-    setReady(false)
+    if (url === null) return
     let live = true
     const image = new Image()
-    const done = () => { if (live) setReady(true) }
+    const done = () => { if (live) setDecoded(url) }
     // decode() says the picture can be painted in the next frame, which is what the place is waiting for. Where there is
     // none (jsdom, so every test that draws a face), loading it is as close as that environment gets.
-    if (typeof image.decode === 'function') void image.decode().catch(() => undefined).then(done)
-    else image.onload = image.onerror = done
+    if (typeof image.decode !== 'function') image.onload = image.onerror = done
     image.src = url
+    if (typeof image.decode === 'function') void image.decode().then(done, done)
     return () => { live = false }
   }, [url])
-  return ready
+  return url === null || decoded === url
 }
 
 /** Whether the face fades in at all: reduced motion has it appear (tokens.css, `.gg-face-in`). */

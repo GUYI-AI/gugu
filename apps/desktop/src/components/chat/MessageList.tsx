@@ -1,7 +1,7 @@
 import { SupportReplies } from '@/features/support/SupportReplies'
 import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createSelectStore, sameShallow, useSelect, type SelectStore } from '@/lib/selectStore'
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { sameShallow } from '@/lib/selectStore'
 import { useAppActive } from '@/lib/onScreenChat'
 import { useAuth } from '@/store/auth'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
@@ -190,13 +190,8 @@ type ListShared = {
   /** Looked at, not used (a preview): its rows report no reads. */
   readOnly: boolean
 }
-type ListView = { rows: ReadonlyMap<string, RowView>; shared: ListShared }
 
-// @@@row-by-id - a row is handed its id only and selects its own view from the list's store (@@@select-store). The list
-// derives every row's view in one pass and keeps the previous view object of a row whose fields did not change, so a
-// message arriving, a read receipt or a member's status re-renders the rows it concerns, not every mounted row.
-const RowStoreContext = createContext<SelectStore<ListView> | null>(null)
-
+// Keep each derived view stable so memoized rows can receive the changed views in the same commit as a new row.
 function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>): Map<string, RowView> {
   const views = new Map<string, RowView>()
   // Every phone conversation draws today's first normal message with its bubble clock only.
@@ -240,13 +235,11 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
 /** Reported as seen while its row intersects the scroller; called again when the window comes back to the front. */
 type SeenRows = Map<string, () => void>
 
-const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { id: string; seenRows: SeenRows; parked: boolean }) {
+type RowProps = { id: string; view: RowView | undefined; shared: ListShared; seenRows: SeenRows; parked: boolean }
+const MessageListRow = memo(function MessageListRow({ id, view, shared, seenRows, parked }: RowProps) {
   // The row is memoized: the language is one of its inputs, so a switch redraws it.
   const { resolvedLocale } = useLocale()
   const { t } = useTranslation('messaging')
-  const store = useContext(RowStoreContext)!
-  const view = useSelect(store, (list) => list.rows.get(id), Object.is)
-  const shared = useSelect(store, (list) => list.shared, Object.is)
   const anchorRef = useRef<HTMLDivElement | null>(null)
   const { handlers } = shared
   // 群聊里的发送者头像 → 输入框 @ 他:与点运行中头像同一条插入链路;能 @ 谁同入群灰字(在群、不是自己)。
@@ -378,7 +371,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       {view.agentFloodNotice ? (
         <div inert={selectMode || undefined}><AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} onUndone={handlers.onAgentFloodUndone} /></div>
       ) : notice?.kind === 'member-joined' ? (
-        <div inert={selectMode || undefined}><MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} /></div>
+        <div inert={selectMode || undefined}><MemberJoinNotice userIds={notice.userIds} topic={notice.topic} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} /></div>
       ) : (
         <div
           data-message-select-row={selectMode ? msg.id : undefined} data-mine={selectMode && msg.is_mine ? '' : undefined}
@@ -403,11 +396,11 @@ function useShallowShared<T>(next: T): T {
   if (!sameShallow(shared.current, next)) shared.current = next
   return shared.current
 }
-/** The row element and its flash; only these re-render it, not the list (its place in the list is written by the list). */
-const MessageListSlot = memo(function MessageListSlot({ id, flash, seenRows, parked }: { id: string; flash: boolean; seenRows: SeenRows; parked: boolean }) {
+/** Keep position changes out of row props. A flash updates the slot without redrawing its bubble. */
+const MessageListSlot = memo(function MessageListSlot({ flash, ...row }: RowProps & { flash: boolean }) {
   return (
-    <MessageRow messageId={id} flash={flash && !parked} style={parked ? PARKED_STYLE : ROW_STYLE} parked={parked}>
-      <MessageListRow id={id} seenRows={seenRows} parked={parked} />
+    <MessageRow messageId={row.id} flash={flash && !row.parked} style={row.parked ? PARKED_STYLE : ROW_STYLE} parked={row.parked}>
+      <MessageListRow {...row} />
     </MessageRow>
   )
 })
@@ -415,8 +408,6 @@ const ROW_CONTENTS_STYLE: CSSProperties = { display: 'contents' }
 const ROW_STYLE: CSSProperties = { paddingBottom: 'var(--gg-message-row-gap, var(--spacing-xs))' }
 // Keep this row out of the stream, but not display:none: Chromium would also suppress its open top-layer popover.
 const PARKED_STYLE: CSSProperties = { position: 'absolute', width: 0, height: 0, overflow: 'hidden', visibility: 'hidden' }
-// 分页的起点下标(prepend 时往下减);列表本身已按文档流排,这个数只剩窗口记账用。
-export const VIRTUOSO_START_INDEX = 100000
 const LIST_FRAME_STYLE: CSSProperties = { position: 'relative', display: 'flex', flexDirection: 'column' }
 // 原生滚动锚定(overflow-anchor 缺省 auto):视口上方的行变高时浏览器在同一次排版里改位置,见 lib/flowList.ts。
 // gg-chat-list: the chat's width, which decides how many message action buttons show (messageBubbleChrome.css @@@message-actions).
@@ -552,19 +543,19 @@ export function MessageList({
   // A member's profile object stays the same while its fields do: a status flip re-renders that sender's rows only.
   const memberProfiles = useStructurallyShared(rowProps.memberProfiles)
   const quoteIds = useMemo(() => visibleReplyQuoteIds(rowProps.messages), [rowProps.messages])
-  const [rowStore] = useState(() => createSelectStore<ListView>({ rows: new Map(), shared: null as unknown as ListShared }))
-  const currentRows = useCallback(() => rowStore.get().rows, [rowStore])
+  const previousViews = useRef<ReadonlyMap<string, RowView>>(new Map())
+  const currentRows = useCallback(() => previousViews.current, [])
   const held = useMessageFigureRows(contentRef, scope, accountId, shown, currentRows)
   const shared = useShallowShared<ListShared>({
     mobile: rowProps.mobile, isRoomChat: rowProps.isRoomChat, selectMode: rowProps.selectMode,
     bubbleMemberProfiles, readReceiptHandle: rowProps.readReceiptHandle, memberProfileOpener: rowProps.memberProfileOpener, handlers, readOnly,
   })
-  const listView = useMemo<ListView>(() => ({
-    rows: holdMessageFigureViews(rowViewsOf(rows, { ...rowProps, memberProfiles }, albums, quoteIds, currentRows()), currentRows(), held, rowProps.messages),
-    shared,
-  }), [albums, memberProfiles, quoteIds, rowProps, currentRows, held, rows, shared])
-  rowStore.publish(listView)
-  useLayoutEffect(() => { rowStore.notify() }, [listView, rowStore])
+  const views = useMemo(() => {
+    const previous = currentRows()
+    const next = rowViewsOf(rows, { ...rowProps, memberProfiles }, albums, quoteIds, previous)
+    return holdMessageFigureViews(next, previous, held, rowProps.messages)
+  }, [albums, memberProfiles, quoteIds, rowProps, currentRows, held, rows])
+  useLayoutEffect(() => { previousViews.current = views }, [views])
   // The rows already seen are reported again when what decides whether a read counts changes: the window coming back to the
   // front (reads are only taken while the app is active) or a new `onVisible` from the caller (a split pane shown again).
   // Without re-rendering or re-observing any row.
@@ -575,7 +566,7 @@ export function MessageList({
   // Each mounted row's place and the count are written here: as row props, every row element would re-render on each new
   // message (the count grows, and a full loaded window slides by one, which moves every row's position). Only a value that
   // changed is written: a new message under a window that does not slide moves no row's place.
-  const slots = useMemo(() => messageFigureSlots(rows.slice(start, end).map(row => row.message), listView.rows, held), [rows, start, end, listView.rows, held])
+  const slots = useMemo(() => messageFigureSlots(rows.slice(start, end).map(row => row.message), views, held), [rows, start, end, views, held])
   useLayoutEffect(() => {
     let position = start
     for (const row of contentRef.current?.children ?? []) {
@@ -601,7 +592,6 @@ export function MessageList({
   const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadMessageId, unreadAt, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
   const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE, visibility: hidden ? 'hidden' : undefined }), [style, hidden])
   return (
-    <RowStoreContext.Provider value={rowStore}>
     <MessageAlbumContext.Provider value={albums}>
     <MessageQuoteSourceContext.Provider value={quoteSources}>
     <div style={frameStyle}>
@@ -610,7 +600,7 @@ export function MessageList({
         <div ref={contentRef} data-message-list-flow="" inert={readOnly || undefined}>
           {start === 0 ? header : null}
           <MessageStars ready={windowReady && shown && !hidden}>
-            {slots.map(({ id, parked }) => <MessageListSlot key={id} id={id} parked={parked} flash={id === rowProps.flashMessageId} seenRows={seenRows} />)}
+            {slots.map(({ id, parked }) => <MessageListSlot key={id} id={id} view={views.get(id)} shared={shared} parked={parked} flash={id === rowProps.flashMessageId} seenRows={seenRows} />)}
           </MessageStars>
           {end >= rows.length ? footer : null}
           {/* 会话底部那一摞浮在消息流上(ChatBottomDock 写的 --chat-dock-h),滚到底的最后一条落在它上面;没有它就是 0。 */}
@@ -621,6 +611,5 @@ export function MessageList({
     </div>
     </MessageQuoteSourceContext.Provider>
     </MessageAlbumContext.Provider>
-    </RowStoreContext.Provider>
   )
 }

@@ -42,6 +42,7 @@ import { rendererLogger } from '@/lib/log'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { settleSentFileSource } from '../lib/messages/sentFileSource'
 import { addEntry } from '../lib/notification-center'
+import { fileSendFailures } from '../lib/files/fileSendFailure'
 import { adoptSentFile, dropSentFile, forgetSentFiles } from '../lib/sentFileCopies'
 import { recordSentFile } from '../lib/fileAccess'
 
@@ -56,8 +57,7 @@ export interface OutboxWiringIo {
   /** The server took this main-stream message: the list shows it, and I have read as far. */
   sent(message: MessageItem): void
   toast(message: string, type?: ToastType): void
-  /** @@@4439 — store 的权威单行摄入 chokepoint(store/chat.tsx appendMessage):按 id 归并主线窗口,
-   *  并在权威 seq 越过窗口旧尾时异步重验证被跳过的区间(交错入站行不得沉到增量游标下方)。 */
+  /** Merge the row accepted by the message store into the main timeline by ID. */
   appendMessage(message: MessageItem): void
 }
 
@@ -257,6 +257,7 @@ function fileSendArgs(record: OutboxRecord): CommitArgs | ForwardArgs | ShareArg
 
 export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   let active = true
+  const fileFailures = fileSendFailures()
   // Bytes never enter persistence. An interrupted native publication resumes from the file's disk path; a pasted file has
   // none and requires a fresh selection.
   const attachmentTimings = new Map<string, AttachmentSendTiming>()
@@ -296,6 +297,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     const patchRow = (m: MessageItem) =>
       m.id === record.clientMessageId ? { ...m, local_timeline: record.preview?.local_timeline ?? m.local_timeline, local_send_state: state as MessageItem['local_send_state'], local_send_error: record.lastError, local_send_retryable: retryable(record) } : m
     io.setMessagesAndCache((prev) => prev.map(patchRow), record.chatId)
+    if (record.senderUserId === io.user()?.id) fileFailures.update(record)
     // fail-loud 不许失踪(#1762 评审[9]):每次送失败都进铃铛;错误原文在聊天里那条消息上。对话就在屏上时它已被看见(已读)。
     // 行仍在 outbox,回到现场即可重试/丢弃。
     if (record.state === 'failed') {
@@ -315,6 +317,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   }
 
   function removeRow(record: OutboxRecord): void {
+    fileFailures.clear(record.clientMessageId)
     beforeDeliverHooks.delete(record.clientMessageId)
     keptUploads.delete(record.clientMessageId)
     nativeFiles.delete(record.clientMessageId)
@@ -333,6 +336,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   // ❌ 这里不点亮 agent 运行态:「我发出去了」不是「它在跑」的证据(那是猜,而且猜早了 400ms);
   // 运行态只由跑这个 agent 的宿主宣布,见 spec agent-status。
   async function handleSent(record: OutboxRecord, persisted: MessageItem): Promise<void> {
+    fileFailures.clear(record.clientMessageId)
     beforeDeliverHooks.delete(record.clientMessageId)
     keptUploads.delete(record.clientMessageId)
     nativeFiles.delete(record.clientMessageId)
@@ -348,10 +352,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     if (!active) return
     const user = io.user()
     if (!user) return
-    // @@@4439 ack-seq-jump — 权威 row 经 store 的单行摄入 chokepoint 落窗:appendMessage 在合并时
-    // 检测权威 seq 是否越过窗口旧尾,越过即异步重验证被跳过的区间(交错落库的入站行不得沉到增量
-    // 游标下方——那会让 realtime/下一次发送/reload 三路取数永久漏掉它)。重验证不阻塞本函数:
-    // #1884 的水位推进与侧栏预览都不依赖它。
+    // The local store resolved any intervening channel changes before the outbox settled.
     io.appendMessage(persisted)
     // #1884 自己刚发的消息自己已读——立即推水位,不等频道回声。
     io.sent(persisted)
@@ -417,7 +418,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         return delivered
       }
       const confirmed = await confirmSentMessage(await io.getImRepository(), record, delivered as MessageItem)
-      if (record.operation?.kind === 'attachment') recordSent(record, confirmed, record.operation.commit)
+      if (confirmed && record.operation?.kind === 'attachment') recordSent(record, confirmed, record.operation.commit)
       return confirmed
     },
     prepare: async (record) => {
@@ -465,6 +466,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     onState: reflectState,
     onSent: (record, acknowledged) => {
+      // A deleted message still settled. Retire its optimistic row without appending or previewing it.
+      if (acknowledged === null) return removeRow(record)
       if (record.operation?.kind === 'topic') {
         const topic = acknowledged as CreatedTopic
         if (!topicResults.has(record.clientMessageId)) openTopicChat(topic.chat_id)
@@ -650,6 +653,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     dispose() {
       active = false
+      fileFailures.dispose()
       beforeDeliverHooks.clear()
       keptUploads.clear()
       nativeFiles.clear()

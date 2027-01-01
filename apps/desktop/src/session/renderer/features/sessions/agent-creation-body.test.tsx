@@ -10,7 +10,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.mock('@renderer/localization/locale-store', () => ({ translateSessionMessage: (key: string) => key }));
 vi.mock('@/components/ui/Illustration', () => ({ Illustration: () => null }));
 
-const { AgentCreationBody } = await import('./agent-creation-body');
+const { edition } = await import('@gugu/edition/renderer');
+const { AgentCreationBody, CreationRoleSetting, CreationSetting } = await import('./agent-creation-body');
 const { composerDrafts } = await import('./composer-drafts');
 
 const FOLDER = ['groupAgent.explainFolder', 'groupAgent.writeProgress', 'groupAgent.summarizeFile'];
@@ -70,4 +71,38 @@ it('draws the general starters only when there is definitely no folder', async (
   await render(undefined);
   await render(false);
   expect(seen()).toEqual(GENERAL);
+});
+
+it('keeps creation settings visible instead of suggesting prompts on desktop', async () => {
+  const key = 'creation-settings';
+  const read = vi.spyOn(composerDrafts, 'get');
+  await act(async () => root.render(
+    <AgentCreationBody testId="create" title="Create" identity={<span>Name</span>} draftKey={key}
+      hasFolder controls={<button>Folder</button>} />
+  ));
+  expect(row()).toBeNull();
+  const settings = host.querySelector('[data-testid="creation-settings"]');
+  expect(settings?.textContent).toBe('Folder');
+  expect(read).not.toHaveBeenCalledWith(key);
+  read.mockRestore();
+  act(() => { composerDrafts.set(key, 'hello'); });
+  expect(settings?.isConnected).toBe(true);
+  expect(row()).toBeNull();
+  act(() => { composerDrafts.set(key, ''); });
+});
+
+it.each(['place', 'harness', 'model'] as const)('only marks %s while its required value is missing', async field => {
+  await act(async () => root.render(<CreationSetting field={field} missing />));
+  expect(host.querySelector('.creation-required')?.textContent).toBe('*');
+  await act(async () => root.render(<CreationSetting field={field} missing={false} />));
+  expect(host.querySelector('.creation-required')).toBeNull();
+  expect(host.querySelector('[data-required]')).not.toBeNull();
+});
+
+it.each([false, true])('shows a position only for managed accounts (managed=%s)', async managed => {
+  const account = vi.spyOn(edition.account, 'useManaged').mockReturnValue(managed);
+  try {
+    await act(async () => root.render(<CreationRoleSetting />));
+    expect(!!host.querySelector('[data-field="role"] button:disabled')).toBe(managed);
+  } finally { account.mockRestore(); }
 });

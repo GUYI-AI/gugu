@@ -16,7 +16,7 @@ import { useChatStore } from '../../store/chatContext'
 import { rankMentionCandidates } from '@/lib/mentionRanking'
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
 import { personId } from '@/session/shared/extensions/app-runtime-protocol'
-import { useOwnedAgents } from '../settings/channels/channelAgents'
+import { useOwnedAgents } from '../../hooks/useOwnedAgents'
 import { personPickRow, sendableConversations } from './forwardMessageUtils'
 import { pickSections, type PickItem, type PickSection } from '@/lib/pick/pickSections'
 import { avatarFace, conversationSections } from '@/lib/pick/sources'
@@ -50,7 +50,8 @@ const isOffline = (section: { scope: string; online: boolean }) => !section.onli
  * change (it goes as theirs), and each pill — and, for a member of a chat, whether the chat sees it. The rows are the
  * host's own: the page's chat's agents and people, the person's own agents (the page's own first; for a draft only those
  * with a session here), a new agent, chats (a draft). A pick (`ask.pick`) is the same sheet for one of the person's own agents, listed by the
- * computer each is on: `gugu.pickAgent` in the App's words (what it is about read only), `<gugu-agent-picker>` in the sheet's own.
+ * computer each is on: `gugu.pickAgent` in the App's words (what it is about read only), `<gugu-agent-picker>` in the sheet's own;
+ * `<gugu-member-picker>`'s is the same sheet for one of a chat's members.
  * Nothing goes before the press; the App hears only what was picked.
  */
 export const DispatchSheet = observer(function DispatchSheet() {
@@ -103,7 +104,8 @@ export const DispatchSheet = observer(function DispatchSheet() {
     open.current?.answer(null)
     open.current = next
     setAsked(next)
-    setSelected(new Set(next.offers.includes('my-agent') && next.preselect ? [`agent:${next.preselect}`] : []))
+    const held = next.pick === 'member' && next.chat?.members.some((member) => personId(member.id) === next.preselect)
+    setSelected(new Set(held ? [`member:${next.preselect}`] : next.offers.includes('my-agent') && next.preselect ? [`agent:${next.preselect}`] : []))
     setQuery('')
     setText(next.text)
     setVisible(next.visible)
@@ -178,8 +180,9 @@ export const DispatchSheet = observer(function DispatchSheet() {
   }
   // A pick: what it is about, read only, in the App's words — nothing is written to anyone. `<gugu-agent-picker>` has
   // nothing to say above the rows: its words are the sheet's own.
-  const appWords = asked.pick === 'gugu' ? undefined : asked.pick
-  const pick = !asked.pick ? undefined : appWords ?? { title: t('dispatchPick.chooseAgent'), search: t('dispatchPick.searchAgents'), empty: t('dispatchPick.empty'), action: t('dispatchPick.choose') }
+  const appWords = typeof asked.pick === 'object' ? asked.pick : undefined
+  const ofChat = asked.pick === 'member'
+  const pick = !asked.pick ? undefined : appWords ?? { title: t(ofChat ? 'dispatchPick.chooseMember' : 'dispatchPick.chooseAgent'), search: t(ofChat ? 'dispatchPick.searchMembers' : 'dispatchPick.searchAgents'), empty: t('dispatchPick.empty'), action: t('dispatchPick.choose') }
   // What will go, as it will read: the text (theirs to change) and each pill under it.
   const preview = pick ? (appWords && (
     <div className="text-[length:var(--font-body)] text-[var(--fg)]" data-testid="dispatch-pick">

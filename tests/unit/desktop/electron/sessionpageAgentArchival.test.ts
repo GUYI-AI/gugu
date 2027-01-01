@@ -37,6 +37,21 @@ const stored = async () => JSON.parse(await readFile(join(home, 'taskpage-agent-
 const restore = () => { local = { ...local, revision: 2, archivedAt: null,
   intervals: local.intervals.map((interval) => ({ ...interval, restoredAt: '2026-10-28T09:01:00Z' })) } }
 
+it('retries a durable detach before taking the inventory snapshot, only when signed in', async () => {
+  const order: string[] = []
+  const sync = new SessionpageAgentArchivalSync({
+    ...deps,
+    retryDetachedArchives: async () => { order.push('detach') },
+    inventory: async () => { order.push('snapshot'); return { archival: [local] } },
+  })
+  await sync.flush()
+  expect(order).toEqual(['detach', 'snapshot'])
+  await new SessionpageAgentArchivalSync({
+    ...deps, getAuth: async () => null, retryDetachedArchives: async () => { order.push('signed-out') },
+  }).flush()
+  expect(order).not.toContain('signed-out')
+})
+
 describe('roster projection of session archival', () => {
   const row = (id: string, cache: Record<string, unknown>, status = 'idle') => ({ name: id, agent_type: 'claude-code', path: home, gugu_user_id: id, prompt: '', status, cache })
   const statuses = async () => Object.fromEntries((await listAgents({ GUGU_HOME: home })).map((agent) => [agent.gugu_user_id, agent.status]))
@@ -60,6 +75,70 @@ describe('roster projection of session archival', () => {
 })
 
 describe('durable background session archival synchronization', () => {
+  const limit = '团队智能体已到上限（137/137）。请管理员归档不用的智能体。'
+
+  it('checks the live restore before publishing it and drops a refused operation, even after restart', async () => {
+    const sync = new SessionpageAgentArchivalSync(deps)
+    await sync.flush(local)
+    const archived = local
+    restore()
+    const proposed = local
+    local = archived
+    const commit = vi.fn(async () => { local = proposed })
+    vi.mocked(deps.synchronize!).mockRejectedValueOnce(Object.assign(new Error(limit), { code: 'P0001' }))
+    await expect(sync.restoreRetained(proposed, commit)).rejects.toThrow(limit)
+    expect(commit).not.toHaveBeenCalled()
+    expect(vi.mocked(deps.synchronize!).mock.lastCall?.[4]).toEqual({ id: 'interval', edge: 'restored_at' })
+    expect((await stored()).agents.agent.pending).toBeUndefined()
+    const restarted = new SessionpageAgentArchivalSync(deps)
+    await restarted.flush()
+    expect(deps.synchronize).toHaveBeenCalledTimes(2)
+    await restarted.restoreRetained(proposed, commit)
+    await restarted.flush(local)
+    expect(commit).toHaveBeenCalledOnce()
+    expect(deps.synchronize).toHaveBeenCalledTimes(3)
+    expect(restarted.confirmedRevision('agent', local)).toBe(proposed.revision)
+  })
+
+  it('keeps offline use, replays the uncertain write, and returns only that refusal to the host', async () => {
+    const sync = new SessionpageAgentArchivalSync(deps)
+    await sync.flush()
+    restore()
+    const proposed = local
+    const commit = vi.fn(async () => {})
+    vi.mocked(deps.synchronize!).mockRejectedValueOnce(new Error('network unavailable'))
+    await sync.restoreRetained(proposed, commit)
+    expect(commit).toHaveBeenCalledOnce()
+    const pending = (await stored()).agents.agent.pending
+    vi.mocked(deps.synchronize!).mockRejectedValueOnce(new Error(limit))
+    deps.rejectOfflineRestore = vi.fn(async () => {
+      const archivedAt = '2026-10-28T09:02:00Z'
+      local = { ...proposed, archivedAt, revision: 3, intervals: [...proposed.intervals, { id: 'rollback', archivedAt, restoredAt: null }] }
+    })
+    const restarted = new SessionpageAgentArchivalSync(deps)
+    await restarted.flush()
+    expect(vi.mocked(deps.synchronize!).mock.lastCall?.[3]).toEqual(pending)
+    await restarted.flush()
+    expect(deps.rejectOfflineRestore).toHaveBeenCalledExactlyOnceWith(proposed, limit)
+    expect(sent.at(-1)?.archivedAt).toBe(local.archivedAt)
+    expect((await stored()).agents.agent.pending).toBeUndefined()
+  })
+
+  it('does not attribute an older queued rejection to a later restore', async () => {
+    restore()
+    vi.mocked(deps.synchronize!).mockRejectedValueOnce(new Error('timeout'))
+    await expect(new SessionpageAgentArchivalSync(deps).flush()).rejects.toThrow('pending')
+    local = { ...local, revision: 4, intervals: [...local.intervals, {
+      id: 'later', archivedAt: '2026-10-28T09:02:00Z', restoredAt: '2026-10-28T09:03:00Z',
+    }] }
+    vi.mocked(deps.synchronize!).mockRejectedValueOnce(new Error(limit))
+    deps.rejectOfflineRestore = vi.fn()
+    const sync = new SessionpageAgentArchivalSync(deps)
+    await sync.flush()
+    expect(deps.rejectOfflineRestore).not.toHaveBeenCalled()
+    expect(sync.confirmedRevision('agent', local)).toBe(4)
+  })
+
   it('refuses direct delivery and every automatic wake while archived', async () => {
     const wake = vi.fn(async () => {})
     const router = new SessionpageLocalDeliveryRouter([], { archivalState: () => local, wakeSession: wake })

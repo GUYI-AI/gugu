@@ -27,6 +27,7 @@ import { UpdateBanner } from '../components/UpdateBanner'
 import { WindowControls } from '../components/WindowControls'
 import { MOBILE_TABS, SIDEBAR_TABS, type SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import { edition } from '@gugu/edition/renderer'
+import { WorkspacePanel } from '@/components/WorkspacePanel'
 import { AgentWatchPage, AgentWatchRoot } from '@/mobile/agent-watch/AgentWatchPage'
 import { PhoneDeviceRoot } from '@/mobile/phone-device/PhoneDeviceRoot'
 import { PhoneShownSpace } from '@/components/me/PhoneSpaceRows'
@@ -43,6 +44,7 @@ import { useLinkNavigation } from '../hooks/useLinkNavigation'
 import { ChatListPanel } from '../components/ChatListPanel'
 import { ActiveChatArea } from '../components/ActiveChatArea'
 import { PhoneChatLayers } from '../mobile/chat/PhoneChatLayers'
+import { noteScreen } from '../lib/diagnostics/screenTrail'
 import type { MemberProfileChatTarget } from '../components/MemberProfileCard'
 import { ContactsPanel } from '../components/ContactsPanel'
 import { SettingsPanel } from '../components/SettingsPanel'
@@ -1184,7 +1186,7 @@ function renderMainShell(view: ShellView) {
           layers stack in commit order: mounted after the page, search lands above the page's own layers. */}
       {(mobile || !sessionHostAvailable) && <PhoneMessageSearch />}
 
-      {!mobile && <edition.shell.LayoutPages />}
+      {!mobile && <edition.shell.LayoutPages Panel={WorkspacePanel} />}
       <ResourceMonitorHost />
       <CustomModelRouteRepairHost />
       {renderDirectChatPicker(view)}
@@ -1462,6 +1464,7 @@ function InnerLayout({
   const leavePhoneChat = useCallback(() => leaveShellPhoneChat(shellTab, setActiveChatId), [shellTab, setActiveChatId])
   const backFromPhoneChat = useCallback(() => backFromShellPhoneChat(phoneChatPage, leavePhoneChat), [leavePhoneChat])
   const shownChatId = shownShellChat(activeTab, showCreateSurface, mobile, phoneChatShown, activeChatId)
+  noteScreen({ tab: activeTab, mobile, chat: shownChatId, kind: shownChatId ? readChats().activeChat?.kind : null, creating: showCreateSurface, settings: settingsModalOpen ? settingsSection : null })
   useReportChatOnScreen(shownChatId)
   // showSessionCreate already derives "closed" the instant activeTab leaves 'chats', but the underlying state must
   // reset too — otherwise switching back to chats later silently resurrects a create page the user never reopened.

@@ -1,6 +1,7 @@
 package app.gugu.chat;
 
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Build;
@@ -34,6 +35,7 @@ public class MainActivity extends BridgeActivity {
                 && GuguSharePlugin.isIncoming(getIntent())) {
             setIntent(new Intent(Intent.ACTION_MAIN));
         }
+        registerPlugin(GuguApplicationIcon.class);
         registerPlugin(GuguOwnServerPlugin.class);
         registerPlugin(GuguAuthStoragePlugin.class);
         registerPlugin(GuguAccountClosurePlugin.class);
@@ -53,7 +55,12 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GuguPhoneDataPlugin.class);
         registerPlugin(GuguMediaPermissionsPlugin.class);
         registerPlugin(MobileShellChrome.class);
-        registerPlugin(GuguWatchOrientation.class);
+        // Only tablets can lend their orientation to the remote viewer.
+        if (getResources().getConfiguration().smallestScreenWidthDp >= 600) {
+            registerPlugin(GuguWatchOrientation.class);
+        } else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        }
         registerPlugin(GuguPageScale.class);
         registerPlugin(GuguTextSelectionPlugin.class);
         super.onCreate(savedInstanceState);

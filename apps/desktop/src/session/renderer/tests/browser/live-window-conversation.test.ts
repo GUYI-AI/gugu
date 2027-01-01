@@ -60,6 +60,17 @@ describe('live conversation picture lifetime', () => {
     s.current.setVisible('chat', false);
     expect(off).toHaveBeenCalledTimes(1);
   });
+  // The host keeps the last frame's size after the window is gone ("No fresh picture"): a size is not a picture.
+  it('has no size to draw until this view has painted a picture, whatever size the host remembers', async () => {
+    const s = setup({ ...source, type: 'app-projection', appId: 'computer-use', appVersion: '0.5.1', size: { width: 372, height: 60 } });
+    s.current.setOperating(true); s.current.setVisible('chat', true);
+    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
+    expect(s.current.model.getSnapshot()).toMatchObject({ visible: true, source: { id: 'page', size: null } });
+    await s.paint(1);
+    await vi.waitFor(() => expect(s.current.model.getSnapshot().source?.size).toEqual({ width: 640, height: 480 }));
+    await s.current.refresh();
+    expect(s.current.model.getSnapshot().source?.size).toEqual({ width: 640, height: 480 });
+  });
   it('retains the decoded frame offline and removes it only on a successful host close read', async () => {
     const s = setup(); s.current.setOperating(true); s.current.setVisible('chat', true);
     await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
@@ -75,6 +86,23 @@ describe('live conversation picture lifetime', () => {
     s.current.setConnected(true); await s.current.refresh();
     expect(s.current.model.getSnapshot()).toMatchObject({ headerSource: null, visible: false, sources: [] });
     expect(s.current.picture('page')).toBeNull();
+  });
+  it('keeps the keyboard in the picture being typed in through a lost connection and the rejoin', async () => {
+    const s = setup(); s.current.setOperating(true); s.current.setVisible('chat', true);
+    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
+    const picture = s.current.picture('page')!; document.body.append(picture); await s.paint(1);
+    s.current.setSourceTab('picture');
+    const first = picture.querySelector('textarea')!;
+    await vi.waitFor(() => expect(first.disabled).toBe(false));
+    first.focus();
+    s.current.setConnected(false);
+    expect(document.activeElement).toBe(first);
+    s.current.setConnected(true);
+    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(2));
+    await s.paint(2);
+    await vi.waitFor(() => expect(picture.querySelectorAll('textarea')).toHaveLength(1));
+    await vi.waitFor(() => expect(picture.querySelector('textarea')).not.toBe(first));
+    expect(document.activeElement).toBe(picture.querySelector('textarea'));
   });
   it('ends picture watches on true close and uses a fresh watch when the tool row reopens it', async () => {
     const s = setup(); s.current.setOperating(true); s.current.setVisible('chat', true);

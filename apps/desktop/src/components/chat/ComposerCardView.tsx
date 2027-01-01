@@ -264,15 +264,15 @@ function AgentCardHandedTo({ agentName, agentUserId, note, mark }: {
 
 /**
  * 行尾那一格,和侧栏会话行同一枚字形(AgentStatusGlyph,同一个 presentAgentStatus):在跑 = 字形在转、后台在跑 = 同一个字形停住、
- * 需要你 = 感叹号字形、出错 = 红点;做完(空闲)= 勾;归档 / 离线不画。
+ * 启动和恢复沿用宿主的状态标记。做完(空闲)画勾，归档和离线不画。
  */
 function SessionStatusMark({ status }: { status: AgentDisplayStatus | undefined }) {
   const { t } = useTranslation('common')
-  if (!status || status === 'pending' || status === 'starting' || status === 'resuming' || status === 'removed' || status === 'archived' || status === 'offline') return null
+  if (!status || status === 'pending' || status === 'removed' || status === 'archived' || status === 'offline') return null
   if (status === 'idle') return <Check role="img" aria-label={t('agentStatus.idle')} size={14} className="text-[var(--muted-fg)]" />
-  const presentation = presentAgentStatus({
-    reading: status === 'parked' ? { status: 'working', detail: 'parked' } : { status, detail: null },
-  })
+  const presentation = status === 'starting' || status === 'resuming'
+    ? presentAgentStatus({ reading: null, lifecycle: status })
+    : presentAgentStatus({ reading: status === 'parked' ? { status: 'working', detail: 'parked' } : { status, detail: null } })
   return <AgentStatusGlyph presentation={presentation} label={t(`agentStatus.${presentation.label}`)} />
 }
 

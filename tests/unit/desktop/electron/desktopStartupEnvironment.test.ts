@@ -5,7 +5,7 @@ import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
 function setup(options: {
-  arg?: string; env?: NodeJS.ProcessEnv; tier?: string; server?: boolean; platform?: string;
+  arg?: string; distribution?: string; env?: NodeJS.ProcessEnv; tier?: string; server?: boolean; platform?: string;
   packaged?: boolean; files?: string[];
 } = {}) {
   const process = { env: { ...options.env }, platform: options.platform ?? 'darwin', resourcesPath: '/resources' }
@@ -25,7 +25,7 @@ function setup(options: {
     configureOwnServer: vi.fn(),
     writeSharedUserDataPointer: vi.fn(),
     __GUGU_TIER__: options.tier ?? 'production',
-    __GUGU_BUILD_DISTRIBUTION__: 'published',
+    __GUGU_BUILD_DISTRIBUTION__: options.distribution ?? 'published',
     join: posix.join,
     dataPath: posix.join,
     dirname: posix.dirname,
@@ -60,6 +60,12 @@ function setup(options: {
 }
 
 describe('desktop startup environment', () => {
+  it('passes the actual local Beta profile to its account hosts even when a parent set a different directory', () => {
+    const { process } = setup({ arg: 'dev', tier: 'beta', distribution: 'local',
+      env: { GUGU_DB_TARGET: 'shared-test', GUGU_USER_DATA_DIR: '/inherited' } })
+    expect(process.env.GUGU_USER_DATA_DIR).toBe('/launch/dev')
+  })
+
   it('resolves a CLI profile at launch, keeps it isolated and selects the packaged Windows executable', () => {
     const f = setup({
       arg: 'custom', env: { GUGU_USER_DATA_DIR: 'loses-to-cli', GUGU_APP_VERSION: 'stale' }, platform: 'win32',

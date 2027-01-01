@@ -1,3 +1,4 @@
+import { IdentityDetailSlot } from '@/components/IdentityDetailSlot';
 import { ChevronRight, Pin, PinOff } from '@/lib/icons'
 import React from 'react';
 import { Avatar } from '@/components/Avatar';
@@ -182,7 +183,7 @@ export function SessionRowShell({
             allowNativeDrag
           >
             {badges}
-            <SidebarSessionTitle title={title} className={titleClass} />
+            <RowTitle agent={agent} title={title} className={titleClass} />
           </SidebarMenuAction>
           {/* @@@5642: action buttons appear on hover or on their own keyboard focus. Keep their separate hit targets. */}
           <span data-row-hover-actions className={sidebarRowActionsSlotClass}>
@@ -219,6 +220,15 @@ export function SessionRowShell({
 }
 
 type SessionRowTranslate = ReturnType<typeof useSessionMessages>['translate'];
+
+function RowTitle({ agent, title, className }: Pick<SessionRowShellProps, 'agent' | 'title'> & { className: string }) {
+  const label = <SidebarSessionTitle title={title} className={className} />;
+  if (!agent) return label;
+  return <span className="min-w-0 flex-1 text-left">
+    {label}
+    <IdentityDetailSlot id={agent.userId} placement="tree" />
+  </span>;
+}
 
 /** The leading cell: the face (or the harness glyph), and for a row with sub-agents the chevron in the same 18px cell. */
 function LeadingCell({ agent, harness, disabled, expanded, onToggle, label }: {
@@ -261,16 +271,31 @@ function LeadingCell({ agent, harness, disabled, expanded, onToggle, label }: {
 /** The face in an agent row: the same Avatar the chat list draws, at the row's 18px (the row stays 32 tall). */
 const ROW_FACE_PX = 18;
 
+function opening(presentation: AgentStatusPresentation | null): boolean {
+  return presentation?.tone === 'starting' || presentation?.tone === 'resuming';
+}
+
+function primaryMark(presentation: AgentStatusPresentation | null) {
+  return opening(presentation) || presentationAttention(presentation) || presentation?.tone === 'offline' ? presentation : null;
+}
+
+function markGlyph(presentation: AgentStatusPresentation, label: string) {
+  const glyph = <AgentStatusGlyph presentation={presentation} label={label} />;
+  return opening(presentation)
+    ? <span className="flex items-center justify-center gap-1 whitespace-nowrap font-sans text-xs text-foreground-passive">{glyph}<span aria-hidden>{label}</span></span>
+    : <span className="flex size-[18px] items-center justify-center">{glyph}</span>;
+}
+
 function scheduleForQuietRow(schedule: SessionpageScheduleDigest | null, presentation: AgentStatusPresentation | null, unavailable: boolean) {
   // The clock replaces time only when there is a future schedule and no status marker.
-  return schedule?.nextAt != null && presentationAttention(presentation) === null && !unavailable
+  return schedule?.nextAt != null && presentationAttention(presentation) === null && !unavailable && !opening(presentation)
     && presentation?.tone !== 'running' && presentation?.tone !== 'parked' ? schedule : null;
 }
 
 type RowMark = { glyph: React.ReactNode | null; lines: string[] };
 
 /**
- * @@@one-row-mark — the row's end says one thing (design review 12-06, B): it needs you (✕), else what is running (the
+ * @@@one-row-mark — the row's end says one thing (design review 12-06, B): its own attention or startup mark, else what is running (the
  * glyph, with how many of its folded sub-agents run), else its next scheduled run (the clock); with none of them, the last
  * time. Everything behind it — the sub-agent total, how many run, the next run, that it needs you — is the mark's
  * tooltip, ❌ a count pill beside the name. Unfolded, each sub-agent's row draws its own mark, so the row says only its
@@ -286,8 +311,7 @@ function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines,
   doneUnread: boolean;
   translate: SessionRowTranslate;
 }): RowMark {
-  // Needs you, failed, offline: the row draws the agent's own mark where its time sits (AgentContactStatusMark: every row).
-  const marked = presentationAttention(presentation) || presentation?.tone === 'offline' ? presentation : null;
+  const marked = primaryMark(presentation);
   const selfRuns = !statusUnavailable && (presentation?.tone === 'running' || presentation?.tone === 'parked');
   const running = treeSummary?.active.reduce((sum, state) => sum + state.count, 0) ?? 0;
   const folded = foldedRunning(treeSummary, expanded);
@@ -301,7 +325,7 @@ function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines,
   lines.push(...scheduleLines);
   let glyph: React.ReactNode | null = null;
   if (marked) {
-    glyph = <span className="flex size-[18px] items-center justify-center"><AgentStatusGlyph presentation={marked} label={translate(`agentStatus.${marked.label}`)} /></span>;
+    glyph = markGlyph(marked, translate(`agentStatus.${marked.label}`));
   } else if (runningPresentation) {
     // The running glyph as it is everywhere (#6448), at its count's size, in the clock's ink (design review 12-06).
     glyph = <span className="flex h-5 items-center justify-center gap-1 text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={folded?.count}>

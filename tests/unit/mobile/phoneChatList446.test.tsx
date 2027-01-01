@@ -12,6 +12,7 @@ import { chat, clickElement, createNode, createReactHarness, displayIdentity, re
 import { bindTestRosters, rosterOf } from '../../support/rosterCells'
 
 const state = vi.hoisted(() => ({ canDissolve: true, sessions: [] as SessionpageSessionSummary[], statuses: {} as Record<string, AgentDisplayStatus>, read: vi.fn(async (_input: { chats: { id: string }[] }) => ({ failedChats: 0 })), select: vi.fn(), open: vi.fn(async () => {}) }))
+vi.mock('@/lib/identityReadAdapter', async original => ({ ...await original<object>(), readOwnedDisplayIdentities: async () => [] }))
 vi.mock('../../../apps/desktop/src/lib/chatUnreadLocator', async original => ({ ...await original<typeof import('../../../apps/desktop/src/lib/chatUnreadLocator')>(), markChatsRead: state.read }))
 vi.mock('../../../apps/desktop/src/platform', () => import('../../support/capacitorPlatformTestDouble'))
 vi.mock('../../../apps/desktop/src/hooks/useAgentDisplayStatus', async () => ({
@@ -39,7 +40,7 @@ beforeEach(() => {
   vi.spyOn(chatService, 'getGroupChatSettings').mockImplementation(async id => ({
     id, creator_user_id: 'user-1', name: 'Planning', status: 'active', group_prompt: null,
     default_agent_type: null, description: null, max_members: 100, allow_member_invite: false,
-    invite_link_enabled: false, agent_join_approval: false, join_mode: 'approval',
+    agent_join_approval: false, join_mode: 'approval',
     avatar_url: null, is_discoverable: false, agent_flood_threshold: null, agent_flood_threshold_effective: 5,
     my_role: 'owner', can_manage: true, can_dissolve: state.canDissolve, can_archive_topic: false,
   } satisfies GroupChatSettings))
@@ -244,17 +245,17 @@ it.each([false, true])('lists a resolved empty human DM in place before the firs
   expect(friendRow()?.textContent).toContain('第一句')
 })
 
-it('presents search, notifications, new agent and the add menu once in that order in the phone header', async () => {
+it('keeps only search, notifications and the add menu in the phone header', async () => {
   await renderWithAppProviders(h, createNode(ChatListPanel, { mobile: true, onOpenSessionCreate: vi.fn() }), { chat: { chats: [source] }, contacts: {} })
   const actions = h.container.querySelector('[data-phone-root-list="chats"] .gg-pane-actions')!
   expect([...actions.children].map(el => el.getAttribute('data-testid') ?? el.getAttribute('data-notification-slot'))).toEqual([
-    'phone-list-search', 'toggle', 'mobile-session-create-action', 'chat-list-plus-button',
+    'phone-list-search', 'toggle', 'chat-list-plus-button',
   ])
   expect(h.container.querySelectorAll('[data-testid="phone-list-search"]')).toHaveLength(1)
   expect(h.container.querySelector('[data-testid="phone-inbox-filters"]')).toBeTruthy()
 })
 
-it('keeps the running filter reversible when the last visible agent goes idle', async () => {
+it('keeps the inbox unfiltered when the last working agent goes idle', async () => {
   const dm = chat({ id: 'live-chat', kind: 'dm', peer_user_id: 'worker', last_message_at: '2026-06-05T00:00:00Z' })
   const draw = () => renderWithAppProviders(h, createNode(ChatListPanel, { mobile: true }), {
     chat: { chats: [source, dm], identitiesById: { worker: displayIdentity('worker', { type: 'agent', display_name: 'Worker' }) } },
@@ -263,18 +264,16 @@ it('keeps the running filter reversible when the last visible agent goes idle', 
   state.statuses = { worker: 'working' }
   await draw()
   const filter = () => h.container.querySelector<HTMLButtonElement>('[data-testid="phone-running-only"]')
-  expect(filter()?.textContent).toContain('1')
-  await clickElement(filter()!)
-  expect(h.container.querySelector('[data-chat-row="group"]')).toBeNull()
+  expect(filter()).toBeNull()
+  expect(h.container.querySelector('[data-chat-row="group"]')).toBeTruthy()
+  expect(h.container.querySelector('[data-chat-row="live-chat"]')).toBeTruthy()
   state.statuses = { worker: 'idle' }
   await draw()
-  expect(filter()?.getAttribute('aria-pressed')).toBe('true')
-  await clickElement(filter()!)
   expect(h.container.querySelector('[data-chat-row="group"]')).toBeTruthy()
   expect(filter()).toBeNull()
 })
 
-it('counts the agents working in private chats and in groups active in the last day, sub-agents included', async () => {
+it('keeps active and quiet rooms visible alongside working agents without a running count', async () => {
   // `child` was spawned by `lead`'s task, so the task list files it under that task rather than under a group.
   state.sessions = [
     { conversationId: 'lead-task', parentConversationId: null, bornInChatId: 'group', agent: { userId: 'lead' } },
@@ -301,9 +300,8 @@ it('counts the agents working in private chats and in groups active in the last 
       contacts: {},
     })
     const filter = h.container.querySelector<HTMLButtonElement>('[data-testid="phone-running-only"]')!
-    expect(filter.textContent).toBe('3')
-    await clickElement(filter)
+    expect(filter).toBeNull()
     expect([...h.container.querySelectorAll<HTMLElement>('[data-chat-row]')].map(row => row.dataset.chatRow).sort())
-      .toEqual(['group', 'second', 'solo-chat'])
+      .toEqual(['group', 'quiet', 'second', 'silent', 'solo-chat'])
   } finally { unbind() }
 })

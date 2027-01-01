@@ -101,12 +101,17 @@ function sourceState() {
   const dirty = git(['status', '--porcelain=v1', '--untracked-files=all']).length > 0
   const provenancePath = join(root, 'dist', 'gugu-build-provenance.json')
   let fingerprint = null
+  let applicationIconsSha256
   if (existsSync(provenancePath)) {
     const provenance = JSON.parse(readFileSync(provenancePath, 'utf8'))
     fingerprint = provenance.source?.fingerprint ?? null
+    applicationIconsSha256 = provenance.source?.applicationIconsSha256
   }
   if (!fingerprint) throw new Error('dist/gugu-build-provenance.json is missing a source fingerprint; run pnpm build:app first')
-  return { commit, dirty, fingerprint }
+  if (applicationIconsSha256 !== undefined && !/^[a-f0-9]{64}$/.test(applicationIconsSha256)) {
+    throw new Error('Application icon fingerprint is invalid')
+  }
+  return { commit, dirty, fingerprint, ...(applicationIconsSha256 ? { applicationIconsSha256 } : {}) }
 }
 
 function releaseFiles() {

@@ -1,3 +1,4 @@
+import { SessionExpressionButton } from '@/components/chat/SessionExpressionPicker'
 import { VoiceCallEntry } from '@renderer/features/sessions/voice-call/voice-call-control'
 import { useObserver } from 'mobx-react-lite'
 import { hostNow } from '@/lib/devices/hostClocks'
@@ -113,9 +114,14 @@ type SessionConversationProps = {
   timelineUnavailable?: boolean
   onStop: () => void; stopping: boolean; footerNotice?: ReactNode; composerControls?: (modelControl: ReactNode, model: ExistingSessionModel) => ReactNode; onLoadOlder: (until?: string) => Promise<void>; onHeldShown?: (itemId: string) => void
   /** The phone's Work controls hold the permissions while their row shows; the key below the draft takes over while it is folded (phone-chat-dock.css). */
-  permissionsInWork?: boolean
+  permissionsInWork?: boolean | 'details'
   onAtBottom?: () => void; emptyNote?: ReactNode
+  /** Drawn where the composer is, for a conversation that takes no more input. */
+  closedNotice?: ReactNode
 }
+
+/** A conversation that takes no more input draws its notice where the composer is. */
+const composerSlot = (composer: ReactNode, closedNotice: ReactNode) => closedNotice ?? composer
 
 type SessionLocation = Pick<SessionConversationProps, 'deviceId' | 'sessionId'> & { local: boolean; phoneHost: boolean }
 type SessionSendTarget = Pick<SessionConversationProps, 'deviceId' | 'sessionId' | 'onSend' | 'onBeforeSend'>
@@ -145,7 +151,7 @@ function mobileCallState(timeline: AgentWatchTimeline, agentWorking: boolean) {
 export function SessionConversation({ timeline, deviceId, sessionId, projectId, agentName, agentUserId, harness, draft, onDraftApplied, startupPrompt, phoneHost = false, local = false, nativeRecord = false, hostReachable = true,
   machineLabel, sessionRuntime, respondingItemId, onRespond, onSend, onVoiceSend, pendingFirstPrompt = null, agentWorking, opensFiles = 'all',
   onStop, stopping, footerNotice, composerControls, permissionsInWork = false, onLoadOlder, onHeldShown, onAtBottom, emptyNote, onBeforeSend,
-  unseen = false, timelineUnavailable = false,
+  unseen = false, timelineUnavailable = false, closedNotice,
 }: SessionConversationProps) {
   const { resolvedLocale } = useLocale()
   const voiceOwnerId = useAuth().user?.id
@@ -200,7 +206,8 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     { inFlight, submissionFailures, sendTarget, composerDraft, attachmentState, uploads, annotationDraft, quotes, resolvedLocale, view, slash })
   const submit = async (value: string) => {
     const command = slash.query && workSlashCommand(value)
-    if (!command || !workView.current) return send(value)
+    if (!command || !composerControls) return send(value)
+    if (!workView.current) return
     if (workSlashCommand(editor.current?.getText() ?? '')) editor.current?.clear()
     workView.current(command)
   }
@@ -214,13 +221,13 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const turns = timeline.turns
   // One its host refused is drawn by its own row, with why and its resend, ❌ by this page's first copy as still going.
   const goingFirstPrompt = senderInputs.some(input => input.id === pendingFirstPrompt?.id && input.admission === 'rejected') ? null : pendingFirstPrompt
-  const { received, lifeView, pendingMessages } = useSessionReceivedInputs(
+  const { lifeView, pendingMessages } = useSessionReceivedInputs(
     timeline, { life, placeableLife, deliveries, waiting, projectedInputs, senderInputs, emitsInserts })
   const startFailure = useHostStartFailure(life.view, { deviceId, sessionId, local, phoneHost,
     machine: local ? null : machineLabel ?? null, onError: setBackgroundError })
   const commands = useSessionTranscriptCommands(
     { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
-    { hostReachable, giveBack: composerDraft.restoreNote, received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart: startFailure.retry },
+    { hostReachable, giveBack: composerDraft.restoreNote, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart: startFailure.retry },
   )
   const approval = useSettlementApproval({ sessionId, settlements: timeline.settlements, runtime: sessionRuntime, mobile: true, harness, respond: onRespond, restoreNote: composerDraft.restoreNote })
   const composer = renderSessionComposer(
@@ -233,7 +240,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   )
   return <SessionUiTheme theme={theme}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
     <div ref={visibility.ref} className="relative flex min-h-0 flex-1 flex-col"><SessionTranscriptView uri={sessionId} turns={turns} activeTurnId={timelineUnavailable ? null : timeline.runtime?.activeTurnId} pendingPrompt={pendingPrompt ?? startupPrompt ?? goingFirstPrompt} pendingMessages={pendingMessages} mobile commands={commands} backgroundTasks={background} condition={startFailure.condition}
-      onReachStart={quotes.loadOlder} composerContent={composer} shown={visibility.shown} onAtBottomChange={atBottom => { reading.onAtBottomChange(atBottom); if (atBottom) onAtBottom?.() }} onVisibleItems={reading.onVisibleItems} contentOverlay onReady={ready => { view.current = ready; setOverlay(ready.contentOverlay ?? null) }} className="relative min-h-0 flex-1" />
+      onReachStart={quotes.loadOlder} composerContent={composerSlot(composer, closedNotice)} shown={visibility.shown} onAtBottomChange={atBottom => { reading.onAtBottomChange(atBottom); if (atBottom) onAtBottom?.() }} onVisibleItems={reading.onVisibleItems} contentOverlay onReady={ready => { view.current = ready; setOverlay(ready.contentOverlay ?? null) }} className="relative min-h-0 flex-1" />
     {overlay ? createPortal(turns.length === 0 ? emptyNote : null, overlay) : null}</div>
     {onVoiceSend ? <VoiceCallEntry mobileOwnerId={voiceOwnerId} key={`${deviceId}/${sessionId}`} sessionId={sessionId} deviceId={deviceId} agentId={agentUserId} agentName={agentName}
         mobileState={mobileCallState(timeline, agentWorking)}
@@ -280,12 +287,11 @@ function useApplySessionDraft(editor: EditorRef, draft: SessionConversationProps
   }, [draft, onDraftApplied, draftText, setDraftText, editor])
 }
 
-function composerWorkControlsPermissions(mobile: boolean, permissionsInWork: boolean,
+function composerWorkControlsPermissions(mobile: boolean, permissionsInWork: boolean | 'details',
   composerControls: SessionConversationProps['composerControls'], options: ConversationOptions,
 ) {
-  const workOwnsPermissions = mobile && permissionsInWork && !!composerControls
-    && !!options.props.onPermissionModeChange && Object.keys(options.props.permissionModeOptions ?? {}).length > 0
-  return workOwnsPermissions
+  return mobile && !!composerControls && !!options.props.onPermissionModeChange
+    && Object.keys(options.props.permissionModeOptions ?? {}).length > 0 && permissionsInWork
 }
 
 function useSessionComposerQueue(timeline: AgentWatchTimeline,
@@ -538,7 +544,7 @@ function useSessionReceivedInputs(timeline: AgentWatchTimeline,
     waiting: ReadonlySet<string>
     projectedInputs: ReturnType<typeof useSessionPendingPrompts>['projectedInputs']
     senderInputs: readonly SessionInput[]
-    /** The host draws the messages it holds in the timeline (`hostEmitsInserts`): the page draws none of its rows. */
+    /** The host draws the messages it holds in the timeline (`hostEmitsInserts`): the page draws none of its rows, and says on a message of the history what its row says. */
     emitsInserts: boolean
   },
 ) {
@@ -546,13 +552,11 @@ function useSessionReceivedInputs(timeline: AgentWatchTimeline,
   // Commands read the host view at click time; a new view must not republish them (see `commands`).
   const lifeView = useRef(life.view)
   lifeView.current = life.view
-  const receivedInputs = useMemo(() => emitsInserts ? [] : hostRowPrompts(placeableLife ?? deliveries, nativeTurns, undefined, timeline.hasOlder)
+  const receivedInputs = useMemo(() => hostRowPrompts(placeableLife ?? deliveries, nativeTurns, undefined, timeline.hasOlder, emitsInserts)
     .filter(input => !waiting.has(input.id)), [emitsInserts, placeableLife, deliveries, nativeTurns, timeline.hasOlder, waiting])
-  const received = useRef<{ inputs: readonly PendingPrompt[] }>({ inputs: [] })
-  received.current = { inputs: receivedInputs }
   const pendingMessages = useMemo(() => [...receivedInputs, ...projectedInputs.slice(1), ...projectRejectedSessionInputs(senderInputs, nativeTurns)],
     [receivedInputs, projectedInputs, senderInputs, nativeTurns])
-  return { received, lifeView, pendingMessages }
+  return { lifeView, pendingMessages }
 }
 
 function useSessionUserAttachments(deviceId: string, local: boolean, openFile: SessionOutputs['openFile']) {
@@ -575,10 +579,9 @@ function useSessionUserAttachments(deviceId: string, local: boolean, openFile: S
 function useSessionTranscriptCommands(
   { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown }:
     SessionLocation & { nativeRecord: boolean } & Pick<SessionConversationProps, 'projectId' | 'agentUserId' | 'agentName' | 'onStop' | 'onHeldShown'>,
-  { hostReachable, giveBack, received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart }: {
+  { hostReachable, giveBack, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart }: {
     hostReachable: boolean | undefined
     giveBack: ConversationDraft['restoreNote']
-    received: ReceivedInputs['received']
     lifeView: ReceivedInputs['lifeView']
     openFile: SessionOutputs['openFile']
     outputHandlers: SessionOutputs['handlers']
@@ -603,7 +606,7 @@ function useSessionTranscriptCommands(
     ...rejectedInputCommands,
     ...phoneRetryCommands,
     onRetrySend: id => retrySessionConversationInput(id, { deviceId, sessionId, local },
-      received.current.inputs, lifeView.current, rejectedInputCommands),
+      lifeView.current, rejectedInputCommands),
     canDiscardSend: id => !!rejectedInputCommands.canDiscardSend?.(id) || settledHostRow(lifeView.current, id),
     onDiscardSend: id => {
       if (rejectedInputCommands.canDiscardSend?.(id)) return rejectedInputCommands.onDiscardSend?.(id)
@@ -636,21 +639,22 @@ function useSessionTranscriptCommands(
       setBackgroundError(null)
       void (localClient?.stopBackgroundTask ?? stopBackgroundTask)(deviceId, sessionId, stopId).catch(error => setBackgroundError(messageForUser(error)))
     },
-  }) }, [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, received, lifeView, setDismissals, setBackgroundError, hostReachable, retryStart])
+  }) }, [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, lifeView, setDismissals, setBackgroundError, hostReachable, retryStart])
   return commands
 }
 
 function retrySessionConversationInput(id: string, { deviceId, sessionId, local }: Omit<SessionLocation, 'phoneHost'>,
-  inputs: readonly PendingPrompt[], view: LifeView | null, rejectedInputCommands: ReturnType<typeof useRejectedSessionInputCommands>,
+  view: LifeView | null, rejectedInputCommands: ReturnType<typeof useRejectedSessionInputCommands>,
 ) {
-  const input = inputs.find(input => input.id === id && (input.delivery?.state === 'unknown' || (input.delivery?.state === 'failed' && settledHostRow(view, id))))
-  if (!input) return rejectedInputCommands.onRetrySend?.(id)
-  if (input.delivery?.retryable) void resendNativeInputByPerson(sessionId, id, local ? null : deviceId,
+  // The host's row says it, wherever the message is drawn: by the page, on its own in the timeline, or in the turn that shows it.
+  const row = view?.pending.items.find(row => row.messageId === id && (row.state === 'unknown' || settledHostRow(view, id)))
+  if (!row) return rejectedInputCommands.onRetrySend?.(id)
+  if (row.resendable) void resendNativeInputByPerson(sessionId, id, local ? null : deviceId,
     options => machineRpc(deviceId, local).sessions.lifeRetryUnknown(sessionId, id, options))
 }
 
 function renderWorkComposerHeader(modelControl: ReactNode, composerControls: NonNullable<SessionConversationProps['composerControls']>,
-  options: ConversationOptions, workOwnsPermissions: boolean, workView: ExistingSessionModel['workView'],
+  options: ConversationOptions, workOwnsPermissions: boolean | 'details', workView: ExistingSessionModel['workView'],
 ) {
   return composerControls(modelControl, { workView,
         options: options.props.modelOptions, selected: options.props.selectedModel, onPick: options.props.onModelChange, onOpen: options.props.onModelMenuOpen,
@@ -710,7 +714,7 @@ function renderSessionComposer(
     addFiles: ReturnType<typeof sessionAttachmentActions>['addFiles']
     quotes: SessionQuotes
     options: ConversationOptions
-    workOwnsPermissions: boolean
+    workOwnsPermissions: boolean | 'details'
     workView: ExistingSessionModel['workView']
     slash: ReturnType<typeof useMobileSlashMenu>
     composerDraft: ConversationDraft
@@ -736,7 +740,8 @@ function renderSessionComposer(
     <input ref={input} type="file" hidden multiple onChange={event => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
     {phoneTray.photoInputs}
     {quotes.composer.preview}
-    <AgentConversationComposer {...options.props} {...queue.props} {...(composerControls ? {} : lockedHarness(harness))}
+    <AgentConversationComposer {...options.props} {...queue.props}
+      {...(workOwnsPermissions === 'details' ? { permissionModeOptions: undefined } : {})} {...(composerControls ? {} : lockedHarness(harness))}
       // Work holds the permissions only when it can change them; then the key below the draft gives way to it (phone-chat-dock.css).
       className={workOwnsPermissions ? 'gg-work-permissions' : undefined}
       renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions, workView) : undefined}
@@ -751,9 +756,10 @@ function renderSessionComposer(
         { submit, editor, composerDraft, stopping, quotes, inFlight, uploads, setAttachments })}
       attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')} onAttachmentsChange={changeAttachments} onViewAttachment={draftPreview.open}
       onRetryAttachment={uploads.retry} onFilesDropped={addFiles} longPasteAsFile={opensFiles !== 'none'} onImageFilesDropped={addFiles}
-      phoneChatActions={mobile ? header => phoneTray.actions(header) : undefined}
+      phoneInlineTools={mobile && phoneTray.keys()}
       voiceButton={mobile ? undefined : ComposerToolbarButton}
-      toolbarExtra={mobile ? undefined : <ComposerAttachButton onPickFile={() => input.current?.click()} />} />
+      toolbarExtra={mobile ? undefined : <ComposerAttachButton onPickFile={() => input.current?.click()} />}
+      beforeSubmit={!mobile && <SessionExpressionButton key={sessionId} editor={editor} addFiles={addFiles} attachable={!quotes.composer.queuedPromptEdit} />} />
     {phoneTray.panel}
   </>
 }

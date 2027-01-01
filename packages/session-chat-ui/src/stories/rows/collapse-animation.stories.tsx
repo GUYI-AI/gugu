@@ -14,7 +14,7 @@
  *   - user message card (long text — click the bubble to expand)
  */
 
-import { collapseAnimationDefaults } from '@session-chat/components/engine/create-height-tween';
+import { collapseAnimationDefaults } from '@session-chat/components/engine/tween-defaults';
 import { createEffect } from 'solid-js';
 import type { Meta, StoryObj } from 'storybook-solidjs-vite';
 import type { ChatItem } from '@session-chat/model';

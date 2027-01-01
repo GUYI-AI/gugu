@@ -1,6 +1,7 @@
 import { useId, type ChangeEvent, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { DUR_FAST_MS, tween } from '@/styles/motion'
 import { ChevronLeft, ChevronRight, PhoneChatChevronLeft } from '@/lib/icons'
 import { IconButton } from '../ui/IconButton'
@@ -68,6 +69,8 @@ export function SettingsPageFrame({ page, children }: { page: string; children: 
   )
 }
 
+const HEAD_BACK_CLASS = 'window-no-drag-region -ml-1 flex min-w-0 items-center gap-1 rounded-[var(--radius-control)] py-1 pl-1 pr-2 text-start hover:bg-[var(--bg-secondary)]'
+
 /**
  * 抽屉页头。一级页只有标题 + 关闭;二级页左侧多一个返回,右侧可放一个动作(如「完成」)。
  * 右栏里的群公告 / 成员名册从页头开时也用它(没有上一层:桌面只有 ⊗,手机左上返回 = 关)。
@@ -90,11 +93,17 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile, phone
   // 安卓返回键同它,❌ 越过去退到会话列表。
   const back = onBack ?? (mobile ? onClose : undefined)
   useBackLayer(back, mobile)
+  const titleId = useId()
+  const heading = typeof title === 'string' ? <span style={headTitleTextStyle}>{title}</span> : title
   return (
     <div data-phone-header-row={mobile ? '' : undefined} data-phone-topic-settings-head={mobile && phoneTopic || undefined} className={mobile ? 'gg-room-page-head' : undefined} style={mobile ? mobileHeadStyle : onBack ? subpageHeadStyle : headStyle}>
       <div className={mobile ? 'gg-room-page-title' : undefined} style={mobile ? mobileHeadTitleStyle : headTitleStyle}>
-        {back ? <IconButton size={mobile ? 'lg' : 'sm'} aria-label={t('common.back')} data-phone-page-back={mobile ? '' : undefined} data-phone-header-round={mobile ? '' : undefined} onClick={back}>{mobile ? <PhoneChatChevronLeft /> : <ChevronLeft />}</IconButton> : null}
-        {typeof title === 'string' ? <span style={headTitleTextStyle}>{title}</span> : title}
+        {back && mobile ? <IconButton size="lg" aria-label={t('common.back')} data-phone-page-back="" data-phone-header-round="" onClick={back}><PhoneChatChevronLeft /></IconButton> : null}
+        {/* 桌面:箭头和标题是同一颗返回钮,❌ 只让小箭头可点。有返回的页,标题里只有文字,没有控件。 */}
+        {back && !mobile ? <ButtonPrimitive type="button" className={HEAD_BACK_CLASS} aria-label={t('common.back')} aria-describedby={titleId} onClick={back}>
+          <ChevronLeft className="size-[var(--icon-sm)] shrink-0 text-[var(--muted-fg)]" />
+          <span id={titleId} style={headTitleTextStyle}>{title}</span>
+        </ButtonPrimitive> : heading}
         <PhoneOwnServerButton when={!!mobile} />
       </div>
       <div className="gg-room-head-actions" style={headActionsStyle}>

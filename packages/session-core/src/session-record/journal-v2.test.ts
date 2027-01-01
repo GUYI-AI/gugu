@@ -287,7 +287,7 @@ describe('the fold with a v2 journal', () => {
     expect(fold.missingRefs()).toEqual([]);
     expect(told).toEqual([]);
     expect(fold.storedCount).toBe(2);
-    const stored = (await fold.segment(0)).turns;
+    const stored = await fold.turns(0, fold.storedCount);
     expect(stored.map(words)).toEqual([['read-tool-call:as drawn'], ['two']]);
   });
 
@@ -344,7 +344,7 @@ describe('the fold with a v2 journal', () => {
       const write = async (text: string) => { await appendFile(path, text); await fold.catchUp(); await fold.whenWritten(); };
       return { fold, journal, write, path };
     };
-    const drawnOf = async (fold: TurnFold) => [...(fold.storedCount > 0 ? (await fold.segment(0)).turns : []), ...fold.tail()]
+    const drawnOf = async (fold: TurnFold) => [...await fold.turns(0, fold.storedCount), ...fold.tail()]
       .filter((one) => one.id === 'S:turn:1').map((one) => words(one).filter((word) => !word.startsWith('ask ')));
 
     it('draws what the agent said after one message sent into it, written after the record ended the part before', async () => {
@@ -407,7 +407,7 @@ describe('the fold with a v2 journal', () => {
         byNativeId: (nativeId: string) => { const one = kept('turn-id', nativeId); return one === undefined ? undefined : JSON.parse(one); } } });
     cleanups.push(() => fold.dispose());
     await fold.begin();
-    return [...(fold.storedCount > 0 ? (await fold.segment(0)).turns : []), ...fold.tail()];
+    return [...await fold.turns(0, fold.storedCount), ...fold.tail()];
   }
 
   it('reads a Claude session whole, a message sent into its turn: the reply after it, its part named by the reply\'s receipt, is drawn', async () => {

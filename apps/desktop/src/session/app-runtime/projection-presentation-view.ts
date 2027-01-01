@@ -16,23 +16,32 @@ export function installProjectionPresentation(surface: HTMLElement, pageCaption:
   action.style.cssText = `${caption};bottom:8px`;
   const running = document.createElement('span');
   running.style.cssText = 'display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;vertical-align:1px;background:currentColor';
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) running.animate([{ opacity: 1 }, { opacity: .35 }], { duration: 1200, easing: 'ease-in-out', direction: 'alternate', iterations: Infinity });
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let pulse: Animation | undefined;
+  const stopPulse = () => { pulse?.cancel(); pulse = undefined; };
   cursor.style.cssText = 'position:absolute;width:16px;height:20px;transform:translate(-2px,-1px)';
   // An inert local shape, never App-provided SVG or HTML.
   cursor.innerHTML = '<svg viewBox="0 0 16 20" width="16" height="20" aria-hidden="true"><path d="M2 1v15l4-4 3 6 3-1-3-6h6Z" fill="var(--bg)" stroke="var(--fg)" stroke-width="1.5"/></svg>';
   layer.append(target, action, cursor); surface.append(layer);
   let current: ProjectionPresentation | null = null, clicked = '';
   const render = () => {
+    // A detached Web Animation keeps ticking on the document timeline after its node is removed.
+    const active = current?.action?.phase === 'running';
+    if (!active || reducedMotion.matches) stopPulse();
     layer.hidden = !current;
     if (!current) return;
     target.hidden = !current.targetLabel;
     target.textContent = current.targetLabel ?? '';
     action.hidden = !current.action;
-    action.replaceChildren(...current.action?.phase === 'running' ? [running] : [], current.action ? captionOf(current.action) : '');
+    action.replaceChildren(...active ? [running] : [], current.action ? captionOf(current.action) : '');
+    if (active && !reducedMotion.matches && !pulse) {
+      pulse = running.animate([{ opacity: 1 }, { opacity: .35 }], { duration: 1200, easing: 'ease-in-out', direction: 'alternate', iterations: Infinity });
+    }
     if (current.action) action.dataset.phase = current.action.phase; else delete action.dataset.phase;
     cursor.hidden = !current.cursor;
     if (!current.cursor) return;
-    const { width, height } = current.frame, box = surface.getBoundingClientRect();
+    // Its own layout size: a viewer's zoom scales the layer with the picture.
+    const { width, height } = current.frame, box = { width: surface.clientWidth, height: surface.clientHeight };
     const scale = Math.min(box.width / width, box.height / height);
     cursor.style.left = `${(box.width - width * scale) / 2 + current.cursor.x * scale}px`;
     cursor.style.top = `${(box.height - height * scale) / 2 + current.cursor.y * scale}px`;
@@ -42,5 +51,8 @@ export function installProjectionPresentation(surface: HTMLElement, pageCaption:
     }
   };
   const observer = new ResizeObserver(render); observer.observe(surface); render();
-  return { update(value: ProjectionPresentation | null) { current = value; render(); }, close() { observer.disconnect(); layer.remove(); } };
+  return {
+    update(value: ProjectionPresentation | null) { current = value; render(); },
+    close() { observer.disconnect(); stopPulse(); layer.remove(); },
+  };
 }

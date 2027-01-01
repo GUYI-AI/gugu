@@ -122,6 +122,7 @@ export const DATA = {
   'installer-failures-reported': 'computer',
   'last-exit.json': 'computer',
   logs: 'computer',
+  'older-session-notice.json': 'computer',
   'own-server': 'computer',
   'own-server-look.json': 'computer',
   'own-server.json': 'computer',

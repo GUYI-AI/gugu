@@ -23,6 +23,8 @@ export type HtmlBlock = {
   text: string;
   /** Reuse the mounted paragraph and measure the appended lines in batches, all within this block. */
   paragraph?: { start: HtmlBlock; inline: string; groups: readonly string[] };
+  /** Native disclosures in DOM order, numbered within the reply across streaming chunks. */
+  disclosures?: readonly string[];
   /** A literal `**` is still waiting for its closing pair (streaming holds the block back). */
   pendingStrong?: boolean;
   /** Headings read as body text (reasoning rows). */

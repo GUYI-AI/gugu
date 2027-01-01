@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
-import { Image } from '@/lib/icons'
+import { bundledPicture } from '@/lib/agentAvatar'
+import { agentFaceChoices, faceImageUrl, identityFace } from '@/lib/identityFace'
+import { toast } from '@renderer/lib/hooks/use-toast'
+import { AgentAvatarPicker } from './AgentAvatarPicker'
 import { isImeComposing } from '@/lib/ime'
 import { Avatar } from '../Avatar'
 
@@ -11,30 +14,34 @@ import { Avatar } from '../Avatar'
  */
 
 /** Press the picture to choose another one. */
-export function AgentAvatarButton({ agentId, name, avatar, size, onPick }: {
-  agentId: string; name: string; avatar: string | null; size: number; onPick: (file: File) => Promise<void>
+export function AgentAvatarButton({ agentId, name, avatar, size, onPick, phone }: {
+  agentId: string; name: string; avatar: string | null; size: number; onPick: (file: File) => Promise<void>; phone?: boolean
 }) {
   const { t } = useTranslation('agents')
-  const input = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const current = faceImageUrl(identityFace({ id: agentId, avatar, type: 'agent' }), 'agent-details')
+  const index = current ? agentFaceChoices.indexOf(current) : -1
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
-  const change = async (file: File | undefined) => {
-    if (!file || preview) return
-    setPreview(URL.createObjectURL(file))
-    try { await onPick(file) }
-    finally { setPreview(null) }
+  const change = async (choice: File | number) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const file = typeof choice === 'number' ? await bundledPicture(agentFaceChoices[choice]) : choice
+      setPreview(URL.createObjectURL(file))
+      await onPick(file)
+    } catch {
+      toast({ title: t('settings.profile.saveFailed'), tier: 'warning' })
+    } finally {
+      setPreview(null)
+      setBusy(false)
+    }
   }
   return (
-    <>
-      <ButtonPrimitive type="button" title={t('details.changePicture')} aria-label={t('details.changePicture')}
-        data-testid="agent-details-avatar" onClick={() => input.current?.click()} className="relative block cursor-pointer rounded-full">
-        <Avatar name={name} avatarUrl={preview ?? avatar} seed={agentId} size={size} isAgent />
-        <span aria-hidden className="absolute -end-1 -bottom-0.5 grid size-[22px] place-items-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--muted-fg)]"><Image size={14} /></span>
-      </ButtonPrimitive>
-      <input ref={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" className="sr-only" tabIndex={-1}
-        data-testid="agent-details-avatar-input"
-        onChange={(event) => { void change(event.target.files?.[0]); event.target.value = '' }} />
-    </>
+    <AgentAvatarPicker testId="agent-details-avatar" phone={phone} face={index < 0 ? undefined : index}
+      className="relative block cursor-pointer rounded-[var(--radius-avatar)]" busy={busy} onFace={change} onFile={change}>
+      <Avatar name={name} avatarUrl={preview ?? avatar} seed={agentId} size={size} isAgent />
+    </AgentAvatarPicker>
   )
 }
 
@@ -42,7 +49,7 @@ export function AgentAvatarButton({ agentId, name, avatar, size, onPick }: {
  * Press the bio (or 添加简介) to write it in place: Enter or leaving saves, Escape keeps the old one. One that could not be
  * saved stays in its box, to be sent again or given up.
  */
-export function AgentBio({ bio, onSave, className = '' }: { bio: string; onSave: (bio: string) => Promise<boolean>; className?: string }) {
+export function AgentBio({ bio, onSave }: { bio: string; onSave: (bio: string) => Promise<boolean> }) {
   const { t } = useTranslation('agents')
   const [draft, setDraft] = useState<string | null>(null)
   const [saving, setSaving] = useState<string | null>(null)
@@ -60,7 +67,7 @@ export function AgentBio({ bio, onSave, className = '' }: { bio: string; onSave:
       if (!(await onSave(next))) { ended.current = false; setRefused(true); setDraft(next) }
     } finally { setSaving(null) }
   }
-  const box = `w-full max-w-[300px] rounded-[var(--radius-control)] text-center text-[length:var(--font-caption)] leading-[var(--lh-body)] [overflow-wrap:anywhere] ${className}`
+  const box = `w-full max-w-[300px] rounded-[var(--radius-control)] text-center text-[length:var(--font-body)] leading-[var(--lh-body)] [overflow-wrap:anywhere]`
   if (draft === null) {
     return (
       <ButtonPrimitive type="button" data-testid="agent-details-bio" disabled={saving !== null}

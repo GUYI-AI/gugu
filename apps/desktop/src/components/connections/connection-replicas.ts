@@ -1,7 +1,4 @@
-import { isCloudComputerNotOpen } from '@gugu/core/cloud/cloudComputer'
-import type { ChatChannel, ChatChannelList } from '@gugu/core/cloud/chatChannels'
 import { ConnectionError } from '@gugu/core/cloud/connections'
-import { rendererChatChannelsClient } from '@/lib/messages/chatChannels'
 import { connectionBridge, connectionRoute } from '@/lib/connectionBridge'
 import { refreshTag, refreshTagOn, ofMachine, replica, useReplica, type Reading } from '@/lib/replica'
 import { libraryHostOf } from '@/session/renderer/features/library/library-host'
@@ -9,11 +6,10 @@ import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/
 import { connectionNeedsConfirmation } from './connection-application-status'
 import { connectionReadDelay } from '@/lib/connection-read-policy'
 import { CONNECTIONS_CHANGED } from './owner-connection-metadata'
-import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 
 /**
  * @@@connection-replicas — the connections library's data (@@@client-state-model). Signal tier: `CONNECTIONS_CHANGED` and
- * panel changes refresh them (`chatChannels`' watch, the tag `CONNECTIONS`). Host-keyed ones are device scope (a host bound to an account carries its owner).
+ * panel changes refresh them (the tag `CONNECTIONS`). Host-keyed ones are device scope (a host bound to an account carries its owner).
  */
 
 /** Every connection model (a change anywhere: read them again where shown). */
@@ -21,53 +17,20 @@ export const CONNECTIONS = 'connections'
 /** The host-keyed ones: `refreshTag(CONNECTIONS_ON_HOST, hostKey)` after that host's authorization changed. */
 export const CONNECTIONS_ON_HOST = 'connections-on-host'
 
-/** No cloud computer: the channels live there, so there are none to list — an answer, not a failure. */
-export type ChatChannelsValue = ChatChannelList | { absent: true }
-
-const HEALTH_RECHECK_MS = 10_000
-
-/** When the channels' health changes by itself, read next (ms), or false: nothing pending. */
-export function healthRecheck(channels: readonly ChatChannel[], now = Date.now()): number | false {
-  const waits = channels.map(({ health }) => health.state === 'starting' || health.state === 'retrying' ? HEALTH_RECHECK_MS
-    : health.state === 'paused' ? Math.max(health.until - now, HEALTH_RECHECK_MS) : Infinity)
-  const next = Math.min(Infinity, ...waits)
-  return Number.isFinite(next) ? next : false
+let watchers = 0
+let unwatch = () => {}
+/** While held: a connection change (made here, or heard from the owner's bus) reads every connection model again where
+ * shown. The first holder reads them once: what changed while nobody listened. Returns the release. */
+export function watchConnectionChanges(): () => void {
+  if (watchers++ === 0) {
+    void refreshTag(CONNECTIONS)
+    unwatch = refreshTagOn(CONNECTIONS, (fire) => {
+      window.addEventListener(CONNECTIONS_CHANGED, fire)
+      return () => { window.removeEventListener(CONNECTIONS_CHANGED, fire) }
+    })
+  }
+  return () => { if (--watchers === 0) unwatch() }
 }
-
-export const chatChannels = replica({
-  name: 'chatChannels',
-  tags: [CONNECTIONS],
-  scope: 'account',
-  read: async (_owner: string): Promise<ChatChannelsValue> => {
-    // Waits for the installation's answer: a read before it must not settle on "absent".
-    const client = await capabilityOffered('cloud_computer') ? rendererChatChannelsClient() : null
-    if (!client) return { absent: true }
-    try {
-      return await client.list()
-    } catch (error) {
-      if (isCloudComputerNotOpen(error)) return { absent: true }
-      throw error
-    }
-  },
-  toldBy: 'events',
-  // The channel's health moves on the cloud computer and nothing pushes it here. Only a health the cloud computer says will
-  // move by itself is read again: `starting` and `retrying` soon, `paused` when its pause ends. Settled (`running`,
-  // `broken`, none connected, no cloud computer) waits for a surface opening or a connection change.
-  refreshEvery: (value) => (value && !('absent' in value) ? healthRecheck(value.channels) : false),
-  // A surface opening within it is no reason to read again.
-  fresh: 10_000,
-  // A connection change (made here, or heard from the owner's bus) reads every connection model again
-  // while one is shown (or held: the integrations provider). Starting reads them once: what changed while nobody listened.
-  watch: {
-    start: () => {
-      void refreshTag(CONNECTIONS)
-      return refreshTagOn(CONNECTIONS, (fire) => {
-        window.addEventListener(CONNECTIONS_CHANGED, fire)
-        return () => { window.removeEventListener(CONNECTIONS_CHANGED, fire) }
-      })
-    },
-  },
-})
 
 function ownerRoute(epoch: string) {
   const route = connectionBridge().routing.peek()
@@ -90,7 +53,6 @@ export const ownerConnections = replica({
 })
 
 export function prefetchConnections(): void {
-  void chatChannels.prefetch()
   void connectionRoute.fetch().then((route) => {
     if (route.mode === 'owner') void ownerConnections.prefetch(route.epoch, null)
   }, () => {})

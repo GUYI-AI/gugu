@@ -1,11 +1,13 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { menuShowsSearch } from '@gugu/session-ui/react/primitives'
+import { openCloudComputerOnPhone, useCloudComputerEntry } from '@/components/cloudComputer/entry'
 import { RemoteFolderPicker } from '@/components/RemoteFolderPicker'
 import { Button } from '@/components/ui/Button'
+import { Chip } from '@/components/ui/Chip'
 import { messageForUser } from '@/lib/userFacingError'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
-import { Check, ChevronRight, Folder, Monitor, Search, Smartphone } from '@/lib/icons'
+import { Check, ChevronRight, Cloud, Folder, Monitor, Search, Smartphone } from '@/lib/icons'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { CreateMachine } from '../../components/session-watch/create-target'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
@@ -13,16 +15,17 @@ import { NameEnds } from '../composer/NameEnds'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
 import { folderCollisionParent, folderName, isPhone, placeKey, type FolderPlace, type Place } from './phone-task-place'
 
-/** Its folders can be listed now. The rows never hold the cloud computer (`visibleMachines` leaves it out), so there is
- *  nothing asleep to wake here: online is the whole rule. */
+/** Its folders can be listed now: online. A bought cloud computer that sleeps is listed from the folders it already has;
+ *  browsing it waits until it is awake. */
 const canBrowse = (row: CreateMachine) => row.device.is_online
 /**
  * The new task's folder menu, the desktop's (ComposerFolderPicker) in the phone's sheet: folders first, with each computer named on the same row, and one fixed row for a folder not listed. That row, or a list with nothing in it, goes straight to
  * the folders of the computer used last; the computer is one line over them, and the computers are behind that line.
  */
-export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onClose, computers, last, onBrowse }: {
+export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onClose, computers, last, onBrowse, onRemove }: {
   offered: readonly Place[]; chosen: Place | null; usable: (place: Place) => boolean; rowOf: (deviceId: string) => CreateMachine | undefined
   computers: readonly CreateMachine[]; last: { deviceId: string; path?: string } | null | undefined; onBrowse: (folder: FolderPlace) => Promise<void>
+  onRemove?: (folder: FolderPlace, computer: string) => void
   onPick: (key: string) => void; onClose: () => void
 }) {
   const { t } = useTranslation('mobileCreateControls')
@@ -55,17 +58,31 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     const key = placeKey(place)
     const selected = !!chosen && placeKey(chosen) === key
     const props = { id: key, selected, off: !usable(place), onClick: () => onPick(key) }
-    if (isPhone(place)) return <PlaceRow key={key} {...props} testId="phone-task-folder-phone" icon={<Smartphone />} name={place.phone.name} why={why(place.phone.machine?.device)} />
+    if (isPhone(place)) return <PlaceRow key={key} {...props} testId="phone-task-folder-phone" icon={<Smartphone />} name={place.phone.name} why={why(place.phone.machine?.device)}
+      tag={place.phone.mine ? t('retiringSoon') : undefined} />
     const { deviceId, path } = place.folder
-    return <PlaceRow key={key} {...props} testId="phone-task-folder" icon={<Folder />} name={folderName(path)}
+    const row = <PlaceRow key={key} {...props} testId="phone-task-folder" icon={<Folder />} name={folderName(path)}
       detail={deviceName(deviceId)} where={folderCollisionParent(place.folder, offered)} why={why(rowOf(deviceId)?.device)} />
+    if (!props.off || !onRemove) return row
+    return <div className="flex items-center" key={key}>
+      <div className="min-w-0 flex-1">{row}</div>
+      <Button variant="ghost" data-testid="remove-group-folder" onClick={() => onRemove(place.folder, deviceName(deviceId))}>
+        {translateSessionMessage('groupAgent.removeFolder')}
+        <span className="sr-only"> {deviceName(deviceId)} · {path}</span>
+      </Button>
+    </div>
   }
+
+  const cloudRows = useCloudRows(close)
+  const more = first && <Button variant="ghost" className="gg-phone-composer-choice" data-testid="phone-task-other-folder" onClick={() => go('browse')}>
+    <Folder aria-hidden="true" /><span className="min-w-0 flex-1 text-[var(--fg)]">{translateSessionMessage('groupAgent.otherFolder')}</span><ChevronRight />
+  </Button>
 
   const sheet = { open: true, taskPicker: true, testId: 'phone-task-folder-card', onClose: close } as const
   if (step === 'browse' && computer) {
     const deviceId = computer.device.device_id
     return <PhoneComposerSheet {...sheet} title={translateSessionMessage('groupAgent.chooseFolder')} className="gg-phone-place-sheet gg-phone-place-browse" onBack={offered.length ? () => go('folders') : undefined}>
-      {computers.length > 1 && <PlaceRow id={deviceId} testId="phone-task-computer" icon={<Monitor />} name={machineLabel(computer.device)} drill off={false} onClick={() => go('computers')} />}
+      {computers.length + cloudRows.length > 1 && <PlaceRow id={deviceId} testId="phone-task-computer" icon={<Monitor />} name={machineLabel(computer.device)} drill off={false} onClick={() => go('computers')} />}
       {/* A computer gone offline while its folders are open is said so, with when it was last seen; back online, they are listed again. */}
       {canBrowse(computer)
         ? <RemoteFolderPicker compact deviceId={deviceId} initialPath={!offered.length && computer === usedLast ? last?.path : undefined} onSelect={path => { void select(deviceId, path) }} />
@@ -76,14 +93,23 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     </PhoneComposerSheet>
   }
   if (step === 'folders') return <PhoneComposerSheet {...sheet} {...searchedList({ title: translateSessionMessage('groupAgent.chooseFolder'), hint: t('searchFolders'), none: translateSessionMessage('groupAgent.noFoldersMatch'), search, setSearch,
-    rows: offered.map(place => ({ words: isPhone(place) ? place.phone.name : `${place.folder.path} ${deviceName(place.folder.deviceId)}`, row: folderRow(place) })),
-    more: first && <Button variant="ghost" className="gg-phone-composer-choice" data-testid="phone-task-other-folder" onClick={() => go('browse')}>
-      <Folder aria-hidden="true" /><span className="min-w-0 flex-1 text-[var(--fg)]">{translateSessionMessage('groupAgent.otherFolder')}</span><ChevronRight />
-    </Button> })} />
+    // With no computer to list, this is the only list of places there is, so the cloud computer closes it.
+    rows: [...offered.map(place => ({ words: isPhone(place) ? place.phone.name : `${place.folder.path} ${deviceName(place.folder.deviceId)}`, row: folderRow(place) })),
+      ...(first ? [] : cloudRows)],
+    more })} />
   return <PhoneComposerSheet {...sheet} onBack={() => go('browse')} {...searchedList({ title: t('chooseComputer'), hint: t('searchComputers'), none: t('noComputersMatch'), search, setSearch,
-    rows: [...computers].sort((a, b) => Number(canBrowse(b)) - Number(canBrowse(a))).map(row => ({ words: machineLabel(row.device), row: <PlaceRow key={row.device.device_id} id={row.device.device_id}
+    rows: [...[...computers].sort((a, b) => Number(canBrowse(b)) - Number(canBrowse(a))).map(row => ({ words: machineLabel(row.device), row: <PlaceRow key={row.device.device_id} id={row.device.device_id}
       testId="phone-task-browse-folder" icon={<Monitor />} name={machineLabel(row.device)} off={!canBrowse(row)} why={why(row.device)} selected={row === computer}
-      onClick={() => { setComputerId(row.device.device_id); go('browse') }} /> })) })} />
+      onClick={() => { setComputerId(row.device.device_id); go('browse') }} /> })), ...cloudRows] })} />
+}
+
+/** The cloud computer among the places, when there is none to use yet: dimmed, and it opens its own page. */
+function useCloudRows(close: () => void): { words: string; row: ReactNode }[] {
+  const cloud = useCloudComputerEntry()
+  if (!cloud) return []
+  return [{ words: cloud.label, row: <PlaceRow key="cloud" id="cloud" testId="phone-task-cloud-computer"
+    icon={<Cloud className="text-[var(--muted-fg)]" />} name={cloud.label} detail={cloud.hint} dim drill off={false}
+    onClick={() => { close(); openCloudComputerOnPhone() }} /> }]
 }
 
 /** What the sheet shows for a list of places: its rows, and under them the search a long list gets and one more row. */
@@ -106,21 +132,22 @@ function searchedList({ title, hint, none, rows, more, search, setSearch }: {
   }
 }
 
-function PlaceRow({ id, testId, icon, name, detail, where, selected, off, why, drill, onClick }: {
+function PlaceRow({ id, testId, icon, name, detail, where, selected, off, why, drill, dim, tag, onClick }: {
   id: string; testId: string; icon: ReactNode; name: string; detail?: string; where?: string
-  selected?: boolean; off: boolean; why?: string; drill?: boolean; onClick: () => void
+  selected?: boolean; off: boolean; why?: string; drill?: boolean; dim?: boolean; tag?: string; onClick: () => void
 }) {
   return <Button variant="ghost" className="gg-phone-composer-choice" data-testid={testId} data-option-id={id}
     {...(drill ? {} : { role: 'radio', 'aria-checked': !!selected })} data-selected={selected || undefined} disabled={off} onClick={onClick}>
     {icon}
     <span className="gg-phone-place-words">
-      <span className="flex min-w-0"><NameEnds>{name}</NameEnds></span>
+      <span className="flex min-w-0" data-dim={dim || undefined}><NameEnds>{name}</NameEnds></span>
       {(detail || off) && <span className="gg-phone-place-detail">
         {detail && <NameEnds>{detail}</NameEnds>}
         {where && <span className="gg-phone-place-parent"> · {where}</span>}
         {off && <span className="gg-phone-place-status">{detail && ' · '}{why}</span>}
       </span>}
     </span>
+    {tag && <Chip appearance="filled">{tag}</Chip>}
     {drill ? <ChevronRight /> : !off && selected && <Check />}
   </Button>
 }

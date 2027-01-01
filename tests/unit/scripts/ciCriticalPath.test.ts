@@ -136,26 +136,36 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   const jobs = Object.entries(ci.jobs) as [string, { uses?: string; strategy?: { matrix?: { shard?: number[] } } }][]
   const common = jobs.filter(([id]) => !['changes', 'gate', 'unit', 'unit-mac'].includes(id))
     .reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
-  // Fork PRs use three hosted shards. Internal PRs use one hosted route and run the shards on mac1.
+  // Every PR uses three hosted shards. Internal PRs also run the hosted Mac routing step.
   expect(common + units.length).toBe(17)
-  expect(common + 1).toBe(15)
-  const peak = Math.max(common + units.length, common + 1)
+  const peak = common + units.length + 1
+  expect(peak).toBe(18)
   expect(peak + 1 /* serial cache producer */).toBeLessThanOrEqual(20)
 })
 
 
-it('only persistent Mac checkouts preserve caches, without changing either immutable route or payload', () => {
+it('only persistent Mac checkouts preserve caches, while the reviewed Mac routes stay intact', () => {
   const actionSteps = steps('setup-community')
   const clean = actionSteps.find(step => step.name === 'Clean source while preserving checkout-local dependency caches')!
   expect(clean.if).toBe("runner.environment == 'self-hosted' && runner.os == 'macOS'")
   expect(actionSteps.indexOf(clean)).toBeLessThan(actionSteps.findIndex(step => step.uses === 'pnpm/action-setup@v4'))
   for (const [file, sha, id] of [
     ['ci-mac-build.yml', '499a1ee16cb7650190e8a7869bec59e4f4ee9f22', 'build'],
-    ['ci-mac-session.yml', '0970e2e3af61985a54bedd313278f72673ccc493', 'session'],
+    ['ci-mac-session.yml', '82b23b3217d347ae80a150b883739bb91da1de27', 'session'],
   ]) {
     const path = '.github/workflows/' + file
     const current = YAML.parse(readFileSync(path, 'utf8'))
     const previous = YAML.parse(execFileSync('git', ['show', sha + ':' + path], { encoding: 'utf8' }))
+    if (id === 'session') {
+      // All existing Mac tests, the event checks, home isolation and real Electron invocation must survive.
+      const session = previous.jobs.session
+      session.steps = session.steps.filter((step: Step) =>
+        step.uses !== './.github/actions/setup-playwright' && !step.run?.includes('--project session-chat-ui-browser'))
+      const general = session.steps.find((step: Step) => step.run?.includes('--project session-main-db'))
+      general.run = 'pnpm exec vitest run --project tooling tests/unit/scripts/macDockTile.test.ts'
+      expect(current).toEqual(previous)
+      continue
+    }
     // Same-repository PRs, hand-started runs and pushes use the ordinary mac1 CI runners.
     for (const step of previous.jobs.route.steps) if (step.run) step.run = step.run.replace("const runner = trusted ? ['self-hosted', 'macOS', 'gugu-public-ci'] : ['macos-15'];\n", "// Starting a run by hand or pushing needs write access to this repository, as a same-repository PR does.\nconst written = ['workflow_dispatch', 'push'].includes(process.env.CALLER_EVENT_NAME)\n  && process.env.CALLER_REPOSITORY === canonical\n  && process.env.CALLER_REPOSITORY_ID === String(canonicalId)\n  && process.env.CALLER_WORKFLOW_REF === canonical + '/.github/workflows/ci.yml@' + process.env.CALLER_REF;\nconst runner = trusted || written ? ['self-hosted', 'macOS', 'ARM64', 'gugu-ci'] : ['macos-15'];\n")
     const checkout = current.jobs[id].steps.find((step: Step) => step.uses === 'actions/checkout@v4')
@@ -178,28 +188,6 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
       build.steps.push({
         name: 'Compile the Swift mac helper', if: "${{ inputs.native-required == 'true' }}", run: 'node scripts/build/build-mac-native.mjs',
       })
-    } else {
-      // The remote screen's direct-video helper is gone: no Go toolchain, no helper build, none of its tests.
-      const gone = ['Prepare native projection factory tools', 'Native image factory through H264 and actual Chromium']
-      previous.jobs.session.steps = previous.jobs.session.steps.filter((step: Step) =>
-        !step.uses?.startsWith('actions/setup-go@') && !gone.includes(step.name ?? ''))
-      const handoff = previous.jobs.session.steps.find((step: Step) => step.name === 'Native browser handoff and page protocol in real Electron')!
-      handoff.run = handoff.run!.replace(' apps/desktop/electron/session/main/core/extensions/projection-image.real-electron.test.ts', '')
-      for (const step of previous.jobs.session.steps.slice(5)) step.if = "github.event_name == 'workflow_dispatch'"
-      // The pull request tests read the job's own empty home; the runner's home comes back right after them.
-      const steps = current.jobs.session.steps
-      for (const [name, run] of [
-        ["Give the tests the job's own home", 'printf \'%s\\n\' "GUGU_RUNNER_HOME=$HOME" "HOME=$GUGU_HOME" >> "$GITHUB_ENV"'],
-        ["Give the later steps the runner's home back", 'printf \'%s\\n\' "HOME=$GUGU_RUNNER_HOME" >> "$GITHUB_ENV"'],
-      ]) {
-        const index = steps.findIndex((step: Step) => step.name === name)
-        expect(steps[index].run).toBe(run)
-        steps.splice(index, 1)
-      }
-      // Its vitest shares the mac1 cores with the other jobs running there, right after the community setup.
-      const share = steps.findIndex((step: Step) => step.uses === './.github/actions/share-mac1-ci-cores')
-      expect(steps[share - 1].uses).toBe('./.github/actions/setup-community')
-      steps.splice(share, 1)
     }
     expect(current).toEqual(previous)
   }

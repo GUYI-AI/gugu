@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { openFixture } from '@tooling/utils/db';
 import type { AppDb } from '@main/db/client';
 import type { Gen, StageName, StageOut, Timing } from '@gugu/core/local/session-life/types';
-import type { LifeView } from '@shared/core/sessions/session-life';
+import { agentStartPhase, type LifeView } from '@shared/core/sessions/session-life';
 import type { LegAdapter, LegStartStep } from './session-life-adapter';
 import { SessionLife } from './session-life';
 
@@ -86,9 +86,11 @@ it('says whether a start continues the engine session, re-read as each run start
   await vi.waitFor(() => expect(r.owner.read('s').stage?.at).toBe('channel'));
   expect(r.owner.read('s').resumes).toBe(true);
   expect(r.owner.status('s').resumes).toBe(true);
+  expect(agentStartPhase(r.owner.status('s'), 'idle')).toBe('resuming');
   expect(r.published.at(-1)?.resumes).toBe(true);
   r.channel.resolve();
   await r.owner.quiescent('s');
+  expect(agentStartPhase(r.owner.status('s'), 'idle')).toBeNull();
 });
 
 it('keeps the step a channel start failed on in its failure', async () => {
@@ -96,8 +98,10 @@ it('keeps the step a channel start failed on in its failure', async () => {
   r.owner.enqueue({ sessionId: 's', messageId: 'm', text: 'hi', kind: 'ordinary' });
   await vi.waitFor(() => expect(r.owner.read('s').stage?.at).toBe('channel'));
   r.report({ at: 'opening-session', since: 2000 });
+  expect(agentStartPhase(r.owner.status('s'), 'idle')).toBe('starting');
   r.channel.reject(new Error('handshake closed'));
   await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('failed'));
+  expect(agentStartPhase(r.owner.status('s'), 'idle')).toBe('failed');
   expect(r.owner.read('s').failure).toMatchObject({ at: 'channel', step: 'opening-session', message: 'handshake closed' });
 });
 

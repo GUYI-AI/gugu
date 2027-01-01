@@ -22,7 +22,7 @@ export const COMPOSER_INPUT_SELECTOR =
   '.tiptap[contenteditable="true"], .ProseMirror[contenteditable="true"], [contenteditable="true"], textarea';
 
 /** Focus on any of these puts the keyboard in the composer layer: they accept characters. */
-const COMPOSER_LAYER_SELECTOR = `${COMPOSER_INPUT_SELECTOR}, .xterm-helper-textarea, .cm-editor, webview, iframe`;
+const COMPOSER_LAYER_SELECTOR = `${COMPOSER_INPUT_SELECTOR}, .xterm-helper-textarea, .cm-editor, webview, iframe, [data-app-page]`;
 
 export function isComposerLayerElement(element: Element): boolean {
   return element.closest(COMPOSER_LAYER_SELECTOR) !== null;

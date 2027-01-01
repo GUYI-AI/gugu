@@ -1,9 +1,11 @@
+import { edition } from '@gugu/edition/renderer'
 import { displayName } from '@/lib/contactDisplayName'
 import { useMyBot } from '../chat/useGroupBots'
 import { BotContactCard } from './BotContactCard'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { OwnedAgentNameEditor } from './OwnedAgentNameEditor'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ReactNode } from 'react'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
 import {
   agentContactPresentation,
@@ -28,7 +30,14 @@ import { useIpRegion } from '../safety/useIpRegion'
 
 
 
-const avatarClass = () => cn(styles.avatarBase, styles.avatarRound)
+const avatarClass = () => cn(styles.avatarBase, styles.avatarShape)
+
+const OrganizationLine = ({ label, value }: { label: string; value: ReactNode }) => (
+  <div className={cn(styles.guguNumber, 'max-w-full items-baseline')}>
+    <span className={cn(styles.guguNumberLabel, 'shrink-0')}>{label}</span>
+    <span className="min-w-0 [overflow-wrap:anywhere]">{value}</span>
+  </div>
+)
 
 // @@@2175 与 ContactsPanel 行同款。降暗(.standby)= 静默态(pending/offline);其余不降暗(要显眼)。
 const statusClass = (tone: AgentContactTone) =>
@@ -59,6 +68,7 @@ function AgentProfileCard({
   const { allowsLiveActions } = agentContactPresentation(status)
   const { tone, label: statusLabel } = useShownAgentContactStatus(contact.id, status, presence.presentation) // #7199 收回着 ≠ 不在线
   const hasOwnedActions = Boolean(onSwitchToChat || onDetails)
+  const { ProfileLines } = edition.directory
   return (
     <div className={cn(styles.card, 'relative')}>
       <PersonSafetyMenu className="absolute right-2 top-2" person={{ id: contact.id, name: shownName, ownerUserId: contact.owner_user_id }} />
@@ -76,6 +86,7 @@ function AgentProfileCard({
       ) : null}
       {/* 与群里的资料卡同一组:harness 与模型两枚胶囊(owner 11-26,兄弟界面一起改)。 */}
       <AgentHarnessModelChips agentId={contact.id} className="mt-2 justify-center" />
+      {ProfileLines ? <ProfileLines key={contact.id} id={contact.id} Line={OrganizationLine} /> : null}
       {allowsLiveActions ? (
         hasOwnedActions ? <div className={styles.actions}>
           {allowsLiveActions && onSwitchToChat ? (
@@ -140,6 +151,7 @@ export function PersonContactProfileCard({
   const { t } = useTranslation('contacts')
   const hasAlias = Boolean(contact.alias?.trim())
   const region = useIpRegion(contact.id)
+  const { ProfileLines } = edition.directory
   return (
     <div className={cn(styles.card, 'relative')}>
       <PersonSafetyMenu className="absolute right-2 top-2" person={{ id: contact.id, name: displayName(contact) }} />
@@ -167,6 +179,7 @@ export function PersonContactProfileCard({
           <span>{region.value}</span>
         </div>
       ) : null}
+      {ProfileLines ? <ProfileLines key={contact.id} id={contact.id} Line={OrganizationLine} /> : null}
       <PersonAliasField contact={contact} />
       <div className={styles.actions}>
         <ProfileCardAction icon={MessageCircle} label={t('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton} onClick={onSwitchToChat} />

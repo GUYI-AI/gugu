@@ -5,6 +5,7 @@ import { appViewStore } from '@renderer/features/apps/app-view-store'
 import { setAuxLayer } from '@renderer/app/aux-layers'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { appPageBridge } from '../../../../../../../tests/support/appPageBridge'
 
 // An App page is drawn in the window of the slot that claims it (app-view-layer @@@page-window). A pop-out is another
 // document of this renderer (here an iframe's); a page placed in the main window's layer at that slot's box would be drawn
@@ -28,6 +29,8 @@ it('a page claimed from a pop-out is drawn in that window, stays there while rel
   vi.stubGlobal('electronAPI', { eventOn: () => () => {}, invoke: async (channel: string) => {
     if (channel === 'extensions.activate') return { success: true, data: { partition: 'win', entryUrl: 'about:blank' } }
     if (channel === 'extensions.bindSurface' || channel === 'extensions.reportLayout' || channel === 'log:write') return { success: true }
+    const page = appPageBridge(channel)
+    if (page) return page.answer
     throw new Error(`Unexpected bridge call: ${channel}`)
   } })
   frame = document.createElement('iframe')
@@ -46,9 +49,9 @@ it('a page claimed from a pop-out is drawn in that window, stays there while rel
   const mainLayer = harness.container.querySelector<HTMLElement>('[data-slot="extension-view-layer"]')!
   let token = 0
   act(() => { token = appViewStore.claim('win.main', { chatId: 'chat', tabId: 'tab', element: slot }) })
-  await until('the page is built in the pop-out', () => !!pages.querySelector('webview'))
-  const guest = pages.querySelector('webview')!
-  expect(mainLayer.querySelector('webview'), 'nothing drawn over the main window').toBeNull()
+  await until('the page is built in the pop-out', () => !!pages.querySelector('[data-app-page]'))
+  const guest = pages.querySelector<HTMLElement>('[data-app-page]')!
+  expect(mainLayer.querySelector('[data-app-page]'), 'nothing drawn over the main window').toBeNull()
   // Bound once (a page never bound is not kept while nobody looks).
   Object.assign(guest, { getWebContentsId: () => 777 })
   act(() => guest.dispatchEvent(new Event('dom-ready')))
@@ -56,10 +59,10 @@ it('a page claimed from a pop-out is drawn in that window, stays there while rel
 
   // Another tab in that window: the slot lets go; the page stays there, not rebuilt.
   act(() => appViewStore.release('win.main', token))
-  expect(pages.querySelector('webview')).toBe(guest)
+  expect(pages.querySelector('[data-app-page]')).toBe(guest)
 
   // The window closes: the page comes back to the main window's layer.
   act(() => closeWindow())
-  await until('the page is back in the main window', () => !!mainLayer.querySelector('webview'))
-  expect(pages.querySelector('webview')).toBeNull()
+  await until('the page is back in the main window', () => !!mainLayer.querySelector('[data-app-page]'))
+  expect(pages.querySelector('[data-app-page]')).toBeNull()
 })

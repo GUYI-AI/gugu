@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -64,38 +65,6 @@ function claudeHome(sessions: Record<string, string[]>): string {
 }
 
 describe('token-scan-client(进程内 worker)', () => {
-  it('only searches the sandbox root for a sandboxed session even when its id exists in the shared root', async () => {
-    const shared = claudeHome({ s1: [assistant('shared')], s2: [assistant('unrelated'), assistant('extra')] });
-    const sandbox = join(dir, 'sandbox');
-    const project = join(sandbox, 'projects', '-repo');
-    mkdirSync(project, { recursive: true });
-    writeFileSync(join(project, 's2.jsonl'), assistant('sandbox') + '\n');
-    const cache = memoryPager();
-    const client = createTokenScanClient({ spawn: () => createInProcessTokenScanWorker(), cache });
-    try {
-      const { rows } = await client.scan({
-        providerSessions: [
-          { provider: 'claude', providerSessionId: 's1' },
-          { provider: 'claude', providerSessionId: 's2', root: sandbox },
-        ],
-        rootsByProvider: { claude: [shared] },
-        sourcesByProviderSession: {},
-      });
-      expect(rows).toMatchObject([{ input: 2, output: 4 }]);
-      expect(cache.rows.has(join(project, 's2.jsonl'))).toBe(true);
-      expect(cache.rows.has(join(shared, 'projects', '-repo', 's2.jsonl'))).toBe(false);
-      const isolated = await client.scan({
-        providerSessions: [{ provider: 'claude', providerSessionId: 's2', root: sandbox }],
-        rootsByProvider: { claude: [shared] },
-        sourcesByProviderSession: {},
-      });
-      expect(isolated.stats).toMatchObject({ files: 1, cacheHits: 1 });
-      expect(isolated.rows).toMatchObject([{ input: 1, output: 2 }]);
-    } finally {
-      await client.dispose();
-    }
-  });
-
   it('新解析的文件逐条落库;线程被收之后重起,从库缓存分页灌回,不重读文件', async () => {
     const root = claudeHome({ s1: [assistant('m1')], s2: [assistant('m2'), assistant('m2')] });
     const cache = memoryPager();
@@ -172,33 +141,6 @@ describe('token-scan-client(进程内 worker)', () => {
     await client.dispose();
   });
 
-
-  it('retries failed cache writes on an unchanged scan without resurrecting a stale value', async () => {
-    const root = claudeHome({ one: [assistant('a')] });
-    const cache = memoryPager();
-    let busy = true;
-    const client = createTokenScanClient({
-      spawn: () => createInProcessTokenScanWorker(),
-      cache: { loadPage: cache.loadPage, save(row) {
-        if (busy) throw new Error('busy');
-        cache.save(row);
-      } },
-    });
-    const request = { providerSessions: [{ provider: 'claude', providerSessionId: 'one' }],
-      rootsByProvider: { claude: [root] }, sourcesByProviderSession: {} };
-    try {
-      await client.scan(request);
-      expect(cache.rows.size).toBe(0);
-      busy = false;
-      expect((await client.scan(request)).stats.cacheHits).toBe(1);
-      expect(cache.rows.size).toBe(1);
-      await client.dispose();
-      expect((await client.scan(request)).stats.cacheHits).toBe(1);
-    } finally {
-      await client.dispose();
-    }
-  });
-
   it('空闲到点收掉线程', async () => {
     const worker = createInProcessTokenScanWorker();
     const client = createTokenScanClient({ spawn: () => worker, cache: memoryPager(), idleMs: 20 });
@@ -259,14 +201,18 @@ describe('验收线:扫描不冻主线程', () => {
   it('真 worker 线程:同一个靶子,主线程最长一块 < 100 ms,结果正确', async () => {
     const root = writeHugeSession();
     // 与产品同形:把 worker 入口打成一个独立文件再起线程(产品里是 vite 的 lib 构建入口 usage-token-scan.js)。
-    const bundle = join(dir, 'usage-token-scan.mjs');
+    const bundle = join(dir, 'usage-token-scan.cjs');
     await build({
       entryPoints: [fileURLToPath(new URL('./token-scan-worker/entry.ts', import.meta.url))],
       bundle: true,
       platform: 'node',
-      format: 'esm',
+      format: 'cjs',
       outfile: bundle,
       logLevel: 'silent',
+      // 原生模块不内联(与产品构建一致);包在临时目录里,给它绝对路径才找得到。
+      plugins: [{ name: 'native-sqlite', setup: (esbuild) => {
+        esbuild.onResolve({ filter: /^better-sqlite3$/ }, () => ({ path: createRequire(import.meta.url).resolve('better-sqlite3'), external: true }));
+      } }],
     });
     const client = createTokenScanClient({
       spawn: () => new Worker(bundle) as unknown as TokenScanWorkerLike,

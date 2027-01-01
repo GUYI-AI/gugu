@@ -36,8 +36,8 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   const location = appsLocation(params);
   const marketHost = location.deviceId ? agentDetailHost(location.deviceId) : LOCAL_LIBRARY_HOST;
   const installed = location.installed;
-  // Experts show their Installed in their own tab (AppsSettingsCard), not on the Installed page.
-  const listing = location.tab === 'experts' ? undefined
+  // Experts show their Installed in their own tab (AppsSettingsCard), not on the Installed page; a cloud computer has none.
+  const listing = location.tab === 'experts' || location.tab === 'computer' ? undefined
     : installed && { place: installed, key: 'installed' as const, section: location.tab === 'market' ? 'apps' as const : location.tab };
   const [operations] = useState(createAppOperations);
 

@@ -13,7 +13,7 @@ export interface ManagedMenu {
   note: string | null
   openUsage: () => void
   /** The organization's own entry: an icon at the foot of the sidebar, open or collapsed to the rail. */
-  entry: { label: string; open: () => void }
+  entry: { label: string; icon?: ReactNode; open: () => void }
 }
 
 /** The organization as a tab of its own on the phone, between 伙伴 and 我的. */
@@ -46,6 +46,34 @@ export interface JoinOptions {
 /** `address`: the one the person knows that account by (PageSpace.address), to fill its sign-in in with. */
 export type SpaceDialogRequest = { kind: JoinKind } | { kind: 'sign-in'; space: { kind: PageSpace['kind']; address?: string } }
 
+/** Extra text for an identity, placed by the shell. Only the card can contain controls. */
+export interface IdentityDetailProps {
+  id: string
+  placement: 'heading' | 'sender' | 'list' | 'tree' | 'card'
+  name?: string
+  /** The name in the directory may differ from the local label. */
+  directoryName?: string
+  agent?: boolean
+  phone?: boolean
+}
+
+/** The host supplies the real account actions and each surface's existing rows. */
+export interface SpaceGroupProps {
+  phone: boolean
+  trigger: (open: boolean, toggle: () => void) => ReactNode
+  add?: ReactNode
+  rows: { id: string; title: string; row: (select: () => void) => ReactNode; select: (reviewed?: number | null) => void }[]
+  busyCount: () => Promise<number | null>
+}
+
+/** A page above the workspace can move into its own desktop window and back. */
+export interface WorkspacePanelProps {
+  title: string
+  onClose: () => void
+  onEscape: () => boolean
+  children: (controls: { detached: boolean; toggle: () => void; icon: ReactNode }) => ReactNode
+}
+
 export interface DirectoryMembers {
   /** People the account can reach through its organization, without being in its address book. */
   people: readonly ContactUser[]
@@ -54,6 +82,9 @@ export interface DirectoryMembers {
   /** Drawn where the members are listed: a failed read and its retry. */
   notice: ReactNode
 }
+
+/** One line of a profile: the profile passes its own way of drawing it. */
+export type ProfileLine = ComponentType<{ label: string; value: ReactNode }>
 
 /** A request the edition has waiting for this account: a line of 「新的请求」 and of the bell, with one button. */
 export interface EditionRequest {
@@ -85,12 +116,41 @@ export interface RendererEdition {
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
   readonly id: string
   shell: {
+    connectShelf?: (host:{
+      choices: () => Promise<{app:string;name:string;version:string;installed:boolean;kind:string;needs:string[]}[]>
+      capture: (source:{app:string;version:string;installed:boolean})=>Promise<string>
+      versions: (app:string)=>Promise<string[]>
+    }) => () => void
+    connectDirectory?: (host: {
+      devices: () => {id:string; name:string; online:boolean}[]
+      subscribe: (listener:()=>void) => () => void
+      pick: (id:string) => Promise<File[] | null>
+      open?: (id:string) => Promise<{ files: File[]; read: () => Promise<File[]> } | null>
+    }) => () => void
+    /** An optional additional shelf, using the same installation and consent path as the main market. */
+    useMarketShelf?: () => {
+      label: string
+      preinstall: string[]
+      onResult: (id: string, result: string) => void
+      read: (id: string) => Promise<{ team: string; name: string; app: string; version: string; archive: string; digest: string; preinstall: boolean }>
+      Page: ComponentType<{
+        query: string
+        installed?: { id: string; version: string }[]
+        choices?: { app: string; name: string; version: string; installed: boolean; kind?: string; needs?:string[] }[]
+        capture: (source: { app: string; version: string; installed: boolean }) => Promise<string>
+        install: (listing: string) => Promise<string>
+      }>
+    } | null
+    /** Whether the signed-in account's organization lets this phone's location be read. Throws when that cannot be told. */
+    locationAllowed?: () => Promise<boolean>
     /** Starts what the edition listens to for as long as the window lives; returns the stop. */
     start: () => () => void
     /** Drawn over every signed-in page. */
     Overlays: ComponentType
     /** Desktop pages drawn over the main layout. */
-    LayoutPages: ComponentType
+    LayoutPages: ComponentType<{ Panel?: ComponentType<WorkspacePanelProps> }>
+    /** Optional chrome for a managed account. */
+    chrome?: { notification?: 'filters'; compactHeading?: boolean; senderProfile?: boolean }
     /**
      * The frame around the signed-in product for an account the edition serves itself (`aside` is drawn beside the
      * product, outside whatever the frame holds back); null: the shell's own frame, with first run.
@@ -140,6 +200,7 @@ export interface RendererEdition {
     StatusLineSetting?: ComponentType<{ children: ReactNode }>
   }
   me: {
+    SpaceGroup?: ComponentType<SpaceGroupProps>
     /** Null for an account that is not managed. */
     useMenu: (open: boolean) => ManagedMenu | null
     /** What the shown account is, for its row in the account switcher; null until known. */
@@ -159,7 +220,18 @@ export interface RendererEdition {
     }> | null
   }
   directory: {
+    IdentityDetail?: ComponentType<IdentityDetailProps>
     useMembers: () => DirectoryMembers
+    /**
+     * What an organization says of a person or an Agent, on its profile card and contact page: lines drawn with `Line`,
+     * none when there is nothing to say. Absent: no profile has any.
+     */
+    ProfileLines?: ComponentType<{ id: string; Line: ProfileLine }>
+    /**
+     * What an organization says of a person beside their name, on a group's member list and on the profile card opened
+     * there; an Agent asks about its owner. Draws nothing when there is nothing to say. Absent: no name has any.
+     */
+    MemberMark?: ComponentType<{ personId: string }>
   }
   requests: {
     /** The same object until something in it changes. */

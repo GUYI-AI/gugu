@@ -26,6 +26,16 @@ it('archives an agent of mine that is on no machine, and leaves its model alone'
   expect(actions.models).toEqual([])
 })
 
+it('changes the model of an agent without a DM but never sends its row key to a chat action', () => {
+  const session = agent('group-agent:s', { sessionOnly: true, unread: true })
+  const actions = batchActions([session, row('dm')])
+  expect(actions.models).toEqual([session.agent])
+  expect(actions.archive.map(a => a.id)).toEqual(['user-group-agent:s'])
+  expect(actions.read).toEqual({ mark: 'unread', ids: ['dm'] })
+  expect([actions.pin.ids, actions.notifications.ids, actions.hide]).toEqual([['dm'], ['dm'], ['dm']])
+  expect(batchActions([{ ...session, agent: null }]).models).toEqual([])
+})
+
 it('offers the opposite once every selected row is already there', () => {
   const actions = batchActions([row('a', { pinned: true, muted: true }), row('b', { pinned: true, muted: true })])
   expect(actions.pin).toEqual({ pinned: false, ids: ['a', 'b'] })

@@ -34,7 +34,7 @@ const request = () => new AbortController().signal
 function page(id: number) {
   const listeners = new Set<() => void>()
   return {
-    id, listeners, hostWebContents: { id: 9 }, getType: () => 'webview', getURL: () => 'gugu-ext://synthetic/index.html', isDestroyed: () => false,
+    id, listeners, hostWebContents: { id: 9 }, getURL: () => 'gugu-ext://synthetic/index.html', isDestroyed: () => false,
     once: (_: string, close: () => void) => listeners.add(close), removeListener: (_: string, close: () => void) => listeners.delete(close),
   }
 }
@@ -44,6 +44,8 @@ const bound = { extensionId: 'synthetic', embedderId: 9, operator: { kind: 'pers
 describe('computer tabs on this computer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // Every tab of this window is lent through its page's runtime, which keeps it drawing.
+    vi.mocked(acquireBrowserPage).mockReturnValue({ ready: Promise.resolve(), capture: vi.fn(), setActive: vi.fn(), dispose: vi.fn() } as never)
     f.view.mockReturnValue({ act: f.act, release: f.giveBack })
     f.read.mockResolvedValue([{ scope: 'chat', scopeId: 'group', kind: 'app', title: 'App', tabId: 'ui', slot: 'group-app-slot:group#ui' }])
     f.member.mockResolvedValue([{ kind: 'group', chat_id: 'group', name: 'Market' }])

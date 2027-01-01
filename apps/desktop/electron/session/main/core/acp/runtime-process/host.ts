@@ -59,7 +59,6 @@ import {
   closeRuntimeForkOwnershipForRuntimeSession,
 } from '@main/core/sessions/runtime-fork-ownership';
 import { events } from '@main/lib/events';
-import { recordOpenCodeUsage } from '../../usage/opencode-receipts';
 import { recordAcpForkHandshake } from '@main/core/agents/fork-legs';
 import { log } from '@main/lib/logger';
 import { pushIdleCompactionSetting } from '../idle-compaction-setting';
@@ -274,11 +273,6 @@ const acpWorker = lazyWorker(
       const withdrawHostAsks = () => void import('../sandbox-host-ask').then(({ withdrawSandboxHostAsks }) => withdrawSandboxHostAsks());
       handle.scope.add(withdrawHostAsks);
       handle.scope.add(handle.onRestarted(withdrawHostAsks));
-      handle.scope.add(
-        await handle.client.promptUsage.subscribe(undefined, {
-          onEvent: recordOpenCodeUsage,
-        })
-      );
       handle.scope.add(
         await handle.client.forkHandshake.subscribe(undefined, {
           onEvent: ({ providerId, fork }) => recordAcpForkHandshake(providerId, fork),
@@ -575,13 +569,26 @@ export async function withEmdashMcpInjection<T extends { input: { sessionId: str
 // 而积分早已按平台会话预留。首轮完全正常,只在重开时发作。
 //
 // 钩子抛错就让 startSession 抛出去:选了平台模型却签不出令牌,这条会话本来就不该开。
+/** How long a start waits to hear that the account has no room for another agent. */
+const START_CONFIRM_MS = 1_500;
+
+/**
+ * An answer within the wait refuses the start. A slow or unreachable server does not hold it: the session runs on this
+ * computer, and a refusal that arrives later leaves it without a cloud identity, so its next start asks again.
+ */
+async function confirmBriefly(confirm: () => Promise<void>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const waited = new Promise<void>((resolve) => { timer = setTimeout(resolve, START_CONFIRM_MS); });
+  try { await Promise.race([confirm(), waited]); } finally { clearTimeout(timer); }
+}
+
 /** The one identity step of a start (ACP, or a terminal's with `surface: 'tui'`); everything else reads its binding. */
-export function provisionStartIdentity(
+export async function provisionStartIdentity(
   input: { sessionId: string; sourceSessionId?: string; providerId: string; projectId: string; cwd: string; surface?: 'tui' },
   lifecycle: 'fresh' | 'fork' | 'resume',
   facts: Pick<SessionInjectionFacts, 'agentDisplayName'>,
 ): Promise<EmdashSessionIdentity | null> {
-  return getEmdashIdentityProvisioner()({
+  const identity = await getEmdashIdentityProvisioner()({
     sessionId: input.sessionId,
     sourceSessionId: input.sourceSessionId,
     providerId: input.providerId,
@@ -591,6 +598,8 @@ export function provisionStartIdentity(
     lifecycle,
     ...(input.surface ? { surface: input.surface, deferProvisionedEvent: true } : {}),
   });
+  if (identity?.confirmStart) await confirmBriefly(identity.confirmStart);
+  return identity;
 }
 
 function trustedSessionStartFacts(

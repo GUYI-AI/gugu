@@ -204,6 +204,8 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
     fact: (key: string): unknown => facts.get(key)?.value,
     /** The newest version announced for it and not read yet, if any. */
     owedVersion: (key: string): string | null => facts.get(key)?.owed?.v ?? null,
+    /** Only a whole read sent after the user channel last stood covers joins. HTTP alone cannot cover a drop. */
+    hasWholeList: (): boolean => wholeAt >= (stood.get(mine) ?? Infinity),
     isCurrent: (id: string): boolean => { const c = conversations.get(id); return !!c && isCurrent(c) },
     /** When this channel last stood, if it stands. */
     stoodAt: (channel: string): number | undefined => stood.get(channel),

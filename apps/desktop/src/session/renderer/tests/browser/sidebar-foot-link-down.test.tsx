@@ -1,5 +1,5 @@
 /**
- * @@@link-down at the foot of the sidebar: 「未连接」 stands in my name's place where it fits beside the foot's three icons
+ * @@@link-down at the foot of the sidebar: 「未连接」 stands in my name's place where it fits beside the foot's two icons
  * and is not drawn where it does not; the dot on my avatar is there either way, and nothing covers an icon.
  */
 import { act } from 'react';
@@ -33,7 +33,7 @@ afterEach(async () => { await act(async () => link.os(true)); harness.cleanup();
 
 it.each([
   ['zh-CN', SIDEBAR_DEFAULT_WIDTH_PX, true], ['zh-CN', SIDEBAR_MIN_WIDTH_PX, true],
-  ['en-US', SIDEBAR_DEFAULT_WIDTH_PX, false], ['en-US', SIDEBAR_MIN_WIDTH_PX, false], ['en-US', 320, true],
+  ['en-US', SIDEBAR_DEFAULT_WIDTH_PX, true], ['en-US', SIDEBAR_MIN_WIDTH_PX, true], ['en-US', 320, true],
 ])('%s, %i wide: the words drawn %s, whole; no icon covered', async (locale, width, drawn) => {
   await i18n.changeLanguage(locale);
   writeInterface(WIDTH, width);
@@ -64,7 +64,7 @@ it.each([
   expect(words.top < box.bottom - 1, `words ${words.top}–${words.bottom} in ${box.top}–${box.bottom}`).toBe(drawn);
   if (drawn) expect(words.right).toBeLessThanOrEqual(box.right + 0.5);
   const icons = [...foot.querySelectorAll<HTMLElement>('button')].filter((button) => button !== trigger).map((button) => button.getBoundingClientRect());
-  expect(icons).toHaveLength(3);
+  expect(icons).toHaveLength(2);
   for (const icon of icons) expect(trigger.getBoundingClientRect().right).toBeLessThanOrEqual(icon.left + 0.5);
   const dot = trigger.querySelector<HTMLElement>('.relative > [aria-hidden="true"]')!.getBoundingClientRect();
   expect(dot.width).toBe(12);

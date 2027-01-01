@@ -12,7 +12,8 @@ import { sameRolloutSegment, type CodexTaskHistoryFile, type CodexTaskScan, type
 export type CodexFileSelection = { id: string; filePath: string; cwd: string; title: string };
 export type CodexTaskSelection = { ids: string[] } | CodexFileSelection | { files: CodexFileSelection[] };
 
-export type SelectedRollout = { relativePath: string; stamp?: string; source?: string };
+/** `extends`: the plan found an earlier part of the original here, to be replaced by the whole of it. */
+export type SelectedRollout = { relativePath: string; stamp?: string; source?: string; extends?: true };
 export type HistorySelection = Record<string, SelectedRollout[]>;
 export type ManagedHistoryCheck = { originalRoot: string } & (
   | { scope: 'plan' }
@@ -24,7 +25,7 @@ function stamp(stat: Stats) {
   return [stat.dev, stat.ino, stat.size, stat.mtimeMs].join(':');
 }
 
-type IndexedTask = { id: string; title: string; cwd: string; rollout_path: string; updated_at: number };
+type IndexedTask = { name?: string; id: string; title: string; cwd: string; rollout_path: string; updated_at: number };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -160,11 +161,14 @@ async function readSessionIndex(path: string, managedIds?: string[]): Promise<In
     database = new Database(readable, { readonly: true, fileMustExist: true });
     database.pragma('query_only = ON');
     // A provider fork can be a live thread with a null thread_source. The user-task filter only applies to discovery.
+    const columns = database.pragma('table_info(threads)') as { name: string }[];
+    const title = columns.some(column => column.name === 'name') ? 'title, name' : 'title';
+    const select = `SELECT id, ${title}, cwd, rollout_path, updated_at FROM threads`;
     if (managedIds) {
-      const query = database.prepare('SELECT id, title, cwd, rollout_path, updated_at FROM threads WHERE id = ?');
+      const query = database.prepare(`${select} WHERE id = ?`);
       return plain(managedIds.flatMap(id => query.all(id) as IndexedTask[]));
     }
-    return plain(database.prepare("SELECT id, title, cwd, rollout_path, updated_at FROM threads WHERE thread_source = 'user' AND archived = 0 ORDER BY updated_at DESC, id").all() as IndexedTask[]);
+    return plain(database.prepare(`${select} WHERE thread_source = 'user' AND archived = 0 ORDER BY updated_at DESC, id`).all() as IndexedTask[]);
   } finally {
     database?.close();
     if (temporary) await rm(temporary, { recursive: true, force: true });
@@ -238,7 +242,8 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
       const revision = createHash('sha256').update(JSON.stringify([metadata, revisions])).digest('hex');
       // Keep the released revision byte-for-byte stable.
       files.forEach((file, i) => { file.stamp = stamps[i]; });
-      return { ...metadata, revision };
+      const name = row.name?.trim();
+      return { ...metadata, revision, ...(name && { title: name, named: true }) };
     } catch (error) {
       if (missing(error)) return { id: row.id, title, reason: 'missing-original' };
       const dependency = (error as NodeJS.ErrnoException).code === 'HISTORY_DEPENDENCY';
@@ -277,7 +282,9 @@ async function planRollouts(root: string, rows: CodexTaskSourceRow[]) {
   };
 }
 
-async function verifyHistoryFile(file: Rollout, expected: CodexTaskHistoryFile, original: string | undefined, prior: SelectedRollout | undefined, signal?: AbortSignal) {
+/** `ancestor`: history the task is built on. Its copy must hold the original, or the two would be spliced. The task's own
+ *  file may differ: Gugu then keeps what it has. */
+async function verifyHistoryFile(file: Rollout, expected: CodexTaskHistoryFile, original: string | undefined, prior: SelectedRollout | undefined, ancestor: boolean, signal?: AbortSignal) {
   const identity = stamp(file.before);
   const result = { relativePath: file.relativePath, stamp: identity, source: expected.stamp };
   if (prior?.stamp === identity && prior.source === expected.stamp) return result;
@@ -287,10 +294,19 @@ async function verifyHistoryFile(file: Rollout, expected: CodexTaskHistoryFile, 
   if (original) {
     const source = await transcript(original, expected.relativePath, true);
     if (stamp(source.before) !== expected.stamp) throw new Error('Original changed');
-    await verifyNativeHistoryPrefix(source.path, file.path, signal);
+    if (ancestor) await verifyNativeHistoryPrefix(source.path, file.path, signal);
     if (stamp(await lstat(file.path)) !== identity) throw new Error('Managed history changed');
   }
   return result;
+}
+
+/** Codex only appends to a plain rollout, so a shorter copy that starts the original can be brought up to it. */
+async function isEarlierCopy(copy: Rollout, expected: CodexTaskHistoryFile, original: string, signal?: AbortSignal) {
+  // Both plain: then the copy also sits under the original's path, which is where publication writes.
+  if (!copy.relativePath.endsWith('.jsonl') || !expected.relativePath.endsWith('.jsonl')) return false;
+  const source = await transcript(original, expected.relativePath, true);
+  return copy.before.size < source.before.size
+    && verifyNativeHistoryPrefix(copy.path, source.path, signal).then(() => true, () => false);
 }
 
 /** Stage checks exact staged files. The plan selects destinations once. All later checks consume those destinations. */
@@ -312,11 +328,13 @@ export async function verifyCodexTaskFiles(root: string, rows: CodexTaskSourceRo
         const prior = check?.scope === 'complete' ? check.selected[row.id][i] : undefined;
         if (plan) {
           const { relativePath, current } = await plan(row, i);
-          files.push(current ? await verifyHistoryFile(current, expected, original, undefined, signal) : { relativePath });
+          if (!current) files.push({ relativePath });
+          else if (!i && await isEarlierCopy(current, expected, original!, signal)) files.push({ relativePath, extends: true });
+          else files.push(await verifyHistoryFile(current, expected, original, undefined, i > 0, signal));
         } else {
           if (check && !prior) throw new Error('No selected managed file');
           const file = await transcript(canonical, prior ? prior.relativePath : expected.relativePath, true);
-          files.push(await verifyHistoryFile(file, expected, original, prior, signal));
+          files.push(await verifyHistoryFile(file, expected, original, prior, i > 0, signal));
         }
       }
       selected[row.id] = files;

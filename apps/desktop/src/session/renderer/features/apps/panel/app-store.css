@@ -8,6 +8,7 @@
  * 能看 / 能做照 Slack;工具清单照 Claude 的连接器目录;不画安装数、评分(spec)。
  */
 .mk {
+  --mk-body-gap: 40px;
   /* 版本历史那几行还是 apps-panel.css 的 xp-history,它读这几样。 */
   --xp-fast: 120ms ease-out;
   --xp-hover: var(--color-row-hover);
@@ -320,7 +321,7 @@
   display: flex;
   flex-direction: column;
   gap: 32px;
-  margin-top: 40px;
+  margin-top: var(--mk-body-gap);
 }
 .mk-dsec > h3,
 .mk-sec-h h3 {
@@ -838,7 +839,7 @@
 .mk-market-extension-icon > * { grid-area: icon; }
 .mk-icon.mk-market-extension-icon > * { width: var(--icon-size, 36px); height: var(--icon-size, 36px); }
 .mk-market-extension-icon > img[data-loaded='false'] { visibility: hidden; }
-.mk-market-extension-icon[data-round] { border-radius: var(--radius-circle); }
+.mk-market-extension-icon[data-round] { border-radius: var(--radius-avatar); }
 
 .mk-featured {
   display: grid;

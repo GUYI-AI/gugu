@@ -1,0 +1,71 @@
+[data-slot='composer'][data-inline-voice] {
+  --desktop-editor-min-height: var(--t-height, 46px);
+}
+
+/* The editor owns the flexible column. Attachments keep the full row above it. */
+.agent-chat-editor:not([data-mobile]) [data-slot='composer-bar'] {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  border-radius: 24px;
+}
+.agent-chat-editor:not([data-mobile]) [data-slot='composer-attachments'] { grid-column: 1 / -1; }
+.agent-chat-editor:not([data-mobile]) [data-slot='composer-toolbar'] { display: contents; }
+.agent-chat-editor:not([data-mobile]) [data-slot='composer-actions-start'] { grid-area: -2 / 1; margin-inline-start: 12px; }
+.agent-chat-editor:not([data-mobile]) [data-slot='composer-actions-end'] { grid-area: -2 / 3; margin-inline-end: 12px; gap: 8px; }
+.agent-chat-editor:not([data-mobile]) [data-slot='composer-input'] {
+  grid-area: -2 / 2;
+  min-width: 0;
+  /* Match the user bubble's 12px inset including the frame's 1px border. */
+  padding: 11px 9px;
+  display: flex;
+  justify-content: center;
+}
+.agent-chat-editor:not([data-mobile]) [data-slot='composer-input'] > div { flex: none; min-width: 0; }
+
+/* Wrapped drafts share the full text width. Only the text scrolls. */
+[data-slot='composer'][data-draft-stacked]:not([data-mobile]) [data-slot='composer-bar'] {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+[data-slot='composer'][data-draft-stacked] [data-slot='composer-bar'] [data-slot='composer-input'] {
+  --desktop-editor-min-height: 0px;
+  /* Scroll the initial inset away so text clips at the frame itself. */
+  max-height: calc(7 * var(--draft-line) + 12px);
+  margin-block: 0 8px;
+  padding: 12px 18px 0;
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+  justify-content: flex-start;
+  overflow-y: auto;
+}
+[data-slot='composer'][data-draft-stacked] [data-slot='composer-input']::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+}
+[data-slot='composer'][data-draft-stacked] [data-slot='composer-bar'] [data-slot='composer-toolbar'] {
+  display: flex;
+  position: static;
+  padding: 0 12px 7px;
+}
+[data-slot='composer'][data-draft-stacked] [data-slot='composer-toolbar'] > :is([data-slot='composer-actions-start'], [data-slot='composer-actions-end']) {
+  margin-inline: 0;
+}
+
+/* Slide the lower fade below the viewport as the last line comes into view. */
+@keyframes agent-draft-bottom-fade {
+  from { mask-position: bottom; }
+  to { mask-position: top; }
+}
+@supports (animation-timeline: scroll(self)) {
+  [data-slot='composer'][data-draft-stacked] [data-slot='composer-input'] {
+    mask-image: linear-gradient(black calc(100% - 1.5rem), transparent);
+    mask-size: 100% calc(100% + 1.5rem);
+    mask-repeat: no-repeat;
+    animation: agent-draft-bottom-fade linear both;
+    animation-timeline: scroll(self);
+    animation-range: calc(100% - 1.5rem) 100%;
+  }
+}

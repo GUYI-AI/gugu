@@ -1,5 +1,4 @@
-import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { inputEcho, type InputEcho } from '@gugu/core/local/agent/deliveryIdentity';
 
 import Database from 'better-sqlite3';
 
@@ -18,6 +17,7 @@ import {
   REASONING_MESSAGE_ID,
 } from './shared';
 import { SqlitePollSource, openSessionDb } from './sqlite-db';
+import { OPENCODE_TABLES, channelDbPaths } from './opencode-store';
 
 
 type MessageRow = { id: string; time_created: number; time_updated: number; data: string };
@@ -84,14 +84,28 @@ class OpencodeSqliteSource extends SqlitePollSource<SessionRecordLocator> {
     const opened = openSessionDb({
       name: 'opencode',
       dbPaths: [...this.locator.roots, ...channelDbPaths(this.locator.channelDbs)],
-      tables: ['session_v2', 'session'],
+      tables: [OPENCODE_TABLES.v2.sessions, OPENCODE_TABLES.v1.sessions],
       sessionId: this.locator.providerSessionId
     });
-    this.generation = opened.table === 'session_v2' ? 'v2' : 'v1';
+    this.generation = opened.table === OPENCODE_TABLES.v2.sessions ? 'v2' : 'v1';
     if (this.generation === 'v2' && this.locator.agentId) {
       throw new Error(`opencode 2.x tables carry no agent_id; cannot read only agent ${this.locator.agentId}`);
     }
     return opened;
+  }
+
+  /**
+   * What OpenCode 2.x has taken and not yet put among the session's messages (`session_inbox`), by the id it was
+   * submitted under (`msg_gugu_<id>` for what the terminal's plugin submitted). 1.x keeps no such list.
+   */
+  waitingInputs(): InputEcho[] {
+    if (!this.db || this.generation !== 'v2') return [];
+    const rows = this.db.prepare("select id, payload from session_inbox where session_id = ? and type = 'user'")
+      .all(this.locator.providerSessionId) as { id: string; payload: string }[];
+    return rows.map(({ id, payload }) => {
+      const text = parseJson(payload)?.text;
+      return inputEcho({ id, text: typeof text === 'string' ? text : '' });
+    });
   }
 
   /**
@@ -162,7 +176,7 @@ class OpencodeSqliteSource extends SqlitePollSource<SessionRecordLocator> {
 
   private readRevertMarker(): string | null {
     // The column is the one opencode itself writes; a database without it has never been reverted.
-    const table = this.generation === 'v2' ? 'session_v2' : 'session';
+    const table = OPENCODE_TABLES[this.generation].sessions;
     this.hasRevertColumn ??= (this.db!.prepare(`pragma table_info(${table})`).all() as Array<{ name: string }>).some(column => column.name === 'revert');
     if (!this.hasRevertColumn) return null;
     const row = this.db!.prepare(`select revert from ${table} where id = ?`).get(this.locator.providerSessionId) as { revert?: string | null } | undefined;
@@ -421,52 +435,6 @@ function withBoundaries(
   }
   for (const item of atEnd) out.push(boundaryOf(item));
   return out;
-}
-
-/**
- * The user inputs OpenCode holds for this 2.x session: delivered ones (`session_message`) and ones still waiting in its
- * inbox (`session_inbox`), with the ids they were submitted under (`msg_gugu_<id>` for what the terminal's plugin
- * submitted). One read.
- */
-export function readOpenCodeUserInputs(locator: SessionRecordLocator): { id: string; text: string }[] {
-  const { db, table } = openSessionDb({
-    name: 'opencode',
-    dbPaths: [...locator.roots, ...channelDbPaths(locator.channelDbs)],
-    tables: ['session_v2', 'session'],
-    sessionId: locator.providerSessionId,
-  });
-  try {
-    // A 1.x session's inputs are not read here: saying nothing is there would be a claim this read cannot make.
-    if (table !== 'session_v2') throw new Error('an OpenCode 1.x session is not read for native inputs');
-    const id = locator.providerSessionId;
-    // One statement, so one snapshot: OpenCode moves an input from its inbox to its messages in one transaction, and two
-    // reads could see it in neither (gone from the inbox by the second read, not yet in the messages at the first).
-    const rows = db.prepare(
-      "select id, data as body from session_message where session_id = ? and type = 'user' "
-        + "union all select id, payload as body from session_inbox where session_id = ? and type = 'user'"
-    ).all(id, id) as { id: string; body: string }[];
-    return rows.map((row) => {
-      const body = parseJson(row.body);
-      return { id: row.id, text: body && typeof body.text === 'string' ? body.text : '' };
-    });
-  } finally {
-    db.close();
-  }
-}
-
-/** 目录里按通道分的库 `<app>-<通道>.db`(不含 `-wal` / `-shm`)。目录不在就是没有。 */
-function channelDbPaths(channelDbs: SessionRecordLocator['channelDbs']): string[] {
-  if (!channelDbs) return [];
-  const prefix = `${channelDbs.app}-`;
-  return channelDbs.dirs.flatMap((dir) => {
-    let names: string[];
-    try {
-      names = readdirSync(dir);
-    } catch {
-      return [];
-    }
-    return names.filter((name) => name.startsWith(prefix) && name.endsWith('.db')).sort().map((name) => join(dir, name));
-  });
 }
 
 function mapToolStatus(status: unknown): NormalizedToolStatus {

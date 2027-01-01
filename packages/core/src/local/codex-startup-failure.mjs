@@ -1,5 +1,5 @@
 export const CODEX_PROVIDER_STARTUP_KINDS = ['provider-missing', 'provider-mismatch', 'provider-policy']
-export const CODEX_STARTUP_KINDS = ['version', 'missing', 'permission', 'configuration', 'protocol', 'exited', 'timeout', 'unreachable', 'unknown', ...CODEX_PROVIDER_STARTUP_KINDS]
+export const CODEX_STARTUP_KINDS = ['version', 'missing', 'permission', 'configuration', 'protocol', 'exited', 'timeout', 'unreachable', 'discovery-failed', 'unknown', ...CODEX_PROVIDER_STARTUP_KINDS]
 const known = value => CODEX_STARTUP_KINDS.includes(value) ? value : null
 const providerErrors = {
   modelProviderNotConfigured: 'provider-missing',

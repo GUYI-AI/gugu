@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({ sessions: [] as SessionpageSessionSummary[], m
   capabilities: { attention_events: 1 } as Record<string, unknown>, phones: [] as { device_id: string; label: string; platform: string; capabilities: object; is_online: boolean }[] }))
 // Counts the conversation list's own renders: it reads the sidebar view once per render (ChatListPanel's body).
 const listRenders = vi.hoisted(() => ({ count: 0 }))
+vi.mock('@/lib/identityReadAdapter', async original => ({ ...await original<object>(), readOwnedDisplayIdentities: async () => [] }))
 vi.mock('@/lib/sidebarChatsBridge', async original => {
   const real = await original<typeof import('@/lib/sidebarChatsBridge')>()
   return { ...real, useSidebarChatView: () => { listRenders.count++; return real.useSidebarChatView() } }

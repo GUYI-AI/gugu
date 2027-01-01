@@ -335,7 +335,7 @@
 /* One live frame; only its unchanged parent enters the browser's top layer. */
 .gg-md-page-dialog:popover-open {
   position: fixed; inset: var(--window-titlebar-height, 0px) 0 0; margin: auto; padding: 0; box-sizing: border-box;
-  width: min(92vw, 1100px); height: fit-content; max-width: none; max-height: min(90vh, 100vh - var(--window-titlebar-height, 0px)); overflow-y: auto;
+  width: min(92vw, 1100px); height: fit-content; max-width: none; max-height: min(90vh, 100vh - var(--window-titlebar-height, 0px)); overflow: auto;
   overscroll-behavior: contain; color: inherit; visibility: visible;
   /* Over the page's colour: a bubble may set a see-through --muted. */
   background: linear-gradient(var(--muted, transparent) 0 0) var(--bg, Canvas); border: 1px solid color-mix(in oklab, currentColor 16%, transparent); border-radius: 12px;
@@ -344,7 +344,7 @@
 .gg-md-page-dialog:popover-open + .gg-md-html-render__expand,
 .gg-md-page-close { display: none; }
 .gg-md-page-dialog:popover-open > .gg-md-page-close {
-  position: absolute; top: 6px; right: 6px; z-index: 1;
+  position: sticky; top: 6px; left: calc(100% - 26px); z-index: 1; margin: 6px 0 -26px calc(100% - 26px);
   display: flex; padding: 2px; border: 0; border-radius: 4px; background: none; cursor: pointer;
   color: inherit; opacity: 0.6;
 }
@@ -357,7 +357,7 @@
   .gg-md .gg-md-html-render__expand::after { content: ''; position: absolute; inset: -12px 0 -10px -22px; }
   .gg-md-page-dialog:not([popover]) { min-height: inherit; }
   .gg-md-page-dialog:popover-open > .gg-md-page-close {
-    position: static; width: 44px; height: 44px; margin-inline-start: auto;
+    top: 0; left: calc(100% - 44px); width: 44px; height: 44px; margin: 0 0 0 calc(100% - 44px);
     align-items: center; justify-content: center; opacity: 1;
   }
   .gg-md-page-close > svg { width: 20px; height: 20px; }
@@ -604,8 +604,20 @@
 [data-message-bubble] .gg-md--compact li > :is(.gg-md-code, blockquote) { margin-block: calc(2 * var(--md-step)) calc(3 * var(--md-step)); }
 .gg-md--transcript li > .gg-md-table-scroll,
 [data-message-bubble] .gg-md--compact li > .gg-md-table-scroll { margin-block: 0 var(--md-step); }
-.gg-md--transcript > :is(h1, h2, h3, h4, h5, h6):where([id]) + *,
-[data-message-bubble] .gg-md--compact > :is(h1, h2, h3, h4, h5, h6):where([id]) + * { margin-top: 0; }
+/* One selector per heading level, not `:is(h1, …)`: before an unnamed `*` Chromium does not key a sibling rule on a
+   tag list, and then any node added or removed anywhere but last restyles its whole parent (`body` = the document). */
+.gg-md--transcript > h1:where([id]) + *,
+.gg-md--transcript > h2:where([id]) + *,
+.gg-md--transcript > h3:where([id]) + *,
+.gg-md--transcript > h4:where([id]) + *,
+.gg-md--transcript > h5:where([id]) + *,
+.gg-md--transcript > h6:where([id]) + *,
+[data-message-bubble] .gg-md--compact > h1:where([id]) + *,
+[data-message-bubble] .gg-md--compact > h2:where([id]) + *,
+[data-message-bubble] .gg-md--compact > h3:where([id]) + *,
+[data-message-bubble] .gg-md--compact > h4:where([id]) + *,
+[data-message-bubble] .gg-md--compact > h5:where([id]) + *,
+[data-message-bubble] .gg-md--compact > h6:where([id]) + * { margin-top: 0; }
 /* Its first line's own 8 is the gap a heading keeps: 8 to the eye, like a paragraph's. */
 /* `[id]`, weightless: a sibling rule keyed on tags alone re-matches on every insertion in the document. */
 .gg-md--transcript > :is(h1, h2):where([id]) + .gg-md-table-scroll,
@@ -687,3 +699,20 @@
 .gg-md--transcript .gg-md-pictures > a[data-drawn]:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--md-link); outline-offset: -2px; }
 .gg-md-pictures img { display: block; width: auto; height: auto; max-width: 100%; max-height: 320px; }
 .gg-md-pictures[data-many] img { max-height: 160px; }
+
+/* The summary stays a native keyboard control. */
+.gg-md--transcript details { border-inline-start: 2px solid var(--md-rule); padding-inline-start: 12px; }
+.gg-md--transcript details > summary {
+  display: flex; align-items: center; gap: 9px; width: fit-content; max-width: 100%;
+  padding: 5px 9px 5px 3px; border-radius: 6px;
+  cursor: pointer; font-weight: 550; font-size: 0.875em; list-style: none;
+}
+.gg-md--transcript details > summary::-webkit-details-marker { display: none; }
+.gg-md--transcript details > summary::before {
+  content: ''; width: 7px; height: 7px; flex: none; margin-inline: 5px;
+  border: solid var(--md-muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
+}
+.gg-md--transcript details[open] > summary::before { transform: rotate(135deg) translate(-1px, -1px); }
+.gg-md--transcript details > summary:hover { background: var(--md-fill); }
+.gg-md--transcript details > summary:focus-visible:not([data-pointer-focus]) { outline: 2px solid currentColor; }
+.gg-md--transcript details > :not(summary) { margin-block: var(--md-gap) 0; }

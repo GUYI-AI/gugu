@@ -1,11 +1,12 @@
-import type { WebContents, WebContentsDidStartNavigationEventParams } from 'electron';
+import type { WebContentsDidStartNavigationEventParams } from 'electron';
+import type { LeasablePage } from './page-protocol';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 
 type Navigation = { unsafeLoading(allows?: (url: string) => boolean): boolean };
-const navigation = new WeakMap<WebContents, Navigation>();
+const navigation = new WeakMap<LeasablePage, Navigation>();
 
 /** Installed when contents are created, before a future protocol lease can miss a start event. */
-export function trackPageNavigation(contents: WebContents): Navigation {
+export function trackPageNavigation(contents: LeasablePage): Navigation {
   const existing = navigation.get(contents);
   if (existing) return existing;
   // A late observer cannot infer an in-flight destination from the last committed URL.

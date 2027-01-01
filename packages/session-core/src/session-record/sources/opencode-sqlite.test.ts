@@ -835,4 +835,46 @@ describe('opencode 2.x tables', () => {
     expect(replies.slice(-2)).toEqual(['Hel', 'lo']);
     expect(boundaryEntries(entries).at(-1)!.boundary).toEqual({ kind: 'turn_end', stopReason: 'end_turn' });
   });
+
+  describe('an input whose delivery is not known', () => {
+    const input = { id: '6f0e1c2a-1111-4222-8333-944455556666', text: 'work', sentAt: 1796200000000 };
+    const taken = `msg_gugu_${input.id}`;
+    const deliver = (db: Database.Database, session: string) => db.prepare('insert into session_message (id, session_id, type, seq, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?, ?)')
+      .run(taken, session, 'user', 900, input.sentAt, input.sentAt, JSON.stringify({ text: input.text, time: { created: input.sentAt } }));
+    async function stageInbox(waiting: boolean) {
+      const { dbPath, fixture } = await stageV2();
+      const db = new Database(dbPath);
+      disposers.push(() => { db.close(); });
+      db.pragma('foreign_keys = OFF');
+      db.exec('create table session_inbox (id text primary key, session_id text, type text, payload text)');
+      const session = fixture.sessions[0].id;
+      if (waiting) db.prepare('insert into session_inbox values (?, ?, ?, ?)').run(taken, session, 'user', JSON.stringify({ text: input.text }));
+      const source = createOpencodeSqliteSource({ harness: 'opencode', providerSessionId: session, roots: [dbPath] });
+      const timeline = await createSessionTimeline(source, { sessionId: 'host' });
+      disposers.push(() => timeline.dispose());
+      return { db, session, source, timeline };
+    }
+
+    it('is found by the id the plugin gave it, waiting in the inbox or among the messages, and one it never took is not', async () => {
+      const waiting = await stageInbox(true);
+      expect(await waiting.timeline.hear([input, { ...input, id: '7f0e1c2a-1111-4222-8333-944455556666' }]))
+        .toEqual([{ id: input.id, turn: null, nativeReceiptId: taken }]);
+      const delivered = await stageInbox(false);
+      deliver(delivered.db, delivered.session);
+      expect(await delivered.timeline.hear([input])).toMatchObject([{ id: input.id, nativeReceiptId: expect.stringContaining(taken) }]);
+    });
+
+    it('is found when OpenCode moves it from the inbox to the messages while it is looked for', async () => {
+      const { db, session, source, timeline } = await stageInbox(true);
+      await timeline.getSnapshot();
+      const waitingInputs = source.waitingInputs!.bind(source);
+      source.waitingInputs = () => {
+        const waiting = waitingInputs();
+        db.transaction(() => { db.prepare('delete from session_inbox').run(); deliver(db, session); })();
+        return waiting;
+      };
+      expect(await timeline.hear([input])).toMatchObject([{ id: input.id, nativeReceiptId: expect.stringContaining(taken) }]);
+      expect(waitingInputs()).toEqual([]);
+    });
+  });
 });

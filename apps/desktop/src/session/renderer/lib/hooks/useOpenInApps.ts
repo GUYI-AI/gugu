@@ -27,7 +27,7 @@ interface OpenInApps {
 }
 
 /** This device's platform: what a program's name and icon are here (Finder, Explorer, Files). */
-export const platformModel = replica({
+const platformModel = replica({
   name: 'appPlatform',
   scope: 'device',
   read: () => rpc.app.getPlatform() as Promise<PlatformKey>,

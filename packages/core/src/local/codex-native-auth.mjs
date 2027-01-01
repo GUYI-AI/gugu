@@ -134,8 +134,24 @@ export async function requestNativeCodexAccess(env, options = {}, timeoutMs = op
 }
 
 /** The managed conversation root must not load any saved OAuth before external auth is installed. */
-export function nativeCodexSessionArgs(env) {
-  return env[CODEX_NATIVE_AUTH_ROOT] ? ['-c', 'cli_auth_credentials_store="ephemeral"'] : []
+export function nativeCodexSessionArgs(env, extraArgs = []) {
+  if (!env[CODEX_NATIVE_AUTH_ROOT]) return []
+  const args = ['-c', 'cli_auth_credentials_store="ephemeral"']
+  // Terminal logins and API routes keep their own provider and address.
+  if (env.GUGU_CODEX_MANAGED_SUBSCRIPTION !== '1' || !env[CODEX_NATIVE_AUTH_ENDPOINT]
+      || env.OPENAI_API_KEY || env.CODEX_API_KEY) return args
+
+  const keys = new Set(extraArgs.map((arg, index) => {
+    const separate = extraArgs[index - 1] === '-c' || extraArgs[index - 1] === '--config'
+    const config = separate ? arg : arg.match(/^(?:-c=?|--config=)(.*)$/s)?.[1]
+    return config?.match(/^\s*(\w+)\s*=/)?.[1]
+  }))
+  if (keys.has('model_provider')) return args
+  args.push('-c', 'model_provider="openai"')
+  // Codex applies the shared home's openai_base_url even to its built-in provider.
+  // Match CHATGPT_CODEX_BASE_URL in codex-rs/model-provider-info.
+  if (!keys.has('openai_base_url')) args.push('-c', 'openai_base_url="https://chatgpt.com/backend-api/codex"')
+  return args
 }
 
 /** The sign-in this conversation ran on is no longer there: ACP's `auth_required`, which the page words by `signIn`. */

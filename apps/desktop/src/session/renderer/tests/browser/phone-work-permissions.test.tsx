@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { Sheet } from '@/components/ui/Sheet'
 import { afterEach, expect, it, vi } from 'vitest'
 import { bindDocumentKeys } from '@renderer/lib/commands/keyboard-dispatcher'
 import { page, userEvent } from 'vitest/browser'
@@ -52,16 +54,20 @@ let harness: ReturnType<typeof createReactHarness> | undefined
 let dispose: (() => void) | undefined
 let bodyClass = ''
 let bodyStyle: string | null = null
-const Conversation = observer(({ withWork = true }: { withWork?: boolean }) => {
-  const sidebar = usePhoneSessionSidebar({ sessionId: 'room-task', entry: 'chat:room' })
-  return <AgentWatchScreen title="权限验收任务" testId="permission-phone-work" bodyFill><SessionConversation
+const Conversation = observer(({ withWork = true, standalone }: { withWork?: boolean; standalone: boolean }) => {
+  const sidebar = usePhoneSessionSidebar({ sessionId: 'room-task', entry: standalone ? null : 'chat:room' })
+  const [shown, setShown] = useState(false)
+  const [settingsHost, setHost] = useState<HTMLDivElement | null>(null)
+  return <AgentWatchScreen detailsAgentId={standalone ? 'room-agent' : null} onOpenDetails={() => setShown(true)} title="权限验收任务" testId="permission-phone-work" bodyFill><SessionConversation
     timeline={emptyAgentWatchTimeline()} deviceId="qa-permission-device" sessionId="room-task" agentName={host.selected === 'plan' ? 'Claude' : 'Codex'} harness={host.selected === 'plan' ? 'claude' : 'codex'} nativeRecord sessionRuntime="acp"
     respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
-    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} permissionsInWork
-    composerControls={withWork && sidebar.anchor ? (modelControl, model) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} /> : undefined}
-  /></AgentWatchScreen>
+    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} permissionsInWork={standalone ? 'details' : true}
+    composerControls={withWork ? (modelControl, model) => <PhoneSessionSidebarControls settingsHost={standalone ? settingsHost : undefined} sidebar={sidebar} modelControl={modelControl} model={model} /> : undefined}
+  />
+  {shown && <Sheet fullScreenMobile focusFrame onClose={() => setShown(false)} ariaLabel="详情"><div ref={setHost} /></Sheet>}
+  </AgentWatchScreen>
 })
-async function mount({ withWork = true, width = 390 }: { withWork?: boolean; width?: number } = {}) {
+async function mount({ withWork = true, width = 390, standalone = false }: { withWork?: boolean; width?: number; standalone?: boolean } = {}) {
   followRendererSession('SIGNED_IN', 'owner')
   await page.viewport(width, 844)
   document.documentElement.dataset.theme = 'dark'
@@ -76,12 +82,13 @@ async function mount({ withWork = true, width = 390 }: { withWork?: boolean; wid
   dispose = installOwnedAgentEntry({ open: () => false, owns: () => true })
   publishDirectoryDevices([device('qa-permission-device', [], { is_online: true })])
   updateDeviceSessions('qa-permission-device', { projects: [{ id: 'workspace', name: 'Tasks', path: '', kind: 'workspace' }], sessions: [
-    { conversationId: 'room-task', title: '权限验收任务', agent: { userId: 'room-agent' }, bornInChatId: 'room', projectId: 'workspace', harness: host.selected === 'plan' ? 'claude' : 'codex', runtime: 'acp', agentStatus: 'idle' } as SessionpageSessionSummary,
+    { conversationId: 'room-task', title: '权限验收任务', agent: { userId: 'room-agent' }, bornInChatId: standalone ? undefined : 'room', projectId: 'workspace', harness: host.selected === 'plan' ? 'claude' : 'codex', runtime: 'acp', agentStatus: 'idle' } as SessionpageSessionSummary,
   ], cached: false, loading: false, error: null })
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', padding: '16px' })
-  await renderWithAppProviders(harness, <LocalizationProvider><SessionUiTheme theme="dark"><Conversation withWork={withWork} /></SessionUiTheme></LocalizationProvider>,
+  await renderWithAppProviders(harness, <LocalizationProvider><SessionUiTheme theme="dark"><Conversation standalone={standalone} withWork={withWork} /></SessionUiTheme></LocalizationProvider>,
     { auth: { id: 'owner' }, chat: { chats }, contacts: { contacts: [] } })
+  if (standalone) return
   await until('native mode options read', () => host.supported
     ? !!document.querySelector('[data-slot="composer-permission-mode"]') || !!document.querySelector('[data-testid="agent-watch-create-model-device"]')
     : !!document.querySelector('[data-testid="agent-watch-create-model-device"]'))
@@ -101,9 +108,10 @@ const bottomPermission = () => document.querySelector<HTMLButtonElement>('[data-
 const bottomPermissionShown = () => bottomPermission()?.checkVisibility() === true
 const workShown = () => document.querySelector('[data-testid="agent-watch-create-model-device"]')?.checkVisibility() === true
 
-async function openPermissions() {
-  await page.getByTestId('agent-watch-create-model-device').click()
+async function openPermissions(standalone = false) {
+  await page.getByTestId(standalone ? 'agent-watch-title-details' : 'agent-watch-create-model-device').click()
   await expect.element(page.getByRole('button', { name: /思考强度.*超高/ })).toBeVisible()
+  if (standalone) expect(document.querySelector('[data-dimension="machine"]')).not.toBeNull()
   const drill = page.getByRole('button', { name: /权限.*完全访问/ })
   await expect.element(drill).toHaveTextContent('完全访问')
   expect(bottomPermissionShown()).toBe(false)
@@ -123,18 +131,22 @@ it('shows the active Plan mode in Work without making it a permission tier', asy
   expect(host.set).not.toHaveBeenCalled()
 })
 
-it('moves the actual phone conversation permissions into Work and sends the original native mode id once', async () => {
-  await mount()
-  await openPermissions()
+it.each([false, true])('can lower full access from the title details or fallback Work menu (standalone: %s)', async standalone => {
+  await mount({ standalone })
+  if (standalone) {
+    expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull()
+    expect(workShown()).toBe(false)
+  }
+  await openPermissions(standalone)
   const selected = page.getByRole('radio', { name: /完全访问/ })
   await expect.element(selected).toHaveAttribute('aria-checked', 'true')
-  await page.screenshot({ path: '__screenshots__/phone-work-permission-options.png' })
+  if (!standalone) await page.screenshot({ path: '__screenshots__/phone-work-permission-options.png' })
   await page.getByRole('radio', { name: /自动接受编辑/ }).click()
   await until('accepted native mode is shown in Work', () => document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent?.includes('自动接受编辑') === true)
   expect(host.set).toHaveBeenCalledTimes(1)
   expect(host.set).toHaveBeenCalledWith('mode', ':workspace')
   expect(bottomPermissionShown()).toBe(false)
-  await page.screenshot({ path: '__screenshots__/phone-work-permission-selected.png' })
+  if (!standalone) await page.screenshot({ path: '__screenshots__/phone-work-permission-selected.png' })
   await page.getByRole('button', { name: /思考强度.*超高/ }).click()
   await expect.element(page.getByRole('radio', { name: /超高/ })).toHaveAttribute('aria-checked', 'true')
   await expect.element(page.getByRole('radio', { name: 'Adaptive profile' })).toBeVisible()

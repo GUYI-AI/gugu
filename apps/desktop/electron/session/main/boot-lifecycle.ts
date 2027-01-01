@@ -4,7 +4,6 @@ import { initializeAgentHomeUpgrade } from './core/agents/agent-homes'
 import { installSessionLife } from '@main/core/sessions/session-life'
 import { lifeSessions, lifeStore } from '@main/core/sessions/session-pending'
 import { sessionLifeSources } from '@main/core/sessions/session-life-host'
-import { nativePendingInputLookup } from '@main/core/sessions/session-pending-history'
 import { createAcpLegAdapter } from '@main/core/acp/session-life-acp'
 import { createPtyLegAdapter } from '@main/core/sessions/session-life-pty'
 import { forkStore, runtimeFork, runtimeForksOf, sessionLeg } from '@main/core/sessions/session-life-forks'
@@ -32,7 +31,7 @@ export function installSessionHostLifecycle(publishSessionLifeView: (view: LifeV
     markRead: row => sessionLifeSources.markRead(row),
     reportFailure: (rows, cause) => sessionLifeSources.reportFailure(rows, cause),
     letGo: row => sessionLifeSources.letGo(row),
-    nativeInputs: nativePendingInputLookup,
+    hear: async (sessionId, inputs) => (await import('@main/core/session-timeline/service')).hearInputs(sessionId, inputs),
     publish: view => {
       events.emit(sessionLifeViewChannel, view)
       publishSessionLifeView(view)
