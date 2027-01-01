@@ -69,8 +69,9 @@ export interface QuestionCard {
   /** The settlement's item id in that session. */
   questionId: string
   /**
-   * The settlement's item id when it is not `questionId`: an Ask whose content stays with its owner. Such a card has no
-   * question words, and its result says only how it ended (`allowed`, `rejected`, `answered` or withdrawn).
+   * The settlement's item id, on an Ask whose content stays with its owner (even when it equals `questionId`), and on
+   * any card whose item has another id. A card without words says only how it ended (`allowed`, `rejected`, `answered`
+   * or withdrawn).
    */
   itemId?: string
   sessionId: string

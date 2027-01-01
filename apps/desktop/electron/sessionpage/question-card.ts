@@ -52,7 +52,8 @@ export async function postAskCard({ auth, caller, ask, currentSource, remember }
       ...(questions ? { questions } : {}),
       ownerUserId: auth.userId,
       questionId,
-      ...(ask.itemId === questionId ? {} : { itemId: ask.itemId }),
+      // `itemId` marks a card without words; one with words needs it only under another id (`QuestionCard.itemId`).
+      ...(questions && ask.itemId === questionId ? {} : { itemId: ask.itemId }),
       sessionId: caller.sessionId,
       projectId: ask.projectId,
       deviceId: caller.deviceId,

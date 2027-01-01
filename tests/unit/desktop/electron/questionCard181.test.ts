@@ -135,6 +135,14 @@ describe('any other Ask raised while working on a group message goes there witho
     expect(writes[0]!.p_content).not.toContain('提前')
   })
 
+  // Its item id is the card's question id: the card still has to say that it carries no words.
+  it('marks a private card of a question under its own id as one', async () => {
+    await post({ itemId: `agent-question:${QUESTION}`, questions: one }, link)
+    expect(parseComposerCard(writes[0]!.p_content as string)).toMatchObject({
+      questionId: `agent-question:${QUESTION}`, itemId: `agent-question:${QUESTION}`,
+    })
+  })
+
   it('posts nothing without a source message, or once the Ask has ended', async () => {
     await post({ itemId: 'request-9' })
     remember.mockReturnValueOnce(false)
