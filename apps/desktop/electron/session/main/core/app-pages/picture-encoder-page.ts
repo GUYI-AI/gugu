@@ -2,6 +2,12 @@ import { PROJECTION_VIDEO_CODEC } from '@shared/extensions/projection-protocol';
 
 /** Bits a second the encoder spends on a picture that keeps changing; one that stands still costs nothing. */
 const BITRATE = 6_000_000;
+/**
+ * How many pictures a second the encoder is told to expect: it gives each one BITRATE divided by this. One is in flight at a
+ * time, so a link to another computer carries a few a second; told 30, it would give each a third of what is here and leave
+ * a scrolling page blocky.
+ */
+const FRAMERATE = 10;
 /** The codec level's largest picture (36 864 macroblocks). A larger one is scaled down. */
 const MAX_PIXELS = 36_864 * 256;
 
@@ -27,7 +33,7 @@ window.guguEncode = async (id, mime, data) => {
       output: chunk => { const bytes = new Uint8Array(chunk.byteLength); chunk.copyTo(bytes); stream.chunks.push({ bytes, key: chunk.type === 'key' }); },
       error: error => { stream.error = error; },
     });
-    stream.encoder.configure({ codec: '${PROJECTION_VIDEO_CODEC}', width, height, bitrate: ${BITRATE}, framerate: 30,
+    stream.encoder.configure({ codec: '${PROJECTION_VIDEO_CODEC}', width, height, bitrate: ${BITRATE}, framerate: ${FRAMERATE},
       latencyMode: 'realtime', avc: { format: 'annexb' } });
     stream.size = width + 'x' + height;
   }
