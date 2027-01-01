@@ -13,7 +13,7 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 
 vi.mock('@renderer/lib/acp/runtime-client', () => ({ getAcpRuntimeClient: async () => ({ getStoredQueue: async () => [] }) }));
-vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: () => {} }));
+vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: () => {}, dismissNotice: () => {} }));
 // The session's timeline: what the record holds, pushed to the page as the host would.
 const { hostTimeline } = await import('@renderer/features/sessions/acp/acp-chat-store.test-host');
 const timeline = hostTimeline();
