@@ -7,6 +7,7 @@ import { DropdownMenu, MenuItem, MenuSearch, useMenuSearch } from '@/components/
 import type { AgentStatusLabel } from '@gugu/core/shared/agentStatusPresentation'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { useLongPress } from '@/hooks/useLongPress'
+import { PinnedMark } from '@/components/ui/PinnedMark'
 import { agentDisplayStatusText, agentStatusText } from '@/lib/agentStatusText'
 import { CircleAlert } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
@@ -28,12 +29,14 @@ const SWIPE_CLOSE = 64
  * Opening it does not raise the keyboard: its search field takes the focus only when tapped (MenuSearch).
  * Its children are a search that stays and a `PhoneMenuList` that scrolls, or one `PhoneMenuState`.
  */
-export function PhoneRoomMenu({ open, onOpenChange, control, label, children }: {
+export function PhoneRoomMenu({ open, onOpenChange, control, label, count, children }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** The `PhoneComposerControl` that opens it. */
   control: ReactElement<Record<string, unknown>>
   label: string
+  /** How many rows the drawer lists, said after its title; a search does not change it. */
+  count?: number
   children: ReactNode
 }) {
   const { t } = useTranslation('mobileRoomControls')
@@ -53,7 +56,7 @@ export function PhoneRoomMenu({ open, onOpenChange, control, label, children }: 
     <DropdownMenu.Content ref={popup} side="top" align="start" sideOffset={0} collisionPadding={0} anchor={anchor} aria-label={label} data-testid="phone-room-controls-sheet"
       backdropRef={shade} backdropClassName="gg-phone-room-shade" className="gg-phone-room-menu" data-keyboard={shell?.keyboardVisible || undefined}>
       <div className="gg-phone-room-menu-head" data-testid="phone-room-controls-sheet-head" {...drag.head}>
-        <PhoneBottomSheetHeader compact title={label} closeLabel={t('close')} onClose={() => onOpenChange(false)}
+        <PhoneBottomSheetHeader compact title={count === undefined ? label : <>{label} <span className="gg-phone-room-menu-count">{count}</span></>} closeLabel={t('close')} onClose={() => onOpenChange(false)}
           closeButtonProps={{ 'data-testid': 'phone-room-controls-sheet-close' }} />
       </div>
       {children}
@@ -96,31 +99,25 @@ export function PhoneMenuRows<T>({ items, nameOf, children }: { items: readonly 
   return <>{search && <MenuSearch {...search} clearLabel={t('chatList.clearSearch')} />}<PhoneMenuList>{shown.map(children)}</PhoneMenuList></>
 }
 
-/** An agent as a menu row: avatar (its status is the badge), name, and in words only a status that is live.
- * With `onLongPress` a held finger is that second action; the system's own long-press menu and text selection stay out. */
-export function PhoneAgentMenuItem({ name, seed, avatar, status, waitsFor, row, onClick, onLongPress }: {
+/** An agent as a menu row: avatar (its status is the badge), name, in words only a status that is live, and the pin of a
+ * pinned one. With `onLongPress` a held finger (or a right click) asks for the row's menu there; the system's own
+ * long-press menu and text selection stay out. */
+export function PhoneAgentMenuItem({ name, seed, avatar, status, waitsFor, pinned, menuOpen, row, onClick, onLongPress }: {
   name: string; seed: string; avatar?: string | null; status?: AgentDisplayStatus
   /** What an agent that needs you waits for, when that is known (useAgentWaitLabel); without it the words say only that it needs you. */
   waitsFor?: AgentStatusLabel | null
+  pinned?: boolean
+  /** Its menu is open: the row stays lit. */
+  menuOpen?: boolean
   /** Attributes of the row element (test id, ids). */
   row: Record<`data-${string}`, string | undefined>
   onClick: () => void
-  onLongPress?: () => void
+  onLongPress?: (at: { x: number; y: number }) => void
 }) {
-  const longPress = useLongPress(() => { dropLiftEvents(); onLongPress?.() })
+  const longPress = useLongPress(at => onLongPress?.(at))
   const words = status === 'needs_user' && waitsFor ? agentStatusText(waitsFor) : status === 'working' || status === 'needs_user' ? agentDisplayStatusText(status) : undefined
-  const held = onLongPress && { ...longPress, className: 'gg-phone-menu-held', onContextMenu: (event: MouseEvent) => event.preventDefault() }
+  const held = onLongPress && { ...longPress, className: 'gg-phone-menu-held', 'data-menu-open': menuOpen || undefined,
+    onContextMenu: (event: MouseEvent) => { event.preventDefault(); onLongPress({ x: event.clientX, y: event.clientY }) } }
   return <MenuItem icon={<Avatar name={name} seed={seed} avatarUrl={avatar} isAgent agentStatus={status} size={24} />} render={<div {...row} {...held} />} onClick={onClick}
-    mark={words && <span className="gg-phone-menu-status">{words}</span>}>{name}</MenuItem>
-}
-
-// @@@held-lift - a long press may close the menu under the finger, and then the row, with the touchend guard useLongPress
-// keeps on it, is gone when the finger lifts: the mouse events and the click of that lift would go to whatever the menu
-// covered and take the focus from the draft, and the system's long press of the still-held finger would open the menu of
-// the message under it. They are dropped until the next press begins.
-function dropLiftEvents() {
-  const drop = (event: Event) => { event.preventDefault(); event.stopPropagation() }
-  const lift = ['mousedown', 'click', 'contextmenu'] as const
-  for (const type of lift) window.addEventListener(type, drop, true)
-  window.addEventListener('pointerdown', () => { for (const type of lift) window.removeEventListener(type, drop, true) }, { capture: true, once: true })
+    mark={(words || pinned) && <>{words && <span className="gg-phone-menu-status">{words}</span>}{pinned && <PinnedMark />}</>}>{name}</MenuItem>
 }

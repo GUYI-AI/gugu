@@ -17,7 +17,8 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
-vi.mock('@/mobile/local-agent/phoneHostRpc', () => ({ invokePhoneHost: vi.fn(async () => ({
+// The room controls' agent rows reach the archive flow, which imports more of this module than the skills page calls.
+vi.mock('@/mobile/local-agent/phoneHostRpc', async original => ({ ...await original<object>(), invokePhoneHost: vi.fn(async () => ({
   conversationId: 'session', revision: 1, updatedAt: null, editable: true, busy: false,
   skills: [{ id: '11111111-1111-4111-8111-111111111111', name: '会议记录', description: '', instructions: '整理会议记录', enabled: true }],
   limits: { maxSkills: 8, maxNameChars: 80, maxDescriptionChars: 160, maxInstructionChars: 10000, maxTotalBytes: 64000 },

@@ -64,6 +64,8 @@
 .gg-phone-menu-state > button { position: relative; height: 32px; min-height: 32px; margin-top: 6px; padding: 0 16px; border: .5px solid var(--border-strong); border-radius: var(--radius-capsule); background: var(--selected); font-size: calc(var(--font-phone-drawer-action) * var(--text-scale, 1)); font-weight: 500; }
 /* A row with a long press of its own: the system's long press (callout, text selection) stays out of it. */
 .gg-phone-menu-held { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.gg-phone-room-menu .gg-menu-item[data-menu-open] { background: var(--selected); }
+.gg-phone-room-menu-count { margin-inline-start: 2px; color: var(--muted-fg); font-size: var(--font-caption); font-weight: 400; }
 
 .gg-phone-existing-readonly { color: var(--text-secondary); }
 /* Its face is 32px; the finger has 44. */
