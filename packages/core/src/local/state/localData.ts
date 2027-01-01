@@ -22,6 +22,7 @@ export const HOME = {
 
   'agent-instructions': 'account',
   'agent-questions': 'account',
+  'ask-cards.json': 'account',
   'assistant-panel-body-failures': 'account',
   'assistant-resource-state': 'account',
   backups: 'account',
