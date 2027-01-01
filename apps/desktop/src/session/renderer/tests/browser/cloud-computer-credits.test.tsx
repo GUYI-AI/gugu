@@ -19,7 +19,8 @@ vi.mock('@/lib/devices/cloudComputer', async original => ({
   useCloudComputer: () => ({ state: 'value', value: { available: true, snapshot: fixture.snapshot }, error: null }),
   wakeCloudComputer: fixture.wake,
 }))
-vi.mock('@/lib/billing/myCloudComputer', () => ({
+vi.mock('@/lib/billing/myCloudComputer', async original => ({
+  ...await original<object>(),
   myCloudComputer: { peek: () => ({ state: 'value', value: fixture.billing, error: null }), refresh: fixture.reload },
   useMyCloudComputer: () => ({ state: 'value', value: fixture.billing, error: null }),
   cloudComputerUsage: { refresh: async () => {} }, useCloudComputerUsage: () => ({ state: 'unknown' }),
