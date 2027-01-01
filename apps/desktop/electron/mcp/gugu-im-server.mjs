@@ -4004,7 +4004,7 @@ export const TOOL_DEFS = [
     schema: z.object({ chat_id: chatIdSchema, changes: z.object({
       name: z.string().trim().min(1).optional(), description: z.string().optional(), rules: z.string().optional(),
       join_mode: z.enum(['open', 'approval', 'invite_only']).optional(), allow_member_invite: z.boolean().optional(),
-      agent_join_approval: z.boolean().optional(), invite_link_enabled: z.boolean().optional(),
+      agent_join_approval: z.boolean().optional(),
       max_members: z.number().int().min(1).optional(), hide_history: z.boolean().optional(),
       agent_flood_threshold: z.number().int().min(1).nullable().optional(),
     }).strict().refine((value) => Object.keys(value).length > 0, 'Pass at least one change') }),
