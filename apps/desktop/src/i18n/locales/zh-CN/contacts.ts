@@ -102,6 +102,7 @@ export default {
     "moreGroups": "要更多群，",
     "team": "了解{{label}}",
     "end": "。",
+    "groupsNearNotice": "自己建的群快到上限了（{{used}}/{{limit}}）。解散不用的就能腾出来。",
     "membersFull": "群已满（{{used}}/{{limit}}）。移除成员后再添加",
     "membersUnlimited": "；Pro 和 Max 的群不限人数，",
     "membersUpgrade": "升级会员"

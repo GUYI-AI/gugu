@@ -7,7 +7,7 @@ import { membershipSettingsSection } from '@/lib/billing/settingsDestination'
 import { requestLimitsReveal } from '@/lib/usage/limitsReveal'
 import { persistentNotices, useNotice } from '@/lib/notices'
 import { UI_EVENTS } from '@/lib/uiEvents'
-import { useAgentLimit } from '@/lib/usage/useLimitItems'
+import { useAgentLimit, useLimitUsage } from '@/lib/usage/useLimitItems'
 import { useResourcePricing } from '@/lib/usage/useResourcePricing'
 import { useCapability } from '@/lib/installationCapabilities'
 import { Button } from '../ui/Button'
@@ -15,19 +15,21 @@ import { AgentArchiveList } from './AgentArchiveList'
 import './creation-capacity.css'
 
 type Limit = ReturnType<typeof useAgentLimit>
-const WARNING = 'resource-agent-near'
+const GROUPS = ['groups_per_user']
 
-function WarningCard({ title, shared, matter }: { title: string; shared: boolean; matter?: string }) {
+function WarningCard({ id, testId, title, shared, matter }: {
+  id: string; testId: string; title: string; shared: boolean; matter?: string
+}) {
   const { t } = useTranslation('contacts')
   const billing = useCapability('billing')
-  useNotice(WARNING, {
-    ongoing: true, tier: 'warning', title, matter, testId: 'agent-limit-warning',
+  useNotice(id, {
+    ongoing: true, tier: 'warning', title, matter, testId,
     // Without billing there is no plan and no limits section to open; the sentence says it all.
     action: !shared && !billing ? undefined : {
       // A team's limits are still on the team usage page; only a person's own moved.
       label: t(shared ? 'creationLimit.usage' : 'creationLimit.limits'),
       onClick: () => {
-        persistentNotices.close(WARNING)
+        persistentNotices.close(id)
         if (shared) window.dispatchEvent(new CustomEvent(UI_EVENTS.openOrganization, { detail: { section: 'usage' } }))
         else {
           requestLimitsReveal()
@@ -41,14 +43,24 @@ function WarningCard({ title, shared, matter }: { title: string; shared: boolean
 
 export function PhoneHomeWarning() {
   const limit = useAgentLimit(true, true)
-  return <AgentWarning limit={limit} />
+  return <><AgentWarning limit={limit} /><GroupWarning /></>
+}
+
+/** The home card for the groups a person made, shown when the server says they are near the limit. */
+export function GroupWarning() {
+  const { t } = useTranslation('contacts')
+  const usage = useLimitUsage(GROUPS)
+  const item = usage?.items.find(row => row.key === 'groups_per_user')
+  if (!item?.warning || item.observe_only || item.limit === null || item.used + item.reserved >= item.limit) return null
+  return <WarningCard id="resource-group-near" testId="group-limit-warning" matter={usage?.evaluated_at} shared={item.shared}
+    title={t('creationLimit.groupsNearNotice', { used: item.used + item.reserved, limit: item.limit })} />
 }
 
 function AgentWarning({ limit: { item, evaluatedAt } }: { limit: Limit }) {
   const { t } = useTranslation('contacts')
   if (!item?.warning || item.observe_only || item.limit === null || item.used + item.reserved >= item.limit) return null
   const label = t(item.shared ? 'creationLimit.sharedAgent' : 'creationLimit.agent')
-  return <WarningCard matter={evaluatedAt} shared={item.shared}
+  return <WarningCard id="resource-agent-near" testId="agent-limit-warning" matter={evaluatedAt} shared={item.shared}
     title={t('creationLimit.near', { label, used: item.used + item.reserved, limit: item.limit })} />
 }
 

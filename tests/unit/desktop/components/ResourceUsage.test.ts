@@ -86,6 +86,16 @@ describe('resource usage', () => {
     expect(text()).toContain('At capacity')
   })
 
+  it('leaves out a meter the server sets no limit on, and draws it once it has one', async () => {
+    const friends = (limit: number | null) => answer([row({ limit }), row({ key: 'friends', limit })])
+    rpc.mockResolvedValueOnce(friends(null)).mockResolvedValueOnce(friends(30))
+    await render({ overview: true })
+    expect(view.container.querySelector('.gg-resource-grid')?.childElementCount).toBe(0)
+    await act(async () => link.appReturned())
+    expect(view.container.querySelector('.gg-resource-grid')?.childElementCount).toBe(2)
+    expect(text()).toContain('12 / 30')
+  })
+
   it('claims only the visible subset and separates overages, reservations and unlimited usage', async () => {
     const file = row({ key: 'file_bytes', unit: 'bytes', used: 413, limit: null })
     const download = row({ key: 'download_bytes', unit: 'bytes', used: 71, reserved: 7, limit: 68, observe_only: true,

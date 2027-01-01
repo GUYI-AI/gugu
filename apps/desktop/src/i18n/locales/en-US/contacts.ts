@@ -102,6 +102,7 @@ export default {
     "moreGroups": "For more groups, ",
     "team": "learn about the {{label}}",
     "end": ".",
+    "groupsNearNotice": "Groups you created are near the limit ({{used}}/{{limit}}). Disband unused groups to make room.",
     "membersFull": "This group is full ({{used}}/{{limit}}). Remove a member before adding another",
     "membersUnlimited": ". Pro and Max groups have no member limit. ",
     "membersUpgrade": "Upgrade your membership"

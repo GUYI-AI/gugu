@@ -20,6 +20,7 @@ function Action({ onClick, children }: { onClick: () => void; children: ReactNod
 }
 
 type Upgrade = ResourceUsageData['upgrade']
+type Meter = ResourceItem & { limit: number }
 type Capacity = { near: boolean; full: boolean; excess: number }
 
 function AgentAdvice({ near, full, excess }: Capacity) {
@@ -34,13 +35,13 @@ function AgentAdvice({ near, full, excess }: Capacity) {
     {archiving && <AgentArchiveList />}</>
 }
 
-type ResourceAdviceProps = Capacity & { row: ResourceItem; upgrade: Upgrade }
+type ResourceAdviceProps = Capacity & { row: Meter; upgrade: Upgrade }
 
 function GroupAdvice({ row, upgrade, near, full, excess }: ResourceAdviceProps) {
   const { t } = useTranslation('settings')
   const pricing = useResourcePricing()
   const over = excess ? t('usage.resources.existing', { amount: excess }) : null
-  if (pricing && upgrade?.groups_label && upgrade.groups_per_user != null && row.limit !== null
+  if (pricing && upgrade?.groups_label && upgrade.groups_per_user != null
     && upgrade.groups_per_user > Math.max(row.limit, row.used + row.reserved)) {
     if (!near) return t('usage.resources.groupOffer', { label: upgrade.groups_label, amount: upgrade.groups_per_user })
     return <>{over || (full && t('usage.resources.full'))}<a className="gg-resource-action" target="_blank" rel="noreferrer" href={pricing}>
@@ -64,9 +65,9 @@ function DeviceAdvice({ row, upgrade, near, full, excess }: ResourceAdviceProps)
     : <>{full && t('usage.resources.full')}<Action onClick={() => openShellSettings('devices')}>{t('usage.resources.remove')}</Action>{t('usage.resources.freeSpace')}</>
 }
 
-function Advice({ row, upgrade, near, full }: { row: ResourceItem; upgrade: Upgrade; near: boolean; full: boolean }) {
+function Advice({ row, upgrade, near, full }: { row: Meter; upgrade: Upgrade; near: boolean; full: boolean }) {
   const { t } = useTranslation('settings')
-  const excess = row.limit === null ? 0 : Math.max(0, row.used + row.reserved - row.limit)
+  const excess = Math.max(0, row.used + row.reserved - row.limit)
   const capacity = { near, full, excess }
   switch (row.key) {
     case 'agent_total':
@@ -92,11 +93,11 @@ function Advice({ row, upgrade, near, full }: { row: ResourceItem; upgrade: Upgr
   }
 }
 
-function ResourceFigure({ row, used }: { row: ResourceItem; used: number }) {
+function ResourceFigure({ row, used }: { row: Meter; used: number }) {
   const { t } = useTranslation('settings')
   const cap = row.limit
   const device = ['devices', 'tunnels', 'cloud_computers'].includes(row.key)
-  const total = cap === null ? t('usage.resources.unlimited') : row.unit === 'bytes' ? usageBytes(cap)
+  const total = row.unit === 'bytes' ? usageBytes(cap)
     : device ? t('usage.resources.machines', { amount: formatNumber(cap) }) : formatNumber(cap)
   const current = row.unit === 'bytes' ? usageBytes(used) : formatNumber(used)
   const unit = row.unit === 'bytes' && current.split(' ')[1]
@@ -104,13 +105,13 @@ function ResourceFigure({ row, used }: { row: ResourceItem; used: number }) {
   return <>{number}<small> / {total}</small></>
 }
 
-function Cell({ row, upgrade }: { row: ResourceItem; upgrade: Upgrade }) {
+function Cell({ row, upgrade }: { row: Meter; upgrade: Upgrade }) {
   const { t } = useTranslation('settings')
   const used = row.used + row.reserved
   const cap = row.limit
   const unavailable = cap === 0 && used === 0
-  const full = !unavailable && cap !== null && used >= cap
-  const near = full || (cap !== null && cap > 1 && used >= cap * 0.8)
+  const full = !unavailable && used >= cap
+  const near = full || (cap > 1 && used >= cap * 0.8)
   const label = t(`usage.resources.names.${row.key}`, { defaultValue: row.label })
   return (
     <div className="gg-resource-cell" data-resource={row.key} data-level={full && !row.observe_only ? 'full' : near ? 'near' : undefined}>
@@ -120,7 +121,7 @@ function Cell({ row, upgrade }: { row: ResourceItem; upgrade: Upgrade }) {
           {unavailable ? <small>{t('usage.resources.excluded')}</small> : <ResourceFigure row={row} used={used} />}
         </span>
       </div>
-      {cap !== null && cap > 0 && <progress className="gg-resource-meter" aria-label={label} value={Math.min(used, cap)} max={cap} />}
+      {cap > 0 && <progress className="gg-resource-meter" aria-label={label} value={Math.min(used, cap)} max={cap} />}
       <div className="gg-resource-note" role={row.warning || full ? 'status' : undefined}>
         <Advice row={row} near={near} full={full} upgrade={upgrade} />
         {row.observe_only && <>{metadataSeparator()}{t('usage.resources.observe')}</>}
@@ -135,7 +136,9 @@ export function PersonalResources({ data }: { data: ResourceUsageData }) {
   const mobile = useMobileShell()
   const pricing = useResourcePricing()
   const order = mobile ? phone : desktop
-  const rows = data.items.filter((row) => row.key !== 'file_bytes').sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
+  // A meter the server sets no limit on is not drawn.
+  const rows = data.items.filter((row): row is Meter => row.key !== 'file_bytes' && row.limit !== null)
+    .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
   const group = data.group_limits
   const file = data.items.find((row) => row.key === 'file_bytes')
   const title = t('usage.resources.title')

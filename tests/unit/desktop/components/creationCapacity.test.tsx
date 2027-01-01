@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import '@/i18n/registerContactsCatalog'
 import { GroupCapacity } from '@/components/chat/GroupCapacity'
-import { AgentCapacity } from '@/components/usage/AgentCapacity'
+import { AgentCapacity, GroupWarning } from '@/components/usage/AgentCapacity'
 import { CreateGroupChatSheet } from '@/components/CreateGroupChatModal'
 import { dismissNotice, persistentNotices } from '@/lib/notices'
 import { followRendererSession } from '@/lib/replica'
@@ -64,6 +64,7 @@ beforeEach(() => {
 afterEach(() => {
   view.cleanup()
   dismissNotice('resource-agent-near')
+  dismissNotice('resource-group-near')
   followRendererSession('SIGNED_OUT', null)
 })
 
@@ -167,6 +168,23 @@ it('keeps existing groups available and omits an upgrade without room for anothe
   expect(notice.textContent).toContain('自己建的群 38 个，上限 17 个。已有的照常用，暂时不能新建。')
   expect(notice.querySelector('a')?.textContent).toBe('了解团队版')
   expect(testId('upgrade-groups')).toBeNull()
+})
+
+it.each([[false, 'subscriptions'], [true, 'account']] as const)('warns at home that their groups are nearly used up, with the way to the limits (phone: %s)', async (mobile, section) => {
+  fixture.mobile = mobile
+  fixture.rpc.mockResolvedValue(answer({ ...group, used: 14, limit: 17, warning: true }))
+  await renderWithAppProviders(view, <GroupWarning />, providers)
+  expect(fixture.rpc).toHaveBeenCalledWith('resource_usage', { p_group: null, p_scope: 'all', p_claim: true, p_keys: ['groups_per_user'] })
+  const card = () => persistentNotices.read().find(row => row.testId === 'group-limit-warning' && !row.deferred)
+  expect(card()?.title).toBe('自己建的群快到上限了（14/17）。解散不用的就能腾出来。')
+  expect(card()?.action?.label).toBe('查看上限')
+  const open = vi.fn()
+  window.addEventListener(UI_EVENTS.openSettings, open)
+  try {
+    await act(async () => card()!.action!.onClick())
+    expect(open.mock.calls[0]![0].detail.section).toBe(section)
+    expect(card()).toBeUndefined()
+  } finally { window.removeEventListener(UI_EVENTS.openSettings, open) }
 })
 
 const members = { ...agent, key: 'group_members', used: 200, limit: 200, action: 'Plan advice.', message: 'Server sentence.' }
