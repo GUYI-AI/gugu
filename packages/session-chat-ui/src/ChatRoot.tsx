@@ -66,7 +66,7 @@ import { DebugContext } from './components/contexts/debug-context';
 import { chatThemeStyle, ThemeContext } from './components/contexts/ThemeContext';
 import { TurnStateContext } from './components/contexts/TurnStateContext';
 import { createFrameScheduler } from './components/engine/frame-scheduler';
-import { createTweenRegistry, type TweenRegistry } from './components/engine/tween-registry';
+import { createTweenRegistry } from './components/engine/tween-registry';
 import { createRowPresence, presentTiers, type Presented } from './components/engine/row-presence';
 import { SEGMENTERS, UNIT_REGISTRY } from './components/engine/unit-registry';
 import { CONVERSATION_PREVIEW_MAX_H } from './components/engine/row-metrics';
@@ -79,7 +79,7 @@ import type { FrameState } from './chat-root/frame-state';
 import { createHeightCoalescer } from './chat-root/height-coalesce';
 import { genericEstimate } from './core/layout/generic-estimate';
 import { SCROLL_END_EPSILON_PX } from './core/stick-to-bottom';
-import { keepUnchangedUnits, unitContainsItem, unitItemIds, unitReservedHeight } from './core/units';
+import { keepUnchangedUnits, unitContainsItem, unitItemIds, unitReservedHeight, type RenderUnit } from './core/units';
 import { Virtualizer } from './core/virtualizer';
 import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
@@ -625,7 +625,8 @@ export function ChatRoot(props: ChatRootProps) {
 
   function indexCommittedUnits(units: CommittedBuild['units'], index: Map<string, number>, base = 0): void {
     units.forEach((unit, offset) => {
-      for (const id of unitItemIds(unit)) if (!index.has(id)) index.set(id, base + offset);
+      // A row on its way out answers for no item.
+      if (!unit.leaving) for (const id of unitItemIds(unit)) if (!index.has(id)) index.set(id, base + offset);
     });
   }
 
@@ -774,37 +775,36 @@ export function ChatRoot(props: ChatRootProps) {
   });
 
   // ── Rows coming and going (@@@row-presence) ───────────────────────────────
-  // Assigned below, once the virtualizer's writers exist. A first build compares nothing and asks nothing of it.
-  let tweens: TweenRegistry | undefined = undefined;
+  // The central height tween, advanced by the frame scheduler. The virtualizer's writers and the scheduler are made
+  // below; nothing calls them until a row registers.
+  const tweenRegistry = createTweenRegistry(virt, (index, delta) => onHeightChanged(index, delta), {
+    requestFrame: () => scheduler.request(),
+  });
   const drawn = (id: string) => {
-    const height = tweens?.heightOf(id) ?? 0;
-    return height > 0 || tweens?.animating(id) ? height : undefined;
+    const height = tweenRegistry.heightOf(id) ?? 0;
+    return height > 0 || tweenRegistry.animating(id) ? height : undefined;
   };
-  const [closed, setClosed] = createSignal(0);
   const presented = createMemo<{ tiers: Presented; build: CommittedBuild; reseed: boolean }>((previous) => {
-    closed();
+    // A row that reached no height leaves the list.
+    tweenRegistry.closed();
     const build = committedBuild()!, active = activeLayout().units;
     // A view nobody sees, or another conversation, takes its rows as they are.
     const before = previous?.build.state === build.state && viewShown() ? previous : undefined;
     const tiers = untrack(() => presentTiers(before?.tiers, { committed: build.units, active }, drawn));
+    if (previous && tiers === previous.tiers) return previous;
+    for (const [id, from] of tiers.entering) tweenRegistry.arrive(id, from);
     const last = previous?.build;
     if (last && last.state === build.state && last.units === tiers.committed) return { tiers, build: last, reseed: false };
     let shownCommitted = build;
     if (tiers.committed !== build.units) {
-      // A row on its way out answers for its item only when nothing else does.
       const indexById = new Map<string, number>();
-      indexCommittedUnits(tiers.committed.map(unit => unit.leaving ? { ...unit, itemId: '', children: undefined } : unit), indexById);
+      indexCommittedUnits(tiers.committed, indexById);
       shownCommitted = { ...build, units: tiers.committed, indexById };
     }
     // Folding, prepending and tail replacement can all move units between numeric slots.
     const reseed = !!last && last.units.some((unit, index) => tiers.committed[index]?.id !== unit.id);
     return { tiers, build: shownCommitted, reseed };
   });
-  const claimEntrance = (id: string) => {
-    const { entering } = untrack(presented).tiers, from = entering.get(id);
-    entering.delete(id);
-    return from;
-  };
   const shownBuild = createMemo(() => presented().build);
   const committedUnits = () => shownBuild().units;
   const activeUnits = () => presented().tiers.active;
@@ -872,6 +872,9 @@ export function ChatRoot(props: ChatRootProps) {
     return makeUnitsView(committedUnits(), activeUnits());
   });
 
+  /** Projection's rows, without the ones on their way out: what reads content, not positions, reads this. */
+  const content = createMemo(() => makeUnitsView(committedBuild()!.units, activeLayout().units));
+
   const committedActivityLanes = createMemo(() => { return activityLanes(committedUnits()); });
   const activityLaneRanges = createMemo(() => joinedActivityLanes(committedActivityLanes(), activeUnits(), committedUnits().length));
   /** What folding an exchange takes away: its rows, ❌ the ones pinned on screen (a reply's outputs). */
@@ -884,7 +887,7 @@ export function ChatRoot(props: ChatRootProps) {
   const [hoveredUtterance, setHoveredUtterance] = createSignal<string>();
   const utteranceAt = (target: EventTarget | null) => target instanceof Element && outerEl?.contains(target)
     ? target.closest<HTMLElement>('[data-conversation-utterance]')?.dataset.conversationUtterance : undefined;
-  const latestConversationMessageId = createMemo(() => latestConversationBubbleId(units(), { theme: theme() }));
+  const latestConversationMessageId = createMemo(() => latestConversationBubbleId(content(), { theme: theme() }));
   const pendingBubbleMeasures = new Set<string>();
 
   /**
@@ -907,10 +910,10 @@ export function ChatRoot(props: ChatRootProps) {
     if (s.session.state.generating) return null;
     if (s.transcript.state.activeTurnSnapshot !== null) return null;
     if (collectSubagentRoster(s.transcript.state.committedTurns, null, '').length > 0) return null;
-    const us = units();
+    const us = content();
     for (let i = us.length - 1; i >= 0; i--) {
       const u = us.at(i);
-      if (!u || u.leaving || u.kind === 'day-separator' || u.kind === 'background-tasks') continue;
+      if (!u || u.kind === 'day-separator' || u.kind === 'background-tasks') continue;
       if (u.kind !== 'message') return null;
       const m = u.data as ChatMessage;
       return m.role === 'assistant' && !m.hookNotice ? u.itemId : null;
@@ -1020,6 +1023,13 @@ export function ChatRoot(props: ChatRootProps) {
 
   const bodySizeOf = (messageId: string) => state().session.state.bodySize(messageId);
   const quotedMessageOf = (messageId: string) => state().session.state.quotedMessage(messageId);
+  /** A row's height before it has a component: what it is seeded with, and what it opens to. */
+  const estimateHeight = (unit: RenderUnit, base: MeasureCtx): number => {
+    const def = UNIT_REGISTRY[unit.kind];
+    // Wrapped row labels need the real column even before their first mount.
+    const ctx = { ...base, width: Math.max(0, base.width - 2 * (unit.chrome?.insetX ?? 0)) };
+    return unitReservedHeight(unit, def.estimate?.(unit.data, ctx, def.vars ?? {}) ?? genericEstimate(unit.data as unknown as ChatItem, ctx));
+  };
   const estimateContext = (): MeasureCtx => ({
         theme: theme(),
         translate: props.context.translate,
@@ -1080,23 +1090,15 @@ export function ChatRoot(props: ChatRootProps) {
         if (!u) return 60;
         // A mounted row's reported height first (a row measured before a swap re-seed won't report again, #6578),
         // then the persisted heightmap (no scrollbar drift on remount), then the cheap estimate.
-        const live = tweenRegistry.heightOf(u.id);
+        // A row coming in has the height it starts from; one going has none left.
+        const live = tweenRegistry.heightOf(u.id) ?? (u.leaving ? 0 : tweenRegistry.arrivals.get(u.id));
         if (live !== undefined) return live;
-        // A row coming in has no height yet; one going has none left.
-        const from = u.leaving ? 0 : presented().tiers.entering.get(u.id);
-        if (from !== undefined) return from;
         if (u.activityFold && !viewState().isCollapsed(u.activityFold)) return 0;
         if (hasHeightmapSnapshot) {
           const snapped = currentState.heightmap.get(u.id);
           if (snapped !== undefined) return snapped;
         }
-        const unitDef = UNIT_REGISTRY[u.kind];
-        // Wrapped row labels need the real column even before their first mount.
-        const unitCtx = { ...estimateCtx, width: Math.max(0, estimateCtx.width - 2 * (u.chrome?.insetX ?? 0)) };
-        const contentH =
-          unitDef.estimate?.(u.data, unitCtx, unitDef.vars ?? {}) ??
-          genericEstimate(u.data as unknown as ChatItem, unitCtx);
-        return unitReservedHeight(u, contentH);
+        return estimateHeight(u, estimateCtx);
       };
       // @@@sizes-follow-units (#2296) — virt keeps a size per index across setCount. A unit that moved to an
       // index another unit used to hold must not inherit that unit's size: a pending input pushed down by a
@@ -1567,12 +1569,7 @@ export function ChatRoot(props: ChatRootProps) {
     schedulePrefetch();
   };
 
-  const animatePhase = (): boolean => {
-    const active = tweenRegistry.advance(performance.now());
-    // A row that reached no height leaves the list.
-    if ([...untrack(presented).tiers.leaving].some(id => drawn(id) === undefined)) setClosed(count => count + 1);
-    return active;
-  };
+  const animatePhase = (): boolean => tweenRegistry.advance(performance.now());
 
   // ── commit() — single-owner geometry committer ────────────────────────────
   //
@@ -1692,24 +1689,13 @@ export function ChatRoot(props: ChatRootProps) {
   });
   onCleanup(() => scheduler.dispose());
 
-  // ── Central tween registry — wired to eager scheduler ────────────────────
-  const tweenRegistry = createTweenRegistry(virt, onHeightChanged, {
-    requestFrame: () => scheduler.request(),
-  });
-
-  tweens = tweenRegistry;
-
   const presence = createRowPresence(virt, tweenRegistry, onHeightChanged, id => untrack(() => unitIndexById(id)));
   onCleanup(() => presence.dispose());
   createEffect(() => {
-    const us = units(), ranges = activityLaneRanges(), current = state(), entering = presented().tiers.entering;
+    const us = units(), ranges = activityLaneRanges(), current = state();
     const open = new Map(ranges.map(range => [range.id, viewState().isCollapsed(range.id)]));
-    untrack(() => presence.sync(current, us, ranges, id => open.get(id) ?? false, entering, unit => {
-      const def = UNIT_REGISTRY[unit.kind];
-      const ctx = estimateContext();
-      ctx.width = Math.max(0, ctx.width - 2 * (unit.chrome?.insetX ?? 0));
-      return unitReservedHeight(unit, def.estimate?.(unit.data, ctx, def.vars ?? {}) ?? 80);
-    }));
+    untrack(() => presence.sync(current, us, ranges, id => open.get(id) ?? false,
+      unit => estimateHeight(unit, estimateContext())));
   });
 
   // ── Invalidation bridge — the single reactive input list ─────────────────
@@ -2314,7 +2300,6 @@ export function ChatRoot(props: ChatRootProps) {
             viewState={viewState()}
             tweenRegistry={tweenRegistry}
             onTweenReleased={presence.release}
-            claimEntrance={claimEntrance}
             folds={committedFolds()}
             isActiveTurn={isActiveTurn()}
             caches={caches()}

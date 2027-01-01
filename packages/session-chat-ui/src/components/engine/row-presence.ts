@@ -13,10 +13,7 @@ import type { UnitsView } from '@session-chat/state/flatten';
 import type { TweenRegistry } from './tween-registry';
 
 export type Tiers = { committed: RenderUnit[]; active: RenderUnit[] };
-/**
- * `entering` gives the height each new row starts from, and is struck off by whoever starts it; `leaving` ids are listed
- * only until they reach no height.
- */
+/** `entering` gives the height each new row starts from; `leaving` ids are listed only until they reach no height. */
 export type Presented = Tiers & { entering: Map<string, number>; leaving: ReadonlySet<string> };
 
 const shape = (unit: RenderUnit): string => `${unit.kind}/${(unit.data as { conversationPart?: string }).conversationPart ?? ''}`;
@@ -125,15 +122,16 @@ export function createRowPresence(virt: Virtualizer, registry: TweenRegistry, ch
       return true;
     },
     sync(current: object, units: UnitsView, lanes: readonly ActivityLane[], expanded: (id: string) => boolean,
-      entering: Map<string, number>, estimate: (unit: RenderUnit) => number) {
+      estimate: (unit: RenderUnit) => number) {
       if (current !== model) { clear(); model = current; }
       const next = new Map(lanes.map(lane => [lane.id, expanded(lane.id)]));
-      for (const [id, from] of entering) {
-        const index = indexOf(id), unit = units.at(index);
-        if (!unit || registry.heightOf(id) !== undefined) continue;
-        if (unit.activityFold && !unit.activityPinned && !next.get(unit.activityFold)) continue;
-        entering.delete(id);
-        tween(id, from, estimate(unit));
+      // A new row with no component yet (out of view) opens all the same; a mounted one has taken its arrival already.
+      for (const id of registry.arrivals.keys()) {
+        const unit = units.at(indexOf(id));
+        if (!unit) { registry.unregister(id); continue; }
+        const folded = unit.activityFold && !unit.activityPinned && !next.get(unit.activityFold);
+        registry.set(id, () => indexOf(id), folded ? 0 : estimate(unit), false, owner);
+        owned.add(id);
       }
       for (const lane of lanes) {
         const open = next.get(lane.id)!;

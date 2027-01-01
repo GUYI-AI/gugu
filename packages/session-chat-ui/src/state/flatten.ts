@@ -434,7 +434,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
           hasArtifacts = summary !== null;
         };
         // A send in flight is no step, but its segment still has to carry the exchange's line.
-        if (!output.reply && activityEvent && !ops.length && !(block.live && block.items.some(item => isUnsettledSend(item as TranscriptItem)))) {
+        if (!output.reply && activityEvent && !ops.length && !(block.live && block.items.some(item => 'toolCallId' in item && isUnsettledSend(item)))) {
           emitOutputs();
           emitArtifacts();
           activityEvent = undefined;

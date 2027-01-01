@@ -48,6 +48,7 @@ import type { MeasureCtx, RenderCtx } from '@session-chat/core/define';
 import type { ChatTheme } from '@session-chat/core/theme';
 import type { RenderUnit } from '@session-chat/core/units';
 import { unitContainsItem, unitReservedHeight } from '@session-chat/core/units';
+import { BACKGROUND_TASKS_TOGGLE } from '@session-chat/state/flatten';
 import type { ViewState } from '@session-chat/state/view-state';
 import {
   Show,
@@ -126,11 +127,9 @@ type UnitRowProps = {
   viewState: ViewState;
   /** ChatRoot's tween store, advanced by the frame scheduler: the one tween every row height change uses. */
   tweenRegistry: TweenRegistry;
-  /** Keep a height tween alive when virtualization removes the row that started it. */
   /** Every fold switch as it stands; a new object each time one flips. */
-  folds?: object;
-  /** The height to open from, once, for a row that arrived on a page already on screen (@@@row-presence). */
-  claimEntrance?: (id: string) => number | undefined;
+  folds?: Readonly<Record<string, boolean>>;
+  /** Keep a height tween alive when virtualization removes the row that started it. */
   onTweenReleased?: (unit: RenderUnit, target: number) => boolean;
   /** True when the unit's source item is in activeTurn (currently streaming). */
   isActiveTurn?: boolean;
@@ -200,11 +199,17 @@ export function UnitRow(props: UnitRowProps) {
   });
 
   let lastContentH = 0;
+  /** The switches this row's own height was last measured by. */
+  const switches = new Set<string>();
   const contentH = createMemo(() => {
     // Stop tracking changing row data while hidden; showing reads the latest inputs once.
     if (!shown()) return lastContentH;
     const d = def();
-    lastContentH = d.measure(renderUnit()!.data, measureContext(props.viewState.isCollapsed), d.vars ?? {});
+    switches.clear();
+    // The background panel reaches its row as data, not through a switch read here.
+    if (props.unit.kind === 'background-tasks' || props.background?.ownerId === props.unit.itemId) switches.add(BACKGROUND_TASKS_TOGGLE);
+    const read = (id: string) => { switches.add(id); return props.viewState.isCollapsed(id); };
+    lastContentH = d.measure(renderUnit()!.data, measureContext(read), d.vars ?? {});
     return lastContentH;
   });
 
@@ -212,7 +217,7 @@ export function UnitRow(props: UnitRowProps) {
     && (!props.unit.activityFold || props.viewState.isCollapsed(props.unit.activityFold));
   const logicalReserved = createMemo(() => activityOpen() ? unitReservedHeight(props.unit, contentH()) : 0);
 
-  const tweenHandle = createRowTween(props, activityOpen, logicalReserved);
+  const tweenHandle = createRowTween(props, activityOpen, logicalReserved, switches);
   const animatedReserved = () => tweenHandle.height();
   const animating = () => tweenHandle.animating();
 
@@ -365,15 +370,15 @@ function createRowTween(
   props: UnitRowProps,
   open: Accessor<boolean>,
   logicalReserved: Accessor<number>,
+  switches: ReadonlySet<string>,
 ): TweenHandle {
-  // Only a change of state animates: the row coming or going, or a fold switch flipping, whoever flipped it. Layout
+  // Only a change of state animates: the row coming or going, or a fold switch of its own flipping, whoever flipped it. Layout
   // settling on mount, width or font re-measures and streaming growth change the height too and must snap.
   const state = () => [open(), props.expandedId === props.unit.itemId, props.folds] as const;
   let last = untrack(state);
   const shouldAnimate = (): boolean => {
-    const next = state(), changed = next.some((value, i) => value !== last[i]);
-    last = next;
-    return changed;
+    const [wasOpen, wasExpanded, before] = last, [isOpen, isExpanded, after] = last = state();
+    return isOpen !== wasOpen || isExpanded !== wasExpanded || [...switches].some(id => before?.[id] !== after?.[id]);
   };
 
   const reg = props.tweenRegistry;
@@ -389,10 +394,7 @@ function createRowTween(
   const owner = {};
   let armedUnit = untrack(() => props.unit);
   let armedTarget = untrack(logicalReserved);
-  // A row new to the page opens from the height it arrives at, once: a later remount of it is not an arrival.
-  const from = untrack(() => props.claimEntrance?.(key));
-  if (from !== undefined && reg.heightOf(key) === undefined) reg.set(key, getIndex, from, false, owner);
-  const handle = reg.set(key, getIndex, armedTarget, from !== undefined, owner);
+  const handle = reg.set(key, getIndex, armedTarget, false, owner);
 
   createEffect(() => {
     const target = logicalReserved();
