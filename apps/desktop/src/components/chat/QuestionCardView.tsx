@@ -44,12 +44,11 @@ export function QuestionCardView({ card, agentUserId, time, mobile = false }: {
   const mine = addressedToMe && Boolean(device)
   const head = addressedToMe ? t(composerCardCopy.question.head, { ns: 'messaging' }) : t('needsOwner', { name: ownerName })
   const read = useTimelineSession(sessionTimelineClient(device?.is_current_device === true), mobile ? 'mobile' : 'desktop', card.deviceId, card.sessionId, mine && !card.settled)
-  const itemId = card.itemId ?? card.questionId
+  const itemId = askItemId(card)
   const hosted = read.timeline.settlements[itemId] ?? null
   const settlement = hosted && !hosted.questions?.length && optionQuestion(card) ? { ...hosted, questions: optionQuestion(card)! } : hosted
   const label = { agentUserId, time, t }
-  // A question whose words stay private is still answered with the question controls below.
-  if (card.itemId && !(mine && hosted?.questions?.length && !card.settled)) {
+  if (drawsAskCard(card, mine, hosted)) {
     return <AskCardView card={card} agentUserId={agentUserId} time={time} mobile={mobile} mine={mine}
       openable={mine && device?.is_current_device === true} ownerName={ownerName} settlement={hosted} read={read} />
   }
@@ -63,6 +62,16 @@ export function QuestionCardView({ card, agentUserId, time, mobile = false }: {
   if (shown) return renderPublicQuestion({ ...label, head, questions: shown, mobile, ownerName })
   const openable = mine && device?.is_current_device === true
   return renderLegacyQuestion({ ...label, card, settlement, mine, openable })
+}
+
+/** The session's item this card is about. */
+function askItemId(card: QuestionCard): string {
+  return card.itemId ?? card.questionId
+}
+
+/** A card without its words; its owner still answers a waiting question with the question controls. */
+function drawsAskCard(card: QuestionCard, mine: boolean, hosted: Settlement | null): boolean {
+  return Boolean(card.itemId) && !(mine && hosted?.questions?.length && !card.settled)
 }
 
 /**
