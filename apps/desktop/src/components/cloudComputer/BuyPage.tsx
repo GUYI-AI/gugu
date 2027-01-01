@@ -8,6 +8,7 @@ import { ArrowUpRight, Clock, Coins, Files, Moon, ShieldCheck, SquareTerminal } 
 import { SearchField } from '@/components/ui/SearchField'
 import { useToast } from '@/components/toastContext'
 import { useAuth } from '@/store/auth'
+import { billingLinksAvailable } from '@/lib/session/appLinks'
 import { checkComputerOrder, offersComputerPurchase, payComputerOnWeb, submitComputerOrder, usePendingComputer } from '@/lib/billing/cloudComputerCheckout'
 import { computerRefusal, computerTarget, prepareComputerOrder, type ComputerOrder, type ComputerRefusal } from '@/lib/billing/cloudComputerOrder'
 import { trialOffer } from './entry'
@@ -76,7 +77,7 @@ function Review({ order, billing, back, onPurchased }: Pick<Props, 'billing' | '
       {memberName && <strong className="break-all">{t('checkout.forMember', { name: memberName })}</strong>}
       <div>{words.name(offer.planId)} · {words.spec(offer)}</div>
       <div>{t('checkout.period', { days: offer.periodDays, hours: offer.includedHours, rate: offer.overageCreditsPerHour })}</div>
-      <b className="text-[length:var(--font-title)]">{t(order.payerId ? 'checkout.sharedCharge' : 'checkout.personalCharge', { amount: offer.price })}</b>
+      <b className="text-[length:var(--font-title)]">{t('checkout.sharedCharge', { amount: offer.price })}</b>
       <p>{t(machineId ? 'checkout.extends' : 'buyPage.starts')}</p>
       {order.previousEnd && <p>{t('checkout.previousEnd', { date: day(order.previousEnd) })}</p>}
       <p className="text-[var(--text-secondary)]">{t('checkout.manual')}</p>
@@ -149,9 +150,11 @@ function BuyActions({ shared, tried, disabled, onClaimed, onBuy }: {
   const { t } = useTranslation('cloudComputers')
   return <>
     {tried && <TrialButton hours={tried.hours} onClaimed={onClaimed} />}
-    <Button variant={tried ? 'secondary' : 'primary'} size="xl" disabled={disabled} data-testid="cloud-computer-pay" onClick={onBuy}>
-      {shared ? t('checkout.review') : <>{t(tried ? 'buyPage.payInstead' : 'buyPage.pay')}<ArrowUpRight className="size-3" aria-hidden /></>}
-    </Button>
+    {(shared || billingLinksAvailable()) && (
+      <Button variant={tried ? 'secondary' : 'primary'} size="xl" disabled={disabled} data-testid="cloud-computer-pay" onClick={onBuy}>
+        {shared ? t('checkout.review') : <>{t(tried ? 'buyPage.payInstead' : 'buyPage.pay')}<ArrowUpRight className="size-3" aria-hidden /></>}
+      </Button>
+    )}
   </>
 }
 

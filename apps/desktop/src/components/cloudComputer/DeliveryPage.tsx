@@ -119,13 +119,13 @@ export function DeliveryPage({ data, ...actions }: Actions & { data: CloudComput
   const canBuy = offersComputerPurchase(billing)
   const endsAt = billing.mine?.planId === planId ? billing.mine.endsAt : null
   const trial = !!billing.mine?.trial && stage !== 'paying'
-  // 个人账号付的是人民币,说得出价;团队账号的钱在共享账户里,这里不说。
-  const price = billing.ownerKind === 'personal' ? offerOf(billing, planId)?.price : undefined
+  // 价钱只在等账时说:之后的交付页也走免费重开和换机,账上读不到这次付了多少。
+  const price = stage === 'paying' ? offerOf(billing, planId)?.price : undefined
   const heading = stage === 'failed' && snapshot.progress?.step === 'install' ? 'delivery.installBroke' : HEADING[stage]
   const detail = stage === 'ready' && endsAt ? t('delivery.until', { date: trial ? moment(endsAt) : day(endsAt) })
     : trial ? t('delivery.trialFree')
     : stage === 'refunding' ? t('delivery.refundSub')
-    : price === undefined ? null : stage === 'paying' ? `¥${price}` : t('delivery.paid', { price })
+    : price === undefined ? null : `¥${price}`
   // 没有按钮可给的那几种,底栏整个不画。
   const bare = (stage === 'ready' && !actions.onNewAgent) || (stage === 'refunding' && !canBuy)
 

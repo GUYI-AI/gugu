@@ -18,6 +18,8 @@ export function offersComputerPurchase(billing: MyCloudComputer) {
 
 /** 个人账号付款:去网页扫码,回来等账到。 */
 export function payComputerOnWeb(planId: string): void {
+  // 开不了付款页就没有可等的账。
+  if (!billingLinksAvailable()) return
   setPayingCloudComputer(planId)
   openDashboard({ computer: planId })
 }

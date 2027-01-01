@@ -94,7 +94,7 @@ export function computerTarget(billing: MyCloudComputer, memberId: string | null
 }
 
 export type ComputerOrder = {
-  actor: string; requestId: string; payerId: string | null; memberId: string | null; machineId: string | null
+  actor: string; requestId: string; payerId: string; memberId: string | null; machineId: string | null
   memberName: string | null; offer: CloudComputerOffer; previousEnd: string | null
 }
 
@@ -122,7 +122,7 @@ export function computerReceipt(value: unknown, order: ComputerOrder) {
   const row = object(value)
   // A retried delivery may have become active while its first answer was in flight.
   if (row.request_id !== order.requestId || row.member_id !== order.memberId || row.payer_id !== order.payerId
-    || row.owner_kind !== (order.payerId ? 'shared' : 'personal') || row.price_credits !== order.offer.price
+    || row.owner_kind !== 'shared' || row.price_credits !== order.offer.price
     || row.plan_id !== order.offer.planId || (order.machineId && row.machine_id !== order.machineId)) return invalid()
   return { periodId: string(row.period_id), ...receiptStatus(row, order) }
 }

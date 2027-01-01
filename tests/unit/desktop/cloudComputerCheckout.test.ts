@@ -53,6 +53,11 @@ describe('cloud computer credit checkout', () => {
     mock.links = false
     expect(offersComputerPurchase(value)).toBe(false)
     expect(() => draft(personal, null)).toThrow()
+    // 开不了付款页:不记等账。
+    payComputerOnWeb(spec.plan_id)
+    expect(mock.paying).not.toHaveBeenCalled()
+    expect(mock.open).not.toHaveBeenCalled()
+    mock.links = true
     payComputerOnWeb(spec.plan_id)
     expect(mock.paying).toHaveBeenCalledWith(spec.plan_id)
     expect(mock.open).toHaveBeenCalledWith({ computer: spec.plan_id })
