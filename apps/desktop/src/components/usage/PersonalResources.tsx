@@ -40,11 +40,11 @@ function GroupAdvice({ row, upgrade, near, full, excess }: ResourceAdviceProps) 
   const { t } = useTranslation('settings')
   const pricing = useResourcePricing()
   const over = excess ? t('usage.resources.existing', { amount: excess }) : null
-  if (pricing && upgrade?.label && upgrade.groups_per_user != null && row.limit !== null
+  if (pricing && upgrade?.groups_label && upgrade.groups_per_user != null && row.limit !== null
     && upgrade.groups_per_user > Math.max(row.limit, row.used + row.reserved)) {
-    if (!near) return t('usage.resources.groupOffer', { label: upgrade.label, amount: upgrade.groups_per_user })
+    if (!near) return t('usage.resources.groupOffer', { label: upgrade.groups_label, amount: upgrade.groups_per_user })
     return <>{over || (full && t('usage.resources.full'))}<a className="gg-resource-action" target="_blank" rel="noreferrer" href={pricing}>
-      {t('usage.resources.upgrade', { label: upgrade.label })}</a>{t('usage.resources.groupCapacity', { amount: upgrade.groups_per_user })}</>
+      {t('usage.resources.upgrade', { label: upgrade.groups_label })}</a>{t('usage.resources.groupCapacity', { amount: upgrade.groups_per_user })}</>
   }
   if (!near) return t('usage.resources.groupsHint')
   if (excess) return t('usage.resources.existingAlone', { amount: excess })

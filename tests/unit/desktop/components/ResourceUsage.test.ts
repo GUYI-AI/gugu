@@ -119,7 +119,7 @@ describe('resource usage', () => {
     ])
     rpc.mockResolvedValue({ ...sample, data: { ...sample.data, plan_label: 'Example',
       group_limits: { group_members: 27, group_bots: 6 },
-      upgrade: { label: 'Custom', groups_per_user: 37, cloud_computers: 9 } } })
+      upgrade: { label: 'Custom', groups_label: 'Bigger', groups_per_user: 37, cloud_computers: 9 } } })
     await render({ overview: true })
     expect(text()).toContain('已用和上限')
     expect(text()).not.toContain('Example')
@@ -130,6 +130,7 @@ describe('resource usage', () => {
     expect(text()).not.toContain('已存最大文件')
     expect(text()).toContain('未包含')
     expect(text()?.includes('Custom')).toBe(!mobile)
+    expect(text()?.includes('Bigger')).toBe(!mobile)
     expect(!!view.container.querySelector('a')).toBe(!mobile)
     const open = vi.fn()
     window.addEventListener(UI_EVENTS.openSettings, open)
@@ -149,9 +150,9 @@ describe('resource usage', () => {
   it('sends a full group limit to the plans page, since the section already sits under the subscription', async () => {
     shell.mobile = false
     const sample = answer([row({ key: 'groups_per_user', used: 20, limit: 20 })])
-    rpc.mockResolvedValue({ ...sample, data: { ...sample.data, upgrade: { label: 'Custom', groups_per_user: 37, cloud_computers: 9 } } })
+    rpc.mockResolvedValue({ ...sample, data: { ...sample.data, upgrade: { groups_label: 'Bigger', groups_per_user: 37 } } })
     await render({ overview: true })
-    const upgrade = [...view.container.querySelectorAll('a')].find((link) => link.textContent === '升级Custom')
+    const upgrade = [...view.container.querySelectorAll('a')].find((link) => link.textContent === '升级 Bigger')
     expect(upgrade?.getAttribute('href')).toContain('/pricing')
   })
 

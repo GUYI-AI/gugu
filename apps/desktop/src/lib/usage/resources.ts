@@ -33,7 +33,9 @@ const usage = z.object({
     group_members: amount.nullish(), group_bots: amount.nullish(),
   }).nullish(),
   upgrade: z.object({
-    label: z.string().nullish(), groups_per_user: amount.nullish(), cloud_computers: amount.nullish(),
+    label: z.string().nullish(), cloud_computers: amount.nullish(),
+    // The plan that gives more groups can be higher than the one that gives a cloud computer.
+    groups_label: z.string().nullish(), groups_per_user: amount.nullish(),
   }).nullish(),
   items: item.array(),
 })

@@ -36,7 +36,7 @@ const agent = { key: 'agent_total', label: 'Agents', used: 12, reserved: 0, limi
 const group = { ...agent, key: 'groups_per_user', label: 'Groups', used: 17, limit: 17 }
 const answer = (item: ResourceItem) => ({ error: null, data: {
   group_id: null, evaluated_at: '2033-02-03T12:00:00Z', expires_at: null, items: [item],
-  upgrade: { label: 'Sample', groups_per_user: 37 },
+  upgrade: { groups_label: 'Sample', groups_per_user: 37 },
 } })
 let view: ReturnType<typeof createReactHarness>
 const testId = (id: string) => document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!

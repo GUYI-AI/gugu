@@ -41,10 +41,10 @@ function FullGroupLimit({ used, limit, upgrade, onClose, refusal }: {
   const upgradeTo = upgrade?.groups_per_user
   const cleanup = tabs ? <Button size="sm" variant="ghost" className="gg-creation-action" data-testid="manage-groups"
     onClick={() => { onClose(); tabs.set('contacts') }}>{t('creationLimit.cleanup')}</Button> : t('creationLimit.cleanup')
-  const offer = pricing && upgrade?.label && upgradeTo != null && upgradeTo > used
+  const offer = pricing && upgrade?.groups_label && upgradeTo != null && upgradeTo > used
     ? <Button size="sm" variant="ghost" className="gg-creation-action" data-testid="upgrade-groups"
         onClick={() => { onClose(); openShellSettings('subscriptions') }}>
-        {t('creationLimit.upgrade', { label: upgrade.label })}
+        {t('creationLimit.upgrade', { label: upgrade.groups_label })}
       </Button> : null
   return <div className="gg-creation-limit" role={refusal ? 'alert' : 'status'} data-testid="group-creation-limit">
     {refusal ? <div>{refusal}</div> : t(used > limit ? 'creationLimit.over' : 'creationLimit.full', { used, limit, label: t('creationLimit.group') })}
