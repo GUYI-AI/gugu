@@ -124,8 +124,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   // The editor arrives after this component mounts: an entry into a conversation just opened waits for it.
   const [editorUp, setEditorUp] = useState(false)
   const receiveInput = useCallback((element: HTMLElement | null) => { inputRef.current = element; setEditorUp(!!element) }, [])
-  const enqueueFiles = useCallback((files: File[], recentPhotoId?: string) => {
-    const picked = fileSelection.choose(files)
+  const enqueueFiles = useCallback((files: File[], recentPhotoId?: string, shrinks?: (file: File) => boolean) => {
+    const picked = fileSelection.choose(files, shrinks)
     if (picked.length) setAttachments((pending) => [...pending, ...picked.map(({ file, id }) => ({
       ...makeDraftAttachment(file, id), recentPhotoId,
     }))])
@@ -134,8 +134,9 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const { dataDropTypes, onDataDropped, onDirectoriesDropped, invitation } = useChatSessionDrop({ chatId, isGroupChat: isGroupChat && !mobile, groupMembers, provider: mentionProvider, editorApiRef, enabled: !hidden && !disabled, attachFiles: enqueueFiles })
   // Album videos and album and camera photos go compressed (a photo unless set to Original); paste, drop and files keep their bytes.
   const enqueueImages = useCallback((files: File[], source: ImageSource | undefined, recentPhotoId?: string) => {
-    const picked = new Set(enqueueFiles(files, recentPhotoId).map(({ id }) => id))
-    if (sendsCompressed('people', source)) setAttachments(pending => pending.map(item => picked.has(item.id) ? { ...item, photo: draftPhoto(item.file) } : item))
+    const compressed = sendsCompressed('people', source)
+    const picked = new Set(enqueueFiles(files, recentPhotoId, () => compressed).map(({ id }) => id))
+    if (compressed) setAttachments(pending => pending.map(item => picked.has(item.id) ? { ...item, photo: draftPhoto(item.file) } : item))
   }, [enqueueFiles, setAttachments])
   // An edited photo is compressed again, goes the way chosen for it and retains its draft id.
   const currentAttachments = useRef(attachments)

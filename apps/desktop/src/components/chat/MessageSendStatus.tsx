@@ -5,6 +5,7 @@
 // @@@1460 sent/delivered/read 仍归读回执圆环表达,本组件只管 sending/failed,返回 null 以外不重叠。
 
 import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
+import { failureWords } from '@/lib/failureWords'
 import { isFileLimit } from '@/lib/files/fileLimitNotice'
 import { useContactAliases } from '../../hooks/useContactAliases'
 import { shownAs } from '../../lib/contactDisplayName'
@@ -41,7 +42,7 @@ const NAMED_TEXT: Record<DeliveryReason, string> = {
  * ("A, B, C: instance not running, not delivered"), names wrapping in full (a phone has no hover). It never sits
  * beside the bubble, so it never narrows or moves it.
  */
-export function MessageDeliveryNotice({ blocks, undeliveredTo, failure }: { failure?: string | null; blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[] }) {
+export function MessageDeliveryNotice({ blocks, undeliveredTo, failure, final }: { failure?: string | null; /** No resend is offered, so why stays in sight. */ final?: boolean; blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[] }) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
   const aliases = useContactAliases()
@@ -50,7 +51,7 @@ export function MessageDeliveryNotice({ blocks, undeliveredTo, failure }: { fail
   for (const agentId of undeliveredTo ?? []) add('undelivered', agentId)
   for (const block of blocks ?? []) add(block.reason === 'agent_archived' ? 'archived' : block.reason === 'identity_removed' ? 'removed' : 'refused', block.agent_user_id)
   const limit = resourceLimitMessage(failure)
-  const refusal = limit && !isFileLimit(limit) ? limit : null
+  const refusal = final && failure ? failureWords(failure) : limit && !isFileLimit(limit) ? limit : null
   if (lines.size === 0 && !refusal) return null
   return <div data-message-delivery-notice="" className="flex flex-col items-end text-end text-[length:var(--font-caption)] text-[var(--text-secondary)]">
     {refusal && <span role="alert" className="text-[var(--danger-fg)]">{refusal}</span>}

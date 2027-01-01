@@ -731,6 +731,25 @@ it('a file sent read-only keeps read_only in its durable commit and sends it wit
   f.wiring.dispose()
 })
 
+// A file over the size limit is over it again however often it is sent: its failed row offers only discard, even
+// though this run still holds the bytes. An upload the network failed is still resent.
+it('an upload refused for its size offers no resend; one the network failed still does', async () => {
+  const f = wiringHarness('large-1')
+  const row = { ...optimisticMessage('large-1'), content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(row)
+  await f.wiring.failAttachmentUpload(row.id, new attachmentsApi.AttachmentsError('upload', 413, 'too_large', 'too large'), 'over the limit', vi.fn())
+  await vi.waitFor(() => expect(f.messages().find(m => m.id === 'large-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: false, local_send_error: 'over the limit' }))
+  expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'large-1', resendRefused: true })])
+  f.wiring.dispose()
+
+  const g = wiringHarness('dropped-1')
+  const other = { ...optimisticMessage('dropped-1'), content_type: 'attachment' as const }
+  await g.wiring.stageAttachment(other)
+  await g.wiring.failAttachmentUpload(other.id, new TypeError('Failed to fetch'), 'try again', vi.fn())
+  await vi.waitFor(() => expect(g.messages().find(m => m.id === 'dropped-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: true }))
+  g.wiring.dispose()
+})
+
 // A folder rule of the chat refuses the sent file when it is committed. The same file gets the same answer while the
 // rule stands, so its failed row offers no resend (only discard); a send the network failed is still resent.
 it('a file a folder rule refuses offers no resend; a send the network failed still does', async () => {
@@ -744,7 +763,7 @@ it('a file a folder rule refuses offers no resend; a send the network failed sti
   await vi.waitFor(() => expect(f.messages().find(m => m.id === 'ruled-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: false }))
   expect(f.messages().find(m => m.id === 'ruled-1')!.local_send_error).toContain('群里不收可执行文件')
   expect(committed).toHaveBeenCalledOnce()
-  expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'ruled-1', state: 'failed', refusedByRule: true })])
+  expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'ruled-1', state: 'failed', resendRefused: true })])
 
   f.wiring.dispose()
 
@@ -759,7 +778,7 @@ it('a file a folder rule refuses offers no resend; a send the network failed sti
     await vi.advanceTimersByTimeAsync(25_000)
   } finally { vi.useRealTimers() }
   await vi.waitFor(() => expect(g.messages().find(m => m.id === 'offline-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: true }))
-  expect(outboxRows().find(r => r.clientMessageId === 'offline-1')).not.toHaveProperty('refusedByRule')
+  expect(outboxRows().find(r => r.clientMessageId === 'offline-1')).not.toHaveProperty('resendRefused')
   g.wiring.dispose()
 })
 

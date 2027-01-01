@@ -395,7 +395,7 @@ export const MessageBubble = memo(function MessageBubble({
             {!card && <BubbleTime phoneTail={compactMobile && !bubbleless && !msg.is_whisper && !groupedWithNext} iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} hideTime={hideTime} star={timestamp.star} />}
           </div>
         </MessageActionRow>
-        {msg.is_mine && !msg.retracted_at && sendState && <MessageDeliveryNotice failure={sendState === 'failed' ? msg.local_send_error : null} blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} />}
+        {msg.is_mine && !msg.retracted_at && sendState && <MessageDeliveryNotice failure={sendState === 'failed' ? msg.local_send_error : null} final={msg.local_send_retryable === false} blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} />}
 
         {/* 表情回应与气泡同侧(#6428):这一层是整列宽,我方气泡行靠 marginLeft:auto 贴右,回应条不跟着贴右就留在整列最左。 */}
         {msg.reactions?.length ? (

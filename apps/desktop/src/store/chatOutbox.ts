@@ -11,17 +11,21 @@ import { i18n } from '@/i18n'
 import { OUTBOX_TIMEOUT_MS, OutboxRejected, OutboxTimeout, failureOf, type Outbox, type OutboxFailure, type OutboxItem } from '../lib/outbox'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { folderRuleSendRefusal } from '../lib/files/folderRuleRefusal'
+import { chatSendFailureReason } from '../components/chat/chatSendFailureNotice'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { transferRefusalReason } from '@gugu/core/cloud/transferBudget'
 
 const CHAT_MESSAGE = 'chatMessage'
-/** The failure code of a file a folder rule refused. */
+/** Failure codes of a file refused for what it is: the same bytes get the same answer. */
 const FOLDER_RULE = 'folder-rule'
+const TOO_LARGE = 'too-large'
+const finalCode = (error: unknown): string | undefined => folderRuleSendRefusal(error) ? FOLDER_RULE
+  : error instanceof AttachmentsError && (error.code === 'too_large' || error.status === 413) ? TOO_LARGE : undefined
 /** A native publication hashes and records the file on this device first; it gets longer than a request. */
 const NATIVE_PUBLICATION_MS = 10 * 60_000
 
 /** What is stored: the record without the outbox's own state. */
-export type ChatSend = Omit<OutboxRecord, 'clientMessageId' | 'dependsOn' | 'dependencyDiscarded' | 'refusedByRule' | 'state' | 'attempts' | 'lastError' | 'updatedAt'> & {
+export type ChatSend = Omit<OutboxRecord, 'clientMessageId' | 'dependsOn' | 'dependencyDiscarded' | 'resendRefused' | 'state' | 'attempts' | 'lastError' | 'updatedAt'> & {
   /** The file's bytes are being declared: the row holds its lane until its commit. */
   uploading?: true
 }
@@ -45,7 +49,7 @@ export function recordOf(item: OutboxItem<ChatSend>): OutboxRecord {
     clientMessageId: item.id,
     ...(item.dependsOn[0] ? { dependsOn: item.dependsOn[0] } : {}),
     ...(item.failure?.reason === 'dependency' ? { dependencyDiscarded: true } : {}),
-    ...(item.failure?.code === FOLDER_RULE ? { refusedByRule: true } : {}),
+    ...(item.failure?.code === FOLDER_RULE || item.failure?.code === TOO_LARGE ? { resendRefused: true } : {}),
     state: item.state === 'failed' ? 'failed' : uploading ? 'uploading' : item.state === 'sending' ? 'sending' : 'pending',
     attempts: item.attempts,
     lastError: item.failure?.message ?? null,
@@ -54,7 +58,7 @@ export function recordOf(item: OutboxItem<ChatSend>): OutboxRecord {
 }
 
 function sendOf(record: OutboxRecord, uploading: boolean): ChatSend {
-  const { clientMessageId: _id, dependsOn: _dependsOn, dependencyDiscarded: _discarded, refusedByRule: _refused, state: _state, attempts: _attempts, lastError: _error, updatedAt: _updated, ...send } = record
+  const { clientMessageId: _id, dependsOn: _dependsOn, dependencyDiscarded: _discarded, resendRefused: _refused, state: _state, attempts: _attempts, lastError: _error, updatedAt: _updated, ...send } = record
   return uploading ? { ...send, uploading: true } : send
 }
 
@@ -163,6 +167,7 @@ function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => vo
       // A file refused by a folder rule when it is committed says what the rule's author wrote, as a refused upload does.
       const refused = folderRuleSendRefusal(error)
       if (refused) return { ...failureOf(error), message: refused, code: FOLDER_RULE }
+      if (finalCode(error) === TOO_LARGE) return { reason: 'rejected', message: chatSendFailureReason(error, i18n.getFixedT(null, 'messaging')), code: TOO_LARGE }
       // A folder file forwarded after it was deleted: said in words, as a forwarded message whose file is gone is.
       if (error instanceof AttachmentsError && error.code === 'workspace_item_not_found') return { ...failureOf(error), message: i18n.t('forward.fileGone', { ns: 'messaging' }) }
       // Retrying a missing configuration or an exhausted allowance cannot make the transfer succeed.
@@ -188,9 +193,10 @@ function chatUploadActions(outbox: Outbox, chatItem: ChatItemLookup): Pick<ChatO
       if (!item?.payload.uploading || item.state === 'failed') return false
       return !!await outbox.edit(record.clientMessageId, { ...sendOf(record, false), enqueuedAt: item.payload.enqueuedAt, preview: { ...record.preview, local_timeline: item.payload.preview?.local_timeline } })
     },
-    async failUpload(id, _error, reason) {
+    async failUpload(id, error, reason) {
       if (!chatItem(id)) return
-      await outbox.fail(id, { reason: 'needs-file', message: reason ?? i18n.t('outbox.selectFileAgain', { ns: 'messaging' }) })
+      const code = finalCode(error)
+      await outbox.fail(id, { reason: 'needs-file', message: reason ?? i18n.t('outbox.selectFileAgain', { ns: 'messaging' }), ...(code ? { code } : {}) })
     },
     async resumeUpload(id) {
       const item = chatItem(id)

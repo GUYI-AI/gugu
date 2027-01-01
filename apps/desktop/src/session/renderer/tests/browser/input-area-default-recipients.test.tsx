@@ -18,6 +18,8 @@ import { sessionAnnotations } from '@renderer/features/sessions/annotations/sess
 // Whom a draft that names no one goes to. A cited link addresses no one: the only RPC
 // the composer calls here is the audience preview. A comment on a chat folder file goes to the server's default, and the
 // preview tells the server which files the comments are on.
+// The composer also asks how large a file may be; the calls counted here are the recipient lookups.
+vi.mock('@/lib/files/fileSizeLimit', () => ({ useFileSizeLimit: () => undefined }))
 const rpcs = vi.hoisted(() => [] as string[])
 const previews = vi.hoisted(() => [] as Record<string, unknown>[])
 vi.mock('@/lib/supabase', async (original) => {
