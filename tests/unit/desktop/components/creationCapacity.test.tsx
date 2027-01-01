@@ -18,6 +18,11 @@ import { registerLocaleNamespace } from '@/i18n/runtime'
 registerLocaleNamespace('resourceOffer', { 'zh-CN': { label: '团队版' }, 'en-US': { label: 'team plan' } })
 
 const fixture = vi.hoisted(() => ({ rpc: vi.fn(), mobile: false, billing: true, confirm: vi.fn(), create: vi.fn() }))
+vi.mock('@gugu/edition/renderer', async original => {
+  const { edition } = await original<typeof import('@gugu/edition/renderer')>()
+  const isManaged = (user: { accountKind?: string } | null | undefined) => user?.accountKind === 'organization'
+  return { edition: { ...edition, account: { ...edition.account, isManaged } } }
+})
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => fixture.mobile, readMobileShell: () => fixture.mobile }))
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
 vi.mock('@/lib/installationCapabilities', async original => ({ ...await original<object>(), useCapability: () => fixture.billing }))
@@ -185,6 +190,28 @@ it.each([[false, 'subscriptions'], [true, 'account']] as const)('warns at home t
     expect(open.mock.calls[0]![0].detail.section).toBe(section)
     expect(card()).toBeUndefined()
   } finally { window.removeEventListener(UI_EVENTS.openSettings, open) }
+})
+
+it.each([
+  ['groups', 'group-limit-warning', { ...group, used: 14, limit: 17, warning: true }, <GroupWarning key="groups" />],
+  ['agents', 'agent-limit-warning', { ...agent, warning: true }, <Composer key="agents" />],
+] as const)('sends an organization account to its team usage page for its own %s', async (_, id, item, surface) => {
+  fixture.billing = false
+  fixture.rpc.mockResolvedValue(answer(item))
+  await renderWithAppProviders(view, surface, { ...providers, auth: { id: 'owner', accountKind: 'organization' } })
+  const card = persistentNotices.read().find(row => row.testId === id && !row.deferred)
+  expect(card?.action?.label).toBe('查看用量')
+  const settings = vi.fn(), organization = vi.fn()
+  window.addEventListener(UI_EVENTS.openSettings, settings)
+  window.addEventListener(UI_EVENTS.openOrganization, organization)
+  try {
+    await act(async () => card!.action!.onClick())
+    expect(organization.mock.calls[0]![0].detail.section).toBe('usage')
+    expect(settings).not.toHaveBeenCalled()
+  } finally {
+    window.removeEventListener(UI_EVENTS.openSettings, settings)
+    window.removeEventListener(UI_EVENTS.openOrganization, organization)
+  }
 })
 
 const members = { ...agent, key: 'group_members', used: 200, limit: 200, action: 'Plan advice.', message: 'Server sentence.' }

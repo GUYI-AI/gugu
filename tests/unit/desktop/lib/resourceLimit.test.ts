@@ -35,6 +35,20 @@ it.each([
   expect(messageForUser(`Error invoking remote method 'restore': Error: ${message}`, { fallback })).toBe(message)
 })
 
+// A capped plan follows a full group's refusal with who has no cap. These are the sentences as the database raises
+// them, with the hint a direct call keeps and without it, as IPC and a stored failure keep them.
+it.each(['群主是 Pro 会员及以上时不限。', '付费团队版不限。'].flatMap(advice => [
+  '群已满（200/200）。移除成员后再添加。' + advice,
+  '群已满（200/200）。请联系群管理员。' + advice,
+  '群里有 201 人，上限 200 人。已在群里的不受影响，暂时不能再加。' + advice,
+  '群机器人已到上限（10/10）。请移出不用的机器人。' + advice,
+  '群机器人已用 11，上限 10。请移出不用的机器人。' + advice,
+]))('keeps the plan’s advice after a full group’s refusal: %s', message => {
+  expect(messageForUser({ hint: 'resource_limit', message, code: '23514' }, { fallback })).toBe(message)
+  expect(resourceLimitMessage(`Error invoking remote method 'invite': Error: ${message}`)).toBe(message)
+  expect(resourceLimitMessage(message + 'https://example.invalid。')).toBeNull()
+})
+
 it('only accepts the public refusal grammar and bounds cyclic causes', () => {
   const line = '好友已到上限（17/17）。请移除不再联系的好友。'
   for (const message of ['request failed', line + '\nstack', line + 'https://example.invalid。', line + '/Users/private。', line + 'Bearer abc。']) {

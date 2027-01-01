@@ -6,7 +6,7 @@
 const SUBJECT = /^(?:团队)?(?:数字员工|智能体|我是群主的群|好友|群成员|群内数字员工|群内智能体|群机器人|接入设备|远程隧道接入|(?:你的|本群|部门)?文件存储|本月下载|单个文件|群人数)/
 const AMOUNT = String.raw`\d+(?:\.\d+)?(?:[ \u00a0]?(?:[KMGT]?B|个|台|人))?`
 const COUNTS = new RegExp(`^(?:已到上限（${AMOUNT} ?/ ?${AMOUNT}）|(?:已用|大小为|设置为)? ?${AMOUNT}，上限 ?${AMOUNT})。`)
-const ACTION = /^(?:[\p{Script=Han} ，、。（）」「→；]|SSH|UTC|\d{1,2}(?=[ 月日:])|:)+。$/u
+const ACTION = /^(?:[\p{Script=Han} ，、。（）」「→；]|SSH|UTC|Pro|\d{1,2}(?=[ 月日:])|:)+。$/u
 
 // Provider resets are absolute instants. Format them once at the receiving
 // client, including headless tools. A persisted, already-local line is valid too.
@@ -16,8 +16,8 @@ const FILE = new RegExp(`^文件 ${AMOUNT}，单个文件最大 ${AMOUNT}。请�
 const STORAGE = new RegExp(`^你的文件存储已满（${AMOUNT}/${AMOUNT}），暂时传不了新文件。请清理不用的文件再上传。$`)
 const DOWNLOAD = new RegExp(`^本月下载已用完（${AMOUNT}/${AMOUNT}），(?:${RESET.source}|${LOCAL_RESET.source}) 恢复。$`)
 const REMAINING = new RegExp(`^本月下载已用 ${AMOUNT}，上限 ${AMOUNT}。下次重置时间为 (?:${RESET.source}|${LOCAL_RESET.source})。$`)
-const GROUP_OVER = /^群里有 \d+ 人，上限 \d+ 人。已在群里的不受影响，暂时不能再加。$/
-const GROUP = /^群已满（\d+\/\d+）。(?:移除成员，或调高成员上限|移除成员后再添加|请联系群管理员)。$/
+// A group's own refusal, which the plan that caps it follows with who has no cap: a second plain action.
+const GROUP = /^(?:群里有 \d+ 人，上限 \d+ 人。已在群里的不受影响，暂时不能再加。|群已满（\d+\/\d+）。(?:移除成员，或调高成员上限|移除成员后再添加|请联系群管理员)。)/
 // The other account is full: its count is theirs, so the sentence carries none.
 const PEER_FRIENDS = /^对方好友已到上限，暂时无法添加。$/
 
@@ -40,7 +40,9 @@ export function resourceLimitMessage(error: unknown): string | null {
     if (typeof message === 'string' && message.length <= 512) {
       const line = message.replace(/^Error invoking remote method '[^'\r\n]+': */, '')
         .replace(/^Error: */, '').replace(/^attachments\/[a-z-]+: */, '')
-      if (GROUP_OVER.test(line) || GROUP.test(line) || PEER_FRIENDS.test(line) || FILE.test(line) || STORAGE.test(line)) return line
+      if (PEER_FRIENDS.test(line) || FILE.test(line) || STORAGE.test(line)) return line
+      const group = GROUP.exec(line)?.[0]
+      if (group && (group === line || ACTION.test(line.slice(group.length)))) return line
       if (DOWNLOAD.test(line) || REMAINING.test(line)) return localDownloadTime(line)
       const subject = SUBJECT.exec(line)?.[0]
       const counts = subject && COUNTS.exec(line.slice(subject.length))?.[0]
