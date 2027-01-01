@@ -21,13 +21,14 @@ export const UNINSTALLED_MARK = '__GUGU_UNINSTALLED__'
 const REVOKE_FAILED_MARK = '__GUGU_UNINSTALL_REVOKE_FAILED__'
 
 /** 卸的是这台桌面那条通道的 server(server-names.ts),同一个用户下别的通道的那份不碰。 */
-const { home: SERVER_HOME, bin: SERVER_BIN } = remoteServerPaths(desktopServerChannel())
+// Asked when a script is written: the typed server is not known yet while modules load.
+const serverPaths = () => remoteServerPaths(desktopServerChannel())
 
 // install.sh can preserve an older home under a newer channel's command name.
 // Read its literal assignment; never evaluate the launcher's shell contents.
-const installationPaths = [
-  `B=${SERVER_BIN}`,
-  `H=${SERVER_HOME}`,
+const installationPaths = () => [
+  `B=${serverPaths().bin}`,
+  `H=${serverPaths().home}`,
   'PINNED="$(sed -n \'s/^GUGU_SERVER_HOME="\\([^"]*\\)" exec .*/\\1/p\' "$B" 2>/dev/null | head -n 1)"',
   'case "$PINNED" in /*) H="$PINNED" ;; esac',
   'CLI="$H/current/bin/gugu-server"',
@@ -40,7 +41,7 @@ const installationPaths = [
 export function inspectScript(): string {
   return [
     `echo ${INSPECT_BEGIN}`,
-    ...installationPaths,
+    ...installationPaths(),
     'if [ -x "$CLI" ] || [ -e "$B" ] || [ -L "$B" ]; then echo installed=1; fi',
     'if { [ -x "$CLI" ] && "$CLI" help 2>/dev/null | grep -q "gugu-server revoke-login.*--confirmed-session"; } || { [ ! -x "$CLI" ] && [ -f "$READY" ]; }; then echo supported=1; fi',
     'if [ ! -x "$CLI" ] && [ -f "$READY" ] && [ -n "$(sed -n \'2p\' "$READY")" ]; then echo cleanup_pending=1; fi',
@@ -104,7 +105,7 @@ export function toInspection(result: InspectResult, currentUserId: string | null
 function uninstallPaths(userId: string): string[] {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(userId)) throw new UninstallFailure('revokeFailed')
   return [
-    ...installationPaths,
+    ...installationPaths(),
     `OWNER='${userId}'`,
     `revoke_failed() { echo '${REVOKE_FAILED_MARK}' >&2; exit 1; }`,
   ]
@@ -170,7 +171,7 @@ export function uninstallScript(userId: string, sessionId: string): string {
     '  revoke_failed',
     'fi',
     'rm -rf "$H/current" "$H/versions" || exit 1',
-    `for l in ${['stable', 'beta'].map(channel => `"$HOME/.local/bin/${serverNames(channel).bin}"`).join(' ')} "$HOME/.local/bin/node" ${SERVER_HOME}; do`,
+    `for l in ${['stable', 'beta'].map(channel => `"$HOME/.local/bin/${serverNames(channel).bin}"`).join(' ')} "$HOME/.local/bin/node" ${serverPaths().home}; do`,
     '  remove=0',
     '  if [ -L "$l" ]; then case "$(readlink "$l")" in "$H"|"$H"/*) remove=1 ;; esac',
     '  elif [ -f "$l" ] && grep -qF "GUGU_SERVER_HOME=\\"$H\\"" "$l"; then remove=1; fi',

@@ -24,8 +24,15 @@ export function builtBackend(): BackendRecord {
   return typeof __GUGU_BACKEND__ === 'object' ? __GUGU_BACKEND__ : UNBUILT
 }
 
-export function backend(): BackendRecord {
+/** The typed server, when it is another backend than the built one. Typing the built address changes no backend. */
+export function otherBackend(): OwnServer | null {
   const own = ownServer()
+  const built = builtBackend().url
+  return own && !(built && new URL(built).origin === own.url) ? own : null
+}
+
+export function backend(): BackendRecord {
+  const own = otherBackend()
   if (!own) return builtBackend()
   return own.site ? { ...own, siteSharesLogin: true } : own
 }

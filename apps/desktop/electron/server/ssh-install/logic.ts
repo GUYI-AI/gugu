@@ -461,7 +461,8 @@ type InstallErrorCode = 'download' | 'other_backend' | 'cannot_run' | 'old_scrip
 export const NO_INTERNET_EXIT = 3
 
 /** 找的、装的都是这台桌面那条通道的 server(server-names.ts):正式版桌面看不见同一个用户下的 Beta,反过来也一样。 */
-const { bin: SERVER_BIN, home: SERVER_HOME } = remoteServerPaths(desktopServerChannel())
+// Asked when a script is written: the typed server is not known yet while modules load.
+const serverPaths = () => remoteServerPaths(desktopServerChannel())
 /** 本机下载好的包经 SSH 传到那台机器上的落点(相对家目录,登录 shell 的起点就是家目录)。 */
 export const UPLOAD_FILE = '.gugu-server-upload.tar.gz'
 
@@ -490,8 +491,8 @@ export function probeScript(): string {
     '  if [ -z "$L" ] && { ldd --version 2>&1 | grep -qi musl || ls /lib/ld-musl-* >/dev/null 2>&1; }; then L=musl; fi',
     '  echo "libc=$L"',
     'fi',
-    `H=${SERVER_HOME}`,
-    `B=${SERVER_BIN}`,
+    `H=${serverPaths().home}`,
+    `B=${serverPaths().bin}`,
     'if [ -x "$B" ]; then',
     '  echo "installed=$(cat "$H/current/version" 2>/dev/null || echo unknown)"',
     '  if "$B" help 2>/dev/null | grep -q -- "--grant-stdin"; then echo grant=1; fi',
@@ -738,7 +739,7 @@ export function installScript(options: {
   return [
     `U=${quoteShellArg(options.installUrl)}`,
     `M=${quoteShellArg(options.manifestUrl)}`,
-    `H=${SERVER_HOME}`,
+    `H=${serverPaths().home}`,
     'if command -v curl >/dev/null 2>&1; then',
     '  manifest() { curl -fsS --connect-timeout 8 --max-time 20 "$1"; }',
     '  pkgsize() { curl -fsSI --connect-timeout 8 --max-time 20 "$1" 2>/dev/null | tr -d \'\\r\' | awk \'tolower($1)=="content-length:"{n=$2} END{if(n)print n}\'; }',
@@ -819,7 +820,7 @@ export function oneLineInstallCommand(downloadBase: string, backend: string, cha
 /** 第四步:注册常驻服务。 */
 
 export function serviceScript(locale: SupportedLocale): string {
-  return `${languageEnv(locale)}${SERVER_BIN} service install </dev/null\n`
+  return `${languageEnv(locale)}${serverPaths().bin} service install </dev/null\n`
 }
 
 /**
@@ -831,7 +832,7 @@ export function loginScript(deviceCode: string, name: string | null, locale: Sup
   if (!/^[A-Za-z0-9_-]{16,256}$/.test(deviceCode)) throw new Error(hostCatalog(locale).sshInstall.badCredential)
   // 名字只收 HOST_RE 认的字符(machineNameFromTarget 出来的都是),引号里不会有引号。
   const named = name && HOST_RE.test(name) ? ` --name '${name}'` : ''
-  return `printf '%s\\n' '${deviceCode}' | ${languageEnv(locale)}${SERVER_BIN} login --grant-stdin${named}\n`
+  return `printf '%s\\n' '${deviceCode}' | ${languageEnv(locale)}${serverPaths().bin} login --grant-stdin${named}\n`
 }
 
 /**

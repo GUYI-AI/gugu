@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { backend } from '../../../packages/core/src/cloud/backend'
+import { desktopServerChannel } from '../../../packages/core/src/cloud/serverCommand'
 import { backendRecord, OFFICIAL_SERVER_DOWNLOAD_BASE } from '../../../scripts/build/backend-record.mts'
 
 const record = (env: Record<string, string>, url = 'https://db.gugu.nextmind.space') => backendRecord(env, url, 'anon')
@@ -20,5 +22,27 @@ describe('the backend a build is made with', () => {
     const stated = { GUGU_TIER: 'global', GUGU_SITE_ORIGIN: 'https://guguwork.ai', GUGU_RELAY_URL: '', GUGU_GOOGLE_SIGN_IN: '0',
       GUGU_SERVER_DOWNLOAD_BASE: 'https://download.guguwork.ai/releases/server' }
     expect(record(stated, 'https://api.guguwork.ai')).toMatchObject({ site: 'https://guguwork.ai', serverDownload: stated.GUGU_SERVER_DOWNLOAD_BASE })
+  })
+})
+
+describe('the backend the app is on, once an address is typed', () => {
+  const built = { url: 'https://db.own.example', anonKey: 'anon', serverDownload: 'https://packages.own.example/server' }
+  const typed = (url: string) => {
+    vi.stubGlobal('__GUGU_BACKEND__', built)
+    vi.stubGlobal('__GUGU_SERVER_CHANNEL__', 'stable')
+    vi.stubGlobal('guguOwnServer', { url, anonKey: 'typed' })
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('is the built one when the typed address is the built backend', () => {
+    typed('https://db.own.example')
+    expect(backend()).toBe(built)
+    expect(desktopServerChannel()).toBe('stable')
+  })
+
+  it('has its own downloads and the beta channel when it is another backend', () => {
+    typed('https://self.example')
+    expect(backend()).toEqual({ url: 'https://self.example', anonKey: 'typed' })
+    expect(desktopServerChannel()).toBe('beta')
   })
 })
