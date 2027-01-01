@@ -3,6 +3,7 @@ import { page, userEvent } from 'vitest/browser'
 import type { CloudComputerSnapshot } from '@gugu/core/cloud/cloudComputer'
 import { i18n, setLocalePreference } from '@/i18n'
 import { CloudComputerPane } from '@/components/cloudComputer/CloudComputerPane'
+import { setPayingCloudComputer } from '@/lib/billing/myCloudComputer'
 import { parseMyCloudComputer, type MyCloudComputer } from '@/lib/billing/cloudComputerOrder'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -55,7 +56,8 @@ beforeEach(async () => {
     } }),
   }))
 })
-afterEach(() => { harness?.cleanup() })
+// 去网页付款记着在等账:不带到下一个用例。
+afterEach(() => { harness?.cleanup(); setPayingCloudComputer(null) })
 const mount = async (data: unknown) => {
   fixture.billing = parseMyCloudComputer(data)
   harness = createReactHarness()
