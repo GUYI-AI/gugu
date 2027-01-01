@@ -141,23 +141,29 @@ export type BotIdentity = Pick<MyBot, 'id' | 'name' | 'avatar' | 'bio' | 'origin
 export type NewBot = { name: string; origin: string; bio: string; avatar: File | null }
 
 /**
+ * A bot is one in every group it sits in: after any change to it, the viewer's list and every group's held list are read
+ * again (those on screen now, the others when next shown).
+ */
+const rereadBots = () => Promise.all([myBotList.refresh(), groupBotList.refresh()])
+
+/**
  * The creator's changes to a bot, from wherever it is managed. Every change reads the lists again (what the database
  * keeps is the answer); a failed change says why and keeps them.
  */
-function useBotChanges(reread: () => Promise<unknown>) {
+function useBotChanges() {
   const [changeError, setChangeError] = useState<string | null>(null)
 
   const change = useCallback(async <T,>(run: () => Promise<T>): Promise<T | null> => {
     setChangeError(null)
     try {
       const result = await run()
-      await reread()
+      await rereadBots()
       return result
     } catch (failure) {
       setChangeError(messageForUser(failure))
       return null
     }
-  }, [reread])
+  }, [])
 
   /** The key comes back here once; the caller shows it on the connect page and nowhere else. */
   const createWith = async (input: NewBot, make: () => Promise<(() => Promise<{ id: string; token: string }>) | null>) => {
@@ -201,8 +207,7 @@ export type MyBotsState = ReturnType<typeof useMyBots>
 export function useGroupBots(chatId: string) {
   const reading = useReplica(groupBotList, [chatId])
   useReadAsShown(chatId)
-  const reread = useCallback(() => Promise.all([groupBotList.refresh(chatId), myBotList.refresh()]), [chatId])
-  const { changeError, change, createWith, actions } = useBotChanges(reread)
+  const { changeError, change, createWith, actions } = useBotChanges()
   const readError = refreshFailure(reading)
 
   return {
@@ -224,14 +229,7 @@ export function useMyBots() {
   const reading = useReplica(myBotList, [])
   // A last poll moves with no seat change: read as the page opens.
   useEffect(() => { void myBotList.refresh() }, [])
-  // The groups whose lists are held are read again too: a change here may be what they draw.
-  const reread = useCallback(() => {
-    const [held] = myBotList.entries()
-    const groups = (held && valueOf(held.reading))?.flatMap((bot) => bot.groups) ?? []
-    return Promise.all([myBotList.refresh(),
-      ...groups.filter(({ chatId }) => groupBotList.entries(chatId).length).map(({ chatId }) => groupBotList.refresh(chatId))])
-  }, [])
-  const { changeError, change, createWith, actions } = useBotChanges(reread)
+  const { changeError, change, createWith, actions } = useBotChanges()
   const readError = refreshFailure(reading)
 
   return {
