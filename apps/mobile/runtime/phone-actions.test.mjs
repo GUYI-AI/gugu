@@ -24,7 +24,8 @@ async function fixture(nativeOverride) {
     },
   })
   const call = api.tools({ agent, job }).find((tool) => tool.name === 'phone_call')
-  const args = { title: '会议', start: '2026-10-20T20:00:00+08:00', end: '2026-10-20T21:00:00+08:00' }
+  // The question names a year only when it is not this one, so the meeting is in the year the test runs in.
+  const args = { title: '会议', start: `${new Date().getFullYear()}-10-20T20:00:00+08:00`, end: `${new Date().getFullYear()}-10-20T21:00:00+08:00` }
   return { ownerId, agent, job, state, writes, api, call, args, revoke: () => { revoked = true } }
 }
 
@@ -146,7 +147,7 @@ test('revocation between the question and approval prevents the write', async ()
 
 test('bad dates are rejected before asking for confirmation', async () => {
   const f = await fixture()
-  const bad = await f.call.execute('bad', { name: 'calendar.events.create', args: { ...f.args, end: '2026-10-20T19:00:00+08:00' } })
+  const bad = await f.call.execute('bad', { name: 'calendar.events.create', args: { ...f.args, end: f.args.start.replace('T20:', 'T19:') } })
   assert.equal(bad.details.code, 'invalid_args')
   assert.equal(f.writes.length, 0)
   assert.equal(Object.keys(f.state.outbox).length, 0)
