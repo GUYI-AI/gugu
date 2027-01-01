@@ -45,7 +45,6 @@ function tunnel(proxy) {
 /** @param {import('node:net').Socket | undefined} socket @returns {Promise<boolean | null>} */
 function handshake(socket) {
   return new Promise((resolve) => {
-    // eslint-disable-next-line no-restricted-syntax
     const secure = tls.connect({ host: HOST, port: 443, servername: HOST, ...(socket ? { socket } : {}) })
     const done = (/** @type {boolean | null} */ value) => { secure.destroy(); socket?.destroy(); resolve(value) }
     secure.setTimeout(TIMEOUT_MS, () => done(false))
