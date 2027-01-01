@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 // The registration itself and platform IPC contracts are real. Cloud, provider, and inbox work stay inside the fixture.
-vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/archiveSession', () => ({ retryDetachedArchives: mocks.retry, rejectOfflineRestore: vi.fn() }))
+vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/archiveSession', () => ({ retryDetachedArchives: mocks.retry, rejectOfflineRestore: vi.fn(), adoptCloudArchival: async () => {} }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-agent-archival', () => ({ startSessionpageAgentArchivalSync: mocks.startSync }))
 vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/native-conversation-inbox', () => ({
   startNativeConversationInboxHost: () => ({ dispose: () => {} }),

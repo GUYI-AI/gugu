@@ -66,8 +66,17 @@ export function writeSessionArchival(state: SessionArchivalState): string | null
   return archivedAt
 }
 
+/** Both sides archived it: the cloud's interval replaces the one only this journal holds. */
+export function adoptOpenInterval(sessionId: string, id: string, archivedAt: string): void {
+  db.transaction(() => {
+    const prior = sessionArchivalState(sessionId)!
+    writeSessionArchival({ ...prior, revision: prior.revision + 1,
+      intervals: [...prior.intervals.filter((interval) => interval.restoredAt !== null), { id, archivedAt, restoredAt: null }] })
+  })
+}
+
 /** The row and its refusal interval commit together, before runtime teardown. */
-export function setSessionArchival(sessionId: string, archived: boolean, at = new Date().toISOString(), removedIdentity?: RemovedSessionIdentity | null, intervalId?: string): string | null {
+export function setSessionArchival(sessionId: string, archived: boolean, at = new Date().toISOString(), removedIdentity?: RemovedSessionIdentity | null, intervalId?: string, detached = intervalId !== undefined): string | null {
   archiveTimestamp(at)
   return db.transaction(() => {
     const prior = sessionArchivalState(sessionId)
@@ -77,7 +86,7 @@ export function setSessionArchival(sessionId: string, archived: boolean, at = ne
     const intervals = prior.intervals.map((interval) => ({ ...interval }))
     if (!prior.archivedAt) intervals.push({ id: intervalId ?? randomUUID(), archivedAt: at, restoredAt: null })
     return writeSessionArchival({ sessionId, archivedAt: prior.archivedAt ?? at, revision: prior.revision + 1, intervals,
-      ...(intervalId && { detached: true }),
+      ...(detached && { detached: true }),
       removedIdentity: removedIdentity ?? prior.removedIdentity })
   })
 }

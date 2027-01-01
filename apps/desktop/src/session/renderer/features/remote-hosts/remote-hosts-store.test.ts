@@ -336,6 +336,27 @@ describe('会话目录 → @ 与侧栏身份(directoryPeers)', () => {
   });
 });
 
+describe('names in a reading that is not live', () => {
+  it('are the agent identity\'s, so a rename made while the computer is away shows; a live reading says its own', async () => {
+    const { installIdentityDirectoryBridge, publishIdentityDirectory } = await import('@/lib/identityDirectoryBridge');
+    installIdentityDirectoryBridge();
+    const store = new RemoteHostsStore();
+    store.start();
+    const digest = [{ conversationId: 's-away', projectId: 'p', projectName: 'p', title: 'old name', harness: 'codex', agentStatus: null, lastInteractedAt: null, supported: true, agentUserId: 'agent-a' }];
+    runInAction(() => {
+      store.hosts.set('away', { device: device({ id: 'away', isOnline: false, directTerminal: false, sessionDigest: digest }), link: 'closed', synced: false });
+      store.hosts.set('here', { device: device({ id: 'here' }), link: 'open', synced: true });
+      store.directory = { here: { projects: [], sessions: [{ conversationId: 's-here', projectId: 'p', title: 'live name', agent: { userId: 'agent-a' } }] as never, cached: false, loading: false, error: null } };
+    });
+    expect(store.session('away', 's-away')?.title).toBe('old name');
+    publishIdentityDirectory({ 'agent-a': { id: 'agent-a', display_name: 'new name' } as never }, null);
+    expect(store.session('away', 's-away')?.title).toBe('new name');
+    expect(store.sessionsOf('away').sessions.map((session) => session.title)).toEqual(['new name']);
+    expect(store.session('here', 's-here')?.title).toBe('live name');
+    publishIdentityDirectory(null, null);
+  });
+});
+
 describe('#7158 gugu.showSession: the row the task list draws for another machine\'s session (listedProject)', () => {
   it('opens a home-workspace task from live events or an offline digest with the existing machine alias', async () => {
     const { sidebarStore } = await import('@renderer/lib/stores/app-state');

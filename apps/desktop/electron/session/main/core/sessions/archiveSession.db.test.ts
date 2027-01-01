@@ -88,7 +88,7 @@ vi.mock('@main/core/pull-requests/pr-sync-engine', () => ({ prSyncEngine: { dele
 
 const { getProjects } = await import('../projects/operations/getProjects');
 const { listSessionHistory } = await import('../session-history/list-session-history');
-const { archiveSession, rejectOfflineRestore, restoreSession, retryDetachedArchives } = await import('./archiveSession');
+const { adoptCloudArchival, archiveSession, rejectOfflineRestore, restoreSession, retryDetachedArchives } = await import('./archiveSession');
 const { setOtherMachines } = await import('./session-family');
 const { events } = await import('@main/lib/events');
 const { sessionChangedChannel, sessionCreatedChannel } = await import('@shared/core/sessions/sessionEvents');
@@ -259,6 +259,23 @@ describe('archiveSession', () => {
     expect(archivedAt('active')).not.toBeNull();
     expect(detach).toHaveBeenCalledTimes(1);
     expect(identityHost.detachmentTarget).not.toHaveBeenCalledWith('retained');
+  });
+
+  it('adopts an archive and a restore done elsewhere under the cloud interval, without writing the identity', async () => {
+    insertSession('elsewhere');
+    // The cloud already accepted this restore: submitting it again could be refused for a seat it holds.
+    const restoreRetained = vi.fn();
+    setSessionIdentityHost({ ...identityHost, restoreRetained });
+    await adoptCloudArchival('elsewhere', { id: 'cloud-interval', archivedAt: '2026-10-28T10:00:00.000Z', restoredAt: null });
+    expect(archivedAt('elsewhere')).toBe('2026-10-28T10:00:00.000Z');
+    expect(archivedByLife()).toEqual(['elsewhere']);
+    await adoptCloudArchival('elsewhere', { id: 'cloud-interval', archivedAt: '2026-10-28T10:00:00.000Z', restoredAt: '2026-10-28T11:00:00.000Z' });
+    expect(archivedAt('elsewhere')).toBeNull();
+    const journal = fixture.sqlite.prepare("SELECT value FROM kv WHERE key='session-archival:elsewhere'").pluck().get() as string;
+    expect(JSON.parse(journal)).toMatchObject({ intervals: [{ id: 'cloud-interval', restoredAt: '2026-10-28T11:00:00.000Z' }] });
+    expect(identityHost.archive).not.toHaveBeenCalled();
+    expect(identityHost.restore).not.toHaveBeenCalled();
+    expect(restoreRetained).not.toHaveBeenCalled();
   });
 
   it('keeps the existing offline archive and restore path when removal is explicitly false', async () => {

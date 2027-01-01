@@ -42,7 +42,7 @@ import {
   type DeviceSessions,
 } from '@/session/renderer/lib/remote-sessions/session-directory';
 import type { SessionShellPeer } from '@shared/lib/ipc/shell-port';
-import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
+import { readIdentityDirectoryBridge, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge';
 import { sessionListFromDigest } from '@renderer/lib/remote-sessions/session-list-sync';
 import {
   IMPLICIT_SESSION_HOME_PROJECT_ID,
@@ -105,6 +105,19 @@ function ingestDirectory(directory: Readonly<Record<string, DeviceSessions>>): R
   return Object.fromEntries(Object.entries(directory).map(([deviceId, entry]) => [deviceId, machineSessions(deviceId, entry.sessions)]));
 }
 
+/**
+ * A reading that is not live is what that computer last said. An agent renamed since (listed-session-actions writes the
+ * cloud) is known by its identity: a task has one name, its agent's (session-name.ts).
+ */
+function namedByIdentity(listed: MachineSessions, identities: IdentityDirectorySnapshot): MachineSessions {
+  const sessions = listed.sessions.map((session) => {
+    const name = session.agent && identities[session.agent.userId]?.display_name;
+    return name && name !== session.title ? { ...session, title: name } : session;
+  });
+  return sessions.every((session, index) => session === listed.sessions[index])
+    ? listed : { sessions, byId: new Map(sessions.map((session) => [session.conversationId, session])) };
+}
+
 export class RemoteHostsStore {
   /** deviceId → 这台机器此刻的读数。 */
   readonly hosts = observable.map<string, RemoteHostState>();
@@ -125,6 +138,7 @@ export class RemoteHostsStore {
   homeDirs: Record<string, string> = {};
   /** 会话目录(与手机同一份,见 session-directory.ts):每台别的机器上有哪些会话。侧栏的远程行读它,❌ 读挂载的项目。 */
   directory: Readonly<Record<string, DeviceSessions>> = liveDeviceSessions();
+  private identities: IdentityDirectorySnapshot | null = null;
   private bridge: RemoteHostsBridge | null = null;
   /** 每台连上过的机器在目录里的那条会话列表同步(放手用)。 */
   private readonly listSyncs = new Map<string, () => void>();
@@ -142,10 +156,11 @@ export class RemoteHostsStore {
   constructor() {
     makeAutoObservable<
       RemoteHostsStore,
-      'bridge' | 'linkOffs' | 'waits' | 'projectPromises' | 'stopDevices' | 'started' | 'reconciling' | 'rosterRead' | 'listSyncs' | 'directorySessions' | 'digestSessions'
+      'bridge' | 'linkOffs' | 'waits' | 'projectPromises' | 'stopDevices' | 'started' | 'reconciling' | 'rosterRead' | 'listSyncs' | 'directorySessions' | 'digestSessions' | 'identities'
     >(this, {
       bridge: observable.ref,
       directory: observable.ref,
+      identities: observable.ref,
       directorySessions: computed,
       digestSessions: computed,
       listSyncs: false,
@@ -190,6 +205,10 @@ export class RemoteHostsStore {
       { fireImmediately: true, equals: comparer.structural }
     );
     subscribeDeviceSessions(() => runInAction(() => (this.directory = liveDeviceSessions())));
+    const names = readIdentityDirectoryBridge();
+    const readNames = () => runInAction(() => (this.identities = names?.getSnapshot() ?? null));
+    names?.subscribe(readNames);
+    readNames();
     if (platform.kind === 'electron') this.waits = watchSessionWaits((deviceId, alerts) => this.bannerWaits(deviceId, alerts));
     onRemoteHostsBridgeChange(() => this.attach(findRemoteHostsBridge()));
     this.attach(findRemoteHostsBridge());
@@ -336,8 +355,10 @@ export class RemoteHostsStore {
   private listedOn(deviceId: string): { listed: MachineSessions | undefined; live: boolean } {
     const directory: Partial<Record<string, DeviceSessions>> = this.directory;
     const entry = directory[deviceId];
-    if (entry && !entry.cached) return { listed: this.directorySessions[deviceId], live: this.hosts.get(deviceId)?.link === 'open' };
-    return { listed: this.digestSessions.get(deviceId), live: false };
+    const fromDirectory = !!entry && !entry.cached;
+    const listed = fromDirectory ? this.directorySessions[deviceId] : this.digestSessions.get(deviceId);
+    const live = fromDirectory && this.hosts.get(deviceId)?.link === 'open';
+    return { listed: live || !listed || !this.identities ? listed : namedByIdentity(listed, this.identities), live };
   }
 
   /** #7199 所有别的机器上会话目录里的会话,带是哪台、是不是此刻的读数(助理 App 找它的子 agent 用)。 */

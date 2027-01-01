@@ -358,7 +358,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
 
   function startSessionDatabaseReaders(emdash: EmdashBridgeModule, sessionpageIdentityHost: ReturnType<typeof installDesktopSessionIdentity>) {
     const sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
-      retryDetachedArchives: emdash.retryDetachedArchives, rejectOfflineRestore: emdash.rejectOfflineRestore,
+      retryDetachedArchives: emdash.retryDetachedArchives, rejectOfflineRestore: emdash.rejectOfflineRestore, adoptCloud: emdash.adoptCloudArchival,
       liveState: id => emdash.emdashSessionArchivalState(id),
       inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageArchivalTrigger(listener) })
     state.sessionpageArchival = sessionpageArchival
@@ -381,7 +381,11 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // @@@task-name-adopt — names are adopted at boot, on an account token change and when one of my agents changed on
     // another device (@@@owned-agents-changed).
     void emdashBoot
-      .then(() => { state.adoptCloudSessionNames = adoptSessionNames; return adoptSessionNames() })
+      .then(() => {
+        // The same news brings a rename and an archive made elsewhere.
+        state.adoptCloudSessionNames = () => { state.sessionpageArchival?.adopt(); return adoptSessionNames() }
+        return adoptSessionNames()
+      })
       .catch((error: unknown) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting task names failed'))
     refreshPlatformCredentials()
     syncResourceMonitorPermission(emdashBoot, deviceActionsRuntime)

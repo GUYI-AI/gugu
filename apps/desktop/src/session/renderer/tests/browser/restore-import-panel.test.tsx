@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   permanentlyDeleteSessions: vi.fn(),
   toast: vi.fn(),
   dismissNotice: vi.fn(),
+  cloudArchived: vi.fn(async (): Promise<unknown[]> => []),
+  cloudRestore: vi.fn(async (_agentUserId: string) => {}),
 }));
 // #6956 推到渲染层的事件:按机器分(与真 onMachineEvent 同一个判据,null = 本机),用例自己当主进程往里发。
 // 离线机器的心跳摘要(remoteHostsStore.sessionsOf)与本地项目表:用例自己摆。
@@ -76,6 +78,7 @@ vi.mock('@renderer/lib/ipc', () => {
     events: { on: () => () => {}, emit: () => {} },
   };
 });
+vi.mock('@/lib/agents/cloudArchival', () => ({ listArchivedAgentsInCloud: mocks.cloudArchived, restoreAgentInCloud: mocks.cloudRestore }));
 // #6264 名下别的机器由用例自己摆(真 store 会去接 gugu 侧的设备通道):d22 用 SSH 装上、tunnel 只经远程隧道、off 离线。
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', async () => {
   const { observable } = await import('mobx');
@@ -513,6 +516,21 @@ describe('恢复 / 导入智能体', () => {
     } finally {
       runInAction(() => remoteHostsStore.hosts.set('dev-d22', host));
     }
+  });
+
+  it('lists what the cloud holds archived on an offline device and restores it there', async () => {
+    mocks.list.mockResolvedValue(pageOf([]));
+    mocks.remoteList.mockImplementation(async () => pageOf([]));
+    mocks.cloudArchived.mockResolvedValue([{ agentUserId: 'agent-away', name: '云端归档样例', deviceId: 'dev-off', archivedAt: new Date(NOW).toISOString() }]);
+    render();
+    const dialog = screen.getByTestId('archived-agents-dialog');
+    await expect.element(dialog.getByTestId('archived-agent-row')).toHaveTextContent('云端归档样例');
+    await expect.element(dialog.getByRole('button', { name: '永久删除' })).toBeDisabled();
+    mocks.cloudArchived.mockResolvedValue([]);
+    await dialog.getByRole('button', { name: '恢复' }).click();
+    await vi.waitFor(() => expect(mocks.cloudRestore).toHaveBeenCalledWith('agent-away'));
+    await vi.waitFor(() => expect(dialog.getByTestId('archived-agent-row').all()).toHaveLength(0));
+    expect(mocks.restore).not.toHaveBeenCalled();
   });
 
   it('预览保留用户原文、整理智能体标记，返回保留列表位置，选中不直接导入', async () => {
