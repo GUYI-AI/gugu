@@ -110,7 +110,8 @@ describe('boot-installed collector and real committed producers', () => {
         answerMessageId: '22222222-2222-4222-8222-222222222222', sourceLink: null } },
     } as PendingRequest;
     rememberAgentQuestion('s1', request);
-    settleAgentQuestionRecord('s1', request.itemId, { state: 'resolved', optionId: 'SECRET ANSWER', by: 'owner' });
+    settleAgentQuestionRecord('s1', request.itemId, { state: 'resolved',
+      optionId: JSON.stringify([{ selected: ['SECRET ANSWER'] }]), by: 'owner' });
     expect(query().events.map(e => e.kind)).toEqual(['session.renamed', 'question.pending', 'question.resolved']);
     expect(JSON.stringify(query())).not.toContain('SECRET');
   });
