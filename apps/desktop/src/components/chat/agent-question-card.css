@@ -42,3 +42,6 @@
 .question-message-card__state { display: block; margin: 8px; font-size: var(--font-caption); color: var(--muted-fg); }
 .agent-question-card[data-mobile="true"] .agent-question-card__option, .agent-question-card[data-mobile="true"] .agent-question-card__footer button { min-height: 44px; }
 
+/* A chat card is narrower than the composer these controls were drawn for: the note takes its own row when squeezed. */
+.question-message-card .gg-ask-foot { flex-wrap: wrap; row-gap: 8px; }
+.question-message-card .gg-ask-word { flex-basis: 12em; }
