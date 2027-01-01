@@ -95,13 +95,11 @@ it('closes the rows an event removes, as the rows themselves, without drawing an
   });
   expect(result.overlaps).toEqual([]);
   // Every row that was there looked, on its way out, as it did before.
-  // Each row that went was still itself a frame in, drawn as before. One folded into the send may also have
-  // finished (a running line stops shimmering), so only rows whose words held are compared.
+  // Each row that went was still itself a frame in: the same words, drawn as before.
   const went = drawn.flatMap((row, i) => row.isConnected ? [] : [i]);
-  expect(went.map(i => during[i])).not.toContain('gone');
-  const held = went.filter(i => texts[i] === duringTexts[i]);
-  expect(held.length).toBeGreaterThan(0);
-  expect(held.map(i => during[i])).toEqual(held.map(i => looks[i]));
+  expect(went.length).toBeGreaterThan(0);
+  expect(went.map(i => duringTexts[i])).toEqual(went.map(i => texts[i]));
+  expect(went.map(i => during[i])).toEqual(went.map(i => looks[i]));
 });
 
 it('plays the same tween for a click on the process line, a tally and a thought as for an event', async () => {

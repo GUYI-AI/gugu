@@ -329,8 +329,10 @@ function createRowContent(props: UnitRowProps, shown: Accessor<boolean>) {
   // A row first created while hidden waits until shown before mounting its leaf.
   let lastRenderUnit: UnitRowProps['unit'] | undefined;
   const renderUnit = createMemo(() => {
-    if (shown()) {
-      const unit = props.unit;
+    const unit = props.unit;
+    // A row folding away closes as it was: what its fold took it in with (a settled duration) is drawn when it reopens.
+    const folding = !!unit.activityFold && !props.viewState.isCollapsed(unit.activityFold);
+    if (shown() && !(folding && lastRenderUnit)) {
       const prepare = def().prepare;
       lastRenderUnit = prepare ? { ...unit, data: prepare(unit.data, props.caches) } : unit;
     }
