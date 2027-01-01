@@ -144,7 +144,7 @@ export type NewBot = { name: string; origin: string; bio: string; avatar: File |
  * A bot is one in every group it sits in: after any change to it, the viewer's list and every group's held list are read
  * again (those on screen now, the others when next shown).
  */
-const rereadBots = () => Promise.all([myBotList.refresh(), groupBotList.refresh()])
+export const rereadBots = () => Promise.all([myBotList.refresh(), groupBotList.refresh()])
 
 /**
  * The creator's changes to a bot, from wherever it is managed. Every change reads the lists again (what the database
