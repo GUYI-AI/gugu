@@ -4,7 +4,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { SessionTranscriptView } from '@/components/assistant-ui/session-transcript-view.aui'
 import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@/mobile/phone-look.css'
@@ -51,6 +51,9 @@ async function mount(width: number, turns: TranscriptTurn[]) {
   </LocalizationProvider>)
   await until('the background pill and the command row under it are drawn',
     () => !!h.container.querySelector('[data-slot="background-tasks-pill"]') && !!h.container.querySelector('[data-row-kind="tool-run"]'))
+  // New rows grow in: where one sits against the next is read once they have their heights.
+  await untilStable('the rows have their heights', () => [...h.container.querySelectorAll('[data-index]')]
+    .map(element => { const box = element.getBoundingClientRect(); return [box.top, box.height] }))
 }
 
 function read() {

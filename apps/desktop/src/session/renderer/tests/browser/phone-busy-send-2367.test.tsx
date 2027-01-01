@@ -102,15 +102,15 @@ it('a message the host sends before this page has the previous turn: one bubble 
   }
   await mount(<Page />);
   await frames();
-  // Every frame: the bubble's card and row nodes, and its row index.
+  // Every frame: the bubble's card and row nodes.
   const serial = new WeakMap<Element, number>(); let next = 1;
-  const samples: { phase: string; card: number | null; row: number | null; index: string | null }[] = [];
+  const samples: { phase: string; card: number | null; row: number | null }[] = [];
   let phase = 'queued', sampling = true;
   const tick = () => {
     const card = [...harness.container.querySelectorAll('[data-user-card]')].find(e => (e as HTMLElement).innerText.includes(text)) ?? null;
     const rowEl = card?.closest('[data-row-kind]') ?? null;
     for (const e of [card, rowEl]) if (e && !serial.has(e)) serial.set(e, next++);
-    samples.push({ phase, card: card ? serial.get(card)! : null, row: rowEl ? serial.get(rowEl)! : null, index: card?.closest('[data-index]')?.getAttribute('data-index') ?? null });
+    samples.push({ phase, card: card ? serial.get(card)! : null, row: rowEl ? serial.get(rowEl)! : null });
     if (sampling) requestAnimationFrame(tick);
   };
   tick();
@@ -126,9 +126,10 @@ it('a message the host sends before this page has the previous turn: one bubble 
   sampling = false;
   const drawn = samples.filter(sample => sample.card !== null);
   expect(drawn.length).toBeGreaterThanOrEqual(6);
-  // Once drawn, it is never taken back, and it is the same card and row node, at the same index, in every frame.
+  // Once drawn, it is never taken back, and it is the same card and row node in every frame. Its index is not held:
+  // rows above it that are still closing stay listed until they have no height.
   expect(samples.slice(samples.indexOf(drawn[0])).every(sample => sample.card !== null)).toBe(true);
-  expect(new Set(drawn.map(sample => `${sample.card}/${sample.row}/${sample.index}`))).toEqual(new Set([`${drawn[0].card}/${drawn[0].row}/${drawn[0].index}`]));
+  expect(new Set(drawn.map(sample => `${sample.card}/${sample.row}`))).toEqual(new Set([`${drawn[0].card}/${drawn[0].row}`]));
   // It is drawn once this page has the previous turn, not before.
   expect(drawn[0].phase).toBe('page-record');
   expect(harness.container.querySelector(`[data-user-card="${id}"]`)?.textContent).toContain(text);

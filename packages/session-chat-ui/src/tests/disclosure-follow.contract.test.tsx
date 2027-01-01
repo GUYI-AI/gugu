@@ -165,6 +165,28 @@ describe('disclosures while following the conversation', () => {
     else expect(Math.abs(top() - before)).toBeLessThanOrEqual(1);
   });
 
+  it('keeps following when details are opened again while they are still closing', async () => {
+    const m = mount();
+    const process = '[data-conversation-process="work:process"]';
+    await until('process mounted', () => !!button(m.host, process));
+    await m.bottom();
+    await click(m, process);
+    const top = () => button(m.host, process)!.getBoundingClientRect().top - m.outer().getBoundingClientRect().top;
+    // Open, the header sits just inside the view, so what has yet to close is more than the room above it.
+    m.host.style.height = `${520 - top() + 6}px`;
+    await m.bottom();
+    const open = m.outer().scrollHeight;
+    // Both in one task: no frame has run, so nothing of the close has been taken off the canvas yet.
+    button(m.host, process)!.click();
+    expect(button(m.host, process)!.getAttribute('aria-expanded')).toBe('false');
+    button(m.host, process)!.click();
+    await m.settle();
+    expect(button(m.host, process)!.getAttribute('aria-expanded')).toBe('true');
+    expect(m.state.scroll.get().kind).toBe('tail');
+    expect(m.gap()).toBeLessThanOrEqual(1);
+    expect(m.outer().scrollHeight).toBe(open);
+  });
+
   it('keeps following when closing details whose header is already above the view', async () => {
     const m = mount({ height: 300, reply: 'Long reply paragraph.\n\n'.repeat(12) });
     const process = '[data-conversation-process="work:process"]';
