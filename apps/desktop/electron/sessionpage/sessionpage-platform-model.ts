@@ -54,7 +54,7 @@ import {
   issuePlatformModelAccess,
   markPlatformAccessDetached,
   renewPlatformModelAccess,
-  modelAccessFailureReason,
+  modelAccessFailureReason, modelAccessRefusalDetail,
   resolveAgentModelLaunch,
   revokePlatformModelAccess,
 } from '../model-access'
@@ -831,7 +831,9 @@ async function credentialForHelperRequest(sessionId: string): Promise<{ access_t
 function credentialUnavailableMessage(error: unknown): string | null {
   const stop = edition.funding.stop(error)
   if (stop) return stop.message()
-  return error instanceof PlatformCredentialUnavailableError ? hostCopy().sessionPlatform.credentialUnavailable[error.kind] : null
+  return error instanceof PlatformCredentialUnavailableError
+    ? hostText(hostCopy().sessionPlatform.credentialUnavailable[error.kind === 'refused' && !error.detail?.includes('/') ? 'refusedUncoded' : error.kind],
+      { detail: error.detail?.replace('/', ' / ') ?? '' }) : null
 }
 
 /**
@@ -856,7 +858,7 @@ const REFUSAL_DELIVERY_TIMEOUT_MS = 2_000
 
 async function tellCredentialRefusal(sessionId: string, error: unknown): Promise<void> {
   const refusal = error instanceof PlatformCredentialUnavailableError
-    ? { code: guguCatalogReasonCode(error.reason), said: credentialUnavailableMessage(error)! } : null
+    ? { code: guguCatalogReasonCode(error.reason, error.detail), said: credentialUnavailableMessage(error)! } : null
   if (refusal === null && !refusalTold.delete(sessionId)) return
   if (refusal) refusalTold.add(sessionId)
   await deliverRefusal(sessionId, refusal)
@@ -1507,7 +1509,7 @@ const NOT_ON_PLATFORM: SessionpagePlatformModel = {
 export function platformAccessStartError(error: unknown, context: { sessionId: string; providerId: string }): Error {
   const thrown = error instanceof Error && guguReasonInText(error.message)
     ? error
-    : new Error(guguCatalogReasonCode(modelAccessFailureReason(error)), { cause: error })
+    : new Error(guguCatalogReasonCode(modelAccessFailureReason(error), modelAccessRefusalDetail(error)), { cause: error })
   // 日志器只记 Error 自己的 message/stack,❌ 带 cause:写给开发者的那句在 cause 里,单独记。
   log.warn(
     { ...context, reason: thrown.message, err: error, cause: error instanceof Error ? error.cause : undefined },

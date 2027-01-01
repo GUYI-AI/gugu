@@ -146,7 +146,7 @@ export class ModelAccessHttpError extends Error {
 
 export type ModelAccessFailureReason = Extract<
   GuguCatalogReason,
-  'signed-out' | 'membership-required' | 'model-unavailable' | 'unreachable' | 'service-unavailable' | 'team-monthly-cap-reached' | 'team-credits-exhausted'
+  'signed-out' | 'membership-required' | 'model-unavailable' | 'unreachable' | 'service-unavailable' | 'refused' | 'local-failure' | 'team-monthly-cap-reached' | 'team-credits-exhausted'
 >
 
 /** 服务端会让界面说话的那几个 `reason`(product spec「被拒时谁说话」);其余都不是说给人听的。 */
@@ -158,8 +158,8 @@ const SPOKEN_SERVER_REASONS: ReadonlyMap<string, ModelAccessFailureReason> = new
 
 /**
  * 一次 model-access 失败 → 界面按它说话的原因(session-core `GuguCatalogReason`,#7103「谁拒绝谁说话」)。
- * 服务端的 `reason` **只在这里**认,❌ 按 `error` 原文或状态码猜;表外的、不带 `reason` 的一律
- * `service-unavailable`(「咕咕这边出错了」),原文只进日志。
+ * 服务端的 `reason` **只在这里**认,❌ 按 `error` 原文猜;表外的 4xx 是 `refused`(只带状态码和原因码),5xx 是
+ * `service-unavailable`,本机自己出的错是 `local-failure`。原文只进日志。
  * 唯一按状态码认的是 401:JWT 坏了 / 过期时函数前面的边缘运行时(`verify_jwt`)先拦,回的是它自己的 `{msg}`。
  * 本机这一侧:没登录、登录服务明说票不认 = 登录失效;登录服务连不上 / 5xx / 超时 = 咕咕这边出错了(规格:停库 ❌ 说成登录失效)。
  */
@@ -169,9 +169,17 @@ export function modelAccessFailureReason(error: unknown): ModelAccessFailureReas
   if (error instanceof RuntimeAuthUnavailableError) return 'service-unavailable'
   if (error instanceof RuntimeAuthError) return 'signed-out'
   if (error instanceof ModelAccessUnreachableError) return 'unreachable'
-  if (!(error instanceof ModelAccessHttpError)) return 'service-unavailable'
+  if (!(error instanceof ModelAccessHttpError)) return 'local-failure'
   if (error.status === 401) return 'signed-out'
-  return SPOKEN_SERVER_REASONS.get(error.reason ?? '') ?? 'service-unavailable'
+  return SPOKEN_SERVER_REASONS.get(error.reason ?? '') ?? (error.status >= 500 ? 'service-unavailable' : 'refused')
+}
+
+/** What a `refused` failure may show: the status and the server's code, never its sentence. */
+export function modelAccessRefusalDetail(error: unknown): string | undefined {
+  if (modelAccessFailureReason(error) !== 'refused') return undefined
+  const { status, reason, reason_code, code } = error as ModelAccessHttpError
+  const named = [reason, reason_code, code].find((value) => value && /^[A-Za-z0-9_]{1,64}$/.test(value))
+  return named ? `${status}/${named}` : `${status}`
 }
 
 /** 请求根本没到 model-access(断网、DNS、TLS):与「到了但被拒」分开,界面要说的下一步不同。 */

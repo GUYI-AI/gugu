@@ -585,7 +585,10 @@ const HOST_CATALOG = {
         membership: '咕咕:当前使用的咕咕模型需要开通会员。请切换模型或开通会员后重新发送',
         membershipUnbuyable: '咕咕:当前账号无法使用这个咕咕模型。请切换模型后重新发送。如有需要，请联系管理员',
         unreachable: '咕咕:无法连接咕咕服务。请稍后重新发送',
-        serviceUnavailable: '咕咕:咕咕服务出错。请稍后重新发送',
+        serviceUnavailable: '咕咕服务出错。请稍后重新发送',
+        refused: '咕咕拒绝了这次请求（{detail}）',
+        refusedUncoded: '咕咕拒绝了这次请求（{detail}），原因未知',
+        localFailure: '智能体所在的机器没拿到模型凭证，请重新发送',
       },
       /**
        * 启动被拒、只有主人能解决时,发在来源聊天里的那一句。消息留着、能启动后自己送达,所以 ❌ 叫人重发;
@@ -1123,7 +1126,10 @@ const HOST_CATALOG = {
         membership: 'Gugu: the Gugu model you are using needs a membership. Switch models, or get a membership, then resend',
         membershipUnbuyable: 'Gugu: the current account cannot use this Gugu model. Switch models and send again. Contact your administrator if you need it.',
         unreachable: 'Gugu: cannot reach the Gugu service. Resend later',
-        serviceUnavailable: 'Gugu: the Gugu service returned an error. Resend later',
+        serviceUnavailable: 'The Gugu service returned an error. Resend later',
+        refused: 'Gugu refused this request ({detail})',
+        refusedUncoded: 'Gugu refused this request ({detail}), cause unknown',
+        localFailure: 'The agent\'s computer could not get a model credential. Send again',
       },
       startHeld: {
         membership: "Gugu: the Gugu model this agent uses needs a membership. Its owner needs to get one or switch models. The message is kept and will be delivered once the agent can start; no need to resend",

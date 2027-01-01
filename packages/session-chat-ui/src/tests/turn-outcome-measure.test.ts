@@ -74,7 +74,7 @@ describe('turn outcome measurement', () => {
       ...options,
       commands: { describeRefusal, onRestorePrompt: vi.fn() },
     })).toBe(withRefusal);
-    expect(describeRefusal).toHaveBeenCalledWith('membership-required');
+    expect(describeRefusal).toHaveBeenCalledWith('membership-required', undefined);
   });
 
   it('a key the provider refused says the provider\'s words, with the way to the key', () => {

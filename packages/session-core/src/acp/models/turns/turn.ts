@@ -132,6 +132,8 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
      * 宿主在回绝取票**之前**把原因递进这一轮(announceSession),所以结算时一定已经在手上。老版本剥掉它照旧显示。
      */
     guguReason: z.string().optional(),
+    /** Status and code behind a `refused` reason. */
+    guguDetail: z.string().optional(),
     /**
      * 同一件事,咕咕照宿主界面语言说的那句:只收得到文字的地方(来源聊天、发话的人、会话行)说它;
      * 「回合失败」那一行照旧按 `guguReason` 说。老版本剥掉它。

@@ -1265,6 +1265,10 @@ export type GuguCatalogReason =
   | 'signed-out'
   /** 咕咕这边出错了(服务端 5xx / bad_request / 表外的原因,本机内部故障):原文只进日志(#7103)。 */
   | 'service-unavailable'
+  /** Gugu answered with a 4xx nothing above names; the status and its code travel with the reason. */
+  | 'refused'
+  /** This computer failed before Gugu was asked, or could not read the answer. */
+  | 'local-failure'
   | 'conversion-add-provider-timeout'
   | 'conversion-switch-provider-timeout'
   | 'conversion-listen-timeout'
@@ -1289,13 +1293,18 @@ export type GuguCatalogReason =
 
 const GUGU_CATALOG_REASON_PREFIX = 'gugu-models:';
 
-export function guguCatalogReasonCode(reason: Exclude<GuguCatalogReason, 'unknown' | 'none-for-agent'>): string {
-  return `${GUGU_CATALOG_REASON_PREFIX}${reason}`;
+export function guguCatalogReasonCode(reason: Exclude<GuguCatalogReason, 'unknown' | 'none-for-agent'>, detail?: string): string {
+  return `${GUGU_CATALOG_REASON_PREFIX}${reason}${detail ? `:${detail}` : ''}`;
+}
+
+/** The status and code of a `refused` reason (`403/agent_not_owned`); never the server's sentence. */
+export function guguReasonDetailInText(text: string | null | undefined): string | null {
+  return text?.match(/gugu-models:refused:(\d{3}(?:\/[A-Za-z0-9_]+)?)/)?.[1] ?? null;
 }
 
 const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
   'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'previous-terminal-stopped', 'runtime-not-connected', 'host-not-ready',
-  'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
+  'none-for-agent', 'signed-out', 'service-unavailable', 'refused', 'local-failure', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
   'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing', 'key-unreadable', 'connection-removed',
 ]);
@@ -1305,7 +1314,7 @@ export function guguCatalogReasonKind(raw: string | null | undefined): GuguCatal
   const text = raw?.trim();
   if (!text) return null;
   if (text.startsWith(GUGU_CATALOG_REASON_PREFIX)) {
-    const kind = text.slice(GUGU_CATALOG_REASON_PREFIX.length) as GuguCatalogReason;
+    const kind = text.slice(GUGU_CATALOG_REASON_PREFIX.length).split(':', 1)[0] as GuguCatalogReason;
     return GUGU_CATALOG_REASONS.has(kind) ? kind : 'unknown';
   }
   return text === GUGU_CATALOG_EMPTY_REASON ? 'none-for-agent' : 'unknown';

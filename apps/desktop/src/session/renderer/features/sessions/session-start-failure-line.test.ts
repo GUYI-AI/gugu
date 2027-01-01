@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { creationFailureCopy, sessionStartFailureLine, sessionStartSummary } from './session-input-failure-copy';
-import { startFailureText } from './gugu-reason';
+import { failureText, startFailureText } from './gugu-reason';
 import { describeSessionFailure, type SessionTranslate } from './stores/session-failure-message';
 
 const translate = ((key: string, params?: Record<string, unknown>) => `${key}${params ? JSON.stringify(params) : ''}`) as SessionTranslate;
@@ -62,5 +62,17 @@ describe('the line a failed creation shows', () => {
     const missingCopy = 'sessionImport.error.projectNotFound' + JSON.stringify({ name: missing.path });
     expect(describeSessionFailure(missing, translate)).toBe(missingCopy);
     expect(creationFailureCopy(missing, translate)).toBe(missingCopy);
+  });
+});
+
+describe('a failure nobody can explain', () => {
+  it('is called unknown, without naming Gugu, at start and in a turn', () => {
+    expect(startFailureText('  ', translate)).toBe('guguCatalog.reason.unknown-start');
+    expect(failureText('', translate)).toBe('guguCatalog.reason.unknown');
+  });
+
+  it('a refusal shows the status and reason code it carried', () => {
+    expect(failureText('gugu-models:refused:403/agent_not_owned', translate)).toBe('guguCatalog.reason.refused{"detail":"403 / agent_not_owned"}');
+    expect(failureText('gugu-models:refused:429', translate)).toBe('guguCatalog.reason.refused-uncoded{"detail":"429"}');
   });
 });
