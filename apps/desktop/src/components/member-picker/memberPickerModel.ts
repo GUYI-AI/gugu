@@ -85,10 +85,13 @@ const folderName = (path: string | null | undefined) => {
 const stamp = (entry: PickerEntry) => ({ id: entry.contact.id, activityMs: entry.lastAt || activityMs(null, entry.contact.created_at) })
 const byRecent = (a: PickerEntry, b: PickerEntry) => compareByRecentActivity(stamp(a), stamp(b))
 
-/** gugu-dev#2745 The viewer's group bots: none joins anywhere but its own group, so only `returning` (removed from this one) is listed. */
-export type PickerBots = { mine: ReadonlySet<string>; returning: ReadonlySet<string> }
+/**
+ * gugu-dev#2745 The viewer's bots. `offered` where a group is being filled, under 外部接入; where one person is picked to
+ * chat with they are left out (a bot has no private chat).
+ */
+export type PickerBots = { ids: ReadonlySet<string>; offered: boolean }
 
-const NO_BOTS: PickerBots = { mine: new Set(), returning: new Set() }
+const NO_BOTS: PickerBots = { ids: new Set(), offered: false }
 
 export function pickerModel({ contacts, group, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true, bots = NO_BOTS }: {
   contacts: ContactUser[]
@@ -115,7 +118,7 @@ export function pickerModel({ contacts, group, currentUserId, retiredAssistantId
       continue
     }
     // @@@1761 云 agent 不进群;只能拉自己的智能体(通讯录本来只给自己的)。资料还没读到 = 不知道是不是云 agent,先不列。
-    if (bots.mine.has(contact.id) && !bots.returning.has(contact.id)) continue
+    if (bots.ids.has(contact.id) && !bots.offered) continue
     if (!hasProfile(contact) || isCloudAgentMarked(contact) || contact.id === retiredAssistantId || contact.owner_user_id !== currentUserId) continue
     const session = sessions.get(contact.id)
     agents.push({
@@ -131,8 +134,8 @@ export function pickerModel({ contacts, group, currentUserId, retiredAssistantId
   const inGroup = new Set(members.map((entry) => entry.contact.id))
   const groupOnly = members.filter((entry) => !contactEntryOf.has(entry.contact.id))
   const entryOf = new Map([...contactEntryOf, ...groupOnly.map((entry) => [entry.contact.id, entry] as const)])
-  const external = agents.filter((entry) => bots.returning.has(entry.contact.id))
-  const sections = partitionContactsByDevice(agents.filter((entry) => !bots.returning.has(entry.contact.id)).map((entry) => entry.contact), [], {}, devices, currentUserId).sections.filter((section) => section.agents.length > 0)
+  const external = agents.filter((entry) => bots.ids.has(entry.contact.id))
+  const sections = partitionContactsByDevice(agents.filter((entry) => !bots.ids.has(entry.contact.id)).map((entry) => entry.contact), [], {}, devices, currentUserId).sections.filter((section) => section.agents.length > 0)
   const sectionOf = new Map(sections.flatMap((section) => section.agents.map((agent) => [agent.id, section] as const)))
   const isRecent = (entry: PickerEntry) => entry.lastAt > now - RECENT_WINDOW_MS
   const sources: PickerSource[] = [
@@ -154,7 +157,7 @@ export function pickerModel({ contacts, group, currentUserId, retiredAssistantId
       if (!contactEntryOf.has(id)) return keys
       if (isRecent(entry)) keys.push('recent')
       const section = sectionOf.get(id)
-      if (bots.returning.has(id)) return [...keys, 'external']
+      if (bots.ids.has(id)) return [...keys, 'external']
       return entry.contact.type === 'agent' ? (section ? [...keys, section.key] : keys) : [...keys, 'people']
     },
     searchFields: (contact, agentTypeOf) => {

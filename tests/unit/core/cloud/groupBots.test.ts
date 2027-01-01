@@ -37,6 +37,16 @@ describe('group bots (gugu-dev#2745), as gugu-supabase #739 returns them', () =>
     ])
   })
 
+  it('reads the creator’s bots with their groups, and makes one in no group', async () => {
+    const identity = client([{ agent_user_id: 'bot-1', display_name: 'dot', avatar: null, bio: null, gugu_number: 7, last_polled_at: null,
+      origin: null, disabled: false, groups: [{ chat_id: 'group-1', listen_mode: 'passive', pending: false }, { chat_id: 'group-2', listen_mode: null, pending: true }] }])
+    await expect(createGroupBots(client([]), identity).mine()).resolves.toMatchObject([{ id: 'bot-1', name: 'dot',
+      groups: [{ chatId: 'group-1', listenMode: 'passive', pending: false }, { chatId: 'group-2', listenMode: null, pending: true }] }])
+    const made = client([{ agent_user_id: 'bot-2', token: 'secret' }])
+    await expect(createGroupBots(client([]), made).createOwn('Muse', 'Muse')).resolves.toEqual({ id: 'bot-2', token: 'secret' })
+    expect(made.rpc.mock.calls).toEqual([['create_bot', { p_display_name: 'Muse', p_origin: 'Muse' }]])
+  })
+
   it('passes a refusal through with its SQLSTATE and refuses an answer without a list or a key', async () => {
     await expect(createGroupBots(client(null, { code: '42501', message: 'not a member' }), client([])).list('group-1'))
       .rejects.toMatchObject({ message: 'not a member', code: '42501' })
