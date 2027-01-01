@@ -5,13 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../support/testHarness'
 
 const rpc = vi.fn()
-const purchase = vi.hoisted(() => ({ available: true }))
+const links = vi.hoisted(() => ({ available: true }))
 const host = vi.hoisted(() => ({ readDeviceClaimHash: undefined as undefined | (() => Promise<string>), kind: 'electron', capabilities: {} }))
 const toast = vi.hoisted(() => vi.fn())
 vi.mock('@gugu/core/cloud/billingSchema', () => ({ billingSchema: async () => ({ rpc }) }))
 vi.mock('@/lib/installationCapabilities', () => ({ useCapability: () => true }))
 vi.mock('@/platform', () => ({ platform: host }))
-vi.mock('@/lib/billing/purchaseFact', () => ({ accountCanPurchase: () => purchase.available }))
+vi.mock('@/lib/session/appLinks', () => ({ billingLinksAvailable: () => links.available }))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => false }))
 vi.mock('@/components/toastContext', () => ({ useToast: () => ({ toast }) }))
 vi.mock('@/lib/devices/cloudComputer', () => ({ cloudComputer: { refresh: vi.fn() } }))
@@ -24,7 +24,7 @@ import { parseMyCloudComputer } from '@/lib/billing/myCloudComputer'
 import { queryClient } from '@/lib/replica'
 import { publishRendererSession } from '@/lib/sessionPublication'
 
-const offer = { plan_id: 'standard', price_credits: 69, period_days: 30, included_hours: 60, overage_credits_per_hour: 1, cpu_cores: 2, memory_gb: 4, disk_gb: 12 }
+const offer = { plan_id: 'standard', price_cny: 69, price_credits: 69, period_days: 30, included_hours: 60, overage_credits_per_hour: 1, cpu_cores: 2, memory_gb: 4, disk_gb: 12 }
 const period = (state: string) => ({ plan_id: 'standard', state, cpu_cores: 2, memory_gb: 4, disk_gb: 12,
   machine_id: null, ends_at: null, files_until: null, can_reopen: false, trial: true })
 const account = { owner_kind: 'personal', payer_id: null, purchase_blocked: null, members: [], on_sale: [offer] }
@@ -34,7 +34,7 @@ const find = (testId: string) => document.querySelector<HTMLButtonElement>(`[dat
 
 beforeEach(() => {
   rpc.mockReset(); toast.mockReset(); queryClient.clear(); localStorage.clear()
-  purchase.available = true
+  links.available = true
   host.readDeviceClaimHash = async () => hash
   publishRendererSession('SIGNED_IN', { user: { id: 'owner' } } as never)
 })
@@ -70,15 +70,15 @@ describe('buying page with a trial to claim', () => {
   })
 
   it('offers no purchase where this build cannot sell, and no trial without a device hash', async () => {
-    purchase.available = false
-    let shown = await page(vi.fn(), { ...offered, on_sale: [offer, { ...offer, plan_id: 'power', price_credits: 199 }] })
+    links.available = false
+    let shown = await page(vi.fn(), { ...offered, on_sale: [offer, { ...offer, plan_id: 'power', price_cny: 199, price_credits: 199 }] })
     expect(find('cloud-computer-trial')).not.toBeNull()
     expect(find('cloud-computer-pay')).toBeNull()
     // No price, no words about buying, and no other configuration to switch to.
     expect(document.body.textContent).not.toMatch(/¥|购买|续费|充值|退款|积分|加强|Buy|Renew|Top up|Refund|credits|Power/)
     expect(document.querySelector('[role="radio"]')).toBeNull()
     shown.harness.cleanup()
-    purchase.available = true
+    links.available = true
     host.readDeviceClaimHash = undefined
     shown = await page()
     expect(find('cloud-computer-trial')).toBeNull()
@@ -108,7 +108,7 @@ describe('the entry beside the folder pickers', () => {
     expect(await hint({ ...account, mine: period('expired'), trial: null })).toMatch(/到期|Expired/)
     expect(await hint({ ...account, mine: period('active'), trial: null })).toBeNull()
     expect(await hint({ ...account, on_sale: [], mine: null, trial: null })).toBeNull()
-    purchase.available = false
+    links.available = false
     expect(await hint({ ...account, mine: null, trial: null })).toBeNull()
   })
 })

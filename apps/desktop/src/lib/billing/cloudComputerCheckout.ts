@@ -5,15 +5,23 @@ import { getRendererSession } from '../sessionPublication'
 import { refreshTag } from '../replica'
 import { createSelectStore, useSelect } from '../selectStore'
 import { cloudComputer } from '../devices/cloudComputer'
-import { accountCanPurchase } from './purchaseFact'
-import { refreshSpendingPower } from './useSpendingPower'
-import { cloudComputerUsage, myCloudComputer } from './myCloudComputer'
+import { billingLinksAvailable } from '../session/appLinks'
+import { openDashboard } from '../session/openDashboard'
+import { cloudComputerUsage, myCloudComputer, setPayingCloudComputer } from './myCloudComputer'
 import { computerReceipt, computerRefusal, computerTarget, type ComputerOrder, type ComputerRefusal, type MyCloudComputer } from './cloudComputerOrder'
 
-// Personal membership purchases and access to a shared balance are separate decisions.
+// 个人账号在网页上扫码付,不问会员;团队账号在这儿用共享积分买。
 export function offersComputerPurchase(billing: MyCloudComputer) {
   if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios') return false
-  return !billing.purchaseBlocked && billing.onSale.length > 0 && (billing.ownerKind === 'shared' ? billing.members.length > 0 : accountCanPurchase())
+  return !billing.purchaseBlocked && billing.onSale.length > 0 && (billing.ownerKind === 'shared' ? billing.members.length > 0 : billingLinksAvailable())
+}
+
+/** 个人账号付款:去网页扫码,回来等账到。 */
+export function payComputerOnWeb(planId: string): void {
+  // 开不了付款页就没有可等的账。
+  if (!billingLinksAvailable()) return
+  setPayingCloudComputer(planId)
+  openDashboard({ computer: planId })
 }
 
 type Pending = { order: ComputerOrder; busy: boolean }
@@ -77,7 +85,7 @@ export async function submitComputerOrder(order: ComputerOrder): Promise<Outcome
     unresolved = false
     // A failed refresh cannot turn a confirmed charge into a second attempt.
     await Promise.allSettled([myCloudComputer.refresh(), cloudComputer.refresh(), cloudComputerUsage.refresh(),
-      order.payerId ? refreshTag('shared-billing') : refreshSpendingPower()])
+      refreshTag('shared-billing')])
     if (receipt.closed) return { ok: false, reason: 'order_closed' }
     return { ok: true, endsAt: receipt.endsAt }
   } catch {

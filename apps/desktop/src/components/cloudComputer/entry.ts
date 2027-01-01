@@ -26,7 +26,8 @@ export function useCloudComputerEntry(): { label: string; hint?: string } | null
   if (mine?.state === 'active') return null
   if (trialOffer(billing)) return entry()
   if (!offersComputerPurchase(billing)) return null
-  return entry(t('entry.from', { amount: Math.min(...onSale.map((offer) => offer.priceCredits)) }))
+  const least = Math.min(...onSale.map((offer) => offer.price))
+  return entry(billing.ownerKind === 'shared' ? t('entry.fromCredits', { amount: least }) : t('entry.from', { price: least }))
 }
 
 /** 手机的市场开在哪一栏由它自己定;从别处过来要「云电脑」这一栏时,记在这里等它挂上来取。 */

@@ -1,7 +1,8 @@
 export default {
   "tryIt": "Free trial",
   "entry": {
-    "from": "From {{amount}} credits",
+    "from": "From ¥{{price}}",
+    "fromCredits": "From {{amount}} credits",
     "delivering": "Setting up",
     "expired": "Expired"
   },
@@ -50,7 +51,8 @@ export default {
     "paid": "Deleting does not refund you. Until {{date}} you can open a new, empty one for free."
   },
   "emptyTitle": "No cloud computer yet",
-  "emptyBody": "It keeps working for you while your own computer is off.",
+  "emptyBody": "Tasks keep running in the cloud while your computer is off.",
+  "emptyBodyTrial": "Try it free for {{hours}} hours, then ¥{{price}} per {{days}} days.",
   "plan": {
     "standard": { "name": "Standard", "fit": "Scheduled tasks, sorting files, scripts" },
     "power": { "name": "Power", "fit": "Several agents at once, software projects" }
@@ -79,7 +81,8 @@ export default {
     "hoursLeft": "{{hours}} hours left",
     "on": "Awake",
     "asleep": "Asleep",
-    "waking": "Waking…"
+    "waking": "Waking…",
+    "paying": "Waiting for the payment"
   },
   "steps": {
     "machine": { "title": "Prepare the machine", "now": "Setting one up just for you in a Beijing data centre", "done": "Ready" },
@@ -110,10 +113,15 @@ export default {
     "firstNews": "Collect industry news every day at 8 am",
     "firstSort": "Sort a batch of documents and summarise them",
     "waitTitle": "No need to wait here",
-    "waitBody": "Go back and do other things. Delivery continues, and we will notify you.",
+    "waitBody": "You can go back to other things. Delivery continues, and we will notify you when it is ready.",
     "buyAgain": "Buy again",
     "newAgent": "New member",
-    "later": "Do something else"
+    "later": "View later",
+    "waiting": "Waiting for the payment",
+    "paidTitle": "No further action needed",
+    "paidBody": "Delivery starts automatically once the payment arrives, and we will notify you. There is no need to pay again.",
+    "notPaying": "Cancel purchase",
+    "payAgain": "Continue to pay"
   },
   "talk": {
     "trialEnded": "The cloud computer trial has ended. Your messages are kept.",
@@ -130,9 +138,12 @@ export default {
     "wakefail": "Could not wake the cloud computer. Your message is kept and it continues once it wakes."
   },
   "manage": {
-    "trialStops": "It stops at that time. Buy it to go on",
-    "trialStopsNoBuy": "It stops at that time",
-    "trialFiles": "Buy it to go on. Files are deleted after {{date}} and may not be recoverable",
+    "trialStops": "The computer stops automatically when the trial ends. Buy it to continue using it.",
+    "trialStopsNoBuy": "The computer stops automatically when the trial ends",
+    "trialStopsBuy": "The computer stops automatically when the trial ends, and you are not charged. If you buy now, the {{days}} days start at payment.",
+    "buyPrice": "Buy for ¥{{price}}",
+    "filesGo": "Files will be deleted after {{date}}, and recovery cannot be guaranteed.",
+    "trialFiles": "Buy it to continue using it. Files will be deleted after {{date}}, and recovery cannot be guaranteed.",
     "lostTitle": "This cloud computer can no longer be used",
     "lostDesc": "The cloud provider took the machine back. This is not your fault. Choose what to do below.",
     "goneDesc": "Stopped. Files are kept until {{date}}",
@@ -168,7 +179,8 @@ export default {
     "noAgents": "None yet",
     "next": "next {{when}}",
     "noAgentsHint": "Choose “Cloud computer” when you create an agent",
-    "machine": "This machine"
+    "machine": "This machine",
+    "renewPrice": "Continue for ¥{{price}}"
   },
   "lost": {
     "swapTrial": "Free. The trial ends at the same time",
@@ -216,7 +228,6 @@ export default {
     "review": "Review order",
     "confirm": "Confirm order",
     "renew": "Renew cloud computer",
-    "personalCharge": "Charge {{amount}} personal credits",
     "sharedCharge": "Charge {{amount}} shared credits",
     "period": "{{days}} days with {{hours}} hours included, then {{rate}} credits per hour.",
     "previousEnd": "Previous expiry {{date}}",
@@ -263,18 +274,22 @@ export default {
   },
   "buyPage": {
     "trial": "Try free for {{hours}} hours",
-    "trialTitle": "The trial stops {{hours}} hours after it starts",
-    "trialHint": "Time asleep counts. Once per account and per device",
+    "trialTitle": "The trial stops automatically {{hours}} hours after setup",
+    "trialHint": "No payment method required and nothing is charged automatically. Time asleep counts towards the trial. Limited to once per account and per device",
     "title": "Buy a cloud computer",
     "choose": "Choose a configuration",
     "sleeps": "It sleeps when idle and wakes for new work. Sleeping uses no hours.",
     "linux": "Linux, with no desktop to look at. No Windows or Mac software.",
     "cold": "After 3 days asleep only the files in the home folder are kept. Software added to the system has to be installed again.",
     "day": "{{hours}} hours a day",
-    "about": "About {{price}} credits",
+    "about": "about ¥{{price}}",
+    "aboutCredits": "About {{price}} credits",
     "assume": "Over {{days}} days. Sleep is free",
     "stops": "Out of credits, it stops",
     "stopsHint": "Top up to go on. Files are kept",
-    "starts": "Your period starts on delivery"
+    "starts": "Your period starts on delivery",
+    "payInstead": "Buy (opens the web)",
+    "startsHint": "Full refund if we cannot deliver",
+    "pay": "Go to payment"
   }
 }

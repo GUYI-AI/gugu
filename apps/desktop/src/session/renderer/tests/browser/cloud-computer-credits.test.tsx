@@ -3,6 +3,7 @@ import { page, userEvent } from 'vitest/browser'
 import type { CloudComputerSnapshot } from '@gugu/core/cloud/cloudComputer'
 import { i18n, setLocalePreference } from '@/i18n'
 import { CloudComputerPane } from '@/components/cloudComputer/CloudComputerPane'
+import { setPayingCloudComputer } from '@/lib/billing/myCloudComputer'
 import { parseMyCloudComputer, type MyCloudComputer } from '@/lib/billing/cloudComputerOrder'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -35,7 +36,7 @@ vi.mock('@/lib/sessionPublication', async original => ({ ...await original<objec
 vi.mock('@gugu/core/cloud/billingSchema', async original => ({ ...await original<object>(), billingSchema: async () => ({ rpc: fixture.rpc }) }))
 
 const spec = { plan_id: 'standard', cpu_cores: 3, memory_gb: 7, disk_gb: 19 }
-const offer = { ...spec, price_credits: 17.25, period_days: 11, included_hours: 13, overage_credits_per_hour: 0.39 }
+const offer = { ...spec, price_cny: 69, price_credits: 17.25, period_days: 11, included_hours: 13, overage_credits_per_hour: 0.39 }
 const personal = { owner_kind: 'personal', payer_id: null, purchase_blocked: null, members: [], on_sale: [offer], mine: null }
 const live = { ...spec, machine_id: 'b'.repeat(32), state: 'active', ends_at: '2030-09-12T00:00:00Z', files_until: null, can_reopen: false }
 let harness: ReturnType<typeof createReactHarness>
@@ -55,7 +56,8 @@ beforeEach(async () => {
     } }),
   }))
 })
-afterEach(() => { harness?.cleanup() })
+// 去网页付款记着在等账:不带到下一个用例。
+afterEach(() => { harness?.cleanup(); setPayingCloudComputer(null) })
 const mount = async (data: unknown) => {
   fixture.billing = parseMyCloudComputer(data)
   harness = createReactHarness()
@@ -68,21 +70,14 @@ async function capture(name: string) {
   }
 }
 
-it('reviews and confirms a personal credit order inside the app', async () => {
+it('sends a personal buyer to the web to pay in yuan, with no order inside the app', async () => {
   await mount(personal)
   await click('cloud-computer-buy')
   await capture('personal-quote')
+  expect(document.body.textContent).toContain('¥69')
   await click('cloud-computer-pay')
-  expect(document.body.textContent).toContain('从个人账户扣除 17.25 积分')
+  expect(fixture.open).toHaveBeenCalledExactlyOnceWith({ computer: offer.plan_id })
   expect(fixture.rpc).not.toHaveBeenCalled()
-  await capture('personal-confirm')
-  await click('cloud-computer-confirm')
-  await until('receipt confirmed and bill reloaded', () => fixture.toast.mock.calls.length === 1)
-  expect(fixture.rpc).toHaveBeenCalledWith('buy_cloud_computer', {
-    p_request_id: expect.any(String), p_member_id: null, p_machine_id: null, p_offer: offer,
-  })
-  expect(fixture.reload).toHaveBeenCalledTimes(1)
-  expect(fixture.open).not.toHaveBeenCalled()
 })
 
 it('requires an explicit team member and renews only that member’s live machine', async () => {

@@ -12,7 +12,7 @@ import { followRendererSession, queryClient } from '../../../apps/desktop/src/li
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 
 const personal = { owner_kind: 'personal', payer_id: null, members: [], purchase_blocked: null }
-const offer = { plan_id: 'standard', price_credits: 17, period_days: 11, included_hours: 13, overage_credits_per_hour: 1, cpu_cores: 2, memory_gb: 4, disk_gb: 12 }
+const offer = { plan_id: 'standard', price_cny: 17, price_credits: 17, period_days: 11, included_hours: 13, overage_credits_per_hour: 1, cpu_cores: 2, memory_gb: 4, disk_gb: 12 }
 const bought = { plan_id: 'standard', state: 'expired', machine_id: 'old', ends_at: '2026-09-30T00:00:00Z', can_reopen: false, files_until: null, cpu_cores: 2, memory_gb: 4, disk_gb: 12 }
 
 async function tabFor(answer: unknown): Promise<boolean> {
@@ -53,6 +53,7 @@ describe('the cloud computer tab of the market', () => {
     const saved = localStorage.getItem('gugu.readModel.v1:owner')!
     expect(saved).not.toContain('sample-colleague')
     expect(saved).not.toContain('price_credits')
+    expect(saved).not.toContain('price_cny')
     expect(saved).toContain('expired')
   })
 

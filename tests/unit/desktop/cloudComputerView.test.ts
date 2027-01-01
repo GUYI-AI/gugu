@@ -17,6 +17,9 @@ describe('cloudComputerView', () => {
     expect(cloudComputerView(period('not_delivered'), at('none')).kind).toBe('refunding')
     expect(cloudComputerView(period('active'), at('asleep')).kind).toBe('computer')
     expect(cloudComputerView(period('expired'), at('none')).kind).toBe('none')
+    // 个人账号续一台到期而文件还在的:付款后、账到之前是在等,不是还停在到期页。
+    expect(cloudComputerView(period('expired', { filesUntil: '2027-01-01T00:00:00Z' }), at('asleep'), 'standard').kind).toBe('paying')
+    expect(cloudComputerView(period('active'), at('asleep'), 'standard').kind).toBe('computer')
   })
 
   it('follows a delivery, its failure and its refund', () => {
