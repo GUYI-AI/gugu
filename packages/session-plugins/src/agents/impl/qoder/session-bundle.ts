@@ -204,12 +204,6 @@ export const qoderSessionBundleDescriptor = {
      * —— 咕咕观测得到「本轮在飞」。
      */
     observability: { kind: 'native', channel: 'acp-update' },
-    /**
-     * `session/request_permission` 落进 `pendingPermissions`(cell.ts:318),由人在会话界面
-     * 选项后 `resolvePermission` 回填(apps/desktop/src/session/renderer/features/sessions/
-     * acp/acp-chat-panel.tsx:377)—— 一条真通到人的路。
-     */
-    askUser: { kind: 'native', channel: 'permission-ask' },
     /** ACP `plan` 更新归一成结构化 `entries`(session-core/src/acp/reducer/normalized-event.ts:155),不是纯 markdown。 */
     todo: { kind: 'native', channel: 'acp-plan' },
     /**

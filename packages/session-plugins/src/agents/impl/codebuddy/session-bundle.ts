@@ -117,7 +117,6 @@ export const codebuddySessionBundleDescriptor = {
   coexistence: {
     pause: { kind: 'native', channel: 'protocol-cancel' },
     observability: { kind: 'native', channel: 'acp-update' },
-    askUser: { kind: 'native', channel: 'permission-ask' },
     todo: { kind: 'native', channel: 'acp-plan' },
     introspection: { kind: 'native', channel: 'config-scan' },
     memory: { kind: 'native', channel: 'vendor-file' },

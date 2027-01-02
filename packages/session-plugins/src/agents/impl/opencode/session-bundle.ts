@@ -225,14 +225,6 @@ export const opencodeSessionBundleDescriptor = {
     // ⚠️ 只取 acp-update 一个 channel:终端腿的状态插件(status-plugin-file.ts)是第二条通道,
     //    但一维只能记一个,ACP 腿这条更全,取它。
     observability: { kind: 'native', channel: 'acp-update' },
-    //  · session/request_permission 经 agent-client.ts:57 → session-manager.ts:641 → cell.ts:318
-    //    落进 pendingPermissions → session-chat-ui/src/state/chat-state.ts:364 摆到界面 →
-    //    cell.ts:299 由人点选回填,是带 options 的往返、❌ 不是单向通知。
-    //    ⚠️ 证据分级:与 claude 不同,本目录没有可用的真机 transcript
-    //    (__snapshots__ 那份是 #2804 并入时留下的孤儿快照,那一跑 agent 一句都没答上来),
-    //    所以判「通」的依据是**咕咕侧从客户端半边到界面回填没有任何截断点**,不是逐字录到过这次往返。
-    // ❌ 不是澄清型的 mcp-elicitation / native-tool:咕咕没有那条路。
-    askUser: { kind: 'native', channel: 'permission-ask' },
     // opencodeMcpAdapter()(impl/opencode/index.ts 的 provider.mcp)的 readServers 扫
     // ~/.config/opencode/opencode.json 的 `mcp` 键(外加只读的旧路径 ~/.opencode/config.json),
     // 报出的是**用户自己写的**那些 server —— 不启引擎、纯读配置。

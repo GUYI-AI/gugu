@@ -181,12 +181,6 @@ export const mimocodeSessionBundleDescriptor = {
     //    (session.idle / session.error POST 到 GUGU_HOOK_PORT,由
     //    宿主 agent-hook-service 的 deriveAgentStatus 消费)。两条都在时取 acp-update:它报「在飞」,
     //    hook 链主要报「转空闲」。
-    //  · 问人:走**授权型**——cell.ts 的 requestPermission → resolvePermission,
-    //    pendingPermissions 由 session-chat-ui/src/state/chat-state.ts 的 setPermissions 递到界面。
-    //    ❌ 澄清型(mcp-elicitation / native-tool)咕咕没通,不在此声明。
-    pause: { kind: 'native', channel: 'protocol-cancel' },
-    observability: { kind: 'native', channel: 'acp-update' },
-    askUser: { kind: 'native', channel: 'permission-ask' },
     // ⚠️ todo 单独排除:**咕咕经这条腿收不到结构化 plan**。依据 #3889 横向发现②
     //    ——「『原生能力』和『经 ACP 拿得到的能力』必须分两栏,且不能互推」:
     //    opencode / goose / letta 的 ACP 桥不发 plan,grok / mistral / hermes 发,3:3,

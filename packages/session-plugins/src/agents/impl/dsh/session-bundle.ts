@@ -111,7 +111,6 @@ export const dshSessionBundleDescriptor = {
   coexistence: {
     pause: { kind: 'native', channel: 'protocol-cancel' },
     observability: { kind: 'native', channel: 'acp-update' },
-    askUser: { kind: 'native', channel: 'permission-ask' },
     memory: { kind: 'native', channel: 'agents-md' },
   },
 } satisfies SessionBundleDescriptor;

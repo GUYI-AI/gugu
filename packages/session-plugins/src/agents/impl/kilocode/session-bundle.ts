@@ -114,8 +114,6 @@ export const kilocodeSessionBundleDescriptor = {
     // The ACP leg is Kilo's own server (`kilo acp`). Cancel measured: `stopReason: cancelled`, process kept.
     pause: { kind: 'native', channel: 'protocol-cancel' },
     observability: { kind: 'native', channel: 'acp-update' },
-    // Measured `session/request_permission` with options. Clarifying questions are not wired in Gugu.
-    askUser: { kind: 'native', channel: 'permission-ask' },
     introspection: { kind: 'native', channel: 'config-scan' },
     memory: { kind: 'native', channel: 'agents-md' },
     // todo stays on the base class: this family's ACP bridge has `todowrite` but sends no plan.

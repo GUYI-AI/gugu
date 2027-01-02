@@ -113,8 +113,6 @@ export const geminiSessionBundleDescriptor = {
     pause: { kind: 'native', channel: 'protocol-cancel' },
     /** `session/update` 流实测在跑（available_commands / agent_message_chunk / tool_call 全见过）。 */
     observability: { kind: 'native', channel: 'acp-update' },
-    /** `session/request_permission` 实测发到客户端，拒绝后工具真的没跑（default 档行为对照）。 */
-    askUser: { kind: 'native', channel: 'permission-ask' },
     /**
      * `geminiMcpAdapter()` 扫用户自己的 `~/.gemini/settings.json` 的 `mcpServers`，
      * 咕咕写的与用户手写的一视同仁 —— 不用启引擎 → config-scan（同 qwen）。

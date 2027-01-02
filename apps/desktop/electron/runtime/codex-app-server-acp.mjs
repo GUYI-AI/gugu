@@ -2428,18 +2428,16 @@ async function answerApproval(message, method) {
     )
   }
 }
-/** @typedef {{itemId?: RpcId, isBlocking?: boolean, questions?: (UserInputQuestion | null)[] | null}} NativeUserInputParams */
+/** @typedef {{itemId?: RpcId, questions?: (UserInputQuestion | null)[] | null}} NativeUserInputParams */
 /** @param {RpcFrame & {params?: NativeUserInputParams | null}} message */
 async function answerUserInput(message) {
   const itemId = String(message.params?.itemId ?? '')
-  // Codex defaults to blocking (protocol/src/request_user_input.rs).
-  const isBlocking = message.params?.isBlocking !== false
   /** @type {Record<string, {answers: Awaited<ReturnType<typeof askHuman>>}>} */
   const answers = {}
   for (const question of message.params?.questions ?? []) {
     const id = String(question?.id ?? '').trim()
     if (!id) continue
-    if (!isBlocking || !questionIsRenderable(question)) {
+    if (!questionIsRenderable(question)) {
       // ❌ If the prompt could not be rendered, the person had no chance to answer. Return no answer rather than inventing one.
       answers[id] = { answers: [] }
       continue

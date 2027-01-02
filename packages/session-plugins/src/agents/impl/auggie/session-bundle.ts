@@ -119,8 +119,6 @@ export const auggieSessionBundleDescriptor = {
     pause: { kind: 'native', channel: 'protocol-cancel' },
     /** `session/update` 驱动 `lifecycle: 'working'` / `isGenerating` —— 咕咕观测得到「本轮在飞」。 */
     observability: { kind: 'native', channel: 'acp-update' },
-    /** `session/request_permission` 落进 `pendingPermissions`,由人在会话界面选项后 `resolvePermission` 回填。 */
-    askUser: { kind: 'native', channel: 'permission-ask' },
     /**
      * ACP `plan` 更新归一成结构化 `entries`,不是纯 markdown。
      *

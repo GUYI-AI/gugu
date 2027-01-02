@@ -409,7 +409,6 @@ export const kimiSessionBundleDescriptor = {
     //    hook 链主要报「转空闲」。
     pause: { kind: 'native', channel: 'protocol-cancel' },
     observability: { kind: 'native', channel: 'acp-update' },
-    askUser: { kind: 'native', channel: 'permission-ask' },
     todo: { kind: 'native', channel: 'acp-plan' },
     // memory:对应下面 `capabilities.memory` 登记的那两个 AGENTS.md —— 登记了文件,
     //    宿主 `AgentPluginHost.readMemoryFiles` 就真读得回来。

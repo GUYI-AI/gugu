@@ -18,6 +18,10 @@ import { icon } from './icon';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
+  // The terminal command passes `--disabled-tools`; an older vibe exits on the unknown argument.
+  runtimeCompatibility: {
+    'tui': { kind: 'semver-supported-floor' as const, supportedFloor: '2.19.1', versionArgs: ['--version'] },
+  },
   skills: { home: ['.vibe/skills', '.agents/skills'], project: ['.vibe/skills', '.agents/skills'], evidence: 'mistralai/mistral-vibe@a84be039 vibe/core/skills/builtins/vibe.py:871-874 lists the four search paths.' },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],

@@ -17,7 +17,6 @@ vi.mock('./session-life', async load => ({ ...await load<typeof import('./sessio
 vi.mock('../acp/runtime-process/host', () => ({ getAcpRuntimeClient: async () => ({ cancelTurn: mocks.cancel }) }));
 vi.mock('../activity/signals', () => ({}));
 vi.mock('../agents/plugin-registry', () => ({}));
-vi.mock('../pty/answer-question', () => ({}));
 vi.mock('./native-publication-host', () => ({ nativePersonalInputContext: async () => null }));
 vi.mock('../acp/session-summary-reader', () => ({ readAcpSessionState: mocks.read }));
 

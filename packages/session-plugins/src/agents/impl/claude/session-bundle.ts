@@ -360,14 +360,6 @@ export const claudeSessionBundleDescriptor = {
     //    的 push 喂进会话机,machine/machine.ts:410 的 projectSessionState 产出
     //    isGenerating(:414/:423)与 canCancel(:425) —— 咕咕的会话状态词汇里读得到「本轮在飞」。
     observability: { kind: 'native', channel: 'acp-update' },
-    //  · 录像 seq 183 / 247 是两条 permission_request:桥**主动发**了带 id 的
-    //    `session/request_permission`,三档 options(allow_always / allow / reject)出去,
-    //    resolvedOptionId 回来 —— 「带 options 出去、点选回来」的往返在这条腿上确实存在,
-    //    ❌ 不是单向通知。咕咕这一侧的装配不分家:agent-client.ts:57 →
-    //    session-manager.ts:641 → cell.ts:318 落进 pendingPermissions →
-    //    session-chat-ui/src/state/chat-state.ts:364 摆到界面 → cell.ts:299 由人点选回填。
-    // ❌ 不是澄清型的 mcp-elicitation / native-tool:咕咕没有那条路。
-    askUser: { kind: 'native', channel: 'permission-ask' },
     // 咕咕接通的读回路径:core 的 `transcriptSources/claudeCode.ts` 声明扫 ~/.claude/projects
     // (或 CLAUDE_CONFIG_DIR)下的 *.jsonl,通用层(transcriptInventory.ts)按这份 spec 解析成轮次。
     // ⚠️ 判据是「core 的注册表里有没有它那一份 spec」,不是「厂商有没有本地历史」——
