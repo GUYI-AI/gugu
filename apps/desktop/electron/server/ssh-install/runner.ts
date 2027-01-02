@@ -11,7 +11,7 @@
  *
  * 依赖全部注入(spawn ssh、向云端要登录凭证、本机下载),单测里换成假的就能把整条状态机走一遍。
  */
-import { ownServer } from '@gugu/core/cloud/ownServer'
+import { ownServer, type OwnServer } from '@gugu/core/cloud/ownServer'
 import type {
   ServerSshInstallFailure,
   ServerSshInstallFailureReason,
@@ -115,6 +115,8 @@ export type SshInstallDeps = {
   downloadBase: string | null
   /** 桌面登着的后端(backendIdentity 形式):那台机器只装连这个后端的包。 */
   backend: string
+  /** 桌面连的是自己的服务器时:那台机器首次安装记下它。 */
+  server?: OwnServer
   channel: 'stable' | 'beta'
   signal: AbortSignal
   /** 超时(毫秒);单测里调小。 */
@@ -383,7 +385,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     if (upgradeOnly && !deps.now) {
       if (found.protocolCheck === 'unknownCommand') {
         if (!deps.downloadBase) throw new StepFailure('noDownloadSite')
-        throw new StepFailure('serverTooOld', oneLineInstallCommand(deps.downloadBase, deps.backend, deps.channel, found.fetcher === 'wget' ? 'wget' : 'curl'))
+        throw new StepFailure('serverTooOld', oneLineInstallCommand(deps.downloadBase, deps.backend, deps.channel, found.fetcher === 'wget' ? 'wget' : 'curl', deps.server))
       }
       run.update(draft => { draft.finished = true })
       return { ...run.snapshot(), awaitingConfirmation: true }
@@ -420,7 +422,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
         run.appendLog(hostText(hostCopy().sshInstall.logDownload, { machine: target.display }))
         let total: number | null = null
         const installed = await ssh(
-          installScript({ installUrl, manifestUrl: manifest, channel: deps.channel, backend: deps.backend, downloadBase: customBase, locale: hostLocaleStore().current() }),
+          installScript({ installUrl, manifestUrl: manifest, channel: deps.channel, backend: deps.backend, server: deps.server, downloadBase: customBase, locale: hostLocaleStore().current() }),
           {
             limit: { kind: 'idle', ms: timeouts.idle },
             timeoutReason: 'timeout',
@@ -473,7 +475,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
           throw new StepFailure(reason === 'installFailed' ? 'uploadFailed' : reason, lastLines(`${uploaded.stdout}\n${uploaded.stderr}`))
         }
         const installed = await ssh(
-          installFromUploadScript({ installSh: pkg.installSh, channel: deps.channel, version: pkg.version, sha256: pkg.sha256, backend: deps.backend, downloadBase: customBase, locale: hostLocaleStore().current() }),
+          installFromUploadScript({ installSh: pkg.installSh, channel: deps.channel, version: pkg.version, sha256: pkg.sha256, backend: deps.backend, server: deps.server, downloadBase: customBase, locale: hostLocaleStore().current() }),
           {
             limit: { kind: 'idle', ms: timeouts.idle },
             timeoutReason: 'timeout',

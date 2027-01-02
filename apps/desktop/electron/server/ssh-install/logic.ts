@@ -22,6 +22,7 @@ import { MACHINE_LIMIT_ERROR, parseMachineLimitRefusal, type MachineLimitRefusal
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { isIpLikeLabel } from '@gugu/core/shared/ipLikeLabel'
 import type { SupportedLocale } from '../../../shared/locale'
+import { OWN_SERVER_ENV, type OwnServer } from '@gugu/core/cloud/ownServer'
 import { hostCatalog, hostText } from '../../../shared/host-localization'
 import { quoteShellArg } from '../../foundation/shell-escape'
 import { parseStatusJson } from '../server-status'
@@ -710,9 +711,11 @@ const FINISH_INSTALL = [
  *    下载站上更早的 install.sh 不认识的选项会整个拒绝,环境变量它只是不看;
  *  - GUGU_SERVER_DOWNLOAD_BASE:install.sh 记进 download-base,以后自动升级也去那里取。
  *    手动命令显式指定站点,不受远端环境影响。SSH 用正式站时省略。
+ *  - GUGU_OWN_SERVER:桌面连的是自己的服务器时带上(地址与公开 key),首次安装记进 installation.json。
  */
-function installEnv(backend: string, downloadBase: string | null | undefined): string {
+function installEnv(backend: string, downloadBase: string | null | undefined, server?: OwnServer): string {
   return `GUGU_SERVER_BACKEND=${quoteShellArg(backend)} ${downloadBase ? `GUGU_SERVER_DOWNLOAD_BASE=${quoteShellArg(downloadBase)} ` : ''}`
+    + (server ? `${OWN_SERVER_ENV}=${quoteShellArg(JSON.stringify(server))} ` : '')
 }
 
 /**
@@ -732,9 +735,10 @@ export function installScript(options: {
   /** 桌面登着的后端(backendIdentity 形式):install.sh 拿它核包,连别的后端的包不装。 */
   backend: string
   downloadBase?: string | null
+  server?: OwnServer
   locale: SupportedLocale
 }): string {
-  const env = `${languageEnv(options.locale)}${installEnv(options.backend, options.downloadBase)}`
+  const env = `${languageEnv(options.locale)}${installEnv(options.backend, options.downloadBase, options.server)}`
   const copy = hostCatalog(options.locale).sshInstall
   return [
     `U=${quoteShellArg(options.installUrl)}`,
@@ -789,6 +793,7 @@ export function installFromUploadScript(options: {
   sha256: string
   backend: string
   downloadBase?: string | null
+  server?: OwnServer
   locale: SupportedLocale
 }): string {
   const copy = hostCatalog(options.locale).sshInstall
@@ -804,17 +809,17 @@ export function installFromUploadScript(options: {
     `cat > "$T" <<'${delimiter}'`,
     options.installSh.replace(/\s*$/, ''),
     delimiter,
-    `${languageEnv(options.locale)}${installEnv(options.backend, options.downloadBase)}sh "$T" --channel ${quoteShellArg(options.channel)} --package "$PKG" --version ${quoteShellArg(options.version)} --sha256 ${quoteShellArg(options.sha256)} --no-service --no-login </dev/null`,
+    `${languageEnv(options.locale)}${installEnv(options.backend, options.downloadBase, options.server)}sh "$T" --channel ${quoteShellArg(options.channel)} --package "$PKG" --version ${quoteShellArg(options.version)} --sha256 ${quoteShellArg(options.sha256)} --no-service --no-login </dev/null`,
     ...FINISH_INSTALL,
     '',
   ].join('\n')
 }
 
 /** 管道右边的 sh 要同时知道安装包从哪里取、应该连哪个后端。 */
-export function oneLineInstallCommand(downloadBase: string, backend: string, channel: 'stable' | 'beta', fetcher: 'curl' | 'wget' = 'curl'): string {
+export function oneLineInstallCommand(downloadBase: string, backend: string, channel: 'stable' | 'beta', fetcher: 'curl' | 'wget' = 'curl', server?: OwnServer): string {
   const fetch = fetcher === 'wget' ? 'wget -qO-' : 'curl -fsSL'
   const shell = channel === 'stable' ? 'sh' : 'sh -s -- --channel beta'
-  return `${fetch} ${quoteShellArg(`${downloadBase}/install.sh`)} | ${installEnv(backend, downloadBase)}${shell}`
+  return `${fetch} ${quoteShellArg(`${downloadBase}/install.sh`)} | ${installEnv(backend, downloadBase, server)}${shell}`
 }
 
 /** 第四步:注册常驻服务。 */

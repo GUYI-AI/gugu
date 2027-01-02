@@ -5,7 +5,7 @@
 #   wget -qO- …/install.sh | sh                                # 没有 curl 的机器
 #   sh install.sh --package 包.tar.gz --version V --sha256 S   # 用现成的包(那台机器上不了网时,桌面下好经 SSH 传过来)
 #   sh install.sh --version V [--keep-current]                 # 准备指定版本;--keep-current 只装不切
-#   GUGU_SERVER_BACKEND=<后端地址> sh install.sh …              # 包连的后端不是它就不装(桌面生成的命令和 SSH 安装都带上自己的后端)
+#   GUGU_SERVER_BACKEND=<后端地址> sh install.sh …              # 包连不上它就不装(桌面生成的命令和 SSH 安装都带上自己的后端;连自己的服务器时另带 GUGU_OWN_SERVER)
 #
 # 不要 root、不要事先装任何东西:只用 sh + (curl 或 wget) + tar + gzip + sha256 校验工具,busybox 也行。
 # 装到 ~/.gugu-server/versions/<版本>,current 软链指向在用的版本,~/.local/bin/gugu-server 启动 current。
@@ -72,14 +72,15 @@ done
 
 
 # GUGU_SERVER_BACKEND=<url>: the backend the installing desktop signs in to. A package is built for one backend
-# (app/dist-electron/server-build.json); one built for another can never sign in to this one, so it is
-# refused before anything is activated. The URL is compared in the form the build wrote it
+# (app/dist-electron/server-build.json); one built for another is refused before anything is activated, unless the
+# app is connected to a person's own server (GUGU_OWN_SERVER) and the package can take it ("takesServer": true). The URL is compared in the form the build wrote it
 # (server-package-environment.mts backendIdentity). An environment variable, not an option: an older install.sh
 # on a download site ignores it instead of refusing an unknown option.
 check_backend() {
   [ -n "$BACKEND" ] || return 0
   identity="$1/app/dist-electron/server-build.json"
   [ -f "$identity" ] || die "这个包没有后端标识,核对不了它连哪个后端(要连 ${BACKEND})" "this package does not say which backend it is for (wanted ${BACKEND})" other_backend
+  if [ -n "${GUGU_OWN_SERVER:-}" ] && grep -q '"takesServer":true' "$identity"; then return 0; fi
   built="$(sed -n 's/.*"backendUrl":"\([^"]*\)".*/\1/p' "$identity")"
   [ "$built" = "$BACKEND" ] || die "这个包连的是另一个后端(${built}),不是 ${BACKEND}。下载站给的是别的后端的包:自建后端要用自己构建的 server 包(GUGU_SERVER_DOWNLOAD_BASE)" "this package is for another backend (${built}), not ${BACKEND}. The download site serves another backend's packages; a self-hosted backend needs a server package you built (GUGU_SERVER_DOWNLOAD_BASE)" other_backend
 }

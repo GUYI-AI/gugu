@@ -59,9 +59,9 @@ Run `rebuild:native` after each dependency installation to compile native module
 
 ## Headless servers
 
-In Settings → Devices → Add a machine, choose Remote SSH to install automatically or Remote tunnel to copy a command to the other machine. Both methods require a Gugu server package built for the same backend as the desktop app. The installer checks the backend URL before activation and sign-in. A mismatch stops the installation and leaves the current version in place.
+In Settings → Devices → Add a machine, choose Remote SSH to install automatically or Remote tunnel to copy a command to the other machine. The server runs on the backend of the app that installs it. An app connected to your backend from the sign-in screen passes your address and public key to the installer, which records them at the first installation; the official packages work, and updates still come from the official download site unless your backend declares its own. A client you build needs server packages built for the same backend. Either way an installation never changes backend: a mismatch stops the installation and leaves the current version in place.
 
-The official download site only serves packages for the official backends. If your self-hosted desktop has no download site configured, Remote tunnel shows setup instructions. Follow these steps to build and host your packages.
+For a client you build, the official download site's packages do not apply. If it has no download site configured, Remote tunnel shows setup instructions. Follow these steps to build and host your packages.
 
 1. Choose a static HTTPS location for them, for example `https://downloads.example.com/gugu/server`, and export it when you build the client: `export GUGU_SERVER_DOWNLOAD_BASE=https://downloads.example.com/gugu/server`. The build bakes it next to your backend URL. The desktop installs from there, and the installed server takes its own updates from there.
 2. Build with your backend: `GUGU_DB_TARGET=local pnpm build:app`.

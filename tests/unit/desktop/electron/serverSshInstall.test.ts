@@ -389,6 +389,23 @@ describe('远端脚本', () => {
     expect(oneLineInstallCommand(base, BACKEND, 'beta', 'wget')).toBe(`wget -qO- ${url} | ${env} sh -s -- --channel beta`)
   })
 
+  it('hands a person\'s own server to the installer, and offers the official packages for it', () => {
+    const server = { url: OTHER_BACKEND, anonKey: "it's-public" }
+    vi.stubEnv('GUGU_SERVER_HOME', '')
+    vi.stubEnv('GUGU_SERVER_DOWNLOAD_BASE', '')
+    vi.stubEnv('GUGU_OWN_SERVER', JSON.stringify({ ...server, relay: 'frp://token@relay.test:7000' }))
+    vi.stubGlobal('__GUGU_BACKEND__', { url: BACKEND, serverDownload: OFFICIAL_SERVER_DOWNLOAD_BASE })
+    vi.stubGlobal('__GUGU_SERVER_CHANNEL__', 'stable')
+    try {
+      expect(serverInstallTarget()).toEqual({ backend: OTHER_BACKEND, downloadBase: OFFICIAL_SERVER_DOWNLOAD_BASE, server })
+      expect(oneLineInstallCommand(OFFICIAL_SERVER_DOWNLOAD_BASE, OTHER_BACKEND, 'stable', 'curl', server))
+        .toContain(`GUGU_OWN_SERVER=${shQuote(JSON.stringify(server))} sh`)
+    } finally {
+      vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('requires a custom site unless the active backend matches the official build', () => {
     vi.stubEnv('GUGU_SUPABASE_URL', BACKEND + '/')
     vi.stubEnv('GUGU_SERVER_HOME', '')
@@ -515,6 +532,18 @@ describe.skipIf(!hasCurl)('远端脚本真跑(file:// 假下载站)', () => {
       fs.rmSync(site.root, { recursive: true, force: true })
     }
   })
+  it('installs a package built for another backend when the app hands over its own server', () => {
+    const site = fakeReleaseSite(OTHER_BACKEND)
+    try {
+      const command = oneLineInstallCommand(site.base, BACKEND, 'stable', 'curl', { url: BACKEND, anonKey: 'fixture-public-key' })
+      const run = runScript(command, { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '' })
+      expect(run.status, run.stderr).toBe(0)
+      expect(fs.existsSync(path.join(site.home, '.gugu-server', 'current'))).toBe(true)
+    } finally {
+      fs.rmSync(site.root, { recursive: true, force: true })
+    }
+  })
+
   // A self-hosted desktop on the official download site got the official package, built for the official backend:
   // it installed, then sign-in failed with an unrelated message. The package is now refused before activation.
   it.each(['download', 'upload', 'manual'] as const)('包连的是另一个后端:不装、不切 current,说清原因(%s)', via => {
