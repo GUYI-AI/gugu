@@ -3,10 +3,9 @@ import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
 import { useChatStore } from '../../store/chatContext'
-import { LayoutGrid, PhoneChatSquarePen, SquarePen, Users } from '@/lib/icons'
+import { LayoutGrid, Users } from '@/lib/icons'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { Button } from '../ui/Button'
-import { IconButton } from '../ui/IconButton'
 import { Popover } from '../ui/Popover'
 import { MenuItem, MenuSeparator } from '../ui/Menu'
 import { ChatHeaderMenu } from './ChatHeaderMenu'
@@ -33,9 +32,6 @@ interface ChatHeaderActionsProps {
   }
   moreButtonRef: RefObject<HTMLButtonElement | null>
   onSearch: () => void
-  onCreateAgent?: () => void
-  /** Creating an Agent is an item of the ⋯ menu, not a button of its own (a topic's drawer, whose head has ✕). */
-  createInMenu?: boolean
   onOpenFolder: () => void
   onOpenInfo: (page?: 'main' | 'members') => void
   onCloseInfo: () => void
@@ -45,7 +41,7 @@ interface ChatHeaderActionsProps {
 
 export const ChatHeaderActions = observer(function ChatHeaderActions({
   chatId, hideApps, isGroupChat, isRoomChat, infoShown, showHeaderMenu, mobile, membersInMenu, room, moreButtonRef,
-  onSearch, onCreateAgent, createInMenu, onOpenFolder, onOpenInfo, onCloseInfo, onToggleHeaderMenu, onCloseHeaderMenu,
+  onSearch, onOpenFolder, onOpenInfo, onCloseInfo, onToggleHeaderMenu, onCloseHeaderMenu,
 }: ChatHeaderActionsProps) {
   const { t } = useTranslation('messaging')
   const { activeChatId: currentChatId } = useChatStore('activeChatId')
@@ -68,11 +64,6 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
   const hasFoldedItems = folded && (membersInMore || appsInMore)
   const actionSize = density ? 'sm' : 'md'
   return <Popover.Root open={popup.kind === 'apps' && !mobile} modal={false} onOpenChange={(open) => open ? openPopup('apps') : closePopup()}>
-    {onCreateAgent && !createInMenu ? (
-      <IconButton className={mobile ? 'gg-room-create' : undefined} aria-label={t('chatList.createAgent')} title={t('chatList.createAgent')} onClick={onCreateAgent}>
-        {mobile ? <PhoneChatSquarePen /> : <SquarePen />}
-      </IconButton>
-    ) : null}
     {hasMembers && !membersInMore ? <>
       <Button variant="ghost" size={actionSize} className={mobile ? 'min-h-[var(--control-h-touch)]' : undefined} data-pane-opener="" data-testid={AUTOMATION_TEST_IDS.chatHeaderMembersButton} aria-label={t('header.memberList')} title={t('header.memberList')} aria-pressed={infoShown}
         onClick={toggleMembers}>
@@ -84,11 +75,10 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
       <Popover.Trigger ref={appsButton} onClick={onCloseHeaderMenu} render={<AppsButton size={actionSize} labeled={labeled} />} />
       {labeled && <span aria-hidden className="mx-1 h-4 border-s border-[var(--border)]" />}
     </>}
-    <ChatHeaderMenu
+    {!mobile && <ChatHeaderMenu
       chatId={activeChatId} isGroupChat={isGroupChat} isRoomChat={isRoomChat} mobile={mobile} compactButton={density !== undefined} buttonRef={moreButtonRef}
       open={showHeaderMenu} onOpenChange={(open) => open ? onToggleHeaderMenu() : onCloseHeaderMenu()}
       onSearch={onSearch} onOpenFolder={onOpenFolder} onOpenInfo={() => isGroupChat ? onOpenInfo('main') : onOpenInfo()}
-      onCreateAgent={createInMenu ? onCreateAgent : undefined}
       onOpenApps={!hideApps && activeChatId && density === undefined && narrow ? () => openPopup('apps') : undefined}
     >
       {membersInMore ? <MenuItem data-pane-opener="" icon={<Users size={16} />} onClick={toggleMembers}>
@@ -96,7 +86,7 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
       </MenuItem> : null}
       {appsInMore && <MenuItem icon={<LayoutGrid size={16} />} onClick={() => openPopup('apps')}>{t('header.apps')}</MenuItem>}
       {hasFoldedItems && !mobile && <MenuSeparator />}
-    </ChatHeaderMenu>
+    </ChatHeaderMenu>}
     {!hideApps && activeChatId && popup.kind === 'apps' && <ChatAppsPicker chatId={activeChatId} onOpen={(app) => openApp(app.extensionId, activeChatId)} mobile={mobile} anchor={showApps ? appsButton : moreButtonRef} onClose={closePopup} />}
   </Popover.Root>
 })

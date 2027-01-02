@@ -48,26 +48,46 @@ describe('a file sent with a session turn', () => {
   })
 
   it('a device that uploads what it sends (the publisher answers null) uploads it and the server places it in the DM', async () => {
-    vi.stubGlobal('window', { electronAPI: { invoke: io.invoke, getPathForFile: () => '' } })
-    io.invoke.mockResolvedValue(null)
-    const placed = await placeFolderFile(binary, to)
-    expect(io.upload.mock.calls[0]![0].upload).toBe(xhrAttachmentUpload) // byte progress, not a fixed header timeout
-    expect(io.place).toHaveBeenCalledExactlyOnceWith(endpoint, { staging_key: 'staged', chat_id: 'agent-dm', file_name: 'shot.png', folder: '附件', as_user_id: 'owner', content_type: 'image/png' })
-    expect(placed).toEqual({ itemId: 'uploaded-item', name: 'shot.png' })
+    let progress: (data: unknown) => void = () => {}
+    const off = vi.fn(), onProgress = vi.fn()
+    vi.stubGlobal('window', { electronAPI: { invoke: io.invoke, getPathForFile: () => '',
+      eventOn: (_channel: string, cb: typeof progress) => { progress = cb; return off } } })
+    io.invoke.mockResolvedValueOnce(null).mockImplementationOnce(async (_channel, { id }) => {
+      progress({ id: 'other', loaded: 1, total: 3 })
+      progress({ id, loaded: 3, total: 3 })
+      return { id: 'uploaded-item', filename: 'shot.png' }
+    })
+    expect(await placeFolderFile(binary, to, { onProgress })).toEqual({ itemId: 'uploaded-item', name: 'shot.png' })
+    expect(io.invoke).toHaveBeenLastCalledWith('attachments:place', { ...to, id: expect.any(String),
+      file: { name: 'shot.png', path: '', size: 3, contentType: 'image/png', data: expect.any(ArrayBuffer) } })
+    expect(onProgress).toHaveBeenCalledExactlyOnceWith(3, 3)
+    expect(off).toHaveBeenCalledOnce()
+    expect(io.endpoint).not.toHaveBeenCalled()
   })
 
-  it('a text file never goes to the publisher: the server makes it a live document, as a Files upload does', async () => {
+  it('a desktop document bypasses local publication and uploads through main', async () => {
     vi.stubGlobal('window', { electronAPI: { invoke: io.invoke, getPathForFile: () => '' } })
-    io.place.mockResolvedValue({ id: 'doc-item', filename: 'notes.md' })
+    io.invoke.mockResolvedValue({ id: 'doc-item', filename: 'notes.md' })
     const placed = await placeFolderFile(new File(['# notes'], 'notes.md', { type: 'text/markdown' }), to)
-    expect(io.invoke).not.toHaveBeenCalled()
+    expect(io.invoke).toHaveBeenCalledExactlyOnceWith('attachments:place', expect.objectContaining(to))
     expect(placed).toMatchObject({ itemId: 'doc-item', name: 'notes.md' })
+    expect(io.upload).not.toHaveBeenCalled()
+  })
+
+  it('aborting a desktop upload cancels the same transfer and never falls back to XHR', async () => {
+    const controller = new AbortController()
+    vi.stubGlobal('window', { electronAPI: { invoke: io.invoke, getPathForFile: () => '' } })
+    io.invoke.mockResolvedValue(null).mockImplementationOnce(async () => null).mockImplementationOnce(async () => { controller.abort(); return { id: 'late' } })
+    await expect(placeFolderFile(binary, to, { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(io.invoke).toHaveBeenLastCalledWith('attachments:cancel-place', io.invoke.mock.calls[1]![1].id)
+    expect(io.upload).not.toHaveBeenCalled()
   })
 
   it('the phone and the web upload', async () => {
     vi.stubGlobal('window', {})
     await placeFolderFile(binary, to)
     expect(io.upload).toHaveBeenCalledOnce()
+    expect(io.upload.mock.calls[0]![0].upload).toBe(xhrAttachmentUpload)
   })
 
   it('a publisher failure is said, not turned into an upload', async () => {

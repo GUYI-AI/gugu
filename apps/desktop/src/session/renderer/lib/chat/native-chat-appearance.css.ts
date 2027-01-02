@@ -63,32 +63,22 @@ globalStyle(`${nativeChatAppearance}:is([data-phone-shell] *)`, { vars: { '--cha
 // mask on the scroller itself (tokens.css .gg-scroll-top-fade, set by ChatTranscript).
 
 const bottomComposer = `${nativeChatAppearance} [data-chat-composer-placement="bottom"]`;
-const desktopComposerColumn = `${bottomComposer} > :last-child:not([data-phone-shell] *)`;
+// Group and topic docks sit outside the session theme.
+export const desktopChatDock = style({ vars: { '--chat-bg': 'var(--bg)' } });
+const desktopDock = `:is(${bottomComposer}, ${desktopChatDock}):not([data-phone-shell] *)`;
+const desktopComposerColumn = `${desktopDock} > :last-child`;
 
-// Every visible box at the top of the composer stack draws its own fade, at its own width: the input card's comes
-// from the column, anchored to the card's top edge and covering its top corners; a band above the card (the
-// schedule tray) draws its own. A message behind is never cut into a separate sliver: beside a narrower band it
-// runs on until the card's own fade. Without a band the card's top is the column's top. The phone's composer
-// spans the screen, and so does its fade (below).
 const composerAnchor = '--gugu-session-composer';
 const composerEdgeFade = { content: '""', position: 'absolute', left: 0, right: 0, zIndex: -1, pointerEvents: 'none' } as const;
 
 globalStyle(desktopComposerColumn, { position: 'relative' });
 globalStyle(`${desktopComposerColumn} [data-slot="composer"]`, { anchorName: composerAnchor });
-globalStyle(`${desktopComposerColumn}::before`, {
+// The card sets the vertical boundary, but the dock spans the entire transcript, including avatars.
+globalStyle(`${desktopDock}::after`, {
   ...composerEdgeFade,
   top: `calc(anchor(${composerAnchor} top) - ${CHAT_COMPOSER_EDGE_FADE_PX}px)`,
-  bottom: `calc(anchor(${composerAnchor} top) - var(--radius-thread))`,
-  background: 'linear-gradient(to top, var(--chat-bg) var(--radius-thread), transparent)',
-});
-
-// Seal the gap below the card and the outside of its two bottom corners, leaving its top fade, side gutters and pointer
-// routing unchanged.
-globalStyle(`${desktopComposerColumn}::after`, {
-  ...composerEdgeFade,
-  top: `calc(anchor(${composerAnchor} bottom) - var(--radius-thread))`,
   bottom: 0,
-  background: 'var(--chat-bg)',
+  background: `linear-gradient(to bottom, transparent, var(--chat-bg) ${CHAT_COMPOSER_EDGE_FADE_PX}px)`,
 });
 
 globalStyle(`${desktopComposerColumn} > [data-composer-band]`, { position: 'relative' });
@@ -118,4 +108,21 @@ globalStyle(`${phoneComposer}::before`, {
   transform: 'translateX(-50%)',
   background: 'var(--chat-bg)',
   pointerEvents: 'none',
+});
+
+// Keep the solid phone backing and its hit area intact. Only the fading edge extends into the transcript.
+const phoneEdge = { ...composerEdgeFade, height: CHAT_COMPOSER_EDGE_FADE_PX };
+globalStyle(`${phoneComposer}::after`, {
+  ...phoneEdge,
+  bottom: '100%',
+  left: '50%',
+  right: 'auto',
+  width: '100vw',
+  transform: 'translateX(-50%)',
+  background: 'linear-gradient(to bottom, transparent, var(--chat-bg))',
+});
+globalStyle('[data-phone-chat-surface] .gg-phone-chat-dock:not([data-phone-composer-flow])::after', {
+  ...phoneEdge,
+  bottom: 'calc(100% - var(--phone-cover-top))',
+  background: 'linear-gradient(to bottom, transparent, var(--bg))',
 });

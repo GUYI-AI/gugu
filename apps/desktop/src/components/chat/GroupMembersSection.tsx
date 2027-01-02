@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import type { ChatItem, GroupCollabSnapshot, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { GroupAliasRow, GroupAnnouncementRow, GroupChatFolderRow, GroupFoldersRow, GroupMembersRow } from './GroupInfoRows'
+import { GroupAliasRow, GroupAnnouncementRow, PhoneChatToolRows, GroupFoldersRow, GroupMembersRow } from './GroupInfoRows'
 import { GroupHeader } from './GroupHeader'
 import { GroupDetailsMain } from './GroupDetailsMain'
 import { GroupFoldersSidePage } from './GroupFoldersSidePage'
@@ -203,7 +203,7 @@ function renderGroupMainSettings({
         memberIds={unifiedMembers.map((member) => member.id)} setAvatarUrl={setAvatarUrl} onAvatarError={setActionError} onRename={handleRename} />
 
       <GroupMembersRow chatId={chatId} settings={settings} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} onOpen={() => push('members')} />
-      <GroupChatFolderRow chatId={chatId} />
+      <PhoneChatToolRows chatId={chatId} />
       <GroupAnnouncementRow chatId={chatId} onOpen={() => push('announcement')} />
       <SettingsNavRow title={t('group.settings.rules')} testId="group-settings-rules" value={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} onClick={() => openTextPage('rules')} />
       <GroupFoldersRow folderSummary={folderSummary} onOpenFolders={openFolders} />

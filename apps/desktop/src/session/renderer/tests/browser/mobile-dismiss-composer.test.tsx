@@ -1,3 +1,4 @@
+import { CHAT_COMPOSER_EDGE_FADE_PX } from '@gugu/session-chat-ui/layout-geometry'
 import { createRef, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { commands, page, userEvent } from 'vitest/browser'
@@ -301,6 +302,12 @@ it.each([
   expect(cover.backgroundColor).toBe(getComputedStyle(pageColor).color)
   expect([cover.left, cover.right, cover.bottom]).toEqual(['0px', '0px', '0px'])
   expect(cover.pointerEvents).toBe('auto')
+  const edge = getComputedStyle(dock, '::after')
+  expect(edge.backgroundImage).toContain('linear-gradient')
+  expect(edge.pointerEvents).toBe('none')
+  expect(parseFloat(edge.height)).toBe(CHAT_COMPOSER_EDGE_FADE_PX)
+  expect(parseFloat(edge.width)).toBeCloseTo(dock.getBoundingClientRect().width, 0)
+  expect(parseFloat(edge.top) + parseFloat(edge.height)).toBeCloseTo(parseFloat(cover.top), 0)
   const card = dock.querySelector('[data-slot="composer-bar"]')!.getBoundingClientRect()
   expect(dock.getBoundingClientRect().top + parseFloat(cover.top)).toBeCloseTo(card.top, 0)
   pageColor.remove()

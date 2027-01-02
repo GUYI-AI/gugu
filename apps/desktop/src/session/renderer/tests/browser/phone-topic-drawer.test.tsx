@@ -36,7 +36,7 @@ vi.mock('@/lib/chat', async original => ({
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: null, error: null, reload: vi.fn(), authorityRevision: 0 }) }))
 
-const STATUS_BAR = 38, GESTURE_BAR = 24, PEEK = 10
+const STATUS_BAR = 38, GESTURE_BAR = 24
 let harness: ReturnType<typeof createReactHarness>
 let opened: ReturnType<typeof captureOpenedChats>
 const statusBar = (top: number, bottom = 0) => cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: { top, bottom, left: 0, right: 0 } })
@@ -150,14 +150,15 @@ it('rises over the group, which stays mounted where it was read, and goes down t
   expect(moved).toEqual(['translate'])
   expect(reach).toEqual([['aria-hidden', 0]])
   const box = drawer()!.getBoundingClientRect()
-  expect([box.left, box.top, box.width, box.bottom]).toEqual([0, STATUS_BAR + PEEK, 347, 754])
+  expect([box.left, box.top, box.width, box.bottom]).toEqual([0, STATUS_BAR, 347, 754])
   // At rest nothing on it makes it the frame of what it has fixed to the screen, and it keeps the layer it moved on.
   expect([getComputedStyle(drawer()!).translate, getComputedStyle(drawer()!).transform, getComputedStyle(drawer()!).willChange]).toEqual(['none', 'none', 'opacity'])
   expect(behind().contains(group)).toBe(true)
   expect(behind().ariaHidden).toBe('true')
   const back = behind().getBoundingClientRect()
   expect([back.top, Math.round(back.width)]).toEqual([STATUS_BAR, Math.round(347 * 0.925)])
-  expect(find('[data-phone-shell]')!.hasAttribute('data-phone-topic-stage')).toBe(true)
+  expect(getComputedStyle(drawer()!).borderTopLeftRadius).toBe('0px')
+  expect(getComputedStyle(drawer()!).boxShadow).toBe('none')
 
   await draw('group')
   expect(drawer()!.inert).toBe(true)
@@ -176,7 +177,7 @@ it.each(['code', 'a Tab'])('keeps the focus out of the group behind, where %s wo
   await draw('t1')
   await still()
   expect(behind().contains(document.activeElement)).toBe(false)
-  const last = how === 'code' ? drawer()!.querySelector<HTMLElement>('[contenteditable]')! : find('[data-testid="phone-topic-gap"]')!
+  const last = how === 'code' ? drawer()!.querySelector<HTMLElement>('[contenteditable]')! : find('[data-phone-topic-header] [data-conversation-back]')!
   last.focus()
   expect(behind().inert, 'nothing has tried yet').toBe(false)
   if (how === 'code') editor().focus()
@@ -309,6 +310,7 @@ it('shows the topic without its source between two 44px keys', async () => {
   const { draw } = await mountPhone('t1')
   const head = () => find('[data-phone-topic-header]')!
   expect(head().querySelector('.gg-phone-topic-head-name')?.textContent).toBe('冷链排期核对')
+  expect(head().querySelector('.gg-phone-topic-head-name svg')).toBeNull()
   expect(head().querySelector('[data-phone-header-source]')).toBeNull()
   const keys = [...head().querySelectorAll<HTMLElement>('.gg-icon-btn')].map(key => key.getBoundingClientRect())
   expect(keys.map(key => [key.width, key.height, key.right])).toEqual([[44, 44, 52], [44, 44, 339]])
@@ -317,7 +319,7 @@ it('shows the topic without its source between two 44px keys', async () => {
 })
 
 it.each([
-  ['a press above it', async () => { await page.getByTestId('phone-topic-gap').click({ position: { x: 170, y: 4 } }) }],
+  ['the back button', async () => { await page.elementLocator(find('[data-phone-topic-header] [data-conversation-back]')!).click() }],
   ['a pull on its head', async () => { (await pull([20, 60, 120], { pauseMs: 40 }))() }],
   ['a short flick of its head', async () => { (await pull([10, 24, 46], { pauseMs: 8 }))() }],
 ])('goes back to the conversation it came from by %s', async (_, close) => {
@@ -531,7 +533,7 @@ describe('back over an open topic', () => {
 
 it('opened from the list it is simply there, and its conversation is under it', async () => {
   await mountPhone('t1')
-  expect(drawer()!.getBoundingClientRect().top).toBe(STATUS_BAR + PEEK)
+  expect(drawer()!.getBoundingClientRect().top).toBe(STATUS_BAR)
   await until('the group under it', () => !!panel('group'))
   expect(behind().contains(panel('group'))).toBe(true)
   await until('both composers', () => document.querySelectorAll('[data-testid="chat-composer"]').length === 2)
@@ -590,7 +592,7 @@ it('goes from one topic of a group to another without moving', async () => {
   await draw('t2')
   await still()
   expect(moved).toEqual([])
-  expect(drawer()!.getBoundingClientRect().top).toBe(STATUS_BAR + PEEK)
+  expect(drawer()!.getBoundingClientRect().top).toBe(STATUS_BAR)
   expect(panel('t1')).toBeNull()
   expect(panel('group')).toBe(group)
 })
@@ -612,17 +614,17 @@ it('without its conversation in reach, closing it leaves the page as before', as
   expect(panel('group')).toBeNull()
   expect(find('[data-phone-header-source]')).toBeNull()
   await still()
-  await page.getByTestId('phone-topic-gap').click({ position: { x: 170, y: 4 } })
+  await page.elementLocator(find('[data-phone-topic-header] [data-conversation-back]')!).click()
   expect(onBack).toHaveBeenCalledOnce()
   expect(opened.chatIds).toEqual([])
 })
 
-it('leaves the status bar to a page that stands over it', async () => {
-  const { draw } = await mountPhone('t1')
-  const shell = find('[data-phone-shell]')!, stage = () => getComputedStyle(shell, '::before')
+it('keeps the same status bar surface as the group', async () => {
+  const { draw } = await mountPhone('group')
+  const bar = () => getComputedStyle(find('[data-phone-shell]')!, '::before').backgroundColor
+  const group = bar()
+  await draw('t1')
   await still()
-  expect([shell.hasAttribute('data-phone-topic-stage'), stage().opacity, stage().height]).toEqual([true, '1', `${STATUS_BAR}px`])
-  await draw('t1', false)
-  await still()
-  expect([shell.hasAttribute('data-phone-topic-stage'), stage().opacity]).toEqual([false, '0'])
+  expect(bar()).toBe(group)
+  expect(drawer()!.getBoundingClientRect().top).toBe(STATUS_BAR)
 })

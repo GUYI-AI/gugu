@@ -16,7 +16,7 @@ import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { useSessionRestart } from './useSessionRestart'
 import { useTimelineFailureNotice } from './useTimelineFailureNotice'
 import { unanswered } from './read-retry'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { showPhoneAppView } from '@/components/appSlot/phoneAppState'
 import { useTranslation } from 'react-i18next'
 import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsButton'
@@ -31,7 +31,6 @@ import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { AgentWatchScreen } from './AgentWatchChrome'
-import { VoiceCallSlot } from '@renderer/features/sessions/voice-call/voice-call-slot'
 import { SessionConversation } from './SessionConversation'
 import { enqueueSessionInput, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue'
@@ -46,6 +45,9 @@ import { useShownAgentStatus } from '@/components/chat/useAgentsOnCloudComputer'
 import { sessionPresentation } from '@/lib/agent-wait/watch-status'
 import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation'
 import { useAgentWatchSession } from './useAgentWatchSession'
+import { WORKSPACE_APP_KIND } from '@renderer/features/chats/chat-tabs/chat-panel-item'
+import { useChatFolderName } from '../chat/chatFolderName'
+import { SettingsNavRow } from '../chat/groupSettingsUi'
 import { DropdownMenu } from '@/components/ui/Menu'
 import { type SessionMenuTarget, SessionActions, SessionMenuButton } from './SessionsPage'
 import { SessionAppMenu, SessionAppMenuItems } from './SessionAppMenu'
@@ -247,25 +249,34 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const contextUsage = usePhoneTitleUsage(device.device_id, session.projectId, session.conversationId, local,
     centeredHeader && !!detailsAgentId && answering && !phoneHost && session.runtime === 'acp', foregroundWorking)
   const settings = usePhoneAgentSettings(mobile, detailsAgentId, Boolean(retiring.closedNotice))
+  const folderName = useChatFolderName()
   const menuDetails = mobile ? null : detailsAgentId
+  const inDetails = centeredHeader && !!settings.open
+  const openSessionApp = (kind: string) => { settings.close?.(); setAppKind(kind) }
   const appNavigation = !phoneHost ? {
     appKind,
     onConversation: () => setAppKind(null),
     apps: apps.state === 'value' ? [browserApp, ...apps.value] : [browserApp],
     pending: !!HERE_HOST && apps.state !== 'value',
-    onOpenApp: setAppKind,
+    onOpenApp: openSessionApp,
   } : null
   const canManage = reachable && !hostSilent
   const appItems = centeredHeader && appNavigation ? <SessionAppMenuItems {...appNavigation} /> : undefined
   // From the session's browser, Back goes to this conversation, not out of it: nothing waits "elsewhere" there.
   const backFrom = mobile && appKind === null ? { conversationId: session.chatId ?? null } : undefined
-  // The centered phone header puts App navigation in the same overflow as session actions.
+  const hasFiles = appNavigation?.apps.some(app => app.kind === WORKSPACE_APP_KIND)
+  const sessionTools = inDetails && <>
+    {hasFiles && <SettingsNavRow title={folderName} testId="agent-details-files" onClick={() => openSessionApp(WORKSPACE_APP_KIND)} />}
+    {(canManage || appItems) && <DropdownMenu.Trigger handle={sessionMenu} payload={{ deviceId: device.device_id, session, phoneHost }}
+      className="flex min-h-12 w-full items-center text-start text-[length:var(--font-body)] font-medium" data-testid="agent-details-session-actions">
+      {t('agentWatch.sessions.menu')}
+    </DropdownMenu.Trigger>}
+  </>
   const headerActions = (
     <>
-      <VoiceCallSlot sessionId={session.conversationId} />
       <CloudWakeAction credit={wakeCredit} final={!!wakeIssue && !cloudComputerRetryHelps(wakeIssue.kind)} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
       {appNavigation && !centeredHeader ? <SessionAppMenu {...appNavigation} /> : null}
-      {canManage || appItems || menuDetails ? (
+      {!inDetails && (canManage || appItems || menuDetails) ? (
         <SessionMenuButton menu={sessionMenu} target={{ deviceId: device.device_id, session, phoneHost }} size="md" testId="agent-watch-session-page-menu" />
       ) : null}
     </>
@@ -290,7 +301,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       contextUsage={contextUsage}
       onOpenDetails={settings.open}
       detailsAgentId={centeredHeader ? detailsAgentId : null}
-      title={<PhoneLiveWindowTitle name={shownName} />}
+      title={<PhoneLiveWindowTitle name={shownName} scrollable={centeredHeader} />}
       onBack={appKind === PHONE_SESSION_BROWSER ? () => setAppKind(null) : onBack}
       backFrom={backFrom}
       testId="agent-watch-timeline-page"
@@ -355,7 +366,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       </div>
       </PhoneLiveWindowSurface>
       {appKind === PHONE_SESSION_BROWSER && <PhoneSessionBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
-      {settings.sheet}
+      {settings.sheet?.(sessionTools)}
       <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} detailsAgentId={menuDetails} />
     </AgentWatchScreen>
     )}
@@ -374,8 +385,9 @@ function usePhoneAgentSettings(mobile: boolean, agentId: string | null, closed: 
     permissions: 'details' as const,
     host,
     open: () => setOpenId(agentId),
-    sheet: openId === agentId && <AgentDetailsSheet agentId={agentId} onClose={() => setOpenId(null)}
-      settings={<div ref={setHost} data-testid="agent-details-configuration" />} />,
+    close: () => setOpenId(null),
+    sheet: (tools: ReactNode) => openId === agentId && <AgentDetailsSheet agentId={agentId} onClose={() => setOpenId(null)}
+      settings={<>{tools}<div ref={setHost} data-testid="agent-details-configuration" /></>} />,
   }
 }
 

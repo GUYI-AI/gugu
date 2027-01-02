@@ -29,7 +29,8 @@ it('cuts messages at the composer edge with a solid backing over the session row
   expect(getComputedStyle(layer, '::before').content, 'no fade hangs off the layer top (the menu row top)').toBe('none')
   const composer = host.querySelector<HTMLElement>('[data-slot="composer"]')!
   const backing = getComputedStyle(composer, '::before')
-  expect(backing.backgroundImage, 'no fade above the card').toBe('none')
+  expect(getComputedStyle(composer, '::after').backgroundImage).toContain('linear-gradient')
+  expect(backing.backgroundImage, 'solid backing below the fade').toBe('none')
   expect(backing.backgroundColor, 'the backing is painted').not.toBe('rgba(0, 0, 0, 0)')
   expect(parseFloat(backing.marginTop), 'the backing starts at the composer top edge').toBe(0)
   expect(composer.getBoundingClientRect().top + parseFloat(backing.height), 'the backing reaches past the menu row')

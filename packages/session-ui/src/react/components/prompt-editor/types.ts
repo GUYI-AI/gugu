@@ -161,8 +161,8 @@ export interface PromptEditorRef {
   insertMention(item: MentionItem, options?: { keepSelection?: boolean }): void;
   /** The inline images in the document, in order (their attachment ids). */
   inlineImageIds(): string[];
-  /** Place pictures at the caret, or at the point under `at` (a drop's client coordinates). */
-  insertInlineImages(images: readonly InlineImageItem[], at?: { left: number; top: number }): void;
+  /** Place pictures at the caret or drop point. The returned cleanup cancels insertion pending IME commit. */
+  insertInlineImages(images: readonly InlineImageItem[], at?: { left: number; top: number }): void | (() => void);
   /** Bring the inline images to the host's list: refresh their thumbnails, remove the ones it no longer holds. */
   updateInlineImages(images: readonly InlineImageItem[]): void;
 }

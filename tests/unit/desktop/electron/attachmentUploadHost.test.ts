@@ -107,3 +107,32 @@ it('keeps simultaneous destination sinks private until commit, and abort removes
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+it('streams a session attachment with the current account and places only its issued key', async () => {
+  const report = vi.fn()
+  const data = new Uint8Array([1, 2, 3]).buffer
+  const upload = vi.fn(async (_url, init, onProgress) => {
+    expect(new Uint8Array(await init.body.arrayBuffer())).toEqual(new Uint8Array(data))
+    onProgress({ loaded: 3, total: 3 })
+    return { status: 200 }
+  })
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+    const args = JSON.parse(String(init?.body))
+    if (String(input).endsWith('/upload')) return Response.json({ staging_key: 'direct/owner/key', method: 'PUT',
+      url: 'https://storage.invalid/object', fields: {}, max_bytes: 3 })
+    expect(String(input)).toMatch(/\/place$/)
+    expect(args).toMatchObject({ staging_key: 'direct/owner/key', chat_id: 'room', as_user_id: 'owner', folder: '附件', file_name: 'a.bin' })
+    return Response.json({ item: { id: 'placed', filename: 'a.bin' } })
+  })
+  const host = createAttachmentUploadHost({
+    account: async () => ({ id: 'owner', home: tmpdir(), endpoint: async () => ({ supabaseUrl: 'https://fixture.invalid', anonKey: 'dummy', token: 'dummy', fetch, upload }) }),
+    progress: vi.fn(), warn: vi.fn(),
+  })
+  const request = { id: 'test', chatId: 'room', owner: 'owner', file: { path: '', name: 'a.bin', contentType: 'application/octet-stream', size: 3, data } }
+  const signal = new AbortController().signal
+  await expect(host.place({ ...request, owner: 'other' }, signal, report)).rejects.toThrow('account changed')
+  expect(fetch).not.toHaveBeenCalled()
+  expect(await host.place(request, signal, report)).toEqual({ id: 'placed', filename: 'a.bin' })
+  expect(report).toHaveBeenCalledWith({ id: 'test', loaded: 3, total: 3 })
+  expect(upload).toHaveBeenCalledOnce()
+})

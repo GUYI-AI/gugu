@@ -189,12 +189,13 @@ it.each(['dark', 'light'] as const)('%s: the shared agent composer keeps phone g
     expect(alphaOf(getComputedStyle(row.querySelector('[data-slot="composer"]')!).backgroundColor), 'the composer is backed').toBe(1)
     expect(getComputedStyle(row, '::before').content, 'the rows above the input stay see-through').toBe('none')
     expect(row.getBoundingClientRect().height).toBeGreaterThan(0)
+    expect(getComputedStyle(layer, '::after').content).toBe('none')
     host.removeAttribute('data-phone-shell')
-    const desktopFade = getComputedStyle(row, '::before')
+    const desktopFade = getComputedStyle(layer, '::after')
     expect(desktopFade.backdropFilter, 'desktop has no phone glass').toBe('none')
-    expect(alphaOf(desktopFade.backgroundColor), 'desktop has no solid full-row backing').toBe(0)
+    expect(desktopFade.bottom).toBe('0px')
     expect(desktopFade.backgroundImage).toContain('linear-gradient')
-    expect(Number.parseFloat(desktopFade.width)).toBe(row.getBoundingClientRect().width)
+    expect(Number.parseFloat(desktopFade.width)).toBe(layer.getBoundingClientRect().width)
   } finally {
     root.unmount()
     root = null

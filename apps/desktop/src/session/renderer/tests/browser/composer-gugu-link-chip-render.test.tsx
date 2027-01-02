@@ -1,3 +1,4 @@
+import { CHAT_COMPOSER_EDGE_FADE_PX } from '@gugu/session-chat-ui/layout-geometry'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { ChatComposer, PromptLinkResolverContext, type PromptLinkResolver } from '@gugu/session-ui/react/components'
@@ -95,3 +96,30 @@ for (const { kind, width, theme } of cases) {
     await page.screenshot({ element: host, animations: 'disabled', path: '__screenshots__/gugu-composer-links/' + kind + '-' + width + '-' + theme + '-named.png' })
   })
 }
+
+it.each(['light', 'dark'] as const)('backs the desktop group and topic card through the bottom gap (%s)', async theme => {
+  await page.viewport(920, 720)
+  writeThemePreference(theme)
+  setPhone(false)
+  harness = createReactHarness()
+  Object.assign(harness.container.style, { position: 'fixed', inset: '0' })
+  await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider><GroupInput /></LocalizationProvider></ThemeProvider>)
+  const dock = harness.container.querySelector<HTMLElement>('[data-chat-bottom-dock]')!
+  const card = dock.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
+  const checkEdges = () => {
+    const box = dock.getBoundingClientRect()
+    const frame = card.getBoundingClientRect()
+    const fade = getComputedStyle(dock, '::after')
+    expect(box.width).toBeGreaterThan(frame.width)
+    expect(parseFloat(fade.width)).toBeCloseTo(box.width)
+    expect(fade.backgroundImage).toContain('linear-gradient')
+    expect(box.top + parseFloat(fade.top)).toBeCloseTo(frame.top - CHAT_COMPOSER_EDGE_FADE_PX)
+    expect(fade.bottom).toBe('0px')
+    expect(fade.pointerEvents).toBe('none')
+  }
+  checkEdges()
+  const height = card.offsetHeight
+  await page.getByTestId('chat-composer').fill('one\ntwo\nthree')
+  await until('the draft grows', () => card.offsetHeight > height)
+  checkEdges()
+})

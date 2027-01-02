@@ -1,42 +1,52 @@
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
-import '@/components/session-watch/agent-watch.css'
-import { createPortal } from 'react-dom'
-import { afterEach, expect, it } from 'vitest'
+import '@renderer/index.css'
+import { act, createRef } from 'react'
+import { expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
+import { ChatComposer, type PromptEditorRef } from '@gugu/session-ui/react/components'
+import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
-import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome'
-import { IconButton } from '@/components/ui/IconButton'
-import { MoreHorizontal, Phone } from '@/lib/icons'
-import { useVoiceCallSlot, VoiceCallSlot } from '@renderer/features/sessions/voice-call/voice-call-slot'
+import { until } from '../../../../../../../tests/support/awaitCondition'
 
-let harness: ReturnType<typeof createReactHarness>
-afterEach(() => { harness.cleanup(); document.documentElement.removeAttribute('data-phone-root') })
-
-function Call() {
-  const slot = useVoiceCallSlot('session')
-  return slot ? createPortal(<IconButton aria-label="call" data-phone-header-round=""><Phone /></IconButton>, slot) : null
-}
-
-it.each([360, 412])('keeps the phone button clear of ⋯ and moves nothing when it comes and goes at %i px', async width => {
-  await page.viewport(width, 720)
-  document.documentElement.setAttribute('data-phone-root', '')
-  harness = createReactHarness()
-  harness.container.setAttribute('data-phone-shell', '')
-  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column'
-  const show = (call: boolean) => harness.render(<AgentWatchScreen title="Codex" testId="screen" onBack={() => {}} phoneHeaderRow="session" centeredHeader bodyFill
-    actions={<><VoiceCallSlot sessionId="session" /><IconButton aria-label="more"><MoreHorizontal /></IconButton></>}>
-    {call ? <Call /> : <div />}
-  </AgentWatchScreen>)
-  const box = (name: string) => document.querySelector<HTMLElement>(`button[aria-label="${name}"]`)!.getBoundingClientRect()
-  await show(false)
-  const more = box('more')
-  await show(true)
-  const call = box('call')
-  expect([call.width, call.height]).toEqual([44, 44])
-  expect(call.right).toBeLessThanOrEqual(more.left)
-  expect(box('more')).toEqual(more)
-  await show(false)
-  expect(box('more')).toEqual(more)
+it.each([false, true])('swaps the composer call action with Send without dialing while typing (phone=%s)', async mobile => {
+  const harness = createReactHarness()
+  const editor = createRef<PromptEditorRef>()
+  const start = vi.fn(), send = vi.fn()
+  const call = { label: 'Call agent', disabled: false, start }
+  const show = (mode: 'empty' | 'file' | 'busy' | 'unavailable' | 'create') => harness.render(
+    <SessionLocalizationProvider>
+      <ChatComposer mobile={mobile} compactDesktop={!mobile} phoneInlineTools={mobile && <span />}
+        editorApiRef={editor} onSubmit={send} onStop={vi.fn()} isWorking={mode === 'busy'}
+        allowEmptySubmit={mode === 'create'} voiceCall={mode === 'unavailable' ? null : call}
+        attachments={mode === 'file' ? [{ id: 'x', kind: 'image', name: 'photo.png', state: 'error' }] : []} />
+    </SessionLocalizationProvider>)
+  const action = () => harness.container.querySelector<HTMLElement>('[data-composer-action]')?.dataset.composerAction
+  try {
+    await show('empty')
+    expect(action()).toBe('call')
+    const button = page.getByRole('button', { name: 'Call agent' })
+    const box = button.element().getBoundingClientRect()
+    await act(async () => editor.current!.setText('hello'))
+    await until('typing shows send', () => action() === 'send')
+    const arrow = harness.container.querySelector<HTMLElement>('[data-composer-action=send]')!.getBoundingClientRect()
+    expect([arrow.width, arrow.height]).toEqual([box.width, box.height])
+    await act(async () => editor.current!.clear())
+    await until('clearing restores call', () => action() === 'call')
+    expect(start).not.toHaveBeenCalled()
+    await button.click()
+    expect(start).toHaveBeenCalledOnce()
+    expect(send).not.toHaveBeenCalled()
+    await show('file')
+    expect(action()).toBe('send')
+    await show('busy')
+    expect(action()).toBe('stop')
+    await show('unavailable')
+    expect(action()).toBe('send')
+    await show('create')
+    expect(action()).toBe('send')
+  } finally {
+    harness.cleanup()
+  }
 })

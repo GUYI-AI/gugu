@@ -1,6 +1,4 @@
-import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { memo, useCallback, useContext, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
 import { holdAnimations } from '@gugu/session-shared/animation-visibility'
 import { ActiveChatArea } from '@/components/ActiveChatArea'
 import { closeTopicOnto } from '@/hooks/useTopicSurface'
@@ -28,11 +26,8 @@ const ChatPanel = memo(ActiveChatArea)
 type PanelProps = Omit<ComponentProps<typeof ActiveChatArea>, 'chatId' | 'mobile' | 'covered' | 'navigationTarget' | 'away'>
 
 /**
- * @@@phone-topic-drawer - On a phone a topic is a drawer over the conversation it came from (a group, or a private chat),
- * not another page: that conversation stays mounted under it where it was being read, drawn back a little, and shows
- * above the drawer. ✕, a pull on the drawer's head and a press above it all go back to that conversation. Opened from
- * elsewhere (the chat list, a notification) the topic comes in with the page, its drawer already up, and the conversation
- * under it is mounted right after. `onScreen`: this page is what the phone shows, nothing over it.
+ * A full-screen topic keeps its source mounted at its previous scroll position.
+ * The back button, a pull on the header and system back all return to that source.
  */
 export function PhoneChatLayers({ chatId, onScreen, onBack, ...panel }: PanelProps & { chatId: string | null; onScreen: boolean }) {
   const { base, topic } = usePhoneChatLayers(chatId), backCloses = useOpensHere(base)
@@ -113,7 +108,7 @@ function afterMove(box: HTMLElement | null, done: () => void) {
 }
 
 /**
- * @@@covered-without-inert - the conversation under a topic at rest is out of reach: the drawer and the strip above it take
+ * @@@covered-without-inert - the conversation under a topic at rest is out of reach: the topic takes
  * the presses (the shade does where a move leaves it bare), screen readers pass it by, it keeps no focus, and what loops in
  * it stands still. `inert` says all that in one word, but the browser then styles the whole conversation again, and again
  * when it is taken off. So it is said only once something does get into it (a Tab, mostly), and the focus goes back to where
@@ -162,23 +157,22 @@ function TopicStack({ chatId, open, covers, covered, rises, leaving, onGone, onC
   backCloses: boolean
   stageShown: boolean; base: ReactNode; children: ReactNode
 }) {
-  const { t } = useTranslation('mobileRoomControls')
   const { viewport, keyboard } = useViewportBehind(open || leaving)
   const stack = useRef<HTMLDivElement>(null), behind = useRef<HTMLDivElement>(null), behindPage = useRef<HTMLDivElement>(null), conversation = useRef<HTMLDivElement>(null)
   const cornerStart = useRef<HTMLDivElement>(null), cornerEnd = useRef<HTMLDivElement>(null)
-  const shade = useRef<HTMLDivElement>(null), gap = useRef<HTMLButtonElement>(null), drawer = useRef<HTMLElement>(null)
+  const shade = useRef<HTMLDivElement>(null), drawer = useRef<HTMLElement>(null)
   // Written on the boxes that move, ❌ a variable on the stack: it would restyle both conversations at every step.
   const follow = useCallback((dy: number | null, height: number) => {
     stack.current?.toggleAttribute('data-pulling', drawer.current?.hasAttribute('data-dragging') ?? false)
     if (dy === null) {
-      for (const box of [behind, behindPage, cornerStart, cornerEnd, shade, gap]) for (const property of PULLED) box.current?.style.removeProperty(property)
+      for (const box of [behind, behindPage, cornerStart, cornerEnd, shade]) for (const property of PULLED) box.current?.style.removeProperty(property)
       return
     }
     const whole = Math.max(0, Math.min(1, dy / (height * BEHIND_WHOLE_AT)))
     behind.current!.style.scale = `calc(var(--phone-topic-behind-scale) + (1 - var(--phone-topic-behind-scale)) * ${whole})`
     for (const corner of [cornerStart, cornerEnd]) corner.current!.style.scale = String(1 - whole)
     behindPage.current!.style.translate = `0 calc(var(--phone-topic-behind-drop) * ${1 - whole})`
-    for (const box of [shade, gap]) box.current!.style.opacity = String(1 - whole)
+    shade.current!.style.opacity = String(1 - whole)
   }, [])
   const settle = useCallback(() => { drawer.current?.style.removeProperty('translate'); follow(null, 0) }, [follow])
   // Let go to close, it goes down from there; the page is another conversation's after its first step (a whole one is drawn
@@ -235,13 +229,6 @@ function TopicStack({ chatId, open, covers, covered, rises, leaving, onGone, onC
     return () => { stop(); uncover?.() }
   }, [open])
 
-  // The status bar is the shell's, above this page: behind a topic it is the stage too.
-  useLayoutEffect(() => {
-    const shell = stack.current!.closest('[data-phone-shell]')
-    shell?.toggleAttribute('data-phone-topic-stage', open && stageShown)
-    return () => shell?.removeAttribute('data-phone-topic-stage')
-  }, [open, stageShown])
-
   return <div ref={stack} className="gg-phone-chat-stack" data-topic={open ? 'up' : leaving ? 'down' : undefined} {...(from && { [from]: open ? 'topic' : 'chat' })}>
     <div ref={behind} className="gg-phone-topic-behind" style={keyboard ? { marginBlockEnd: -keyboard } : undefined}>
       <div ref={behindPage} className="gg-phone-topic-behind-page">
@@ -255,7 +242,6 @@ function TopicStack({ chatId, open, covers, covered, rises, leaving, onGone, onC
     {/* Always here: a box that comes after the conversation and goes again makes it the last child no longer, then once
         more, and each time the browser works out the style of everything in it. */}
     <div className="gg-phone-topic-over">{children && <>
-      <ButtonPrimitive ref={gap} type="button" className="gg-phone-topic-gap" data-testid="phone-topic-gap" aria-label={t('backToSource')} onClick={onClose} />
       <section ref={drawer} className="gg-phone-topic-drawer" data-testid="phone-topic-drawer" inert={!open}
         onTransitionEnd={(event) => { if (open && event.target === event.currentTarget && event.currentTarget.style.translate) settle() }}>
         <PhoneTopicHeadDragContext.Provider value={headDrag}><SurfaceShown shown={!covered}>{children}</SurfaceShown></PhoneTopicHeadDragContext.Provider>

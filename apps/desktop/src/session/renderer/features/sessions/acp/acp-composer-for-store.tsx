@@ -3,7 +3,7 @@ import { useSessionIdentityPlace } from '../../sidebar/sidebar-identity-card';
 import { TailValue } from '../../sidebar/sidebar-identity-tail';
 import { useThisDeviceId } from '@/store/thisDevice';
 import { showModal } from '@renderer/lib/modal/modal-provider';
-import { VoiceCallControl } from '../voice-call/voice-call-control';
+import { VoiceCallControl, type ComposerCall } from '../voice-call/voice-call-control';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import { useContextThresholds } from '../session-config/use-context-thresholds';
@@ -459,6 +459,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   const platformCatalog = usePlatformModelCatalog(providerId, 'acp', store.sessionId);
   const route = sessionBillingRoute(platformCatalog.sessionSelection);
   // OpenCode's creation catalog includes a managed Full agent that the running session may not have loaded.
+  const [voiceCall, setVoiceCall] = useState<ComposerCall | null>(null);
   const [reloading, setReloading] = useState(false);
   const awaitingReport = reloading || store.reconcileAwaitingLink || life?.kind === 'starting' || life?.kind === 'stopping';
   const stoppedOpenCode = providerId === 'opencode' && store.stoppedWithRecord && !awaitingReport
@@ -1175,7 +1176,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
       <SessionHostQuestion sessionId={store.runtimeSessionId} settlements={store.hostSettlements} />
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} composerHolds={heldRun?.requestId} />
-      <VoiceCallControl store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient)}
+      <VoiceCallControl onAction={setVoiceCall} store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient)}
         reachable={callMachine === null || callMachine === thisDeviceId} anchor={composerSlot} />
       <SessionWakeSteps projectId={store.projectId} />
       {/* The card lifts over the band's bottom edge: nothing may stand between the two, or the card covers it. */}
@@ -1185,6 +1186,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         </div>
       ) : null}
       <ChatComposer
+        voiceCall={store.messageEdit || store.reverting || store.isTransient || store.draftText.trim() ? null : voiceCall}
         above={promptEditor.preview}
         className={[details && 'agent-chat-editor', scheduleSlotShown(schedules) && sessionComposerFrameLiftClassName].filter(Boolean).join(' ')}
         compactDesktop={!!details}

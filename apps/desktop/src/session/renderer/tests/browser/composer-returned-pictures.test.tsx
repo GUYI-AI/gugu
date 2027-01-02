@@ -1,3 +1,4 @@
+import { cdp } from 'vitest/browser'
 import { useLayoutEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it } from 'vitest'
@@ -92,4 +93,71 @@ it('a send that empties the composer right after a commit leaves nothing behind'
   await until('the picture has left', () => !host!.querySelector('[data-inline-image-id]'))
   await frames(2)
   expect(api.current!.getText()).toBe('')
+})
+
+it.each([false, true])('keeps pinyin next to a pasted image without adding spaces (delayed: %s)', async delayed => {
+  const api: { current: PromptEditorRef | null } = { current: null }
+  const ime = cdp() as unknown as { send: (method: string, params: unknown) => Promise<unknown> }
+  host = document.body.appendChild(document.createElement('div'))
+  host.style.width = '440px'
+  root = createRoot(host)
+  function Draft({ attachments }: { attachments: ComposerAttachment[] }) {
+    const [, setText] = useState('')
+    return <ChatComposer compactDesktop inlineImages editorApiRef={api} attachments={[...attachments]} onInputChange={setText} onSubmit={() => {}} />
+  }
+  function render(attachments: ComposerAttachment[]) {
+    root!.render(<SessionLocalizationProvider><Draft attachments={attachments} /></SessionLocalizationProvider>)
+  }
+  render([])
+  await until('editor ready', () => !!host?.querySelector('[contenteditable]'))
+  host.querySelector<HTMLElement>('[contenteditable]')!.focus()
+  await ime.send('Input.insertText', { text: '手机端' })
+  if (delayed) await ime.send('Input.imeSetComposition', { text: 'd', selectionStart: 1, selectionEnd: 1 })
+  render([picture('shot')])
+  if (!delayed) await until('picture inserted', () => !!host?.querySelector('[data-inline-image-id]'))
+  await frames(2)
+  for (const text of ['d', 'dou', "dou'luan", "dou'luan'le"]) {
+    await ime.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+    await frames(2)
+    expect(api.current!.isComposing()).toBe(true)
+  }
+  await ime.send('Input.insertText', { text: '都乱了' })
+  await until('the picture is in the committed draft', () => !!host?.querySelector('[data-inline-image-id]'))
+  expect(api.current!.getText()).toBe('手机端![image](gugu-attachment:shot)都乱了')
+})
+
+it.each(['image', 'preview', 'failure', 'retry'] as const)('replaces dictated preedit during a pasted picture update: %s', async mode => {
+  const api: { current: PromptEditorRef | null } = { current: null }
+  const ime = cdp() as unknown as { send: (method: string, params: unknown) => Promise<unknown> }
+  host = document.body.appendChild(document.createElement('div'))
+  host.style.width = '440px'
+  root = createRoot(host)
+  function Draft({ attachments }: { attachments: ComposerAttachment[] }) {
+    const [, setText] = useState('')
+    return <ChatComposer compactDesktop inlineImages editorApiRef={api} attachments={[...attachments]} onInputChange={setText} onSubmit={() => {}} />
+  }
+  function render(attachments: ComposerAttachment[]) {
+    root!.render(<SessionLocalizationProvider><Draft attachments={attachments} /></SessionLocalizationProvider>)
+  }
+  render([])
+  await until('editor ready', () => !!host?.querySelector('[contenteditable]'))
+  host.querySelector<HTMLElement>('[contenteditable]')!.focus()
+  const shot = picture('shot')
+  render([{ ...shot, previewUrl: undefined, state: 'uploading' }])
+  await until('picture inserted', () => !!host?.querySelector('[data-inline-image-id]'))
+  await frames(3)
+  const prefix = api.current!.getText()
+  const words = ['我现在', '我现在在这个测试版里', '我现在在这个测试版里，粘贴图片', '我现在在这个测试版里，粘贴图片失败，为什么会这样？我正在使用语音输入。']
+  for (const [i, text] of words.entries()) {
+    await ime.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+    await frames(2)
+    if (mode === 'preview') render([{ ...shot, state: 'uploading', name: 'shot.jpg', previewUrl: pixel + '#' + i }])
+    if (mode === 'failure' || mode === 'retry') render([{ ...shot, previewUrl: undefined, state: mode === 'retry' && i % 2 ? 'uploading' : 'error' }])
+    await frames(3)
+    expect(api.current!.getText()).toBe(prefix + text)
+  }
+  const text = '我现在在这个测试版里，粘贴图片失败，为什么会这样？'
+  await ime.send('Input.insertText', { text })
+  await frames(2)
+  expect(api.current!.getText()).toBe(prefix + text)
 })

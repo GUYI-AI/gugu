@@ -8,7 +8,7 @@ import { Button } from '@session-ui/react/primitives/button';
 import { useKeyboardInsetRef } from '../../primitives/keyboard-inset';
 import { ComposerToolbarButton } from './composer-toolbar-button';
 import { cx } from '@session-ui/styles/utilities/cx';
-import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, PhoneChatArrowUp, PhoneChatClose, PhoneChatCollapse, PhoneChatExpand, Plus, ShieldCheck, X, type IconComponent } from '../../../icons'
+import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, Phone, PhoneChatArrowUp, PhoneChatClose, PhoneChatCollapse, PhoneChatExpand, Plus, ShieldCheck, X, type IconComponent } from '../../../icons'
 import { ToolbarDisclosureProvider, useToolbarDisclosure } from './use-toolbar-disclosure'
 import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ComboboxPopover } from '../combobox-popover';
@@ -141,6 +141,8 @@ export interface ChatComposerProps {
   allowEmptySubmit?: boolean;
   /** Hide the submit/stop control for draft-only composer surfaces. */
   showSubmitButton?: boolean;
+  /** Only replaces idle Send in an empty, established conversation. */
+  voiceCall?: { label: string; disabled: boolean; start: () => void } | null;
   /** Override the idle editor placeholder. Disabled/working placeholders still take precedence. */
   placeholder?: string;
   /** A session can start before there is a turn to follow up on. */
@@ -368,7 +370,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   useDesktopWrap(rootRef, compactDesktop);
   const phoneVoice = (phoneCapsule && signedPhoneDraft) || compactDesktop ? props.voice : undefined;
   const voiceHint = usePhoneVoiceHint(phoneVoice);
-  const { canSubmit, showStop, showPhoneAttach } = composerSubmitState({ allowEmptySubmit: props.allowEmptySubmit, hasText, attachmentCount: attachments.length, hostCanSubmit, hasAttachmentExtra: !!props.attachmentExtra,
+  const { hasContent, canSubmit, showStop, showPhoneAttach } = composerSubmitState({ allowEmptySubmit: props.allowEmptySubmit, hasText, attachmentCount: attachments.length, hostCanSubmit, hasAttachmentExtra: !!props.attachmentExtra,
     phoneActions, phoneSubmitting, phoneCommittedText: phoneEditor.hasText, submitsWhileWorking: !!onSubmitWhileWorking, isWorking, stoppable: !!onStop });
   const handleSubmit = (text: string, chord: SubmitChord = 'enter') => submitComposerText(text, chord, props, {
     disabled, mobile, phoneActions, isWorking, canSubmit, attachmentCount: attachments.length, rootRef,
@@ -406,6 +408,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   return {
     compactDesktop, phoneVoice, voiceHint, mobile, phoneActions, phoneCapsule, signedPhoneDraft, phoneEditor, rootRef, insetRef, editorRef, inputRef, receiveInput, disabled, isWorking, inlineImages,
     stopPointer, toolbarDisclosure, dragActive, queuedPrompts, queue, retainedNotice, files,
+    emptyForCall: !hasContent && !props.attachmentExtra && !phoneEditor.hasText && !phoneSubmitting && !isWorking,
     canSubmit, showStop, showPhoneAttach: !props.phoneInlineTools && !waitingForVoice && showPhoneAttach, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
     handleDrop, receiveEditor, setHasText,
   };
@@ -535,8 +538,9 @@ function useSyncComposerInlineImages(
     editor.updateInlineImages(images);
     const placed = new Set(editor.inlineImageIds());
     const fresh = images.filter((image) => !placed.has(image.id));
-    if (fresh.length) editor.insertInlineImages(fresh, dropPointRef.current ?? undefined);
+    const at = dropPointRef.current ?? undefined;
     dropPointRef.current = null;
+    if (fresh.length) return editor.insertInlineImages(fresh, at);
   }, [attachments, inlineImages, queueEdit]);
 }
 
@@ -1200,6 +1204,19 @@ function renderComposerSendActions(props: ChatComposerProps, state: ComposerInte
     <Button variant="primary" size="base" icon className={cx(styles.sendButtonRound, styles.sendButtonInk)}
       data-composer-action="send" data-phone-send={state.phoneCapsule || undefined} aria-busy="true" disabled aria-label={translate('composer.sendMessage')}>
       <LoadingIndicator size="inline" />
+    </Button>
+  );
+  const call = props.voiceCall;
+  if (call && state.emptyForCall && !props.voice?.recording && !props.voice?.phase) return (
+    <Button key="call" type="button" variant="primary" size="base" icon
+      className={cx(styles.sendButtonRound, styles.sendButtonInk)}
+      data-composer-action="call" data-voice-call-entry="" data-phone-send={state.phoneCapsule || undefined}
+      aria-label={call.label} title={call.label} disabled={state.disabled || call.disabled}
+      onClick={() => {
+        // A draft can arrive before the editor's change notification, including during IME composition.
+        if (!state.editorRef.current?.getText().trim()) call.start();
+      }}>
+      <Phone />
     </Button>
   );
   return showStop ? renderComposerStopAction(props, state, translate) : renderComposerSendAction(state, translate, state.phoneCapsule && state.signedPhoneDraft ? PhoneChatArrowUp : ArrowUp);

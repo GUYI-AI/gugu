@@ -854,7 +854,7 @@ describe('MainLayout', () => {
       expect(layerOpen('mobile-sessions-layer')).toBe(false)
     }
     const close = async () => {
-      await clickElement(harness.container.querySelector('[data-testid="phone-topic-gap"]') as HTMLElement)
+      await clickElement(harness.container.querySelector('[data-testid="phone-topic-drawer"] [data-testid="mock-chat-area-back"]') as HTMLElement)
       await renderMainLayoutWithToast()
     }
     it.each([['list', 'the list'], ['other', 'other'], ['search', 'the list'], ['other, then a search in it', 'other']] as const)('closed, back from the page of the agent does not come to it, opened from: %s', async (from, to) => {

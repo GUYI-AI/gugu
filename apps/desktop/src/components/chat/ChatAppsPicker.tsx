@@ -26,7 +26,7 @@ export function ChatAppsPicker({ chatId, onOpen, mobile, anchor, onClose }: {
   chatId: string | null
   onOpen: (app: RailApp) => void
   mobile?: boolean
-  anchor: RefObject<HTMLButtonElement | null>
+  anchor: RefObject<HTMLElement | null>
   onClose: () => void
 }) {
   const { t } = useTranslation('messaging')

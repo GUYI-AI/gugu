@@ -4,25 +4,22 @@
   --font-weight-semibold: 600;
   block-size: var(--phone-header-height);
   min-block-size: var(--phone-header-height);
-  padding: var(--phone-header-inset) 12px;
+  padding: var(--phone-header-inset) 8px;
   border: 0;
   border-block-end: 0.5px solid var(--border-strong); /* the stream's top edge, as in an agent's chat (B3) */
   gap: 8px;
 }
-[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has(.gg-room-create) {
-  --room-chip-gap: 4px;
-  padding-inline: 8px;
-  gap: 4px;
-}
-/* Reserve the same space on each side, including the three leading touch targets. */
+/* Reserve both trailing buttons' width on either side to center the title. */
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has([data-phone-room-tools]) {
-  --room-side: calc(3 * var(--phone-header-hit-size));
+  --room-side: calc(2 * var(--phone-header-hit-size));
+  --room-chip-gap: 4px;
   grid-template-columns: var(--room-side) minmax(0, 1fr) var(--room-side);
-  padding-inline: 0;
   gap: 0;
 }
-[data-phone-room-tools] { justify-self: start; }
-[data-phone-room-tools] + .gg-pane-heading .gg-room-chip { padding-inline: 4px; }
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has([data-phone-room-tools="topic"]) {
+  --room-side: var(--phone-header-hit-size);
+}
+[data-chat-area-header]:has([data-phone-room-tools]) .gg-pane-heading .gg-room-chip { padding-inline: 4px; }
 [data-phone-chat-surface] [data-chat-area-header] .gg-pane-heading { min-width: 0; }
 [data-phone-chat-surface] [data-chat-area-header] .gg-pane-heading-copy { align-items: center; }
 [data-phone-chat-surface] [data-chat-area-header] .gg-pane-title { overflow: visible; max-width: 100%; }

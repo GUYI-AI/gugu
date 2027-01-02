@@ -1,5 +1,5 @@
 import { SessionExpressionButton } from '@/components/chat/SessionExpressionPicker'
-import { VoiceCallEntry } from '@renderer/features/sessions/voice-call/voice-call-control'
+import { VoiceCallEntry, type ComposerCall } from '@renderer/features/sessions/voice-call/voice-call-control'
 import { useObserver } from 'mobx-react-lite'
 import { hostNow } from '@/lib/devices/hostClocks'
 import { AnnotationTray } from '@renderer/features/sessions/annotations/annotation-tray'
@@ -230,10 +230,11 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     { hostReachable, giveBack: composerDraft.restoreNote, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart: startFailure.retry },
   )
   const approval = useSettlementApproval({ sessionId, settlements: timeline.settlements, runtime: sessionRuntime, mobile: true, harness, respond: onRespond, restoreNote: composerDraft.restoreNote })
+  const [voiceCall, setVoiceCall] = useState<ComposerCall | null>(null)
   const composer = renderSessionComposer(
     { sessionId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
       stopping, harness, composerControls, agentWorking, onStop, agentName, opensFiles },
-    { approval, mobile, life, backgroundError, queue, input, addFiles, quotes, options,
+    { approval, voiceCall, mobile, life, backgroundError, queue, input, addFiles, quotes, options,
       workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
       receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview,
       phoneTray },
@@ -242,7 +243,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     <div ref={visibility.ref} className="relative flex min-h-0 flex-1 flex-col"><SessionTranscriptView uri={sessionId} turns={turns} activeTurnId={timelineUnavailable ? null : timeline.runtime?.activeTurnId} pendingPrompt={pendingPrompt ?? startupPrompt ?? goingFirstPrompt} pendingMessages={pendingMessages} mobile commands={commands} backgroundTasks={background} condition={startFailure.condition}
       onReachStart={quotes.loadOlder} composerContent={composerSlot(composer, closedNotice)} shown={visibility.shown} onAtBottomChange={atBottom => { reading.onAtBottomChange(atBottom); if (atBottom) onAtBottom?.() }} onVisibleItems={reading.onVisibleItems} contentOverlay onReady={ready => { view.current = ready; setOverlay(ready.contentOverlay ?? null) }} className="relative min-h-0 flex-1" />
     {overlay ? createPortal(turns.length === 0 ? emptyNote : null, overlay) : null}</div>
-    {onVoiceSend ? <VoiceCallEntry mobileOwnerId={voiceOwnerId} key={`${deviceId}/${sessionId}`} sessionId={sessionId} deviceId={deviceId} agentId={agentUserId} agentName={agentName}
+    {onVoiceSend ? <VoiceCallEntry onAction={setVoiceCall} mobileOwnerId={voiceOwnerId} key={`${deviceId}/${sessionId}`} sessionId={sessionId} deviceId={deviceId} agentId={agentUserId} agentName={agentName}
         mobileState={mobileCallState(timeline, agentWorking)}
         eligible={visibility.shown && !timelineUnavailable} reachable={hostReachable} turns={timeline.turns} panelRef={visibility.ref} send={onVoiceSend} /> : null}{outputs.panel}{options.confirmation}{draftPreview.panel}
   </MessageProvider></SessionUiTheme>
@@ -703,9 +704,10 @@ function renderSessionComposer(
     stopping, harness, composerControls, agentWorking, onStop, agentName, opensFiles }: Pick<SessionConversationProps,
     'sessionId' | 'timeline' | 'sessionRuntime' | 'machineLabel' | 'respondingItemId' | 'onRespond' | 'footerNotice'
     | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop' | 'agentName'> & { opensFiles: OpenedFiles },
-  { approval, mobile, life, backgroundError, queue, input, addFiles, quotes, options,
+  { approval, voiceCall, mobile, life, backgroundError, queue, input, addFiles, quotes, options,
     workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
     receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, phoneTray }: {
+    voiceCall: ComposerCall | null
     approval: ReturnType<typeof useSettlementApproval>
     mobile: boolean
     life: ReturnType<typeof useSessionLifeView>
@@ -742,6 +744,7 @@ function renderSessionComposer(
     {phoneTray.photoInputs}
     {quotes.composer.preview}
     <AgentConversationComposer {...options.props} {...queue.props}
+      voiceCall={composerDraft.text.trim() || stopping ? null : voiceCall}
       {...(workOwnsPermissions === 'details' ? { permissionModeOptions: undefined } : {})} {...(composerControls ? {} : lockedHarness(harness))}
       // Work holds the permissions only when it can change them; then the key below the draft gives way to it (phone-chat-dock.css).
       className={workOwnsPermissions ? 'gg-work-permissions' : undefined}

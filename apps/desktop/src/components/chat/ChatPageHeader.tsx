@@ -42,22 +42,18 @@ export function ChatPageHeader({ chat, name, avatar, isAgent, source, sourceName
     onOpen={onOpenInfo}
   />
   const marks = { 'data-chat-area-header': '', 'data-chat-context-id': chat.id }
-  if (mobile && chat.kind === 'topic') return <header {...marks} {...drag} data-phone-topic-header="" className="gg-phone-topic-head">
-    <div className="gg-phone-topic-tools">{roomTools}</div>
-    {heading}
-    <div className="gg-phone-topic-actions">{actions}</div>
-  </header>
-  const back = mobile && onBack ? <PhoneBackButton conversationId={chat.id} label={t('chatArea.backToList')} onBack={onBack} /> : null
+  const topic = mobile && chat.kind === 'topic'
+  const back = mobile && onBack ? <PhoneBackButton conversationId={chat.id} label={topic ? t('common.back') : t('chatArea.backToList')} onBack={onBack} /> : null
   return <PaneHeader
-    {...marks} divider data-phone-header-row={mobile ? '' : undefined} mobile={mobile} centered={mobile}
+    {...marks} {...(topic ? drag : null)} data-phone-topic-header={topic ? '' : undefined} divider data-phone-header-row={mobile ? '' : undefined} mobile={mobile} centered={mobile}
     style={{
       background: mobile ? 'transparent' : 'var(--bg)',
       // agent 单聊:小鸟比头栏高几像素,允许它探出头栏(见 tokens.css .gg-agent-header)。
       overflow: 'hidden',
     }}
-    leading={roomTools ? <div className="flex items-center" data-phone-room-tools="">{back}{roomTools}</div> : back}
+    leading={back}
     title={heading}
     subtitle={!mobile && sourceName ? <span data-phone-header-source="">{sourceName}</span> : undefined}
-    actions={actions}
+    actions={roomTools ? <div className="flex items-center" data-phone-room-tools={topic ? 'topic' : 'group'}>{roomTools}{actions}</div> : actions}
   />
 }

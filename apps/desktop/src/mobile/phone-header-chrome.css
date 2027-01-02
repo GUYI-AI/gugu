@@ -84,6 +84,27 @@
   backdrop-filter: var(--phone-header-blur);
 }
 
+/* Two 44px controls and the header inset on each side keep chat titles centered. */
+[data-phone-header-capsule]:is(.gg-room-chip, .gg-phone-topic-title, .gg-aw-open-details) {
+  max-width: min(100%, 100vw - 4 * var(--phone-header-hit-size) - 16px);
+}
+.gg-scrollable-chat-title {
+  display: block;
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  mask-image: linear-gradient(to right, transparent, black var(--title-left, 0px), black calc(100% - var(--title-right, 0px)), transparent);
+}
+.gg-scrollable-chat-title::-webkit-scrollbar { display: none; }
+.gg-scrollable-chat-title[data-before] { --title-left: 14px; }
+.gg-scrollable-chat-title[data-after] { --title-right: 14px; }
+.gg-scrollable-chat-title:dir(rtl) { mask-image: linear-gradient(to left, transparent, black var(--title-left, 0px), black calc(100% - var(--title-right, 0px)), transparent); }
+
 /* A bare chevron inside the same 44px touch target. */
 [data-phone-shell] .gg-pane-header[data-mobile] [data-conversation-back]::before { display: none; }
 [data-conversation-back] > svg { transform: scale(1.6); stroke-linecap: butt; }
@@ -96,7 +117,7 @@
 [data-phone-detail-header][data-phone-header-row="session"] .gg-pane-heading-copy {
   row-gap: 4px;
 }
-/* Let the capsule cast its shadow. Only the name inside it should ellipsize. */
+/* Let the capsule cast its shadow. Only the name inside it should scroll. */
 [data-phone-detail-header] .gg-pane-heading-title:has(> .gg-aw-open-details) {
   overflow: visible;
 }

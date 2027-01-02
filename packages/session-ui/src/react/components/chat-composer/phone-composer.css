@@ -92,7 +92,7 @@
   border: 9px solid transparent;
   background-clip: padding-box;
 }
-[data-slot='composer'][data-phone-capsule] [data-composer-action='send'] {
+[data-slot='composer'][data-phone-capsule] :is([data-composer-action='send'], [data-composer-action='call']) {
   color: var(--color-white);
   background-color: var(--live-light);
 }

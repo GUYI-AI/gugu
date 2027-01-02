@@ -5,6 +5,7 @@ import { composerSlotClass, composerSlotInnerClass } from '@gugu/session-chat-ui
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useKeyboardFollow } from '@/mobile/keyboardFollow'
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
+import { desktopChatDock } from '@renderer/lib/chat/native-chat-appearance.css'
 import './phone-chat-dock.css'
 
 /** 底部那一摞的实测高度,挂在它所在的那一栏上;消息流末尾(MessageList)和空态占位都按它让位。 */
@@ -92,7 +93,7 @@ export function ChatBottomDock({ reserve, inFlow, above, running = false, childr
   return (
     <>
       {reserve && !inFlow && <div aria-hidden data-chat-dock-reads="" className="h-[var(--chat-dock-h,0px)] shrink-0" />}
-      <div ref={attach} data-chat-bottom-dock="" data-phone-composer-flow={inFlow || undefined} data-running-status={running || undefined} className={`${composerSlotClass} ${inFlow ? 'relative! shrink-0' : 'absolute!'}${mobile ? ' gg-phone-chat-dock' : ''}`}>
+      <div ref={attach} data-chat-bottom-dock="" data-phone-composer-flow={inFlow || undefined} data-running-status={running || undefined} className={`${composerSlotClass} ${inFlow ? 'relative! shrink-0' : 'absolute!'} ${mobile ? 'gg-phone-chat-dock' : desktopChatDock}`}>
         <div className={`${composerSlotInnerClass} pb-0! pointer-events-none!`}>{above}</div>
         <div className={composerSlotInnerClass}>{children}</div>
       </div>

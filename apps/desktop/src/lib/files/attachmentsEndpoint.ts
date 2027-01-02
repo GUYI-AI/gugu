@@ -1,3 +1,4 @@
+import type { FolderUploadProgress, FolderUploadRequest } from '../../../electron/attachmentUploadHost'
 import { rememberPictureSize } from './pictureSizes'
 import { filePictureKey } from '../../components/markdown/pictureBox'
 // 渲染层调 attachments 函数(core 的那一份客户端,packages/core/src/cloud/attachmentsApi.ts):这个构建的服务器,登录的人现在的令牌。
@@ -125,6 +126,42 @@ async function publishKept(file: DiskFile & { data?: ArrayBuffer }, args: Omit<C
 /** The chat whose folder a session turn's files go in (the agent's DM), and who puts them there. */
 export type FolderFileTarget = { chatId: string; owner: string }
 
+type PlacementOptions = { signal?: AbortSignal; onProgress?: (sent: number, total: number) => void }
+type PlacedFile = { id: string; filename?: unknown }
+
+async function placeDesktopFile(file: File, to: FolderFileTarget, name: string, contentType: string, document: boolean, options: PlacementOptions): Promise<PlacedFile> {
+  const native = window.electronAPI!
+  const { signal, onProgress } = options
+  const path = pathOfFile(file)
+  const selected = { name, path, size: file.size, contentType, ...(!path && { data: await file.arrayBuffer() }) }
+  signal?.throwIfAborted()
+  if (!document) {
+    const local = await publishNative({ chatId: to.chatId, file: selected }) as PlacedFile | null
+    signal?.throwIfAborted()
+    if (local) {
+      onProgress?.(file.size, file.size)
+      return local
+    }
+  }
+  const id = crypto.randomUUID()
+  const request: FolderUploadRequest = { id, file: selected, chatId: to.chatId, owner: to.owner }
+  const off = onProgress && native.eventOn('attachments:place-progress', data => {
+    const event = data as FolderUploadProgress
+    if (event.id === id && !signal?.aborted) onProgress(event.loaded, event.total)
+  })
+  const cancel = () => { void native.invoke('attachments:cancel-place', id).catch(error =>
+    rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Attachment upload cancellation failed')) }
+  signal?.addEventListener('abort', cancel, { once: true })
+  try {
+    const answer = await native.invoke('attachments:place', request) as PlacedFile | { refused: NativeRefusal }
+    signal?.throwIfAborted()
+    return refusedOrAnswer(answer)
+  } finally {
+    off?.()
+    signal?.removeEventListener('abort', cancel)
+  }
+}
+
 /**
  * Puts a file a person sends with a session turn into a chat's folder, with no message, as a Files upload does
  * (app-files-core `uploadAppFiles`): a stored file from a device that keeps what it sends stays on that device (the one
@@ -132,22 +169,17 @@ export type FolderFileTarget = { chatId: string; owner: string }
  * server places it. Either way it goes in the attachments folder, as every file sent with no folder said does. Answers
  * the folder file, whose link the turn's words carry (`fileLinkLines`).
  */
-export async function placeFolderFile(file: File, to: FolderFileTarget, options: { signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {}): Promise<LinkedFolderFile> {
+export async function placeFolderFile(file: File, to: FolderFileTarget, options: PlacementOptions = {}): Promise<LinkedFolderFile> {
   const { signal, onProgress } = options
   const name = file.name || 'file', mimeType = await sniffFileMimeType(file)
   signal?.throwIfAborted()
   const native = globalThis.window?.electronAPI
   const document = file.size <= WORKSPACE_TEXT_MAX_BYTES && workspaceUploadKind(name, new Uint8Array(await file.arrayBuffer())).kind === 'document'
   signal?.throwIfAborted()
-  let item: { id: string; filename?: unknown } | null = null
-  if (native && !document) {
-    // A pasted file is memory-backed and has no disk path: hand main its bytes instead.
-    const path = pathOfFile(file), data = path ? undefined : await file.arrayBuffer()
-    item = await publishNative({ chatId: to.chatId, file: { name, path, size: file.size, contentType: mimeType, ...(data && { data }) } }) as typeof item
-    signal?.throwIfAborted()
-    if (item) onProgress?.(file.size, file.size)
-  }
-  if (!item) {
+  let item: PlacedFile
+  if (native) {
+    item = await placeDesktopFile(file, to, name, mimeType, document, options)
+  } else {
     const endpoint = await attachmentsEndpoint()
     const transfer = { ...endpoint, singleFormAttempt: true }
     item = await withUploadedAttachment(transfer, { bytes: file, name, contentType: mimeType }, { chat_id: to.chatId, as: to.owner }, staging_key => {

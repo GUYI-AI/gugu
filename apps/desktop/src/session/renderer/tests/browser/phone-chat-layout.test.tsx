@@ -1,7 +1,8 @@
 import { createRef, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
-import { closeInfoTab, infoTabOf } from '@renderer/features/chats/chat-tabs/chat-layouts'
+import { cdp, page, userEvent } from 'vitest/browser'
+import { isFolderItem } from '@renderer/features/chats/chat-tabs/chat-panel-item'
+import { closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, panelTabOf } from '@renderer/features/chats/chat-tabs/chat-layouts'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { ChatSettingsPanel } from '@/components/chat/ChatSettingsPanel'
 import { ChatHeaderActions } from '@/components/chat/ChatHeaderActions'
@@ -30,7 +31,7 @@ import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/h
 import { chat, contact, createReactHarness, device, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
 import type { ConversationSnapshot } from '@/store/chatWindowCache'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -260,7 +261,7 @@ it.each(['light', 'dark'] as const)('keeps the phone conversation identity and a
   const header = host.querySelector<HTMLElement>('[data-chat-area-header]')!
   const chip = header.querySelector<HTMLElement>('.gg-phone-conversation-heading')!
   const actions = [...header.querySelectorAll<HTMLElement>('[data-slot="icon-button"]')]
-  expect(actions).toHaveLength(5)
+  expect(actions).toHaveLength(3)
   expect(actions.slice(1, 3).map(button => button.dataset.testid)).toEqual(['phone-room-topics', 'phone-room-agents'])
   expect(host.querySelector('[data-phone-inline-tools] [data-phone-attachment]')).not.toBeNull()
   expect(host.querySelector('[data-phone-inline-tools] [data-phone-expressions]')).not.toBeNull()
@@ -273,6 +274,8 @@ it.each(['light', 'dark'] as const)('keeps the phone conversation identity and a
   const frame = header.getBoundingClientRect()
   expect(bounds.left + bounds.width / 2).toBeCloseTo(frame.left + frame.width / 2, 0)
   expect([typography.paddingTop, typography.paddingRight, typography.paddingBottom, typography.paddingLeft]).toEqual(['6px', '4px', '6px', '4px'])
+  expect(frame.right - actions[2]!.getBoundingClientRect().right).toBeCloseTo(8, 0)
+  expect(actions[1]!.getBoundingClientRect().left).toBeGreaterThanOrEqual(bounds.right)
   expect(actions[2]!.getBoundingClientRect().left - actions[1]!.getBoundingClientRect().left).toBe(44)
   for (const action of actions) {
     const hit = action.getBoundingClientRect()
@@ -290,7 +293,10 @@ it.each(['light', 'dark'] as const)('keeps the phone conversation identity and a
   for (const key of ['phone-room-topics', 'phone-room-agents']) {
     await page.getByTestId(key).click()
     await expect.element(page.getByTestId('phone-room-controls-sheet')).toBeVisible()
-    await page.getByTestId('phone-room-controls-sheet-close').click()
+    if (key === 'phone-room-agents') {
+      expect(page.getByTestId('phone-room-controls-sheet-close').query()).toBeNull()
+      await userEvent.keyboard('{Escape}')
+    } else await page.getByTestId('phone-room-controls-sheet-close').click()
     await vi.waitFor(() => expect(document.querySelector('[data-testid="phone-room-controls-sheet"]')).toBeNull())
   }
   await userEvent.click(chip)
@@ -337,8 +343,26 @@ it('keeps a long title clear of the back button with 99+ unread at 347px', async
   expect(back.right).toBeLessThanOrEqual(host.querySelector('.gg-phone-conversation-heading')!.getBoundingClientRect().left)
 })
 
+it.each(['group', 'topic', 'dm'] as const)('opens the %s folder from its title without a header menu', async kind => {
+  const { host } = await mount(kind, 'empty')
+  const header = host.querySelector('[data-chat-area-header]')!
+  expect(header.querySelector(`[data-testid="${ids.chatHeaderMoreButton}"]`)).toBeNull()
+  await page.elementLocator(header.querySelector('[data-phone-header-capsule]')!).click()
+  await page.getByTestId('group-settings-folder').click()
+  const focused = focusedChatTab(kind)
+  try {
+    expect(focused?.kind).toBe('panel')
+    expect(isFolderItem(panelTabOf(kind, focused!.tabId)?.item)).toBe(true)
+  } finally {
+    if (focused?.kind === 'panel') closeChatTab(kind, focused.tabId)
+    closeInfoTab(kind)
+  }
+})
+
 it.each(['group', 'topic', 'dm'] as const)('shows the same phone detail controls for %s', async kind => {
   const { host, onTogglePinned, onSetNotificationLevel } = await mount(kind, 'details')
+  expect(host.querySelector(`[data-testid="${ids.chatHeaderMoreButton}"]`)).toBeNull()
+  expect(host.querySelectorAll('[data-testid="group-settings-folder"]')).toHaveLength(1)
   const pin = host.querySelector<HTMLElement>(`[data-testid="${ids.chatDrawerPinSwitch}"]`)!
   expect(pin).toBeTruthy()
   expect(pin.parentElement!.getBoundingClientRect().height).toBeGreaterThanOrEqual(48)
@@ -366,8 +390,8 @@ it.each(['group', 'topic', 'dm'] as const)('shares the empty phone state in %s',
   expect(!!host.querySelector('[data-testid="phone-group-empty"]')).toBe(kind === 'group')
 })
 
-it.each(['topic', 'group'] as const)('separates visible members and apps in labeled %s phone headers', async kind => {
-  const { host } = await mount(kind, 'actions')
+it.each(['topic', 'group'] as const)('separates visible members and apps in labeled %s desktop headers', async kind => {
+  const { host } = await mount(kind, 'actions', false)
   const members = host.querySelector(`[data-testid="${ids.chatHeaderMembersButton}"]`)!
   expect(members.nextElementSibling?.matches('span.border-s')).toBe(true)
 })
@@ -475,10 +499,13 @@ it.each([
     models: [{ id: 'gpt-6', name: 'GPT-6', description: 'ChatGPT Plus', subscription: true, source: 'harness' }] })
   const { host } = await mountLaneB('group', 'messages')
   const header = host.querySelector<HTMLElement>('[data-chat-area-header]')!
+  const agents = page.getByTestId('phone-room-agents')
+  await agents.click()
   const create = page.getByRole('button', { name: '新建成员', exact: true })
+  await waitForEntranceSettled(page.getByTestId('phone-room-controls-sheet').element())
   const createButton = create.element()
-  expect(header.contains(createButton)).toBe(true)
-  expect(createButton.classList.contains('gg-room-create')).toBe(true)
+  expect(header.contains(createButton)).toBe(false)
+  expect(page.getByTestId('phone-room-controls-sheet-head').element().contains(createButton)).toBe(true)
   const target = createButton.getBoundingClientRect()
   expect([target.width, target.height]).toEqual([44, 44])
   const heading = header.querySelector('.gg-phone-conversation-heading')!.getBoundingClientRect()
@@ -504,7 +531,8 @@ it.each([
   await sheet.getByRole('button', { name: '返回', exact: true }).click()
   await until('only the creation page closed', () => !document.querySelector('[data-testid="phone-group-agent-sheet"]'))
   expect(host.querySelector('[data-chat-area-header]')).toBe(header)
-  await expect.element(create).toBeVisible()
+  await expect.element(agents).toBeVisible()
+  await until('agent drawer finished closing', () => !document.querySelector('[data-testid=phone-room-controls-sheet]'))
   expect(f18.create).not.toHaveBeenCalled()
 })
 
@@ -579,7 +607,7 @@ it('Lane B F27: truncates long topic names and keeps the member and leave paths 
   await expect.element(page.getByText(i18n.t('messaging:topic.leaveHint'))).toBeVisible()
 })
 
-it('centres the topic between Agents and More and keeps creation in More', async () => {
+it('centres the topic and opens creation from its details', async () => {
   f18.enabled = true
   f18.title = '设计组'
   f18.options.mockResolvedValue({ projects: [], lastUsed: null, harnesses: [] })
@@ -592,21 +620,19 @@ it('centres the topic between Agents and More and keeps creation in More', async
   expect(host.querySelector('[data-phone-composer-controls]')).toBeNull()
   const frame = header.getBoundingClientRect(), chip = title.getBoundingClientRect()
   expect(chip.x + chip.width / 2).toBeCloseTo(frame.x + frame.width / 2, 0)
-  const [agents, more] = [...header.querySelectorAll<HTMLElement>('.gg-icon-btn')]
+  const agents = header.querySelector<HTMLElement>('[data-testid="phone-room-agents"]')!
   expect(agents.dataset.testid).toBe('phone-room-agents')
-  expect(more.dataset.testid).toBe(ids.chatHeaderMoreButton)
-  for (const key of [agents, more]) {
-    const box = key.getBoundingClientRect()
-    expect([box.width, box.height]).toEqual([44, 44])
-    expect(key.contains(document.elementFromPoint(box.x + 22, box.y + 22))).toBe(true)
-  }
+  expect(header.querySelector(`[data-testid="${ids.chatHeaderMoreButton}"]`)).toBeNull()
+  const agentBox = agents.getBoundingClientRect()
+  expect(frame.right - agentBox.right).toBeCloseTo(8, 0)
+  expect([agentBox.width, agentBox.height]).toEqual([44, 44])
+  expect(agents.contains(document.elementFromPoint(agentBox.x + 22, agentBox.y + 22))).toBe(true)
   await page.elementLocator(agents).click()
   await expect.element(page.getByTestId('phone-room-controls-sheet')).toBeVisible()
   await page.getByTestId('phone-room-controls-sheet-close').click()
   await vi.waitFor(() => expect(document.querySelector('[data-testid="phone-room-controls-sheet"]')).toBeNull())
-  await page.elementLocator(more).click()
-  await expect.element(page.getByTestId(ids.groupMenuSettings)).not.toBeInTheDocument()
-  await page.getByRole('menuitem', { name: '新建成员', exact: true }).click()
+  await page.elementLocator(title).click()
+  await page.getByTestId('topic-create-agent').click()
   const sheet = page.getByTestId('phone-group-agent-sheet')
   await expect.element(sheet).toBeVisible()
   expect(f18.create).not.toHaveBeenCalled()
@@ -616,23 +642,39 @@ it('a long topic name ends before the keys', async () => {
   const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false,
     chat({ id: 'group', kind: 'group', name: '华东大区春季渠道运营与供应链协同总群（含仓配与客服）' }), laneBViewport, '关于三季度华东仓冷链运力调度异常复盘与备选承运商确认')
   const header = host.querySelector<HTMLElement>('[data-phone-topic-header]')!
-  const keys = header.querySelector('.gg-phone-topic-actions')!.getBoundingClientRect()
+  const keys = header.querySelector('[data-phone-room-tools]')!.getBoundingClientRect()
   const title = header.querySelector<HTMLElement>('[data-phone-topic-title]')!
-  const lines = title.querySelectorAll<HTMLElement>('.truncate')
-  expect(lines).toHaveLength(1)
-  for (const line of lines) {
-    expect(line.scrollWidth, line.textContent!).toBeGreaterThan(line.clientWidth)
-    expect(line.getBoundingClientRect().right).toBeLessThanOrEqual(keys.left)
-  }
+  const line = title.querySelector<HTMLElement>('.gg-scrollable-chat-title')!
+  expect(line.textContent).toBe('关于三季度华东仓冷链运力调度异常复盘与备选承运商确认')
+  expect(line.scrollWidth).toBeGreaterThan(line.clientWidth)
+  expect(line.hasAttribute('data-after')).toBe(true)
+  expect(title.offsetWidth).toBeLessThanOrEqual(innerWidth - 2 * (88 + 8))
+  const rect = line.getBoundingClientRect()
+  const frame = window.frameElement!.getBoundingClientRect()
+  const session = cdp() as unknown as { send: (method: string, params: object) => Promise<unknown> }
+  const swipe = (type: string, x?: number) => session.send('Input.dispatchTouchEvent', {
+    type, touchPoints: x === undefined ? [] : [{
+      x: frame.left + x * frame.width / innerWidth,
+      y: frame.top + (rect.top + rect.height / 2) * frame.height / innerHeight,
+    }],
+  })
+  await swipe('touchStart', rect.right - 5)
+  for (const dx of [25, 45, 65, 85]) await swipe('touchMove', rect.right - dx)
+  await swipe('touchEnd')
+  await vi.waitFor(() => expect(line.scrollLeft).toBeGreaterThan(0))
+  line.scrollLeft = line.scrollWidth
+  await vi.waitFor(() => expect(line.hasAttribute('data-after')).toBe(false))
+  expect(line.hasAttribute('data-before')).toBe(true)
+  expect(infoTabOf('topic')?.shown).not.toBe(true)
   expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(keys.left)
   expect(header.offsetHeight).toBe(52)
 })
 
 it('Lane B U21: does not create in a topic without an active group source', async () => {
   const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, direct(), laneBViewport, '私聊话题')
-  await page.elementLocator(host.querySelector('[data-phone-topic-header] .gg-phone-topic-actions .gg-icon-btn')!).click()
-  await expect.element(page.getByTestId(ids.chatHeaderSearchButton)).toBeVisible()
-  expect(page.getByRole('menuitem', { name: '新建成员', exact: true }).query()).toBeNull()
+  await page.elementLocator(host.querySelector('[data-phone-topic-title]')!).click()
+  await expect.element(page.getByTestId('chat-details-search')).toBeVisible()
+  expect(page.getByTestId('topic-create-agent').query()).toBeNull()
 })
 
 it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', async () => {
@@ -649,8 +691,14 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   expect([backGlyph.width, backGlyph.height]).toEqual([20, 20])
   expect(getComputedStyle(details).paddingBlockStart).toBe('12px')
   const pageTop = header.getBoundingClientRect().y
+  const tools = ['group-settings-folder', 'chat-details-search', 'chat-details-apps', 'topic-create-agent']
+  const toolsHeight = tools.reduce((sum, id) => {
+    const row = details.querySelector<HTMLElement>(`[data-testid="${id}"]`)!
+    expect(row.offsetHeight).toBe(48)
+    return sum + row.offsetHeight
+  }, 0)
   expect(['.gg-room-identity small', '.gg-room-section-heading'].map(selector =>
-    details.querySelector(selector)!.getBoundingClientRect().y - pageTop)).toEqual([124, 284])
+    details.querySelector(selector)!.getBoundingClientRect().y - pageTop)).toEqual([124, 284 + toolsHeight])
   const title = details.querySelector('[data-testid=group-name-display] > div > span')!
   expect(title.getBoundingClientRect().x).toBe(68)
   expect([getComputedStyle(title).textAlign, getComputedStyle(title).fontSize, getComputedStyle(title).lineHeight, getComputedStyle(title).fontWeight]).toEqual(['start', '15px', '20px', '600'])
@@ -664,18 +712,18 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   expect(at('.gg-phone-topic-member-preview > li > :first-child'), 'first member avatar').toBe(196)
   expect(at('.gg-phone-topic-member-preview > li > span[title]'), 'first member name').toBe(232)
   expect(['li > :first-child', 'li > span[title]'].map(part => details.querySelector(`.gg-phone-topic-member-preview > ${part}`)!.getBoundingClientRect().x)).toEqual([20, 20])
-  expect(at('.gg-room-notification > span'), 'notification label').toBe(318)
-  expect(at('.gg-room-levels button'), 'first notification option').toBe(312)
-  expect(at('.gg-room-pin > span'), 'pin label').toBe(366)
-  expect(at('.gg-room-pin [data-slot=switch-track]'), 'pin track').toBe(367)
+  expect(at('.gg-room-notification > span'), 'notification label').toBe(318 + toolsHeight)
+  expect(at('.gg-room-levels button'), 'first notification option').toBe(312 + toolsHeight)
+  expect(at('.gg-room-pin > span'), 'pin label').toBe(366 + toolsHeight)
+  expect(at('.gg-room-pin [data-slot=switch-track]'), 'pin track').toBe(367 + toolsHeight)
   // External notifications: the page's own section heading and row, as the other rows are drawn.
   const webhooks = page.getByTestId('topic-settings-webhooks').element()
   await expect.element(webhooks).toHaveTextContent(i18n.t('messaging:group.webhooks.navNone'))
-  expect([...details.querySelectorAll('.gg-room-section-heading')].map(heading => heading.getBoundingClientRect().y - pageTop), 'section headings').toEqual([284, 424])
+  expect([...details.querySelectorAll('.gg-room-section-heading')].map(heading => heading.getBoundingClientRect().y - pageTop), 'section headings').toEqual([284 + toolsHeight, 424 + toolsHeight])
   const webhookBox = webhooks.getBoundingClientRect()
-  expect([webhookBox.x, webhookBox.y - pageTop, webhookBox.width, webhookBox.height], 'webhook row').toEqual([20, 444, 308, 48])
-  expect(at('[data-testid=topic-settings-webhooks] .gg-room-row-label'), 'webhook label').toBe(458)
-  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(508)
+  expect([webhookBox.x, webhookBox.y - pageTop, webhookBox.width, webhookBox.height], 'webhook row').toEqual([20, 444 + toolsHeight, 308, 48])
+  expect(at('[data-testid=topic-settings-webhooks] .gg-room-row-label'), 'webhook label').toBe(458 + toolsHeight)
+  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(508 + toolsHeight)
   // The group page's members row: the label on the text line, the + beside the count, the chevron at the row's end.
   expect(row.querySelector('.gg-room-row-label')!.getBoundingClientRect().x).toBe(20)
   const add = page.getByTestId('topic-add-members')
@@ -951,10 +999,9 @@ it('Lane B F36: shows the all-read count without an unread section', async () =>
 })
 
 it('Lane B F37: opens the existing scoped conversation search', async () => {
-  await mountLaneB('group', 'search')
-  await page.getByTestId(ids.chatHeaderMoreButton).click()
-  await expect.element(page.getByTestId(ids.groupMenuSettings)).not.toBeInTheDocument()
-  await page.getByTestId(ids.chatHeaderSearchButton).click()
+  const { host } = await mountLaneB('group', 'search')
+  await page.elementLocator(host.querySelector('.gg-phone-conversation-heading')!).click()
+  await page.getByTestId('chat-details-search').click()
   await expect.element(page.getByTestId('global-search-input')).toBeVisible()
   const panel = '[data-phone-message-search] [data-testid="global-search"]'
   expect(document.querySelector(`${panel}[data-global-search-scope="conversation"]`)).toBeTruthy()
