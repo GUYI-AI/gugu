@@ -1,14 +1,10 @@
-import type { HookRegistration, PluginFs } from '@gugu/session-core/agents/plugins';
+import type { PluginFs } from '@gugu/session-core/agents/plugins';
 import {
-  GUGU_HOOK_MARKER,
-  buildNestedEntry,
-  filterUserHooks,
+  buildNestedJsonHookConfig,
   isJsonConfigParseError,
   makeDenyNativeAskCommand,
   makeStdinHookCommand,
-  readJsonConfig,
   stripManagedJsonHooks,
-  writeJsonConfig,
 } from '@gugu/session-core/agents/plugins/helpers';
 
 // `.factory/hooks.json` 的事件直接放在顶层;`{"hooks": {...}}` 这层包装只属于 settings.json,放进
@@ -24,32 +20,6 @@ const droidHookSpecs = (askTools: readonly string[]) => [
   { hookKey: 'SessionStart', command: makeStdinHookCommand('session') },
 ];
 
-type Events = Record<string, unknown>;
-
-function withoutGuguHooks(events: Events): Events {
-  return Object.fromEntries(
-    Object.entries(events).flatMap(([key, entries]) => {
-      if (!Array.isArray(entries)) return [[key, entries]];
-      const kept = filterUserHooks(entries);
-      return kept.length ? [[key, kept]] : [];
-    })
-  );
-}
-
-/** hooks.json 去掉咕咕条目后的内容;旧版写进 `hooks` 包装里的那份一并摘掉。 */
-function withoutGuguConfig({ hooks: wrapper, ...events }: Events): Events {
-  const wrapped = withoutGuguHooks((wrapper ?? {}) as Events);
-  return { ...withoutGuguHooks(events), ...(Object.keys(wrapped).length ? { hooks: wrapped } : {}) };
-}
-
-function hasAllManagedEntries(specs: ReturnType<typeof droidHookSpecs>, hooks: Events): boolean {
-  return specs.every(({ hookKey, command, matcher }) => {
-    const entries = Array.isArray(hooks[hookKey]) ? (hooks[hookKey] as unknown[]) : [];
-    const managedEntry = JSON.stringify(buildNestedEntry(command, { matcher }));
-    return entries.some((entry) => JSON.stringify(entry) === managedEntry);
-  });
-}
-
 // settings.json 只做清理,解析失败不许阻断 hooks.json 的写(#4604 ③),也不许覆盖它。只咽下
 // 「配置语法错」这一类,别的错照旧上抛。
 async function stripSettingsHooks(fs: PluginFs): Promise<void> {
@@ -61,32 +31,18 @@ async function stripSettingsHooks(fs: PluginFs): Promise<void> {
 }
 
 export function buildDroidHookConfig(askTools: readonly string[]) {
-  const specs = droidHookSpecs(askTools);
-  const installed = async (fs: PluginFs) =>
-    hasAllManagedEntries(specs, await readJsonConfig(fs, DROID_HOOKS_PATH, 'user'));
+  const file = buildNestedJsonHookConfig(DROID_HOOKS_PATH, droidHookSpecs(askTools), 'user', { eventsAtTop: true });
   return {
-    async readHooks(fs: PluginFs): Promise<HookRegistration[]> {
-      return (await installed(fs)) ? [{ event: 'gugu', command: GUGU_HOOK_MARKER }] : [];
-    },
-    async writeHooks(fs: PluginFs, _hooks: HookRegistration[]): Promise<string[]> {
-      const config = withoutGuguConfig(await readJsonConfig(fs, DROID_HOOKS_PATH, 'user'));
-      for (const { hookKey, command, matcher } of specs) {
-        const existing = Array.isArray(config[hookKey]) ? (config[hookKey] as unknown[]) : [];
-        config[hookKey] = [...existing, buildNestedEntry(command, { matcher })];
-      }
+    ...file,
+    async writeHooks(...[fs, hooks, runtime]: Parameters<typeof file.writeHooks>): Promise<string[]> {
       // 主文件先落地,settings.json 清理再失败也丢不掉它(#4604 ③)。
-      await writeJsonConfig(fs, DROID_HOOKS_PATH, config, 'user');
+      const written = await file.writeHooks(fs, hooks, runtime);
       await stripSettingsHooks(fs);
-      return [DROID_HOOKS_PATH];
+      return written;
     },
     async deleteHooks(fs: PluginFs): Promise<void> {
-      const config = await readJsonConfig(fs, DROID_HOOKS_PATH, 'user');
-      const stripped = withoutGuguConfig(config);
-      if (JSON.stringify(stripped) !== JSON.stringify(config)) {
-        await writeJsonConfig(fs, DROID_HOOKS_PATH, stripped, 'user');
-      }
+      await file.deleteHooks(fs);
       await stripSettingsHooks(fs);
     },
-    getHooksInstalled: installed,
   };
 }

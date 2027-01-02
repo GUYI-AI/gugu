@@ -19,6 +19,7 @@ export function buildDevinHookConfig(askTools: readonly string[]) {
       { hookKey: 'SessionEnd', command: makeStdinHookCommand('stop') },
       { hookKey: 'PermissionRequest', command: makeNotificationHookCommand('permission_prompt') },
     ],
-    'user'
+    'user',
+    { eventsAtTop: true }
   );
 }

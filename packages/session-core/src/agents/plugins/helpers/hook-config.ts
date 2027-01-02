@@ -434,11 +434,31 @@ export function buildFlatTomlHookConfig(
  *
  * Pass pre-built command strings (from `makeStdinHookCommand`, etc.) in `hookSpecs`.
  */
+function withoutGuguEvents(events: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(events).flatMap(([key, entries]) => {
+      if (!Array.isArray(entries)) return [[key, entries]];
+      const kept = filterUserHooks(entries);
+      return kept.length ? [[key, kept]] : [];
+    })
+  );
+}
+
+/** 事件在顶层的文件去掉咕咕条目;早先写进 `hooks` 包装里的那份一并摘掉。 */
+function withoutGuguEventFile({ hooks: wrapper, ...events }: Record<string, unknown>): Record<string, unknown> {
+  const wrapped = withoutGuguEvents((wrapper ?? {}) as Record<string, unknown>);
+  return { ...withoutGuguEvents(events), ...(Object.keys(wrapped).length ? { hooks: wrapped } : {}) };
+}
+
 export function buildNestedJsonHookConfig(
   configPath: string,
   hookSpecs: HookSpec[],
-  ownership: JsonConfigOwnership
+  ownership: JsonConfigOwnership,
+  // droid 的 hooks.json、devin 的 hooks.v1.json:整个文件就是事件表,包一层 `hooks` 会被忽略。
+  { eventsAtTop = false }: { eventsAtTop?: boolean } = {}
 ) {
+  const eventsOf = (config: Record<string, unknown>) =>
+    (eventsAtTop ? config : (config.hooks ?? {})) as Record<string, unknown[]>;
   const groupByKey = (specs: HookSpec[]) => {
     const byKey = new Map<string, HookSpec[]>();
     for (const spec of specs) byKey.set(spec.hookKey, [...(byKey.get(spec.hookKey) ?? []), spec]);
@@ -456,14 +476,14 @@ export function buildNestedJsonHookConfig(
 
   return {
     async readHooks(fs: PluginFs): Promise<HookRegistration[]> {
-      const config = await readJsonConfig(fs, configPath, ownership);
-      const hooks = (config.hooks ?? {}) as Record<string, unknown[]>;
+      const hooks = eventsOf(await readJsonConfig(fs, configPath, ownership));
       return hasAllManagedNestedEntries(hooks) ? [{ event: 'gugu', command: GUGU_HOOK_MARKER }] : [];
     },
     async writeHooks(fs: PluginFs, _hooks: HookRegistration[], runtime: HookRuntimeFacts): Promise<string[]> {
       const { active, unsupportedKeys } = partitionHookSpecs(configPath, hookSpecs, runtime);
-      const config = await readJsonConfig(fs, configPath, ownership);
-      const hooks = (config.hooks ?? {}) as Record<string, unknown[]>;
+      const read = await readJsonConfig(fs, configPath, ownership);
+      const config = eventsAtTop ? withoutGuguEventFile(read) : read;
+      const hooks = eventsOf(config);
       dropUnsupportedKeys(hooks, unsupportedKeys);
       for (const [hookKey, specs] of groupByKey(active)) {
         const existing = Array.isArray(hooks[hookKey]) ? hooks[hookKey] : [];
@@ -472,16 +492,17 @@ export function buildNestedJsonHookConfig(
           ...specs.map(nestedEntryOf),
         ];
       }
-      await writeJsonConfig(fs, configPath, { ...config, hooks }, ownership);
+      await writeJsonConfig(fs, configPath, eventsAtTop ? hooks : { ...config, hooks }, ownership);
       return [configPath];
     },
     async deleteHooks(fs: PluginFs): Promise<void> {
-      await stripManagedJsonHooks(fs, configPath, ownership);
+      if (!eventsAtTop) return stripManagedJsonHooks(fs, configPath, ownership);
+      const config = await readJsonConfig(fs, configPath, ownership);
+      const stripped = withoutGuguEventFile(config);
+      if (!isDeepStrictEqual(stripped, config)) await writeJsonConfig(fs, configPath, stripped, ownership);
     },
     async getHooksInstalled(fs: PluginFs): Promise<boolean> {
-      const config = await readJsonConfig(fs, configPath, ownership);
-      const hooks = (config.hooks ?? {}) as Record<string, unknown[]>;
-      return hasAllManagedNestedEntries(hooks);
+      return hasAllManagedNestedEntries(eventsOf(await readJsonConfig(fs, configPath, ownership)));
     },
   };
 }
