@@ -1,5 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { toast as sonner } from 'sonner'
+import { onRateLimited } from '@gugu/core/shared/backendFetch'
+import { i18n } from '@/i18n/runtime'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { TOAST_DWELL_MS, type ToastTier } from './messages/toastTiers'
 import { rendererLogger } from './log'
@@ -114,8 +116,28 @@ const SONNER_BY_TIER = {
   info: sonner.info,
 } as const
 
+// @@@one-rate-notice A refused request (`@@@backend-fetch`) is said here, once. The caller it was refused to reports its
+// own failure right after: the same event, so a plain failure toast arriving then is not put up. One with a button or a
+// callback is still shown, since its caller waits on it.
+const REFUSAL_KEY = 'rate-limited'
+const REFUSAL_REPORT_MS = 2_000
+let refusedAt = -Infinity
+onRateLimited((seconds) => {
+  refusedAt = Date.now()
+  notify({ key: REFUSAL_KEY, tier: 'warning', title: () => i18n.t('common:toast.rateLimited', { seconds }) })
+})
+
+function reportsTheRefusal(notice: Notice): boolean {
+  return !notice.ongoing && (notice.tier === 'error' || notice.variant === 'destructive')
+    && !notice.action && !notice.onDismiss && !notice.onAutoClose && Date.now() - refusedAt < REFUSAL_REPORT_MS
+}
+
 export function notify(notice: Notice): string | number {
   const { key } = notice
+  if (reportsTheRefusal(notice)) {
+    noticeLog.info('failure already said as a rate refusal', { key, title: noticeText(notice.title) })
+    return liveIds.get(REFUSAL_KEY) ?? REFUSAL_KEY
+  }
   if (notice.ongoing) {
     if (key !== undefined) dismissToast(key)
     return showPersistent(notice)
