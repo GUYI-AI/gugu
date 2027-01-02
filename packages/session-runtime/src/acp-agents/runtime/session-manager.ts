@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import type { HistoryCursor } from '@gugu/session-core/acp/client';
 import os from 'node:os';
 import type {
+  CreateElicitationRequest,
+  CreateElicitationResponse,
   CreateTerminalRequest,
   CreateTerminalResponse,
   ForkSessionResponse,

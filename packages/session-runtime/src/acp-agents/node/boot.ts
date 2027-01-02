@@ -68,7 +68,8 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
       const sandboxHostAsked = createEventStreamHost(acpRuntimeApiContract.sandboxHostAsked);
       const sandboxHostAsks = createSandboxHostAsks((event) => sandboxHostAsked.emit(undefined, event));
       const formAsked = createEventStreamHost(acpRuntimeApiContract.formAsked);
-      const formAsks = createFormAsks((event) => formAsked.emit(undefined, event));
+      const formAsks = createFormAsks(({ ask, ...event }) => formAsked.emit(undefined, { ...event,
+        ask: ask && { ...ask, questions: ask.questions.map((question) => ({ ...question, options: [...question.options] })) } }));
       const attachmentStore = new LocalAttachmentStore(attachmentsDir, (message, detail) => logger.warn(message, detail));
       const promptQueueStore = new LocalPromptQueueStore(join(attachmentsDir, 'prompt-queues'));
       const homeDir = os.homedir();

@@ -240,3 +240,11 @@ it("carries a start failure's words in every snapshot and batch, never its cause
   expect((await timeline.getSnapshot()).runtime?.failure).toEqual(exit);
   expect(output.at(-1)!.runtime?.failure).toEqual(exit);
 });
+
+it('shows an ACP form question the host holds with its questions, answerable as one', async () => {
+  const timeline = await open();
+  const questions = [{ question: 'Which?', multiSelect: false, options: [{ optionId: 'a', name: 'A' }] }];
+  timeline.syncPendingRequests([{ itemId: 'call-1', kind: 'question', title: 'Which?', options: [], questions,
+    askedAt: 10, skippable: true, origin: { source: 'harness-form' } }]);
+  expect((await timeline.getSnapshot()).settlements[0]).toMatchObject({ itemId: 'call-1', state: 'pending', questions, askedAt: 10, skippable: true });
+});
