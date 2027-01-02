@@ -1,3 +1,5 @@
+import { PersonalResources } from '@/components/usage/PersonalResources';
+import type { ResourceItem } from '@/lib/usage/resources';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -128,14 +130,21 @@ it.each([[360, 'en-US'], [390, 'en-US'], [360, 'zh-CN']] as const)('at %ipx in %
 
 it.each([[360, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as const)('at %ipx in %s the account page keeps its descriptions readable and aligns its profile fields', async (width, lang) => {
   await mount(width, lang, <AccountSection mobile user={user as never} updateUser={vi.fn()} logout={vi.fn()} />);
-  await until('occupation resolves', () => harness.container.querySelector('#settings-account-occupation') !== null);
-  // A button's words set its width: the English ones leave the description no room beside them, the Chinese ones do.
+  const leading = page.getByTestId('account-open-profile').element().querySelector('.gg-settings-row-leading')!;
+  expect(leading.querySelector('[data-avatar-empty]')).toBeNull();
+  expect(leading.querySelector('[data-face=human] svg')).not.toBeNull();
+  expect(harness.container.querySelector('#settings-account-name')).toBeNull();
+  expect(harness.container.querySelector('[data-testid="resource-usage"]')).toBeNull();
+  await expect.element(page.getByTestId('subscription-credits-balance')).toBeVisible();
+  await expect.element(page.getByTestId('account-open-usage')).toBeVisible();
+  expect(harness.container.querySelector('[data-testid=subscription-wallet]')).toBeNull();
+  const home = page.getByTestId('settings-account').element();
+  expect(home.scrollWidth).toBeLessThanOrEqual(home.clientWidth + 1);
   const subscription = rowOf('[data-testid="subscription-row-gugu"] .subscription-gugu-icon');
-  const migration = [...harness.container.querySelectorAll<HTMLElement>('[data-settings-group="summary"] .gg-settings-row')].at(-1)!;
-  for (const row of [subscription, migration]) {
-    if (lang === 'en-US') expectStacked(row);
-    else expectBeside(row);
-  }
+  if (lang === 'en-US') expectStacked(subscription);
+  else expectBeside(subscription);
+  await page.getByTestId('account-open-profile').click();
+  await until('occupation resolves', () => harness.container.querySelector('#settings-account-occupation') !== null);
   // F55 keeps occupation as a trailing picker; only the text-entry fields are full-width.
   const occupation = rowOf('#settings-account-occupation');
   expectTrailingSettingControl(occupation);
@@ -186,4 +195,33 @@ it('the desktop usage page keeps its select', async () => {
   await page.getByRole('combobox', { name: '设备', exact: true }).click();
   await expect.element(page.getByRole('option', { name: 'Travel Laptop' })).toBeVisible();
   expect(page.getByRole('option').elements().map(option => option.textContent)).toEqual(['所有设备', 'Studio Workstation', 'Travel Laptop', '已移除的设备']);
+});
+
+it('opens the resource and credit details directly from a capacity warning', async () => {
+  const { requestLimitsReveal } = await import('@/lib/usage/limitsReveal');
+  requestLimitsReveal();
+  await mount(390, 'zh-CN', <AccountSection mobile user={user as never} updateUser={vi.fn()} logout={vi.fn()} />);
+  await expect.element(page.getByTestId('subscription-wallet')).toBeVisible();
+  await expect.element(page.getByTestId('resource-usage')).toBeInTheDocument();
+  expect(harness.container.querySelector('[data-testid=account-open-profile]')).toBeNull();
+});
+
+it.each([390, 960])('keeps actionable resource notices and removes routine explanations only on phones at %ipx', async width => {
+  const meter = (key: string, used: number, limit: number): ResourceItem => ({
+    key, label: key, unit: 'count', used, limit, reserved: 0, shared: false, observe_only: false,
+    overage: 0, resets_at: null, warning: false, message: null,
+  });
+  const items = [
+    meter('agent_total', 5, 10), meter('groups_per_user', 9, 10), meter('tunnels', 1, 1),
+    meter('cloud_computers', 0, 0), meter('devices', 4, 5), meter('friends', 12, 10),
+    { ...meter('download_bytes', 5, 100), resets_at: '2027-02-01T00:00:00Z' },
+  ];
+  await mount(width, 'zh-CN', <PersonalResources data={{ group_id: null, evaluated_at: '2027-01-01T00:00:00Z', expires_at: null, items }} />);
+  const note = (key: string) => harness.container.querySelector(`[data-resource="${key}"] .gg-resource-note`);
+  for (const key of ['agent_total', 'groups_per_user', 'tunnels', 'cloud_computers']) {
+    expect(Boolean(note(key))).toBe(width === 960);
+  }
+  expect(note('download_bytes')?.textContent).toContain('重置');
+  expect(note('devices')?.querySelector('button')).toBeTruthy();
+  expect(note('friends')?.textContent).toContain('2');
 });

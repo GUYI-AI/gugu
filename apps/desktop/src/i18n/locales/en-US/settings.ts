@@ -164,6 +164,13 @@ export default {
     }
   },
   "account": {
+    "keepSession": "This account stays signed in.",
+    "endSession": "Signs out the current account.",
+    "localLogout": "Only this device signs out. Your data stays.",
+    "profile": "Profile",
+    "editProfile": "Edit profile",
+    "resourceUsage": "Resource usage",
+    "manage": "Manage account",
     "switch": "Switch account",
     "switchNote": "Sign out and sign in with another account.",
     "switchKeptNote": "Use another account. This one stays signed in.",

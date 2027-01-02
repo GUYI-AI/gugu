@@ -169,6 +169,17 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
       expect(hit.dataset.testid).toBe('settings-identity-open');
     }
     await userEvent.click(harness.container.querySelector('[data-testid="settings-identity-open"]')!);
+    const backToAccount = async () => {
+      await userEvent.click(harness.container.querySelector('[data-testid="phone-settings-account"] [data-phone-header-row] button')!);
+      await expect.element(page.getByTestId('account-open-profile')).toBeVisible();
+    };
+    await page.getByTestId('account-open-login').click();
+    await until('login options open', () => !!harness.container.querySelector('.gg-account-login-methods'));
+    await backToAccount();
+    await page.getByTestId('account-open-manage').click();
+    await until('account actions open', () => !!harness.container.querySelector('[data-settings-group="danger"]'));
+    await backToAccount();
+    await page.getByTestId('account-open-profile').click();
     await until('the account page shows its name field', () => harness.container.querySelector<HTMLInputElement>('#settings-account-name')?.value === nickname);
   });
 

@@ -45,11 +45,7 @@ function maskPhoneLoginAddress(address: string) {
   return at > 0 ? `${Array.from(address)[0]} · · · ${address.slice(at)}` : address
 }
 function LoginMethodValue({ label, value, mobile, action }: { label: string; value: string; mobile: boolean; action?: ReactNode }) {
-  if (!mobile) return <SettingsRow title={label} description={value} control={action} />
-  return <>
-    <SettingsRow title={label} control={<span className="gg-settings-row-value">{maskPhoneLoginAddress(value)}</span>} />
-    {action}
-  </>
+  return <SettingsRow title={label} description={mobile ? maskPhoneLoginAddress(value) : value} control={action} />
 }
 
 export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: { userId: string; mobile?: boolean; onEmailChanged(email: string): void }) {
@@ -109,7 +105,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   const button = (label: string, onClick: () => void, disabled = false) => <Button type="button" variant="ghost" size="sm" disabled={busy || disabled} onClick={onClick}>{label}</Button>
   // A method's own action: a phone gives it a line of its own, pressable across its whole width.
   const methodAction = (label: string, onClick: () => void, disabled = false) => <Button type="button" variant="ghost" size="sm"
-    className={mobile ? 'gg-phone-settings-action' : undefined} disabled={busy || disabled} onClick={onClick}>{label}</Button>
+    disabled={busy || disabled} onClick={onClick}>{label}</Button>
 
   const verificationRow = (methods: LoginMethodsView) => {
     const offered: Proof[] = [methods.emailIdentity && 'email', methods.google && 'google', methods.phone && 'sms'].filter(Boolean) as Proof[]
@@ -223,8 +219,8 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     </>
   }
 
-  return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')}
-    note={(methods ? showsGoogle(methods) : googleOffered) ? t(methods && showsPhone(methods) ? 'loginMethods.introWithPhone' : 'loginMethods.intro') : undefined}
+  return <SettingsGroup className="gg-account-login-methods" title={mobile ? undefined : t('loginMethods.title')}
+    note={!mobile && (methods ? showsGoogle(methods) : googleOffered) ? t(methods && showsPhone(methods) ? 'loginMethods.introWithPhone' : 'loginMethods.intro') : undefined}
     footer={<>
       {alert && <SettingsNote role="alert" tone="danger">{alert}</SettingsNote>}
       {message && <SettingsNote role="status">{message}</SettingsNote>}

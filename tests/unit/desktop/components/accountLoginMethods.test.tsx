@@ -77,13 +77,13 @@ function signedInUser(providers: string[]): User {
   }
 }
 
-async function openMethods(providers: string[]) {
+async function openMethods(providers: string[], mobile = false) {
   state.user = signedInUser(providers)
   harness = createReactHarness()
   queryClient.clear()
   followRendererSession('SIGNED_IN', 'alice')
   const onEmailChanged = vi.fn()
-  await harness.render(createElement(AccountLoginMethods, { userId: 'alice', onEmailChanged }))
+  await harness.render(createElement(AccountLoginMethods, { userId: 'alice', mobile, onEmailChanged }))
   return { host: harness.container, onEmailChanged }
 }
 
@@ -217,4 +217,16 @@ it.each([
     expect(host.textContent!.includes('Google')).toBe(offered)
     expect(host.textContent!.includes('loginMethods.intro')).toBe(offered)
   } finally { vi.unstubAllGlobals() }
+})
+
+it('shows a masked email with its action in one phone row without repeating the page heading', async () => {
+  const { host } = await openMethods(['email'], true)
+  expect(host.textContent).not.toContain('loginMethods.title')
+  expect(host.textContent).not.toContain('loginMethods.intro')
+  const row = host.querySelector('.gg-settings-row')
+  expect(row?.textContent).toContain('a · · · @example.test')
+  expect(row?.textContent).not.toContain('alice@example.test')
+  expect(row?.querySelector('button')?.textContent).toBe('loginMethods.changeEmail')
+  await clickAction(host, 'changeEmail')
+  expect(host.textContent).toContain('loginMethods.verifyNote')
 })
