@@ -69,6 +69,14 @@ describe('assistant project registration removal', () => {
     expect(JSON.parse((fixture.sqlite.prepare('SELECT value FROM kv WHERE key = ?').get(`view-state:${SHELL}`) as { value: string }).value)).toEqual(saved);
   });
 
+  // The start does not wait for this pass, so a conversation can be opened while it is at work.
+  it('defers a task that was opened while the cleanup was already at work', async () => {
+    origin('automatic');
+    state.task.mockImplementationOnce(async () => { state.mounted = true; return { id: TASKS, type: 'local', path: join(state.home, 'task-home') }; });
+    expect(await migrateAssistantProject(candidate())).toMatchObject({ status: 'retained', reason: 'pending-restart' });
+    expect(readProjects().map(row => row.id).sort()).toEqual(['old', TASKS].sort());
+  });
+
   it('removes a proven automatic registration only after backing it up; keeps history, parents, files, buffers and workspace IDs', async () => {
     await viewStateService.save(SHELL, { navigation: { currentViewId: 'session', viewParams: { session: { projectId: 'old', sessionId: 'assistant' } } } });
     origin('automatic');
