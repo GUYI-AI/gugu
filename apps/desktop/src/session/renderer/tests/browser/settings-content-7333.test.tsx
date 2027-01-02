@@ -92,6 +92,7 @@ it('the phone occupation sheet preserves the custom identity draft and explicit 
   await page.viewport(390, 844);
   harness.container.style.width = '390px';
   await renderWithAppProviders(harness, <Frame mobile><AccountSection mobile user={user} updateUser={vi.fn()} logout={vi.fn()} /></Frame>, { auth: user });
+  await page.getByTestId('account-open-profile').click();
   const sheet = page.getByTestId('settings-account-occupation-sheet');
   await page.getByTestId('settings-account-occupation').click();
   await expect.element(sheet).toBeVisible();

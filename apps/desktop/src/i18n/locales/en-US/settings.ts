@@ -164,6 +164,10 @@ export default {
     }
   },
   "account": {
+    "profile": "Profile",
+    "editProfile": "Edit profile",
+    "resourceUsage": "Resource usage",
+    "manage": "Manage account",
     "switch": "Switch account",
     "switchNote": "Sign out and sign in with another account.",
     "switchKeptNote": "Use another account. This one stays signed in.",

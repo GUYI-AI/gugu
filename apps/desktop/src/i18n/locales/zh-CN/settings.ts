@@ -164,6 +164,10 @@ export default {
     }
   },
   "account": {
+    "profile": "个人资料",
+    "editProfile": "编辑资料",
+    "resourceUsage": "资源用量",
+    "manage": "账号管理",
     "switch": "切换账号",
     "switchNote": "退出当前账号，使用其他账号登录。",
     "switchKeptNote": "换一个账号使用，当前账号保持登录。",

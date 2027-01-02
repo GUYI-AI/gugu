@@ -1,5 +1,5 @@
 import { messageForUser } from '@/lib/userFacingError';
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { authService } from '../../lib/auth'
 import type { AuthUser } from '../../store/auth'
 import { Avatar } from '../Avatar'
@@ -7,7 +7,9 @@ import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './Settin
 import { SettingsChoice } from './SettingsChoice'
 import { Button } from '../ui/Button'
 import { LoadingIndicator } from '../../lib/loading/LoadingIndicator'
-import { LogOut } from '@/lib/icons'
+import { useSettingsDetail } from './SettingsDetailNavigation'
+import { takeLimitsReveal } from '@/lib/usage/limitsReveal'
+import { LogOut, PieChart, ShieldCheck, Settings2 } from '@/lib/icons'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { useTranslation } from 'react-i18next'
 import { OCCUPATION_KEYS, OCCUPATION_OTHER_MAX, occupationComplete, parseOccupation, type Occupation } from '@gugu/core/shared/firstRun'
@@ -59,11 +61,56 @@ function AccountBioField({ mobile, value, placeholder, onChange, onKeyDown }: {
     : <input {...field} data-field="wide" onKeyDown={onKeyDown} onChange={event => onChange(event.target.value)} />
 }
 
+type AccountDetail = 'profile' | 'login' | 'usage' | 'manage'
+
+function useAccountDetail(mobile: boolean, userId: string | undefined, showBilling: boolean) {
+  const { t } = useTranslation('settings')
+  const [detail, setDetail] = useState<AccountDetail | null>(null)
+  const titles = {
+    profile: t('account.profile'), login: t('loginMethods.title'),
+    usage: t('account.resourceUsage'), manage: t('account.manage'),
+  }
+  useLayoutEffect(() => {
+    if (mobile && userId && showBilling && takeLimitsReveal()) setDetail('usage')
+  }, [mobile, userId, showBilling])
+  const active = mobile && userId && (detail !== 'usage' || showBilling) ? detail : null
+  useSettingsDetail(active && `account:${active}`, active ? titles[active] : '', () => setDetail(null))
+  return { active, setDetail, titles }
+}
+
+function PhoneAccountHome({ user, region, showBilling, open, titles }: {
+  user: AuthUser
+  region: ReactNode
+  showBilling: boolean
+  open: (detail: AccountDetail) => void
+  titles: Record<AccountDetail, string>
+}) {
+  const { t } = useTranslation('settings')
+  return <SettingsPage data-testid="settings-account" className="gg-phone-account-home">
+    <SettingsRow className="gg-account-identity" data-testid="account-open-profile"
+      leading={<Avatar name={user.nickname} avatarUrl={user.avatarUrl} seed={user.id} size={56} />}
+      title={user.nickname} description={region} control={<span className="gg-account-edit">{t('account.editProfile')}</span>}
+      onClick={() => open('profile')} />
+    <edition.account.Membership />
+    {showBilling && <div className="gg-account-balance"><GuguSubscriptionRow view="summary" /></div>}
+    <div className="gg-account-links">
+      <edition.account.SignInSection>
+        <SettingsRow leading={<ShieldCheck size={20} />} title={titles.login} data-testid="account-open-login" onClick={() => open('login')} />
+      </edition.account.SignInSection>
+      {showBilling && <SettingsRow leading={<PieChart size={20} />} title={titles.usage} data-testid="account-open-usage" onClick={() => open('usage')} />}
+      <SettingsRow leading={<Settings2 size={20} />} title={titles.manage} data-testid="account-open-manage" onClick={() => open('manage')} />
+    </div>
+    <edition.account.SignInSection><ReferralAccountPreview /></edition.account.SignInSection>
+  </SettingsPage>
+}
+
 export function AccountSection({ user, updateUser, logout, mobile = false }: AccountSectionProps) {
   const billing = useCapability('billing')
   const { t } = useTranslation('settings')
   const { t: tMain } = useTranslation('main')
   const managed = edition.account.useManaged()
+  const showBilling = !managed && billing
+  const { active, setDetail, titles } = useAccountDetail(mobile, user?.id, showBilling)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const region = useIpRegion(user?.id ?? null)
 
@@ -248,8 +295,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     />
     <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleAvatarChange} />
   </SettingsGroup>
-  const page = () => <SettingsPage data-testid="settings-account">
-    <edition.account.Membership />
+  const profile = () => <>
     <SettingsNote>{t('account.intro')}</SettingsNote>
 
     {/* Identity summary and labelled editors retain the original save/upload paths. */}
@@ -288,15 +334,17 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
         </Button>
       </div>
     </SettingsGroup>
+  </>
 
+  const login = () => (
     <edition.account.SignInSection>
       {user && <AccountLoginMethods key={user.id} userId={user.id} mobile={mobile} onEmailChanged={email => updateUser(user.id, { email })} />}
       {user && <PasswordRecoveryGroup />}
-      <ReferralAccountPreview />
+      {!mobile && <ReferralAccountPreview />}
     </edition.account.SignInSection>
+  )
 
-    {mobile && !managed && billing && <GuguSubscriptionRow />}
-
+  const manage = () => <>
     {user && <BlockedSettings key={user.id} ownerId={user.id} />}
 
 
@@ -320,6 +368,17 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
       {user && <AccountDeletionSettings key={user.id} ownerId={user.id} />}
     </SettingsGroup>
     {switchingFrom && switchingFrom === user?.id && <SwitchAccountSheet shownId={switchingFrom} onClose={() => setSwitchingFrom(null)} />}
+  </>
+
+  if (!mobile) return <SettingsPage data-testid="settings-account">
+    <edition.account.Membership />
+    {profile()}
+    {login()}
+    {manage()}
   </SettingsPage>
-  return page()
+  if (!user) return <SettingsPage data-testid="settings-account"><Unknown className="h-12 w-full" /></SettingsPage>
+  if (!active) return <PhoneAccountHome user={user} region={region ? <>{region.label} {region.value}</> : undefined}
+    showBilling={showBilling} open={setDetail} titles={titles} />
+  const pages = { profile, login, manage, usage: () => <GuguSubscriptionRow view="usage" /> }
+  return <SettingsPage data-testid="settings-account">{pages[active]()}</SettingsPage>
 }

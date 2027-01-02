@@ -103,8 +103,14 @@ function PurchaseRow({ actions }: { actions?: ReactNode }) {
     </Button>}</>} />;
 }
 
+function CreditBalance({ error, value }: { error: string | null; value: ReactNode }) {
+  return <span className="subscription-figure" data-testid="subscription-credits-balance">
+    {error ? <><OnPhone><ReadFailed kind="item" message={error} onRetry={refreshSpendingPower} /></OnPhone><OnComputer>{value}</OnComputer></> : value}
+  </span>;
+}
+
 /** Gugu membership: the plan on a summary surface, then its credits as rows. `actions` sit beside top-up (the Settings page's refresh). */
-export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
+export function GuguSubscriptionRow({ actions, view = 'full' }: { actions?: ReactNode; view?: 'full' | 'summary' | 'usage' } = {}) {
   const { translate, locale } = useSessionMessages();
   const { t } = useTranslation('settings');
   const { user } = useAuth();
@@ -121,6 +127,17 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
     new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(value);
   const period = windows ? quotaWindowViews(windows).period : null;
   const badge = plan ? plan.tier[0].toUpperCase() + plan.tier.slice(1) : undefined;
+  const details = <>
+    {renderSubscriptionPeriod(period, unknown, amount, date, translate)}
+    <SettingsRow title={translate('subscriptions.gugu.wallet')} data-testid="subscription-wallet"
+      control={<span className="subscription-figure" data-testid="subscription-wallet-credits">{amount(power && formatCredits(power.walletCredits))}</span>} />
+  </>;
+  if (view === 'usage') return <>
+    <SettingsGroup>
+      {accountError ? <ReadFailed kind="item" message={accountError} onRetry={refreshSpendingPower} /> : details}
+    </SettingsGroup>
+    <ResourceUsage overview />
+  </>;
   const identity = subscriptionIdentity(!!user, accountError, unknown, plan, date, translate);
   return (
     <div className="contents" data-testid="subscription-row-gugu">
@@ -136,15 +153,11 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
       <SettingsGroup footer={subscriptionFooter(deviceFull, plan, () => t('usage.na.deviceFull'))}>
         <SettingsRow title={translate('subscriptions.gugu.available')}
           description={reservedCredits(power, translate)}
-          control={<span className="subscription-figure" data-testid="subscription-credits-balance">
-            {accountError ? <><OnPhone><ReadFailed kind="item" message={accountError} onRetry={refreshSpendingPower} /></OnPhone><OnComputer>{amount(power && formatCredits(power.spendable))}</OnComputer></> : amount(power && formatCredits(power.spendable))}
-          </span>} />
-        {renderSubscriptionPeriod(period, unknown, amount, date, translate)}
-        <SettingsRow title={translate('subscriptions.gugu.wallet')} data-testid="subscription-wallet"
-          control={<span className="subscription-figure" data-testid="subscription-wallet-credits">{amount(power && formatCredits(power.walletCredits))}</span>} />
+          control={<CreditBalance error={accountError} value={amount(power && formatCredits(power.spendable))} />} />
+        {view === 'full' && details}
         {(canPurchaseHere() || actions) && <PurchaseRow actions={actions} />}
       </SettingsGroup>
-      <ResourceUsage overview />
+      {view === 'full' && <ResourceUsage overview />}
     </div>
   );
 }

@@ -128,14 +128,18 @@ it.each([[360, 'en-US'], [390, 'en-US'], [360, 'zh-CN']] as const)('at %ipx in %
 
 it.each([[360, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as const)('at %ipx in %s the account page keeps its descriptions readable and aligns its profile fields', async (width, lang) => {
   await mount(width, lang, <AccountSection mobile user={user as never} updateUser={vi.fn()} logout={vi.fn()} />);
-  await until('occupation resolves', () => harness.container.querySelector('#settings-account-occupation') !== null);
-  // A button's words set its width: the English ones leave the description no room beside them, the Chinese ones do.
+  expect(harness.container.querySelector('#settings-account-name')).toBeNull();
+  expect(harness.container.querySelector('[data-testid="resource-usage"]')).toBeNull();
+  await expect.element(page.getByTestId('subscription-credits-balance')).toBeVisible();
+  await expect.element(page.getByTestId('account-open-usage')).toBeVisible();
+  expect(harness.container.querySelector('[data-testid=subscription-wallet]')).toBeNull();
+  const home = page.getByTestId('settings-account').element();
+  expect(home.scrollWidth).toBeLessThanOrEqual(home.clientWidth + 1);
   const subscription = rowOf('[data-testid="subscription-row-gugu"] .subscription-gugu-icon');
-  const migration = [...harness.container.querySelectorAll<HTMLElement>('[data-settings-group="summary"] .gg-settings-row')].at(-1)!;
-  for (const row of [subscription, migration]) {
-    if (lang === 'en-US') expectStacked(row);
-    else expectBeside(row);
-  }
+  if (lang === 'en-US') expectStacked(subscription);
+  else expectBeside(subscription);
+  await page.getByTestId('account-open-profile').click();
+  await until('occupation resolves', () => harness.container.querySelector('#settings-account-occupation') !== null);
   // F55 keeps occupation as a trailing picker; only the text-entry fields are full-width.
   const occupation = rowOf('#settings-account-occupation');
   expectTrailingSettingControl(occupation);
@@ -186,4 +190,13 @@ it('the desktop usage page keeps its select', async () => {
   await page.getByRole('combobox', { name: '设备', exact: true }).click();
   await expect.element(page.getByRole('option', { name: 'Travel Laptop' })).toBeVisible();
   expect(page.getByRole('option').elements().map(option => option.textContent)).toEqual(['所有设备', 'Studio Workstation', 'Travel Laptop', '已移除的设备']);
+});
+
+it('opens the resource and credit details directly from a capacity warning', async () => {
+  const { requestLimitsReveal } = await import('@/lib/usage/limitsReveal');
+  requestLimitsReveal();
+  await mount(390, 'zh-CN', <AccountSection mobile user={user as never} updateUser={vi.fn()} logout={vi.fn()} />);
+  await expect.element(page.getByTestId('subscription-wallet')).toBeVisible();
+  await expect.element(page.getByTestId('resource-usage')).toBeInTheDocument();
+  expect(harness.container.querySelector('[data-testid=account-open-profile]')).toBeNull();
 });

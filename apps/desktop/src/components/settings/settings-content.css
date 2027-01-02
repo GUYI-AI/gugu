@@ -884,3 +884,37 @@ div.phone-market { padding-block-start: var(--spacing-md); }
   background: var(--fg);
   color: var(--bg);
 }
+
+/* Phone account overview. Keep editor and desktop surfaces on the settings defaults. */
+.gg-settings-detail[data-mobile] .gg-phone-account-home {
+  gap: var(--spacing-lg);
+  padding-block-start: var(--spacing-sm);
+}
+.gg-phone-account-home .gg-account-identity .gg-settings-row-title {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.gg-account-edit {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  font-size: var(--phone-label);
+  white-space: nowrap;
+}
+.gg-phone-account-home .gg-account-balance {
+  padding: var(--spacing-sm);
+  border-radius: var(--radius-surface);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+.gg-phone-account-home .gg-account-balance .gg-settings-group > .gg-settings-card { background: transparent; }
+.gg-phone-account-home .gg-account-balance [data-testid='subscription-credits-balance'] {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+.gg-phone-account-home .gg-account-links .gg-settings-row {
+  min-height: 52px;
+  gap: var(--spacing-md);
+}
+.gg-phone-account-home .gg-account-links .gg-settings-row-leading { color: var(--muted-fg); }
