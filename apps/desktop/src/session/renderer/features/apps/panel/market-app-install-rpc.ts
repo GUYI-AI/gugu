@@ -1,10 +1,10 @@
-import type { MarketSourceRef } from '@shared/extensions/market';
 import type { InstallConsentAsk } from '../install-consent';
 import type { AppsApi } from '../apps-host';
 
 type InstallApi = Pick<AppsApi, 'installFromMarket'>;
 
-export async function prepareMarketInstall(api: InstallApi, ref: MarketSourceRef) {
+/** A ref without a version takes the one the market offers. */
+export async function prepareMarketInstall(api: InstallApi, ref: Parameters<InstallApi['installFromMarket']>[0]['ref']) {
   const result = await api.installFromMarket({ ref, consent: { kind: 'return' } });
   if (!result.success || !result.data) throw new Error(result.error);
   if (result.data.outcome !== 'ask') throw new Error('Market install preparation did not return a package');

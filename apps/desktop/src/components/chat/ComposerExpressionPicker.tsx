@@ -7,9 +7,9 @@ import { Heart, PhoneChatHeart, PhoneChatSmile, Smile, Sticker } from '@/lib/ico
 import { Hint } from '../ui/Tooltip'
 import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
-import { OwnStickerShelf } from './sticker-library/OwnStickerShelf'
+import { PackStickerShelf } from './sticker-library/PackStickerShelf'
+import { loadPigeonSticker, pigeonPackItems } from './sticker-library/pigeonPack'
 import { useOwnStickers } from './sticker-library/useOwnStickers'
-import { PigeonStickerShelf } from './sticker-library/PigeonStickerShelf'
 import { CustomStickerShelf } from './CustomStickerShelf'
 import { usePhoneEmojiRows } from './use-phone-emoji-rows'
 import { cn } from '@/lib/cn'
@@ -105,10 +105,10 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, mobil
       <CustomStickerShelf userId={favorites.userId} query={query} pasteActive={tab === 'stickers'} onPickSticker={favorites.send} onSent={finish} />
     </Tabs.Panel>}
     {pack && <Tabs.Panel value="pigeon" className={panel}>
-      <PigeonStickerShelf label={tr('pigeonPack')} onPick={pack.send} onSent={finish} />
+      <PackStickerShelf label={tr('pigeonPack')} items={pigeonPackItems} read={loadPigeonSticker} onPick={pack.send} onSent={finish} />
     </Tabs.Panel>}
     {own && <Tabs.Panel value="own" className={panel}>
-      <OwnStickerShelf label={own.label} items={own.items} read={own.read} onPick={own.send} onSent={finish} />
+      <PackStickerShelf label={own.label} items={own.items} read={(item, signal) => own.read(item.id, signal)} onPick={own.send} onSent={finish} />
     </Tabs.Panel>}
     <Tabs.List activateOnFocus={false} aria-label={tr('title')} data-expression-footer
       className="flex items-center gap-1 border-t border-[var(--border)] px-2 py-2">

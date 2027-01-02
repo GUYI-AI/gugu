@@ -10,22 +10,25 @@ const log = rendererLogger('app-slot/starting-apps')
  * there. Returns the Apps that did not go in.
  */
 async function start(apps: readonly string[]) {
-  const [{ rpc }, { installedApps, LOCAL_HOST }, { pinFirst }] = await Promise.all([
-    import('../../session/renderer/lib/ipc'), import('../../session/renderer/features/apps/installed-apps'), import('../../session/renderer/features/apps/app-dock')])
+  const [{ rpc }, { installedApps, LOCAL_HOST }, { pinFirst }, { prepareMarketInstall, commitMarketInstall }] = await Promise.all([
+    import('../../session/renderer/lib/ipc'), import('../../session/renderer/features/apps/installed-apps'), import('../../session/renderer/features/apps/app-dock'),
+    import('../../session/renderer/features/apps/panel/market-app-install-rpc')])
   // gugu's own first set first: what goes in after us would stand on the rail before anyone looked at it.
   await rpc.extensions.retryFirstRun()
   const here = async () => new Set((await installedApps.reread(LOCAL_HOST)).extensions.map((manifest) => manifest.id))
   const had = await here(), failed: string[] = []
   for (const id of apps) {
     if (had.has(id)) continue
-    const install = (consent: { kind: 'return' } | { kind: 'given'; digest: string }) => rpc.extensions.installFromMarket({ ref: { extensionId: id }, consent })
-    let answer = await install({ kind: 'return' })
-    // One that asks for a permission is left to the person, who finds it in the market.
-    const waits = () => answer.success && answer.data?.outcome === 'ask' && answer.data.asks
-    if (answer.success && answer.data?.outcome === 'ask' && !answer.data.asks) answer = await install({ kind: 'given', digest: answer.data.ask.manifestDigest })
-    if (waits() || (answer.success && answer.data?.outcome !== 'ask')) continue
-    failed.push(id)
-    log.warn({ id, error: answer.error }, 'a starting App did not go in')
+    try {
+      const { ask, asks } = await prepareMarketInstall(rpc.extensions, { extensionId: id })
+      // One that asks for a permission is left to the person, who finds it in the market.
+      if (asks) continue
+      const { success, error } = await commitMarketInstall(rpc.extensions, ask)
+      if (!success) throw new Error(error)
+    } catch (error) {
+      failed.push(id)
+      log.warn({ id, error: error instanceof Error ? error.message : String(error) }, 'a starting App did not go in')
+    }
   }
   const now = await here(), there = apps.filter((id) => now.has(id))
   if (there.length) await pinFirst(there)

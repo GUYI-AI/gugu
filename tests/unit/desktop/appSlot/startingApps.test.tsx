@@ -13,10 +13,10 @@ const rpc = vi.hoisted(() => ({ extensions: {
   installFromMarket: vi.fn(async ({ ref, consent }: { ref: { extensionId: string }; consent: { kind: string; digest?: string } }) => {
     const id = ref.extensionId, asks = machine.asks.includes(id)
     if (!asks && !machine.market[id]) return { success: false, error: 'not in the market' }
-    if (consent.kind === 'return') return { success: true, data: { installed: false, outcome: 'ask', id, ask: { manifestDigest: `digest-${id}` }, asks } }
+    if (consent.kind === 'return') return { success: true, data: { installed: false, outcome: 'ask', id, ask: { manifestDigest: `digest-${id}`, manifest: { id, version: '1.0.0' } }, asks } }
     if (consent.digest !== `digest-${id}`) return { success: false, error: 'not what was shown' }
     machine.extensions.push(machine.market[id]!); machine.dock.push(id)
-    return { success: true, data: { installed: true, outcome: 'installed' } }
+    return { success: true, data: { installed: true, outcome: 'confirmed' } }
   }),
   setDock: vi.fn(async ({ ids }: { ids: string[] }) => { machine.dock = ids; return { success: true, data: { dock: ids } } }),
 } }))

@@ -3,13 +3,11 @@ import { StickerWindow } from './StickerWindow'
 import { useStickerLibraryAction } from './useStickerLibraryAction'
 import './stickerLibraryCatalog'
 
-type Item = { id: string; name: string; thumbnail: string }
-
-/** The stickers an organization gives its members: sent as any sticker is, never copied into the person's own. */
-export function OwnStickerShelf({ label, items, read, onPick, onSent }: {
+/** A set the person does not keep, the pigeon pack or an organization's: sent as any sticker is, never copied into their own. */
+export function PackStickerShelf<Item extends { id: string; name: string; thumbnail: string }>({ label, items, read, onPick, onSent }: {
   label: string
   items: readonly Item[]
-  read: (id: string, signal: AbortSignal) => Promise<File>
+  read: (item: Item, signal: AbortSignal) => Promise<File>
   onPick: (read: (signal: AbortSignal) => Promise<File>, signal: AbortSignal) => Promise<boolean>
   onSent: () => void
 }) {
@@ -20,7 +18,7 @@ export function OwnStickerShelf({ label, items, read, onPick, onSent }: {
     <StickerWindow items={items} loading={false} more={false} addLabel={label}
       disabled={busy} sendLabel={name => t('stickerLibrary:sendNow', { name })}
       send={item => { void run(async signal => {
-        if (await onPick(current => read(item.id, current), signal) && !signal.aborted) onSent()
+        if (await onPick(current => read(item, current), signal) && !signal.aborted) onSent()
       }) }} />
   </>
 }
