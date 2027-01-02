@@ -3,10 +3,10 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import type { ChatItem, GroupCollabSnapshot, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { GroupAliasRow, GroupAnnouncementRow, GroupChatFolderRow, GroupFoldersAndBotsRows, GroupMembersRow } from './GroupInfoRows'
+import { GroupAliasRow, GroupAnnouncementRow, GroupChatFolderRow, GroupFoldersRow, GroupMembersRow } from './GroupInfoRows'
 import { GroupHeader } from './GroupHeader'
 import { GroupDetailsMain } from './GroupDetailsMain'
-import { GroupSidePages } from './GroupSidePages'
+import { GroupFoldersSidePage } from './GroupFoldersSidePage'
 import { useGroupFolderDetails } from './useGroupFolderDetails'
 import { GroupTextSettings } from './GroupTextSettings'
 import { Button } from '../ui/Button'
@@ -18,7 +18,7 @@ import { GroupManagePages } from './GroupManagePages'
 import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { AnnouncementDrawer } from './AnnouncementDrawer'
 import { firstLine, groupRoleRevision, useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
-import { isBotPage, isManagePage, useSettingsPages, type OpenablePage } from './useSettingsPages'
+import { isManagePage, useSettingsPages, type OpenablePage } from './useSettingsPages'
 import { SettingsNavRow, SettingsPageFrame, SettingsPageHead } from './groupSettingsUi'
 import {
   settingsBodyStyle,
@@ -136,9 +136,9 @@ export function GroupMembersSection({
     content = <MemberListPanel settingsState={settingsState ?? ownSettings} chatId={chatId} chatKind="group" chatName={chat.alias?.trim() || groupName} snapshot={snapshot} error={snapshotError} onReload={onReload} onOpenUserChat={onOpenUserChat} onWhisper={onWhisper} head={subHead} />
   } else if (page === 'announcement') {
     content = <AnnouncementDrawer chatId={chatId} isAdmin={viewerIsManager} head={subHead} />
-  } else if (page === 'folders' || isBotPage(page)) { // 设备与文件夹、机器人(gugu-dev#2745)
-    content = <GroupSidePages page={page} chatId={chatId} groupName={chat.alias?.trim() || groupName} snapshot={snapshot} viewer={{ id: currentUserId, canManage: viewerIsManager }}
-      readOnly={mobileShell} folders={folders} head={subHead} bodyStyle={bodyStyle} errorLine={errorLine} push={push} pop={pop} />
+  } else if (page === 'folders') {
+    content = <GroupFoldersSidePage chatId={chatId} snapshot={snapshot} viewerId={currentUserId}
+      readOnly={mobileShell} folders={folders} head={subHead} bodyStyle={bodyStyle} errorLine={errorLine} />
   } else if (isManagePage(page) && settings) { // 群管理与它下面的 Webhook 页(#3934)
     content = <GroupManagePages scrollRef={mobileShell ? attachScroll : undefined} page={page} chatId={chatId} settings={settings} members={unifiedMembers} totalMembers={totalMembers} onUpdate={update} head={subHead} bodyStyle={bodyStyle} errorLine={errorLine} push={push} pop={pop} />
   } else if (page === 'rules' || page === 'description') {
@@ -206,7 +206,7 @@ function renderGroupMainSettings({
       <GroupChatFolderRow chatId={chatId} />
       <GroupAnnouncementRow chatId={chatId} onOpen={() => push('announcement')} />
       <SettingsNavRow title={t('group.settings.rules')} testId="group-settings-rules" value={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} onClick={() => openTextPage('rules')} />
-      <GroupFoldersAndBotsRows chatId={chatId} folderSummary={folderSummary} onOpenFolders={openFolders} onOpenBots={() => push('bots')} />
+      <GroupFoldersRow folderSummary={folderSummary} onOpenFolders={openFolders} />
       <SettingsNavRow title={t('group.settings.description')} testId="group-settings-description" value={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} onClick={() => openTextPage('description')} />
       <GroupAliasRow mobile chat={chat} />
       {viewerIsManager && settings ? (

@@ -2513,7 +2513,7 @@ const botFields = z.object({
   chat_id: chatIdSchema.describe("create: the group; list: that group's bots, or omit for all your owner's bots."),
   bot: z.string().trim().min(1).describe('rotate/disable/enable/delete: user:<id> or gugu:<number>.'),
   name: z.string().trim().min(1).describe('create: its name.'),
-  origin: z.string().trim().min(1).describe('create: where it runs.'),
+  origin: z.string().trim().min(1).describe('create: the product the bot comes from, "Muse" or "ChatGPT dot" (its connection instructions are written for that product); leave out for any other bot.'),
 }).strict()
 
 const botActions = {

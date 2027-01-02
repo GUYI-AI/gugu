@@ -5,7 +5,6 @@ import { rpcData, type GroupAdminRpcClient } from './groupAdmin'
 // 读:chat.group_bots 给群里的人看本群的机器人(不在群里的人直接报错);identity.my_bots_v2 是自己建的,连同所在的群。
 
 export const GROUP_BOT_NAME_MAX = 64
-export const GROUP_BOT_ORIGIN_MAX = 20
 
 export type GroupBot = {
   id: string
@@ -131,7 +130,6 @@ export function createGroupBots(chat: GroupAdminRpcClient, identity: GroupAdminR
       if (!token) throw new Error('rotate_bot_token: database returned no token')
       return token
     },
-    setOrigin: async (botId: string, origin: string | null) => { await rpcData(identity.rpc('set_bot_origin', { p_agent_user_id: botId, p_origin: origin })) },
     setDisabled: async (botId: string, disabled: boolean) => { await rpcData(identity.rpc('set_bot_disabled', { p_agent_user_id: botId, p_disabled: disabled })) },
   }
 }

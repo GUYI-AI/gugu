@@ -12,8 +12,8 @@ import { useReplica, valueOf } from '../../lib/replica'
 import { myBotList } from '../chat/useGroupBots'
 import { useDirectoryWithAliases } from '@/hooks/useDirectoryAliases'
 
-// #5019 通讯录的分组:本机 → 其他设备(各成一组) → (设备表未到时的)Agent → 外部接入 → 个人 → 群聊 → 我的分组。只有我自己的 agent(myAgents)。
-// gugu-dev#2745 外部接入:我建的群机器人(别处运行、不在哪台设备上);一个都没有就不出这一组。
+// #5019 通讯录的分组:本机 → 其他设备(各成一组) → (设备表未到时的)Agent → 机器人 → 个人 → 群聊 → 我的分组。只有我自己的 agent(myAgents)。
+// gugu-dev#2745 机器人:我建的群机器人(别处运行、不在哪台设备上);一个都没有就不出这一组。
 // 分组本身只算一次:左栏的计数(ContactsSectionNav)、右边铺开的内容(ContactsSectionPane)、搜索结果的分节读同一份。
 
 export type ContactsSectionKind = 'device' | 'organization' | 'people' | 'groups' | 'category'

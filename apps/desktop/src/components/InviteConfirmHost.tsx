@@ -16,7 +16,7 @@ function InviteConfirm({ question }: { question: InviteQuestion }) {
   const { t } = useTranslation('messaging')
   const { action, groupName, ownAgents, othersAgents, settle } = question
   const bots = useKnownBots()
-  const born = action === 'agent' || action === 'bot'
+  const born = action === 'agent'
   const verb = born ? 'create' : action
   // A bot runs elsewhere: what is true of an agent on a computer is not true of it, invited or already in the group.
   const agents = ownAgents.filter((agent) => !bots.has(agent.id))

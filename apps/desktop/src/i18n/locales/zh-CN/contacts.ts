@@ -304,7 +304,7 @@ export default {
     "createAgent": "新建成员",
     "createGroup": "新建群聊",
     "groupSectionTitle": "群聊",
-    "externalSectionTitle": "外部接入",
+    "externalSectionTitle": "机器人",
     "localDeviceSectionTitle": "本机",
     "devicesHeading": "设备",
     "deviceOffline": "离线",

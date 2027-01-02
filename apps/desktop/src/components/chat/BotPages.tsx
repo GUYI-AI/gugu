@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CheckCircle, Copy, FileText, RotateCcw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
@@ -8,11 +8,15 @@ import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
 import { Field } from '../ui/Field'
 import { useToast } from '../toastContext'
+import { useCreationIdentity } from '@renderer/features/sessions/creation-identity'
+import { useSessionMessages } from '@renderer/localization/use-session-messages'
+import { AgentAvatarButton } from '../agentsettings/AgentIdentity'
+import { useMobileShell } from '../../hooks/useMobileShell'
 import { WebhookDialog } from './GroupWebhookPages'
 import { IntegrationDelete, IntegrationHeader, IntegrationLink, IntegrationRow, IntegrationSection, IntegrationSwitch } from './IntegrationDetails'
-import { settingsErrorStyle, settingsReadOnlyBoxStyle, settingsRowSubtitleStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
+import { settingsErrorStyle, settingsReadOnlyBoxStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { copyTextWithFeedback } from '../../lib/copyTextWithFeedback'
-import { GROUP_BOT_NAME_MAX, GROUP_BOT_ORIGIN_MAX, groupBotInstructions } from '../../lib/groups/groupBots'
+import { GROUP_BOT_NAME_MAX, groupBotInstructions } from '../../lib/groups/groupBots'
 import type { BotActions, BotIdentity, NewBot } from './useGroupBots'
 
 // 一个机器人自己的几页(gugu-dev#2745):新建框、接入页、设置页。群详情和市场用的是同一套。
@@ -27,7 +31,6 @@ const statusCardStyle: CSSProperties = { display: 'flex', alignItems: 'center', 
 const statusLineStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--font-caption)', color: 'var(--muted-fg)', marginTop: 2 }
 const linkedStyle: CSSProperties = { color: 'var(--ok-fg)' }
 const instructionsStyle: CSSProperties = { ...settingsReadOnlyBoxStyle, fontSize: 'var(--font-caption)', maxHeight: 360, overflowY: 'auto' }
-const pictureRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 12 }
 
 /** Keys shown once: kept here only while the connect page that shows them is open (create, regenerate). */
 const freshKeys = new Map<string, string>()
@@ -41,19 +44,7 @@ function useWatchFirstPoll(reread: () => unknown, waiting: boolean) {
   }, [reread, waiting])
 }
 
-function PictureButton({ onPick }: { onPick: (file: File) => void }) {
-  const { t } = useTranslation('messaging')
-  const input = useRef<HTMLInputElement>(null)
-  return (
-    <>
-      <Button variant="secondary" size="sm" data-testid="group-bot-picture" onClick={() => input.current?.click()}>{t('group.bots.upload')}</Button>
-      <input ref={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden
-        onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) onPick(file) }} />
-    </>
-  )
-}
-
-/** 新建机器人, in a group or from the market (which names the product it is for). */
+/** 新建机器人, from the market (which names the product it is for). */
 export function BotCreateDialog({ create: make, error, initial, onClose, onCreated }: {
   create: (input: NewBot) => Promise<{ id: string; token: string } | null>
   error: string | null
@@ -62,50 +53,35 @@ export function BotCreateDialog({ create: make, error, initial, onClose, onCreat
   onCreated: (botId: string) => void
 }) {
   const { t } = useTranslation('messaging')
-  const [name, setName] = useState(initial?.name ?? '')
-  const [origin, setOrigin] = useState(initial?.origin ?? '')
-  const [bio, setBio] = useState('')
-  const [avatar, setAvatar] = useState<File | null>(null)
-  const [preview, setPreview] = useState<string | null>(null)
+  const { translate } = useSessionMessages()
+  const { toast } = useToast()
+  const mobile = useMobileShell()
+  const identity = useCreationIdentity(mobile, { initialName: initial?.name, nameMaxLength: GROUP_BOT_NAME_MAX })
   const [busy, setBusy] = useState(false)
-  // The face the bot will have is its id's, which it gets on create; until then the dialog's own one stands in.
-  const [seed] = useState(() => `bot-draft:${crypto.randomUUID()}`)
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
   const create = async () => {
-    if (!name.trim() || busy) return
+    if (busy) return
     setBusy(true)
-    const bot = await make({ name, origin, bio, avatar })
+    const avatar = await identity.pictureFile().catch(() => {
+      toast(translate('session.creationPictureFailed'), 'warning')
+      return null
+    })
+    const bot = await make({ name: identity.name, origin: initial?.origin ?? '', bio: identity.bio, avatar })
     setBusy(false)
     if (!bot) return
     freshKeys.set(bot.id, bot.token)
     onCreated(bot.id)
   }
-  const enter = (event: React.KeyboardEvent) => { if (event.key === 'Enter' && !isImeComposing(event)) void create() }
+  // While the request is out the dialog stays: leaving it would offer a second create of the same bot.
+  const close = () => { if (!busy) onClose() }
   return (
-    <WebhookDialog testId="group-bot-create" onClose={onClose} title={t('group.bots.createTitle')}
+    <WebhookDialog testId="group-bot-create" closeBesideWhenNested onClose={close} title={t('group.bots.createTitle')}
       body={<>
-        <div style={settingsRowSubtitleStyle}>{t('group.bots.pictureOptional')}</div>
-        <div style={pictureRowStyle}>
-          <Avatar name={name || t('group.bots.title')} avatarUrl={preview} seed={seed} size={48} isAgent />
-          <PictureButton onPick={(file) => { setAvatar(file); setPreview(URL.createObjectURL(file)) }} />
-        </div>
-        <Field.Root>
-          <Field.Label>{t('group.bots.name')}</Field.Label>
-          <Field.Input autoFocus data-testid="group-bot-create-name" maxLength={GROUP_BOT_NAME_MAX} value={name} onChange={(event) => setName(event.target.value)} onKeyDown={enter} />
-        </Field.Root>
-        <Field.Root>
-          <Field.Label>{t('group.bots.originOptional')}</Field.Label>
-          <Field.Input data-testid="group-bot-create-origin" maxLength={GROUP_BOT_ORIGIN_MAX} placeholder={t('group.bots.originPlaceholder')} value={origin} onChange={(event) => setOrigin(event.target.value)} onKeyDown={enter} />
-        </Field.Root>
-        <Field.Root>
-          <Field.Label>{t('group.bots.bioOptional')}</Field.Label>
-          <Field.Input data-testid="group-bot-create-bio" placeholder={t('group.bots.bioPlaceholder')} value={bio} onChange={(event) => setBio(event.target.value)} onKeyDown={enter} />
-        </Field.Root>
+        {identity.editor}
         {error ? <div role="alert" style={settingsErrorStyle}>{error}</div> : null}
       </>}
       actions={<>
         <Button variant="secondary" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="primary" disabled={busy || !name.trim()} data-testid="group-bot-create-submit" onClick={() => { void create() }}>{t('group.bots.create')}</Button>
+        <Button variant="primary" disabled={busy} data-testid="group-bot-create-submit" onClick={() => { void create() }}>{t('group.bots.create')}</Button>
       </>} />
   )
 }
@@ -128,7 +104,7 @@ export function BotConnect({ bot, botId, error, reread, head, bodyStyle }: {
   const waiting = !!bot && !bot.lastPolledAt
   useWatchFirstPoll(reread, waiting)
   if (!bot) return <>{head(t('group.bots.connect'))}<div style={bodyStyle}>{error ? <div role="alert" style={settingsErrorStyle}>{error}</div> : null}</div></>
-  const instructions = groupBotInstructions(t, bot.name, key)
+  const instructions = groupBotInstructions(t, bot, key)
   const copy = (text: string, done: string) => { void copyTextWithFeedback(text).then(() => toast(done, 'success'), () => {}) }
   return (
     <>
@@ -169,17 +145,18 @@ function BotProfile({ bot, actions, subtitle, own }: {
   own: boolean
 }) {
   const { t } = useTranslation('messaging')
+  const mobile = useMobileShell()
   const [editing, setEditing] = useState(false)
-  const [drafts, setDrafts] = useState<{ name?: string; origin?: string; bio?: string }>({})
-  const commit = (field: 'name' | 'origin' | 'bio') => {
+  const [drafts, setDrafts] = useState<{ name?: string; bio?: string }>({})
+  const commit = (field: 'name' | 'bio') => {
     const next = drafts[field]
     setDrafts((current) => ({ ...current, [field]: undefined }))
     if (next === undefined) return
     const was = bot[field] ?? ''
     if (next.trim() === was || (field === 'name' && !next.trim())) return
-    void (field === 'origin' ? actions.setOrigin(bot, next) : actions.setProfile(bot, field === 'name' ? { display_name: next } : { bio: next }))
+    void actions.setProfile(bot, field === 'name' ? { display_name: next } : { bio: next })
   }
-  const field = (name: 'name' | 'origin' | 'bio', label: string, value: string, max?: number) => (
+  const field = (name: 'name' | 'bio', label: string, value: string, max?: number) => (
     <Field.Root>
       <Field.Label>{label}</Field.Label>
       <Field.Input autoFocus={name === 'name'} data-testid={`group-bot-${name}`} maxLength={max} disabled={!own} value={drafts[name] ?? value}
@@ -189,19 +166,19 @@ function BotProfile({ bot, actions, subtitle, own }: {
   )
   return (
     <>
-      <IntegrationHeader avatar={<Avatar name={bot.name} avatarUrl={bot.avatar} seed={bot.id} size={54} isAgent />}
+      <IntegrationHeader avatar={own
+        ? <AgentAvatarButton phone={mobile} agentId={bot.id} name={bot.name} avatar={bot.avatar} size={54} onPick={async (file) => { await actions.setAvatar(bot, file) }} />
+        : <Avatar name={bot.name} avatarUrl={bot.avatar} seed={bot.id} size={54} isAgent />}
         name={bot.name} subtitle={<span data-testid="group-bot-group">{subtitle}</span>}
         editLabel={t('group.bots.editProfile')} editing={editing} onEdit={own ? setEditing : undefined} />
       {own && editing ? (
         <div className="flex flex-col gap-4">
-          <div><PictureButton onPick={(file) => { void actions.setAvatar(bot, file) }} /></div>
           {field('name', t('group.bots.name'), bot.name, GROUP_BOT_NAME_MAX)}
-          {field('origin', t('group.bots.originOptional'), bot.origin ?? '', GROUP_BOT_ORIGIN_MAX)}
           {field('bio', t('group.bots.bioOptional'), bot.bio ?? '')}
         </div>
       ) : (
         <IntegrationSection>
-          <IntegrationRow label={t('group.bots.origin')}>{bot.origin || '—'}</IntegrationRow>
+          {bot.origin ? <IntegrationRow label={t('group.bots.origin')}>{bot.origin}</IntegrationRow> : null}
           <IntegrationRow label={t('group.bots.bio')}>{bot.bio || '—'}</IntegrationRow>
         </IntegrationSection>
       )}

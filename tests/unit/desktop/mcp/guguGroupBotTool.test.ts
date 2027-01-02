@@ -118,7 +118,7 @@ describe('group_bot', () => {
         chat_id: "create: the group; list: that group's bots, or omit for all your owner's bots.",
         bot: 'rotate/disable/enable/delete: user:<id> or gugu:<number>.',
         name: 'create: its name.',
-        origin: 'create: where it runs.',
+        origin: 'create: the product the bot comes from, "Muse" or "ChatGPT dot" (its connection instructions are written for that product); leave out for any other bot.',
       })
       expect(definition.description).toBe("Your owner's bots, managed as your owner: agents running elsewhere that sit in groups through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; delete removes that file. Keep the token out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.")
     } finally {
