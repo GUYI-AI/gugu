@@ -85,8 +85,8 @@ export type {
 function needsCallerActivitySource(
   action: SessionAction,
   caller: SessionRow,
-): action is Extract<SessionAction, { action: 'spawn' | 'message' | 'ask_user' }> {
-  return (action.action === 'spawn' || action.action === 'message' || action.action === 'ask_user')
+): action is Extract<SessionAction, { action: 'spawn' | 'message' }> {
+  return (action.action === 'spawn' || action.action === 'message')
     && !action.source_link && transportOf(caller) === 'acp'
     // Only a session that is up has a turn the action could come from (one whose start failed tells its spawner so).
     && sessionLife().status(caller.id).kind === 'ready';
@@ -142,6 +142,7 @@ async function askCallerUser(
   action: Extract<SessionAction, { action: 'ask_user' }>,
   signal?: AbortSignal,
 ) {
+  // Only the message the agent names puts the card in its group (question-card.ts); unnamed, only the owner is asked.
   if (action.source_link && !parseConversationLink(action.source_link)?.messageId) throw new Error('Invalid question source');
   const { postAgentQuestion } = await import('./agent-question');
   signal?.throwIfAborted();

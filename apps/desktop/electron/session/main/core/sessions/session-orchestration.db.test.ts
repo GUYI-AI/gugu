@@ -2075,6 +2075,19 @@ describe('session orchestration', () => {
     }
   });
 
+  it('never fills a question source from the running turn', async () => {
+    const activity = await import('./session-activity-source');
+    const read = vi.spyOn(activity, 'readCurrentActivitySource').mockResolvedValue(
+      'gugu-chat://00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002');
+    try {
+      // The empty list is refused by the ask itself; all that matters is that no turn was read on the way there.
+      await expect(runSessionAction(context, { action: 'ask_user', questions: [] })).rejects.toThrow('distinct options');
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it('validates an explicit question source before asking the person', async () => {
     await expect(runSessionAction(context, {
       action: 'ask_user', questions: [], source_link: 'gugu-chat://00000000-0000-4000-8000-000000000001',
