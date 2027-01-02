@@ -22,6 +22,7 @@ beforeEach(() => {
   open = vi.fn()
   vi.stubGlobal('window', { open })
   vi.stubGlobal('__GUGU_SERVER_CHANNEL__', 'stable')
+  vi.stubGlobal('__GUGU_BACKEND__', { site: 'https://gugu.nextmind.space', siteSharesLogin: true })
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -71,6 +72,7 @@ describe('openDashboard', () => {
   it('a Beta or development build buys in the app and links no bills page: the official panel has other accounts', async () => {
     // Beta builds are baked with the shared test database; the production panel knows none of its orders.
     vi.stubGlobal('__GUGU_SERVER_CHANNEL__', 'beta')
+    vi.stubGlobal('__GUGU_BACKEND__', { site: 'https://gugu.nextmind.space' })
     for (const kind of ['electron', 'web']) {
       shell.kind = kind
       expect(canPurchaseHere()).toBe(true)
@@ -84,7 +86,7 @@ describe('openDashboard', () => {
 
   it('a build with its own site keeps the link, opened without handing over a login', async () => {
     vi.stubGlobal('__GUGU_SERVER_CHANNEL__', 'beta')
-    vi.stubGlobal('__GUGU_SITE_ORIGIN__', 'https://panel.example.com')
+    vi.stubGlobal('__GUGU_BACKEND__', { site: 'https://panel.example.com' })
     expect(billingPanelAvailable()).toBe(true)
     openDashboard()
     await settle()

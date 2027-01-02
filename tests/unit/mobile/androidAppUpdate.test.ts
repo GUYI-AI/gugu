@@ -469,7 +469,8 @@ describe('原生那一侧接上了', () => {
   it('清单地址在打包时按 tier 从 updateFeeds.json 取 —— 与桌面 feed 同一份真源', () => {
     const gradle = read('apps/mobile/android/app/build.gradle')
     expect(gradle).toContain('rootProject.file("../../desktop/electron/updateFeeds.json")')
-    expect(gradle).toContain('guguIsBeta ? guguUpdateFeeds.androidBeta : guguUpdateFeeds.androidStable')
+    expect(gradle).toContain('def guguStableFeeds = guguIsGlobal ? guguUpdateFeeds.global : guguUpdateFeeds')
+    expect(gradle).toContain('guguIsBeta ? guguUpdateFeeds.androidBeta : guguStableFeeds.androidStable')
     expect(gradle).toContain('buildConfigField "String", "GUGU_UPDATE_MANIFEST_URL"')
     // Read by the one reader of the download site (DownloadSite.java), which the App market's reader shares (161 10-15) —
     // its "too large" words as they were (classifyUpdateError shows them as they are).

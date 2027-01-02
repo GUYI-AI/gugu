@@ -14,12 +14,13 @@ def guguPackageJson = new JsonSlurper().parseText(rootProject.file("../../../pac
 // 连着共享测试库的包,而用户会以为自己的聊天记录没了(两套后端各有各的数据)。
 // namespace 保持 app.gugu.chat 不动:它是 R 类的包名、不是安装身份,换掉会把资源引用全打散。
 def guguTier = (System.getenv("GUGU_TIER")?.trim()) ?: "production"
-if (!(guguTier in ["production", "beta"])) {
+if (!(guguTier in ["production", "beta", "global"])) {
     // 桌面还有 acceptance-<tag> 那一档,安卓没有任何通道发它 —— 与其安静地出一个正式版身份的包,
     // 不如当场说不认识。
-    throw new GradleException("Unknown GUGU_TIER '${guguTier}' — 安卓只出 production / beta 两种包")
+    throw new GradleException("Unknown GUGU_TIER '${guguTier}' — 安卓只出 production / beta / global 三种包")
 }
 def guguIsBeta = guguTier == "beta"
+def guguIsGlobal = guguTier == "global"
 // A bare "node" resolves through the PATH the shared Gradle daemon was started with, not this build's:
 // a daemon started from a shell without node fails every build it serves later. The wrapper
 // (scripts/build/android-gradle-build.sh) passes its node's absolute path.
@@ -31,8 +32,8 @@ def guguLinkScheme = providers.exec {
     workingDir rootProject.file("../../..")
     commandLine guguNode, "--input-type=module", "-e", "import { guguLinkScheme } from './packages/core/src/shared/ui/linkScheme.mjs'; console.log(guguLinkScheme({tier: process.env.GUGU_TIER, devLaunch: false}))"
 }.standardOutput.asText.get().trim()
-def guguApplicationId = guguIsBeta ? "app.gugu.chat.beta" : "app.gugu.chat"
-def guguAppLabel = guguIsBeta ? "咕咕 Beta" : "咕咕"
+def guguApplicationId = guguIsBeta ? "app.gugu.chat.beta" : guguIsGlobal ? "app.gugu.chat.global" : "app.gugu.chat"
+def guguAppLabel = guguIsBeta ? "咕咕 Beta" : guguIsGlobal ? "Gugu" : "咕咕"
 
 // @@@build-version (#4703) — 版本是**构建参数**,不改 package.json。桌面那两条(electron-builder 的
 // extraMetadata.version、vite 的 __APP_VERSION__)读的是同一个 GUGU_BUILD_VERSION,安卓这条原先漏了:
@@ -59,8 +60,9 @@ def guguVersionCode = ((guguVersionNumbers[0] ?: '0') as int) * 10000 \
 // shared/update-policy.ts。
 def guguUpdateFeeds = new JsonSlurper().parseText(rootProject.file("../../desktop/electron/updateFeeds.json").text)
 def guguUpdateChannel = guguIsBeta ? "beta" : "stable"
-def guguUpdateManifestUrl = (guguIsBeta ? guguUpdateFeeds.androidBeta : guguUpdateFeeds.androidStable) as String
-def guguReleaseManifestUrl = guguUpdateFeeds.androidStableRelease as String
+def guguStableFeeds = guguIsGlobal ? guguUpdateFeeds.global : guguUpdateFeeds
+def guguUpdateManifestUrl = (guguIsBeta ? guguUpdateFeeds.androidBeta : guguStableFeeds.androidStable) as String
+def guguReleaseManifestUrl = guguStableFeeds.androidStableRelease as String
 if (!guguUpdateManifestUrl?.startsWith("https://") || !guguReleaseManifestUrl?.startsWith("https://")) {
     throw new GradleException("updateFeeds.json 里没有 ${guguUpdateChannel} 线的安卓清单地址(androidStable / androidBeta)")
 }

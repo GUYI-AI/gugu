@@ -1,4 +1,4 @@
-import { ownServer } from '@gugu/core/cloud/ownServer'
+import { backend } from '@gugu/core/cloud/backend'
 import { egress } from '@gugu/core/shared/egress'
 import { claimWindowsProfileSummary } from '@gugu/session-core/agents/plugins/helpers'
 import { createHash } from 'node:crypto'
@@ -13,7 +13,6 @@ import { errorSummaryDestination, errorSummaryRequest } from '../../shared/error
 import type { screenOf } from '../../shared/device-kind'
 import { dataPath } from '@gugu/core/local/state/localData'
 
-declare const __GUGU_ERROR_REPORTING_ENDPOINT__: string | undefined
 
 // Existing summary transport represents the failure area as a reviewed application location.
 // These are fixed source locations, never paths from a user's configuration or an error message.
@@ -73,8 +72,8 @@ export function registerErrorSummaryReporting(deps: {
    */
   toWindow: { allowed: () => boolean; send: (summary: ErrorSummary, area?: string) => void }
 }) {
-  const published = (deps.tier === 'beta' || deps.tier === 'production') && deps.distribution === 'published'
-  const destination = errorSummaryDestination(!ownServer() && typeof __GUGU_ERROR_REPORTING_ENDPOINT__ === 'string' ? __GUGU_ERROR_REPORTING_ENDPOINT__ : '')
+  const published = (deps.tier === 'beta' || deps.tier === 'production' || deps.tier === 'global') && deps.distribution === 'published'
+  const destination = errorSummaryDestination(backend().errorReporting ?? '')
   // No endpoint means no queue reads/writes, hooks, timers or reporting requests. A Gugu server reports nothing.
   if (!published || !destination || deps.screen === 'none') return
   if (deps.screen === 'window') return void catchErrors(deps.toWindow.allowed, deps.toWindow.send)

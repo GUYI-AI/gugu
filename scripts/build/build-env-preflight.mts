@@ -12,7 +12,7 @@
 //   通路 A（renderer inline）：vite 的 .env cascade + shell env
 //     .env → .env.local → .env.[mode] → .env.[mode].local，后者覆盖前者；
 //     最后 shell 里所有 VITE_* 无条件覆盖以上全部（vite loadEnv 末尾那个 process.env 循环）。
-//   通路 B（烘焙 define __GUGU_DEFAULT_SUPABASE_*__）：只有 shell env
+//   通路 B（烘焙 define __GUGU_BACKEND__）：只有 shell env
 //     vite.config.mts 顶层的 process.env.GUGU_… || process.env.VITE_… 在 config 模块求值时读取，
 //     那时 vite 还没加载任何 .env 文件，而 loadEnv 也只把 NODE_ENV/BROWSER 回写 process.env。
 //     ⇒ .env.local 里的 GUGU_SUPABASE_URL 对通路 B 完全无效。
@@ -526,7 +526,7 @@ export function selectTargetEnv({
 // 文件内容在堆上，且命中即退。❌ 不要先把整个 dist 收成 {path,text}[] —— Windows 那条打包道
 // 已经贴着 V8 堆上限跑（cd-release.yml 给它加了 --max-old-space-size=6144 才不 OOM），
 // 在它前面插一次全量 slurp 等于替它把堆吃掉。
-// 两个目录都得扫:renderer 输出在根 dist,而烘焙 define(__GUGU_DEFAULT_SUPABASE_*__)落在
+// 两个目录都得扫:renderer 输出在根 dist,而烘焙 define(__GUGU_BACKEND__)落在
 // apps/desktop/dist-electron。只扫根 dist 的话,这道叫「烘焙门」的闸恰恰扫不到烘焙 define,
 // 通路 B 永远判不了 —— 它只是在重复验证 renderer inline。
 export const BAKE_SCAN_DIRS: readonly string[] = Object.freeze(['dist', 'apps/desktop/dist-electron'])

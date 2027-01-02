@@ -8,29 +8,12 @@
 //   - Renderer & electron-main (Vite builds): import.meta.env.VITE_SUPABASE_*
 //   - Node (terminal, scripts, agent runtime): process.env.GUGU_SUPABASE_*
 //     (also accepts VITE_* so a single .env.local works for node tooling too)
-//   - Shipped build fallback: __GUGU_DEFAULT_SUPABASE_URL__ / __GUGU_DEFAULT_SUPABASE_ANON_KEY__
-//     (build-time `define`; undefined in source → fail loud).
+//   - Shipped build fallback: the baked backend record (backend.ts; empty in source → fail loud).
 //
 // The anon key is a public JWT; the service-role key still lives outside git.
 
+import { builtBackend } from './backend'
 import { ownServer } from './ownServer'
-
-// Build-time injected (esbuild/vite define) for shipped builds; absent in source/dev.
-declare const __GUGU_DEFAULT_SUPABASE_URL__: string | undefined
-declare const __GUGU_DEFAULT_SUPABASE_ANON_KEY__: string | undefined
-
-function bakedDefault(which: 'url' | 'anon'): string | undefined {
-  // typeof guards an undeclared identifier (no ReferenceError) when the build didn't define it.
-  const value =
-    which === 'url'
-      ? typeof __GUGU_DEFAULT_SUPABASE_URL__ !== 'undefined'
-        ? __GUGU_DEFAULT_SUPABASE_URL__
-        : undefined
-      : typeof __GUGU_DEFAULT_SUPABASE_ANON_KEY__ !== 'undefined'
-        ? __GUGU_DEFAULT_SUPABASE_ANON_KEY__
-        : undefined
-  return value && value.length > 0 ? value : undefined
-}
 
 function readSupabaseEnv(viteKey: string, nodeKey: string): string | undefined {
   // Plain Node module evaluation: import.meta.env is absent.
@@ -43,7 +26,7 @@ function readSupabaseEnv(viteKey: string, nodeKey: string): string | undefined {
 
 /** The backend this build was compiled for, whatever server the app is on. */
 export function builtInSupabaseUrl(): string | undefined {
-  return readSupabaseEnv('VITE_SUPABASE_URL', 'GUGU_SUPABASE_URL') ?? bakedDefault('url')
+  return readSupabaseEnv('VITE_SUPABASE_URL', 'GUGU_SUPABASE_URL') ?? builtBackend().url
 }
 
 export function getSupabaseUrl(): string {
@@ -59,7 +42,7 @@ export function getSupabaseUrl(): string {
 
 export function getSupabaseAnonKey(): string {
   const anonKey =
-    ownServer()?.anonKey ?? readSupabaseEnv('VITE_SUPABASE_ANON_KEY', 'GUGU_SUPABASE_ANON_KEY') ?? bakedDefault('anon')
+    ownServer()?.anonKey ?? readSupabaseEnv('VITE_SUPABASE_ANON_KEY', 'GUGU_SUPABASE_ANON_KEY') ?? builtBackend().anonKey
   if (!anonKey) {
     throw new Error(
       'Supabase anon key is not configured. Set VITE_SUPABASE_ANON_KEY (renderer/electron) or ' +

@@ -1,6 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
 export function mobileAppIdentity(tier = process.env.GUGU_TIER || 'production') {
+  if (tier === 'global') return { appId: 'app.gugu.chat.global', appName: 'Gugu' }
   if (!['production', 'beta'].includes(tier)) throw new Error('Unknown mobile app tier')
   return tier === 'beta' ? { appId: 'app.gugu.chat.beta', appName: '咕咕 Beta' } : { appId: 'app.gugu.chat', appName: '咕咕' }
 }
