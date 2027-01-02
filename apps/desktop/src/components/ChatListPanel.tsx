@@ -61,6 +61,7 @@ import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
 import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
 import { GroupSessionRow } from './chat/chatList/GroupAgentRow'
 import { groupAgentKey, useGroupAgentRows, type GroupAgentRow } from './chat/chatList/groupAgentRows'
+import { useAgentGroupDrop } from './chat/chatList/useAgentGroupDrop'
 import { TaskAgentRow } from './chat/chatList/TaskAgentRow'
 import { chatIsAgent } from './chat/chatList/chatListRowModel'
 import { supportNoticeTitle, useSupport } from '@/features/support/supportContext'
@@ -201,7 +202,7 @@ export function ChatListPanel({
   const filters = useSidebarFilters()
   const grouped = useGroupAgentRows(chats, filters, oneList)
   const [runningOnly, setRunningOnly] = useState(false)
-  const owned = useReplica(ownedAgents, mobile ? [] : null)
+  const owned = useReplica(ownedAgents, mobile || inSidebar ? [] : null)
   const mine = useMemo(() => new Set(valueOf(owned) ?? []), [owned])
   const filtering = (oneList || mobile) && filters.length > 0
   const explicitCalls = useMemo(() => chatLinesWithExplicitCalls(chats), [chats])
@@ -323,6 +324,8 @@ export function ChatListPanel({
   const visibleChatIds = [...pinnedRows, ...normalAndTasks].flatMap((line): string[] =>
     line.row ? [line.row.id] : 'agentId' in line.task ? [groupAgentKey(line.task)] : [])
   const selection = useConversationSelection(visibleChatIds)
+  const agentDrop = useAgentGroupDrop(mine)
+  const canDrag = inSidebar && !mobile && !selection.active
   const exitSelection = selection.exit
   // A conversation or another tab brought over the phone's list (a notification) ends the selection: its grid ❌ stays over it.
   const listAway = hidden || (mobile && !chatsShown)
@@ -367,6 +370,7 @@ export function ChatListPanel({
         chat={chat}
         unreadCount={lineCalls.get(chat.id) ?? 0}
         latestCall={latestCalls.get(chat.id)}
+        draggableAgent={canDrag && chat.kind === 'dm' && mine.has(chat.peer_user_id ?? '')}
         oneList={oneList}
         joinPos={join?.pos}
         joinOnScreen={join?.onScreen}
@@ -644,7 +648,7 @@ export function ChatListPanel({
     </div>
   )
   const list = (
-    <div ref={listboxRef} role="listbox" aria-label={t('chatList.listLabel')} aria-multiselectable={selection.active || undefined}
+    <div ref={listboxRef} {...(canDrag ? agentDrop : {})} role="listbox" aria-label={t('chatList.listLabel')} aria-multiselectable={selection.active || undefined}
       {...(!mobile && selection.active ? selection.menuHandlers : {})}
       data-selecting={mobile && selection.active ? '' : undefined}
       onPointerMove={pointer.onPointerMove} onPointerLeave={pointer.onPointerLeave}
@@ -684,10 +688,10 @@ export function ChatListPanel({
               <div key={item.key} data-index={item.index} data-restored-agent={flash || undefined} className={flash ? 'msg-src-flash' : undefined}
                 data-tray-line={item.index === lastPin ? 'last' : undefined} ref={lineWindow.measureElement} style={style}>
                 {line.row ? renderChatRow(line.row, line.join) : 'agentId' in line.task
-                  ? <GroupSessionRow agent={line.task} selection={selection}
+                  ? <GroupSessionRow draggableAgent={canDrag && mine.has(line.task.agentId)} agent={line.task} selection={selection}
                     status={shownAgent.status(line.task.agentId, agentStatuses[line.task.agentId] ?? 'pending')}
                     focused={focusedChatId === item.key} focus={setFocusedChatId} navigate={navigateRow} />
-                  : line.task.draw ? line.task.draw() : <TaskAgentRow agent={line.task} />}
+                  : line.task.draw ? line.task.draw() : <TaskAgentRow draggableAgent={canDrag && mine.has(line.task.agentUserId ?? '')} agent={line.task} />}
               </div>
             )
           })}

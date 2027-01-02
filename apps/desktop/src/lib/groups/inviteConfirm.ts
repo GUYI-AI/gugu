@@ -10,8 +10,8 @@ import { currentGroupAdmin } from './groupAdmin'
  * looks at additions only: nobody already in a group is limited, and links and codes are not asked about.
  */
 type InviteAction = 'add' | 'create' | 'agent'
-type Confirm = Extract<InvitePolicyAnswer, { answer: 'confirm' }>
-export interface InviteQuestion extends Confirm {
+export type InviteQuestion = InvitePolicyAnswer & {
+  droppedAgent?: string
   action: InviteAction
   groupName: string
   settle: (agreed: boolean) => void
@@ -47,18 +47,18 @@ async function pickedPolicy(admin: Awaited<ReturnType<typeof currentGroupAdmin>>
  * Null: the person said no, and nothing may be added. Otherwise go on, passing `confirmed` to the addition: false where
  * there was nothing to ask, so a group that changed meanwhile is refused by the database rather than added to unasked.
  */
-export async function confirmInvite(target: string | { newGroup: string }, invitees: readonly string[], action: InviteAction): Promise<{ confirmed: boolean } | null> {
+export async function confirmInvite(target: string | { newGroup: string }, invitees: readonly string[], action: InviteAction, droppedAgent?: string): Promise<{ confirmed: boolean } | null> {
   if (!invitees.length) return { confirmed: false }
   const chatId = typeof target === 'string' ? target : null
   const admin = await currentGroupAdmin()
   const policy = action === 'add' || action === 'create' ? await pickedPolicy(admin, chatId, invitees) : await admin.checkInvitePolicy(chatId, invitees)
-  if (policy.answer === 'allow') return { confirmed: false }
+  if (policy.answer === 'allow' && !droppedAgent) return { confirmed: false }
   // A topic's people come from its group: the group is what the question names.
   const groupName = typeof target === 'string' ? String((await admin.info(readChatSummary(target)?.sourceChatId ?? target)).name) : target.newGroup
   asked?.settle(false)
   return new Promise((resolve) => show({
-    ...policy, action, groupName,
-    settle: (agreed) => { show(null); resolve(agreed ? { confirmed: true } : null) },
+    ...policy, action, groupName, droppedAgent,
+    settle: (agreed) => { show(null); resolve(agreed ? { confirmed: policy.answer === 'confirm' } : null) },
   }))
 }
 
