@@ -1,4 +1,4 @@
-import { nameFigures } from '@gugu/session-shared/markdown/figure-names'
+import { nameFigures } from '../../shared/markdownFences'
 import { storedMessageLink } from '../../shared/ui/guguLink'
 import { encodeTypedId } from '../../shared/typedId.mjs'
 import { findMentionSpans } from '../../shared/mentionToken.mjs'
