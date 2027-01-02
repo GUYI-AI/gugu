@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { holdsLayout } from './composer-preedit';
 import { compactPhoneEditor, growPhoneEditor, releasePhoneEditorContainingBlocks } from './phone-editor-viewport';
 
 // Keep testing the inline width after the layout widens, or the same line could oscillate between the two modes.
@@ -52,7 +53,8 @@ export function usePhoneComposer(
     const markScrolled = () => scrollport?.toggleAttribute('data-phone-editor-scrolled', scrollport.scrollTop > 1);
     markScrolled();
     scrollport?.addEventListener('scroll', markScrolled);
-    // An IME composition (a dictated sentence is one) grows the layout as it goes: the editor stays mounted and keeps the composition.
+    // An IME composition (a dictated sentence is one) grows the layout as it goes: the editor stays mounted and keeps the
+    // composition. Only pinyin letters not yet words hold it (`usePreeditHold`).
     const measure = () => {
       const text = !!editor.textContent.trim();
       const line = Number.parseFloat(getComputedStyle(editor).lineHeight);
@@ -61,7 +63,7 @@ export function usePhoneComposer(
       const height = boxes.length ? Math.max(...boxes.map((box) => box.bottom)) - Math.min(...boxes.map((box) => box.top)) : editor.getBoundingClientRect().height;
       scrollport?.toggleAttribute('data-phone-draft-overflow', text && height > line * 4 + 1);
       setHasText(text);
-      setMultiline(text && (height > line + 1 || (chatDraft && exceedsInlineChatWidth(node, editor))));
+      if (!holdsLayout(node, editor)) setMultiline(text && (height > line + 1 || (chatDraft && exceedsInlineChatWidth(node, editor))));
       // Count rendered lines, including soft wraps, independently of when the toolbar moves down.
       setCanExpand(text && height > line * 3 + 1);
       setAttachmentRow(text && height > line * 2 + 1);
@@ -73,12 +75,15 @@ export function usePhoneComposer(
     if (chatDraft) observer.observe(node);
     content.observe(editor, { childList: true, subtree: true, characterData: true });
     editor.addEventListener('input', measure);
+    const composed = () => queueMicrotask(measure);
+    editor.addEventListener('compositionend', composed);
     return () => {
       observer.disconnect(); content.disconnect();
       scrollport?.removeEventListener('scroll', markScrolled);
       scrollport?.removeAttribute('data-phone-editor-scrolled');
       scrollport?.removeAttribute('data-phone-draft-overflow');
       editor.removeEventListener('input', measure);
+      editor.removeEventListener('compositionend', composed);
     };
   // The expanded editor changes its text insets when it first gets content.
   }, [mobile, root, hasText, chatDraft]);
