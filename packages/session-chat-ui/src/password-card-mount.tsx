@@ -5,7 +5,7 @@ import type { ChatContext } from './chat-context';
 import { ChatTranslationProvider } from './localization';
 import { PasswordRequestCard } from './components/rows/message/PasswordRequestCard';
 
-export { PASSWORD_RUN_ROOM } from './components/rows/message/PasswordRunCard';
+export { ABOVE_COMPOSER_ROOM } from './components/rows/message/PasswordRunCard';
 
 /**
  * The card of a pending password request, outside a transcript: a session's `password` Ask draws it above the composer

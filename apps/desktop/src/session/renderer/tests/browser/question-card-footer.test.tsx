@@ -35,17 +35,29 @@ it.each([320, 402, 440])('%i wide: every footer key of the last question stays i
   }
 })
 
-it("a phone's session page shows the keys of a card taller than its room", async () => {
-  await page.viewport(402, 600); setLocalePreference('en-US')
+const tall: Settlement = { itemId: 'tall', kind: 'question', state: 'pending', optionId: null, resolvedBy: null, resolvedAt: null,
+  canDiscuss: true, skippable: true, questions: [{ question: 'What tone should the club newsletter have?', multiSelect: false,
+    options: ['Formal', 'Playful', 'Plain', 'Warm'].map((name) => ({ optionId: name, name, description: 'How the newsletter reads' })) }] }
+
+async function openOnPhone(height: number) {
+  await page.viewport(375, height); setLocalePreference('en-US')
   harness = createReactHarness()
-  const tall: Settlement = { itemId: 'tall', kind: 'question', state: 'pending', optionId: null, resolvedBy: null, resolvedAt: null,
-    questions: [{ question: 'Which tone?', multiSelect: false,
-      options: ['Formal', 'Playful', 'Plain', 'Warm'].map((name) => ({ optionId: name, name, description: 'How the newsletter reads' })) }] }
-  await renderWithAppProviders(harness, <LocalizationProvider><ConversationSettlements sessionId="tall" settlements={{ tall }}
+  await renderWithAppProviders(harness, <LocalizationProvider><ConversationSettlements sessionId={`tall-${height}`} settlements={{ tall }}
     runtime="acp" mobile busyItemId={null} respond={vi.fn()} /></LocalizationProvider>)
   await expect.element(page.getByRole('button', { name: 'Review answers' })).toBeVisible()
   const room = harness.container.querySelector('[data-conversation-settlements]')!
+  const box = (selector: string) => [...harness!.container.querySelectorAll(selector)].map((element) => element.getBoundingClientRect())
+  return { room, edge: room.getBoundingClientRect().bottom, options: box('.agent-question-card__option'), keys: box('.agent-question-card__footer')[0]! }
+}
+
+it("a phone's session page opens a four-choice card with three choices and every key in view", async () => {
+  const { edge, options, keys } = await openOnPhone(770)
+  expect(options[2]!.bottom).toBeLessThanOrEqual(keys.top)
+  expect(keys.bottom).toBeLessThanOrEqual(edge)
+})
+
+it("a phone's session page keeps the keys of a card taller than its room in view", async () => {
+  const { room, edge, keys } = await openOnPhone(500)
   expect(room.scrollHeight, 'the card is taller than its room').toBeGreaterThan(room.clientHeight)
-  const keys = harness.container.querySelector('.agent-question-card__footer')!.getBoundingClientRect()
-  expect(keys.bottom).toBeLessThanOrEqual(room.getBoundingClientRect().bottom)
+  expect(keys.bottom).toBeLessThanOrEqual(edge)
 })

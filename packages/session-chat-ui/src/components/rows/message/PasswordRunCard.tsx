@@ -127,8 +127,8 @@ const words = { ...wraps, 'text-wrap': 'wrap', overflow: 'hidden', 'flex-shrink'
 const scaled = (px: number) => `calc(${px}px * var(--text-scale, 1))`
 const textButton = { padding: 0, border: 'none', background: 'transparent', font: 'inherit', cursor: 'pointer' } as const
 
-/** The height a running card has above the composer; a phone's settlements there get the same. */
-export const PASSWORD_RUN_ROOM = '60dvh'
+/** The height a card may grow to above a composer: a running one here, and whatever a phone's session page asks there. */
+export const ABOVE_COMPOSER_ROOM = '60dvh'
 
 /**
  * password_run: what an Agent wants to run with saved values, allowed or refused here. With `result` (the delivery that
@@ -216,7 +216,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
   return <div ref={card} class="gg-ask" role="group" aria-label={layout().name} data-password-request={props.request.requestId} data-password-run data-phone={props.onRefuse ? true : undefined}
     // @@@running-card-fits - a running card sits above the composer: it is no taller than the room there, so it is seen
     // whole. Its command gives way first, down to one line; then the box around the command scrolls.
-    style={{ 'font-family': vars.fontSans, ...(props.request.running ? { 'max-height': PASSWORD_RUN_ROOM, 'overflow-y': 'auto' } : { 'min-height': `${layout().height}px` }) }}>
+    style={{ 'font-family': vars.fontSans, ...(props.request.running ? { 'max-height': ABOVE_COMPOSER_ROOM, 'overflow-y': 'auto' } : { 'min-height': `${layout().height}px` }) }}>
     <div class="gg-ask-head" style={{ 'flex-shrink': 0 }}>
       <span class="gg-ask-tile"><IconKey /></span>
       <h3 class="gg-ask-title" style={{ ...words, 'flex-shrink': 1 }}>{layout().title}</h3>
