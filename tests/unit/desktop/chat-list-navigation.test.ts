@@ -50,6 +50,16 @@ describe('unread conversation rows', () => {
 
 
 describe('sidebar filter groups', () => {
+  it('requires membership by identity or room even when type and status match', () => {
+    const members = new Set(['person:editor', 'chat:room'])
+    expect(matchesSidebarFilters([members, 'agent', 'unread'], 'agent', false, true, 'editor')).toBe(true)
+    expect(matchesSidebarFilters([members, 'group'], 'group', false, true, 'editor')).toBe(false)
+    expect(matchesSidebarFilters([members, 'mentions'], 'group', true, false, 'room')).toBe(true)
+    expect(matchesSidebarFilters([members], 'human', true, true, 'room')).toBe(false)
+    expect(matchesSidebarFilters([members], 'agent', true, true, null)).toBe(false)
+    expect(matchesSidebarFilters([new Set<string>()], 'group', true, true, 'room')).toBe(false)
+  })
+
   it('matches any option within each group and requires a match across groups', () => {
     expect(matchesSidebarFilters([], 'human', false, false)).toBe(true)
     expect(matchesSidebarFilters(['unread'], 'human', false, true)).toBe(true)

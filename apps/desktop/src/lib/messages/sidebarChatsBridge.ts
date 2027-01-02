@@ -111,17 +111,26 @@ const NO_VIEW: SidebarChatView = { focusedChatId: null, groups: [] }
 const subscribeTo = (event: string) => (listener: () => void) => subscribeWindowSignal(event, listener)
 export const SIDEBAR_CONVERSATION_TYPES = ['group', 'agent', 'human'] as const
 export const SIDEBAR_MESSAGE_FILTERS = ['mentions', 'unread'] as const
-export type SidebarFilter = (typeof SIDEBAR_CONVERSATION_TYPES)[number] | (typeof SIDEBAR_MESSAGE_FILTERS)[number]
-const NO_FILTERS: readonly SidebarFilter[] = []
+type BuiltinFilter = (typeof SIDEBAR_CONVERSATION_TYPES)[number] | (typeof SIDEBAR_MESSAGE_FILTERS)[number]
+export type SidebarFilterKey = BuiltinFilter | `category:${string}`
+export type SidebarFilter = BuiltinFilter | ReadonlySet<string>
+export const categoryFilterKey = (id: string) => `category:${id}` as const
+export const isCategoryFilter = (key: SidebarFilterKey): key is `category:${string}` => key.startsWith('category:')
+const NO_FILTERS: readonly SidebarFilterKey[] = []
 const FILTERS_KEY = '__GUGU_SIDEBAR_SELECTED_FILTERS__'
 const FILTERS_EVENT = 'gugu:sidebar-filters'
-const readFilters = () => read<readonly SidebarFilter[]>(FILTERS_KEY) ?? NO_FILTERS
+const readFilters = () => read<readonly SidebarFilterKey[]>(FILTERS_KEY) ?? NO_FILTERS
 const subscribeFilters = subscribeTo(FILTERS_EVENT)
-export const useSidebarFilters = () => useSyncExternalStore(subscribeFilters, readFilters, () => NO_FILTERS)
+export const useSidebarFilterKeys = () => useSyncExternalStore(subscribeFilters, readFilters, () => NO_FILTERS)
 
-export function toggleSidebarFilter(filter: SidebarFilter) {
+export function clearSidebarCategory(key = readFilters().find(isCategoryFilter)) {
+  if (key && readFilters().includes(key)) toggleSidebarFilter(key)
+}
+
+export function toggleSidebarFilter(filter: SidebarFilterKey) {
   const current = readFilters()
-  const selected = current.includes(filter) ? current.filter(value => value !== filter) : [...current, filter]
+  const rest = current.filter(key => key !== filter && !(isCategoryFilter(filter) && isCategoryFilter(key)))
+  const selected = current.includes(filter) ? rest : [...rest, filter]
   if (filter === 'agent') setSidebarBirthGroup(null)
   write(FILTERS_KEY, FILTERS_EVENT, selected)
 }

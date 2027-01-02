@@ -32,13 +32,14 @@ import { ownedAgents, useNewAccount } from '../lib/ownedAgents'
 import { useReplica, valueOf } from '../lib/replica'
 import { openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
+import { useSidebarFilters } from '../lib/messages/useSidebarFilters'
 import { livingActivity, matchesSidebarFilters, oneListShows, sidebarPinnedRows, sidebarTaskLines, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
 import { PhoneInboxTitle, PhoneRunningFilter } from '@/mobile/PhoneInboxControls'
 import { FilterControls } from '@renderer/features/sidebar/sidebar-conversation-filters'
 import { phoneRunningRows, useGroupAgentSeats } from '@/mobile/phoneRunningRows'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
 import { PhoneFirstScreen } from '@/mobile/chat/PhoneFirstScreen'
-import { installOneListNeighbour, useOneListHead, type OneListHeadRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, setSidebarNotificationsOpen, useSidebarTasks, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarTask, type ShellChatDialog } from '../lib/sidebarChatsBridge'
+import { installOneListNeighbour, useOneListHead, type OneListHeadRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarNotificationsOpen, setSidebarNotificationsOpen, useSidebarTasks, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarTask, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
 import { blockKey, joinRows, type JoinedGroup, type SidebarJoin } from '../lib/sidebarJoinedGroups'
@@ -198,7 +199,7 @@ export function ChatListPanel({
     }
     return { taskActivity, restoredPeers }
   }, [highlight, devices, sessions])
-  const filters = useSidebarFilters()
+  const { filters } = useSidebarFilters()
   const grouped = useGroupAgentRows(chats, filters, oneList)
   const [runningOnly, setRunningOnly] = useState(false)
   const owned = useReplica(ownedAgents, mobile ? [] : null)
@@ -212,7 +213,8 @@ export function ChatListPanel({
     const agent = grouped.direct.get(chat.id)
     const type = chat.kind === 'group' ? 'group' : agent ? 'agent' : identity?.type
     if (grouped.scoped && chat.kind === 'dm' && !agent && identity?.type !== 'human') return false
-    return matchesSidebarFilters(filters, type, explicitCalls.has(chat.id), !!agent?.unread || chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0))
+    return matchesSidebarFilters(agent ? grouped.rowFilters : filters, type, explicitCalls.has(chat.id), !!agent?.unread || chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0),
+      chat.kind === 'group' ? chat.id : chat.kind === 'dm' ? chat.peer_user_id : null)
   }
   // One rule for which conversations are rows, on every list (desktop sidebar, phone Messages, web): oneListShows.
   const agentHomes = useAgentHomes(chats, sidebarPins)

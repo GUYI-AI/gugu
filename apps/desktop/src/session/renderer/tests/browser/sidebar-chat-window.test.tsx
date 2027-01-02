@@ -18,7 +18,8 @@ import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation';
 import { chat, contactWithProfile, createNode, createReactHarness, renderWithAppProviders, device } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
-import { publishSidebarChatView, publishSidebarGroupAgents, publishSidebarTasks, setSidebarBirthGroup, toggleSidebarFilter } from '@/lib/sidebarChatsBridge';
+import { contactCategories } from '@/lib/contactCategories';
+import { categoryFilterKey, clearSidebarCategory, publishSidebarChatView, publishSidebarGroupAgents, publishSidebarTasks, setSidebarBirthGroup, toggleSidebarFilter } from '@/lib/sidebarChatsBridge';
 import { useRecordRestore } from '@/lib/messages/restoredAgents';
 import { publishDirectoryDevices, removeDeviceSessions, updateDeviceSessions } from '@renderer/lib/remote-sessions/session-directory';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
@@ -148,7 +149,66 @@ it('uses the group session activity and unread mark even when the agent has a qu
   }
 });
 
-it('follows unmounted group agents and includes them and their other groups in Select All', async () => {
+it('intersects a private group with unread and trims a mixed selection when membership changes', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width: 320px; height: 600px; overflow-y: auto;';
+  const open = vi.fn();
+  const group = { id: 'garden', name: 'Garden', members: ['chat:g-0', 'person:alex', 'person:writer', 'person:editor'] };
+  const other = { id: 'other', name: 'Weekend', members: ['person:editor', 'person:guest'] };
+  publishSidebarChatView({ focusedChatId: null, groups: [], oneList: true });
+  // Simulate the publisher in the other tree (membership is covered in sidebar-one-list.test).
+  const publishGroup = (...ids: string[]) => publishSidebarGroupAgents(ids.map((id, i) => ({
+    agentId: id, sessionId: 's-' + id, title: id, time: base - i * 1000,
+    home: { chatId: 'g-0', name: 'Planning' }, lit: false, unread: id === 'editor', open,
+  })));
+  try {
+    const alice = chat({ id: 'dm', peer_user_id: 'alex', last_message_at: new Date(base).toISOString() });
+    const writer = chat({ id: 'writer-dm', peer_user_id: 'writer' });
+    const contacts = [contactWithProfile({ id: 'alex' }), contactWithProfile({ id: 'writer', type: 'agent' })];
+    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'sidebar' }),
+      { chat: { chats: [groups[0]!, groups[1]!, alice, writer], activeChatId: null }, contacts: { contacts } });
+    await act(async () => {
+      contactCategories.set([], [group, other]);
+      toggleSidebarFilter(categoryFilterKey(group.id));
+      publishGroup('writer', 'editor');
+    });
+    await until('mixed collection', () => mounted().length === 4);
+    expect(mounted().sort()).toEqual(['dm', 'g-0', 'group-agent:editor', 'writer-dm']);
+    await act(async () => toggleSidebarFilter('unread'));
+    await until('unread group session', () => mounted().length === 1);
+    expect(mounted()).toEqual(['group-agent:editor']);
+    const row = harness.container.querySelector<HTMLElement>('[data-chat-row]')!;
+    await act(async () => row.click());
+    expect(open).toHaveBeenCalledWith(false);
+    await act(async () => toggleSidebarFilter('unread'));
+    await until('all group members', () => mounted().length === 4);
+    const editor = harness.container.querySelector<HTMLElement>('[data-chat-row="group-agent:editor"]')!;
+    await act(async () => { editor.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 70, clientY: 90 })); });
+    await act(async () => page.getByRole('menuitem', { name: 'Select', exact: true }).click());
+    await act(async () => page.getByRole('button', { name: i18n.t('chatList.selectAll', { ns: 'messaging' }) }).click());
+    const heading = () => document.querySelector('[data-testid="conversation-selection-header"]')!.textContent;
+    expect(heading()).toContain('4');
+    await act(async () => {
+      toggleSidebarFilter(categoryFilterKey(other.id));
+      publishGroup('editor', 'guest');
+    });
+    await until('only the shared item is selected', () => heading()!.includes('1'));
+    expect(mounted().sort()).toEqual(['group-agent:editor', 'group-agent:guest']);
+    await act(async () => {
+      contactCategories.set([], [{ ...other, members: ['person:guest'] }]);
+      publishGroup('guest');
+    });
+    await until('removed agent leaves the selection', () => mounted().length === 1 && heading()!.includes('0'));
+  } finally {
+    await act(async () => {
+      clearSidebarCategory();
+      publishSidebarGroupAgents([]);
+      publishSidebarChatView({ focusedChatId: null, groups: [] });
+    });
+  }
+});
+
+it.each(['agent', 'category'])('follows unmounted group agents and includes their other groups in Select All by %s', async filter => {
   harness = createReactHarness();
   harness.container.style.cssText = 'width: 320px; height: 360px; overflow-y: auto;';
   const removeEntry = installOwnedAgentEntry({ open: () => false, owns: id => id.startsWith('bulk-') });
@@ -159,10 +219,14 @@ it('follows unmounted group agents and includes them and their other groups in S
     agentId: 'bulk-' + i, sessionId: 's-' + i, title: 'Writer ' + i, time: 100 - i,
     home: { chatId: 'g-0', name: 'Planning' }, lit: false, unread: false, open: vi.fn(),
   })));
-  toggleSidebarFilter('agent');
+  if (filter === 'agent') toggleSidebarFilter('agent');
   try {
     await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'sidebar' }),
       { chat: { chats: groups.slice(0, 2), activeChatId: null }, contacts: { contacts } });
+    if (filter === 'category') await act(async () => {
+      contactCategories.set([], [{ id: 'team', name: 'Team', members: contacts.map(c => 'person:' + c.id) }]);
+      toggleSidebarFilter(categoryFilterKey('team'));
+    });
     await until('window ready', () => mounted()[0] === 'group-agent:bulk-0');
     expect(mounted()).not.toContain('group-agent:bulk-79');
     expect(followed.mock.lastCall?.[0]).toContain('bulk-79');
@@ -176,7 +240,8 @@ it('follows unmounted group agents and includes them and their other groups in S
   } finally {
     await act(async () => {
       removeEntry();
-      toggleSidebarFilter('agent');
+      if (filter === 'agent') toggleSidebarFilter('agent');
+      else clearSidebarCategory();
       publishSidebarGroupAgents([]);
       publishSidebarChatView({ focusedChatId: null, groups: [] });
     });

@@ -3,7 +3,8 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { ChevronDown, ListTree, X } from '@/lib/icons';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuGroup, DropdownMenuSeparator, MenuSearch, useMenuSearch, searchableMenuClassName } from '@/components/ui/Menu';
 import { Button } from '@/components/ui/Button';
-import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, toggleSidebarFilter, useSidebarFilters, useSidebarGroupAgents, useSidebarBirthGroup, setSidebarBirthGroup, type SidebarFilter } from '@/lib/sidebarChatsBridge';
+import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, toggleSidebarFilter, categoryFilterKey, useSidebarGroupAgents, useSidebarBirthGroup, setSidebarBirthGroup, type SidebarFilterKey } from '@/lib/sidebarChatsBridge';
+import { useSidebarFilters } from '@/lib/messages/useSidebarFilters';
 import { sidebarRailTextOpacity, useSidebarProgressFollow } from '@renderer/lib/layout/layout-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
@@ -23,7 +24,7 @@ export function SidebarConversationFilters() {
   const rowRef = useSidebarProgressFollow<HTMLDivElement>(followFilterRow);
   return (
     <div ref={rowRef} className="grid shrink-0" data-sidebar-filters="">
-      <div className="min-h-0">
+      <div className="min-h-0 min-w-0">
         <FilterControls extra={<NotificationSlot part="toggle" location="filters" tone="strong" />} />
       </div>
     </div>
@@ -32,9 +33,10 @@ export function SidebarConversationFilters() {
 
 export function FilterControls({ phone = false, chipsOnly = false, extra }: { phone?: boolean; chipsOnly?: boolean; extra?: ReactNode }) {
   const { translate } = useSessionMessages();
-  const filters = useSidebarFilters();
+  const [open, setOpen] = useState(false);
+  const { keys, categories } = useSidebarFilters(open);
   const label = translate('sidebar.filterTypes');
-  const groups: { label: string; options: { key: SidebarFilter; label: string }[] }[] = [
+  const groups: { label: string; options: { key: SidebarFilterKey; label: string }[] }[] = [
     {
       label: translate('sidebar.filterGroup.status'),
       options: SIDEBAR_MESSAGE_FILTERS.map(key => ({ key, label: translate(`sidebar.filterMessage.${key}`) })),
@@ -44,12 +46,16 @@ export function FilterControls({ phone = false, chipsOnly = false, extra }: { ph
       options: SIDEBAR_CONVERSATION_TYPES.map(key => ({ key, label: translate(`sidebar.filterType.${key}`) })),
     },
   ];
-  const activeOptions = groups.flatMap(group => group.options).filter(option => filters.includes(option.key));
+  if (categories?.length) groups.push({
+    label: translate('sidebar.myCategories'),
+    options: categories.map(({ id, name }) => ({ key: categoryFilterKey(id), label: name })),
+  });
+  const activeOptions = groups.flatMap(group => group.options).filter(option => keys.includes(option.key));
   const Container = phone ? 'span' : 'div';
   const showMessages = phone || activeOptions.length === 0;
   return (
     <Container className={phone ? "gg-phone-filters" : "flex flex-wrap items-center justify-start gap-1 pl-(--sidebar-line) pr-2 pb-1.5"} data-testid={phone ? chipsOnly ? "phone-filter-chips" : "phone-inbox-filters" : undefined}>
-      {!chipsOnly && <DropdownMenu.Root modal={false}>
+      {!chipsOnly && <DropdownMenu.Root modal={false} onOpenChange={setOpen}>
         <FilterTrigger phone={phone} label={label} allLabel={translate('sidebar.filterMessage.all')} showMessages={showMessages} />
         <DropdownMenu.Content align="start" sideOffset={phone ? 0 : 3} aria-label={label}
           className={phone ? "gg-phone-filter-menu" : undefined} data-testid={phone ? "phone-filter-menu" : undefined}>
@@ -58,9 +64,9 @@ export function FilterControls({ phone = false, chipsOnly = false, extra }: { ph
               {index > 0 && <DropdownMenuSeparator />}
               <DropdownMenuGroup label={group.label}>
                 {group.options.map(option => (
-                  <DropdownMenuCheckboxItem key={option.key} checked={filters.includes(option.key)} closeOnClick={false}
+                  <DropdownMenuCheckboxItem key={option.key} checked={keys.includes(option.key)} closeOnClick={false}
                     onCheckedChange={() => toggleSidebarFilter(option.key)}>
-                    {option.label}
+                    <span className="max-w-56 truncate" title={option.label}>{option.label}</span>
                   </DropdownMenuCheckboxItem>
                 ))}
               </DropdownMenuGroup>
@@ -71,7 +77,7 @@ export function FilterControls({ phone = false, chipsOnly = false, extra }: { ph
       {extra}
       {(!phone || chipsOnly) && activeOptions.map(option => <FilterChip key={option.key} option={option} phone={phone}
         label={translate('sidebar.removeFilter', { name: option.label })} />)}
-      {!phone && filters.includes('agent') && <BirthGroupPicker />}
+      {!phone && keys.includes('agent') && <BirthGroupPicker />}
     </Container>
   );
 }
@@ -138,13 +144,13 @@ function FilterTrigger({ phone, label, allLabel, showMessages }: { phone: boolea
   />;
 }
 
-function FilterChip({ phone, label, option }: { phone: boolean; label: string; option: { key: SidebarFilter; label: string } }) {
+function FilterChip({ phone, label, option }: { phone: boolean; label: string; option: { key: SidebarFilterKey; label: string } }) {
   const toggle = () => toggleSidebarFilter(option.key);
-  if (phone) return <Button variant="ghost" data-filter={option.key} onClick={toggle} aria-label={label}>{option.label}<X /></Button>;
+  if (phone) return <Button variant="ghost" className="min-w-0 max-w-full" data-filter={option.key} onClick={toggle} aria-label={label}><span className="truncate">{option.label}</span><X className="shrink-0" /></Button>;
   return <Button variant="secondary" size="sm"
-    className={`${filterButtonClass} gap-1 whitespace-nowrap bg-[var(--card)] !px-2 text-xs`}
+    className={`${filterButtonClass} min-w-0 max-w-full gap-1 whitespace-nowrap bg-[var(--card)] !px-2 text-xs`}
     aria-label={label} onClick={toggle}>
-    {option.label}
-    <X className="size-3 opacity-60" aria-hidden="true" />
+    <span className="truncate">{option.label}</span>
+    <X className="size-3 shrink-0 opacity-60" aria-hidden="true" />
   </Button>;
 }

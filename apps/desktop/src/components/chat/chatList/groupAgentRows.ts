@@ -4,7 +4,7 @@ import { readArchivedGroups, subscribeArchivedGroups } from '@/lib/archivedGroup
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { useRosters } from '@/lib/rosterChanges'
 import { useSidebarBirthGroup, useSidebarGroupAgents, type SidebarGroupAgent, type SidebarFilter } from '@/lib/sidebarChatsBridge'
-import { matchesSidebarFilters } from '@/lib/sidebarOneList'
+import { matchesSidebarFilters, showsGroupAgents } from '@/lib/sidebarOneList'
 
 export type GroupAgentRow = SidebarGroupAgent & { otherGroups: string[] }
 const NO_AGENTS: readonly SidebarGroupAgent[] = []
@@ -13,7 +13,7 @@ export const groupAgentKey = (agent: SidebarGroupAgent) => 'group-agent:' + agen
 /** A DM has all the usual conversation actions. Without one, the native session is still a selectable agent. */
 export function projectGroupAgents(
   agents: readonly SidebarGroupAgent[], chats: readonly (Pick<ChatItem, 'id' | 'kind' | 'peer_user_id'> & Partial<Pick<ChatItem, 'name' | 'alias' | 'hidden'>>)[],
-  groupId: string | null, filters: readonly SidebarFilter[], rosters: Readonly<Record<string, readonly string[]>>,
+  groupId: string | null, filters: readonly Extract<SidebarFilter, string>[], rosters: Readonly<Record<string, readonly string[]>>,
   archived: ReadonlySet<string> = new Set(),
 ) {
   const direct = new Map<string, GroupAgentRow>()
@@ -48,9 +48,11 @@ export function projectGroupAgents(
 export function useGroupAgentRows(chats: readonly ChatItem[], filters: readonly SidebarFilter[], oneList: boolean) {
   const published = useSidebarGroupAgents()
   const groupId = useSidebarBirthGroup()
-  const agents = oneList && filters.includes('agent') ? published : NO_AGENTS
+  const agents = oneList && showsGroupAgents(filters) ? published : NO_AGENTS
   const archived = useSyncExternalStore(subscribeArchivedGroups, readArchivedGroups)
   const rooms = useRosters(agents.length ? chats.filter(chat => chat.kind === 'group' && !archived.has(chat.id)).map(chat => chat.id) : [])
-  const rows = useMemo(() => projectGroupAgents(agents, chats, groupId, filters, rooms, archived), [agents, chats, groupId, filters, rooms, archived])
-  return { ...rows, scoped: oneList && filters.includes('agent') && groupId !== null }
+  // SidebarOneList already checked membership before publishing these agents.
+  const rowFilters = useMemo(() => filters.filter(filter => typeof filter === 'string'), [filters])
+  const rows = useMemo(() => projectGroupAgents(agents, chats, groupId, rowFilters, rooms, archived), [agents, chats, groupId, rowFilters, rooms, archived])
+  return { ...rows, rowFilters, scoped: oneList && filters.includes('agent') && groupId !== null }
 }
