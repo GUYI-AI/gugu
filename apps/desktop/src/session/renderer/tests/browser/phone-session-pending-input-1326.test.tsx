@@ -254,8 +254,7 @@ it('offers resend and discard on a failed host row and discard on an unknown one
   expect(unknown.getAttribute('aria-label')).toBe(unknown.textContent);
   await userEvent.click(unknown);
   await until('the unknown row offers discard only', () => !!document.querySelector('[data-testid="message-send-failed-menu"]'));
-  expect(document.querySelector('[data-testid="message-send-failed-menu"]')?.getAttribute('aria-label'))
-    .toBe(i18n.t('message.sendStatus.failedActions', { ns: 'messaging' }));
+  await expect.element(page.getByRole('menu', { name: i18n.t('message.sendStatus.failedActions', { ns: 'messaging' }) })).toBeInTheDocument();
   expect(document.querySelector('[data-testid="message-send-retry"]')).toBeNull();
   await userEvent.click(document.querySelector<HTMLElement>('[data-testid="message-send-discard"]')!);
   expect(discard).toHaveBeenCalledExactlyOnceWith('phone-task', 'host-unknown');

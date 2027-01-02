@@ -30,6 +30,8 @@ export function FailedSendStatus({ reason, label, onRetry, onDiscard, phone }: {
       <span className="overflow-hidden text-ellipsis">{label ?? t('message.sendStatus.failed')}</span>
     </DropdownMenu.Trigger>
     <DropdownMenu.Content data-testid="message-send-failed-menu" aria-label={t('message.sendStatus.failedActions')}
+      // Base UI names a popup by its trigger (aria-labelledby), which would win over the name above.
+      aria-labelledby={undefined}
       data-phone-failed-menu={phone || undefined} side="top" align={phone ? "center" : "end"} sideOffset={4}>
       {failureReason && <div className="gg-failed-send-reason max-w-72 break-words px-3 py-2 text-[length:var(--font-body)] text-[var(--text-secondary)]">{failureReason}</div>}
       {onRetry && <MenuItem render={<button type="button" />} nativeButton data-testid="message-send-retry"
