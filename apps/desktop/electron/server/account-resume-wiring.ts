@@ -18,6 +18,9 @@ export function createAccountResumeHandler(deps: {
   kickInbox: (agentUserId: string, trigger: string) => void
   readRosterAuth: () => Promise<{ accessToken: string } | null> | undefined
   agentsWithInbox: typeof agentsWithInbox
+  dropConnections: () => Promise<void>
+  retryAuth: () => void
+  publishPresence: () => Promise<void> | undefined
   reconnect: () => Promise<void>
   reconcile: () => Promise<void>
   notifyCommands: () => void
@@ -43,7 +46,7 @@ export function createAccountResumeHandler(deps: {
 export function installNativeResumeSource(
   power: { on: (event: 'resume', callback: () => void) => unknown },
   foreground: () => void,
-  resume: (source: string) => void,
+  resume: (source: string, slept: boolean) => void,
 ): void {
-  power.on('resume', () => { foreground(); resume('native-power') })
+  power.on('resume', () => { foreground(); resume('native-power', true) })
 }

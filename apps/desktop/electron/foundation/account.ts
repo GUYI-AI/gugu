@@ -42,6 +42,7 @@ export function createAccountAuth(deps: AccountAuthDeps) {
         const auth = await (options === undefined ? created.getAuth() : created.getAuth(options))
         return auth && deps.anotherAccount(auth.userId) ? null : auth
       },
+      retryNow: () => created.retryNow?.(),
     } as OwnDataAuthProvider
     deps.adopt(own)
     return own
