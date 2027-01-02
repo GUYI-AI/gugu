@@ -31,19 +31,21 @@ type StoredQuestionAnswer = { selected?: unknown; other?: unknown; skipped?: unk
 export function questionAnswerError(questions: readonly SettlementQuestion[], answers: readonly QuestionAnswer[]): string | null {
   if (answers.length !== questions.length) return '答案份数与题目不一致'
   for (const [index, question] of questions.entries()) {
-    const { selected, other, skipped }: StoredQuestionAnswer = answers.at(index) ?? {}
-    if (!Array.isArray(selected) || (other !== undefined && typeof other !== 'string')
-      || selected.some((id: unknown) => !question.options.some((option) => option.optionId === id))) return '答案包含失效的选项'
-    if (question.choicesOnly && other?.trim()) return '这道题只能从选项里选'
-    if (skipped !== undefined && skipped !== true) return '跳过标记无效'
-    if (skipped === true) {
-      if (selected.length || other?.trim()) return '跳过的题目不能包含答案'
-      continue
-    }
-    if (new Set(selected).size !== selected.length) return '答案包含重复的选项'
-    if (!question.multiSelect && selected.length > 1) return '单选题只能选择一项'
-    if (!question.multiSelect && !selected.length && !other?.trim()) return '请回答每一道题'
+    const error = oneAnswerError(question, answers.at(index) ?? {})
+    if (error) return error
   }
+  return null
+}
+
+function oneAnswerError(question: SettlementQuestion, { selected, other, skipped }: StoredQuestionAnswer): string | null {
+  if (!Array.isArray(selected) || (other !== undefined && typeof other !== 'string')
+    || selected.some((id: unknown) => !question.options.some((option) => option.optionId === id))) return '答案包含失效的选项'
+  if (question.choicesOnly && other?.trim()) return '这道题只能从选项里选'
+  if (skipped !== undefined && skipped !== true) return '跳过标记无效'
+  if (skipped === true) return selected.length || other?.trim() ? '跳过的题目不能包含答案' : null
+  if (new Set(selected).size !== selected.length) return '答案包含重复的选项'
+  if (!question.multiSelect && selected.length > 1) return '单选题只能选择一项'
+  if (!question.multiSelect && !selected.length && !other?.trim()) return '请回答每一道题'
   return null
 }
 
