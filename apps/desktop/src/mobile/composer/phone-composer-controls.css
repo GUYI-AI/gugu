@@ -137,3 +137,36 @@
 .gg-phone-place-browse { height: var(--phone-control-max-height, 500px); }
 .gg-phone-place-browse .gg-phone-composer-sheet-list { display: flex; flex-direction: column; overflow: hidden; padding-inline: 8px; }
 .gg-phone-place-browse ul button { gap: 10px; }
+
+/* Match the profile rows without changing the nested option sheets or the desktop panel. */
+.gg-phone-agent-rows > [data-testid="session-details-devices-folders"],
+.gg-phone-agent-rows > button,
+.gg-phone-agent-rows [data-testid="agent-details-configuration"] .gg-phone-composer-choice:not(.gg-phone-composer-sheet *) {
+  min-height: 46px;
+  padding-inline: 0;
+  gap: 12px;
+  border: 0;
+  color: var(--fg);
+  font-size: var(--font-body);
+  font-weight: 500;
+  justify-content: flex-start;
+}
+.gg-phone-agent-rows > [data-testid="session-details-devices-folders"] > span:first-child,
+.gg-phone-agent-rows > button > span > svg,
+.gg-phone-agent-rows [data-testid="agent-details-configuration"] .gg-phone-composer-choice:not(.gg-phone-composer-sheet *) > svg {
+  display: none;
+}
+.gg-phone-agent-rows .gg-phone-composer-summary-value {
+  min-width: 0;
+  margin-inline: auto 0;
+  color: var(--muted-fg);
+  font-size: var(--font-caption);
+  font-weight: 400;
+  text-align: end;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gg-phone-agent-rows [data-testid="agent-details-configuration"] .gg-phone-composer-choice > span:first-child:not(.gg-phone-composer-choice-body) { flex-shrink: 0; }
+.gg-phone-agent-rows > [data-testid="session-details-devices-folders"] > span:last-child { font-weight: 400; }
+.gg-phone-agent-rows > [data-testid="agent-details-configuration"] { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }

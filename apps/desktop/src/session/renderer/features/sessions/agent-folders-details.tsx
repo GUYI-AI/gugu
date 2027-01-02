@@ -1,5 +1,5 @@
 import { useRosters } from '@/lib/rosterChanges';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GroupFoldersPage } from '@/components/chat/GroupFoldersPage';
 import { SettingsPageFrame, SettingsPageHead } from '@/components/chat/groupSettingsUi';
@@ -80,14 +80,15 @@ export function AgentFolderList({ chatId, onBack, onOpen, mobile = false }: {
   const room = useFolderRoom(chatId);
   const ownerId = getRendererSession()?.user.id ?? null;
   const folders = useGroupFolderDetails({ chatId: room, page: 'folders', push: onBack, t });
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const memberIds = useRosters([room])[room] ?? NO_MEMBERS;
   const members = useMemo(() => memberIds.map((id) => ({ id })), [memberIds]);
   return (
     <SettingsPageFrame page="folders">
-      <SettingsPageHead title={t('group.folders.title')} onBack={onBack} mobile={mobile} />
+      <SettingsPageHead title={t('group.folders.title')} onBack={onBack} mobile={mobile} action={<div ref={setActions} />} />
       <div style={mobile ? settingsMobileBodyStyle : settingsBodyStyle}>
         {folders.error ? <div role="alert" style={settingsErrorStyle}>{folders.error}</div> : null}
-        <GroupFoldersPage key={room} chatId={room} mounts={folders.mounts} agents={members}
+        <GroupFoldersPage headerActions={actions} key={room} chatId={room} mounts={folders.mounts} agents={members}
           ownerId={ownerId} openInSession={state => onOpen(room, state)} readOnly={false} onError={folders.setError} />
       </div>
     </SettingsPageFrame>

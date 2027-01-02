@@ -116,11 +116,13 @@ function DetailsRoot({ agent, details, mobile, onPage, onClose, settings }: {
             {status.text}
           </div>
         </div>
-        {settings}
-        <PageRow testId="agent-details-instructions" label={t('settings.instructions.title')} onClick={() => onPage('instructions')} />
-        <PageRow testId="agent-details-groups" label={t('details.groups.title')} disabled={details.groups === 0} onClick={() => onPage('groups')}
-          end={typeof details.groups !== 'number' ? undefined : details.groups ? t('details.groups.count', { count: details.groups }) : t('details.groups.none')} />
-        <PageRow testId="agent-details-webhooks" label={messaging('group.webhooks.title')} onClick={() => onPage('webhooks')} end={<WebhookCount agentId={agent.id} />} />
+        <div className={mobile ? 'gg-phone-agent-rows' : undefined}>
+          {settings}
+          <PageRow testId="agent-details-instructions" label={t('settings.instructions.title')} onClick={() => onPage('instructions')} />
+          <PageRow testId="agent-details-groups" label={t('details.groups.title')} disabled={details.groups === 0} onClick={() => onPage('groups')}
+            end={typeof details.groups !== 'number' ? undefined : details.groups ? t('details.groups.count', { count: details.groups }) : t('details.groups.none')} />
+          <PageRow testId="agent-details-webhooks" label={messaging('group.webhooks.title')} onClick={() => onPage('webhooks')} end={<WebhookCount agentId={agent.id} />} />
+        </div>
       </div>
     </SettingsPageFrame>
   )
