@@ -59,12 +59,16 @@ describe('group avatar editor', () => {
     expect(one('group-avatar-upload')).toBeNull()
   })
 
-  it('stays on the picker and says so when the message cannot be sent', async () => {
-    send.mockResolvedValueOnce(undefined)
+  it.each([
+    ['is not sent', () => send.mockResolvedValueOnce(undefined)],
+    ['cannot be kept', () => send.mockRejectedValueOnce(new Error('storage full'))],
+  ])('stays on the picker, says so and takes another press when the message %s', async (_, fail) => {
+    fail()
     await open()
     await press(one('group-avatar-draw'))
     await press(document.querySelector<HTMLElement>('[data-pick-row="mine"]'))
     await waitForCondition(() => document.querySelector('[role="alert"]') !== null, 'no error shown')
-    expect(one('group-avatar-agents')).not.toBeNull()
+    await press(document.querySelector<HTMLElement>('[data-pick-row="mine"]'))
+    await waitForCondition(() => one('group-avatar-agents') === null, 'second press ignored')
   })
 })

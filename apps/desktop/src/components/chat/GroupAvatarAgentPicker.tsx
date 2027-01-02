@@ -31,7 +31,8 @@ export function GroupAvatarAgentPicker({ chatId, agents, onSent, onClose }: {
     setSending(true)
     setError(null)
     const text = prependMentions([`@${agent.display_name}`], t('group.settings.avatarEditor.ask'))
-    if (await sendMessageToChat(chatId, text, { toUserIds: [agent.id] })) onSent()
+    // The outbox rejects when it cannot keep the message at all; that is a failed send like any other.
+    if (await sendMessageToChat(chatId, text, { toUserIds: [agent.id] }).catch(() => undefined)) onSent()
     else {
       setError(t('outbox.sendFailed'))
       setSending(false)
