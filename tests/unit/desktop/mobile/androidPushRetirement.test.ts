@@ -70,3 +70,26 @@ it('gives up only this login\'s registration when another account is switched to
   expect(push.revoke).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'owner', localOnly: true }))
   expect(localStorage.getItem(key)).toBeNull()
 })
+
+it('keeps the wait subscription through permission off and on, then retires it on logout', async () => {
+  const { AndroidPushSync } = await import('@/mobile/android-push/androidPushSync')
+  const scope = { ownerId: 'A', sessionId: 'login-1' }
+  const binding = { ownerId: 'A', installationId: push.install, deviceId: 'phone', provider: 'fcm', topic: 'app', environment: 'test', allowed: true }
+  const prefs = { chatMessages: true, chatSound: true, taskEnabled: true, taskSound: true }
+  const register = vi.fn(async () => ({ ...binding, token: 'test' }))
+  const revokeNative = vi.fn(async () => undefined)
+  const sync = new AndroidPushSync({
+    status: async () => ({ ...binding }), register, revokeNative, authority: vi.fn(),
+    save: async () => ({ registration_id: 'test', generation: '1' }),
+    revoke: async () => true, close: async () => undefined,
+  })
+  await sync.synchronize(scope, prefs)
+  binding.allowed = false
+  await sync.synchronize(scope, prefs)
+  binding.allowed = true
+  await sync.synchronize(scope, prefs)
+  expect(register).toHaveBeenCalledTimes(2)
+  expect(revokeNative).toHaveBeenCalledExactlyOnceWith(scope, 'disabled')
+  await sync.retire(scope)
+  expect(revokeNative).toHaveBeenLastCalledWith(scope, 'logout')
+})

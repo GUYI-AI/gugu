@@ -77,10 +77,16 @@ export async function notify(message: MessageArrival, chat: ChatItem, at: {
   const words = sendGroupPreview(message.send_group_size) ?? chatPreviewText({ last_message_preview: message.preview, last_message_notice: parseSystemNotice(message) })
   const payload = { ...createChatNotificationPayload({ ...chat, last_message_preview: words || i18n.t('chatList.newMessage', { ns: 'messaging' }) },
     inLanguage(brand().name, i18n.language), at.peerName), ...(message.ownerNotice ? {} : { messageId: message.id }), silent: !at.settings.chatSound, ...(at.replaces ? { replaces: at.replaces } : {}) }
+  // Android also uses the shared card when faces are unavailable or previews are private.
+  // Pass only the already-filtered text, never resolve a shortcut or an identity for it.
+  const plain = (title: string, body: string) => platform.showNotification({
+    ...payload, title, body,
+    ...(platform.openWaitCard ? { plainCardAccount: at.accountId } : {}),
+  })
   const policy = currentInteractionPolicy()
   if (policy?.accountId === at.accountId && policy.preview !== 'full') {
     const generic = i18n.t('chatList.newMessage', { ns: 'messaging' })
-    await platform.showNotification({ ...payload, title: policy.preview === 'hidden' ? inLanguage(brand().name, i18n.language) : payload.title, body: generic })
+    await plain(policy.preview === 'hidden' ? inLanguage(brand().name, i18n.language) : payload.title, generic)
     return
   }
   const failed = (what: string) => (error: unknown) => { log.error({ error: error instanceof Error ? error.name : 'unknown' }, what); return null }
@@ -91,7 +97,9 @@ export async function notify(message: MessageArrival, chat: ChatItem, at: {
       presentChatMessage({ accountId: at.accountId, chat, message, title: payload.title, unknownAuthorName: unknownMemberName() },
         createNotificationFaceSources(), PRESENTATION_BUDGET_MS)).catch(failed('chat notification presentation failed'))
     : null
-  await platform.showNotification(presented ? { ...payload, presentation: presented.presentation } : payload)
+  if (presented) await platform.showNotification({ ...payload, presentation: presented.presentation })
+  else if (platform.openWaitCard) await plain(payload.title, payload.body ?? '')
+  else await platform.showNotification(payload)
   // Late pictures refresh the banner that is still up: same message, no new alert, never for another account.
   void presented?.refresh?.then(presentation => at.isCurrent() ? platform.showNotification({ ...payload, presentation }) : undefined)
     .catch(failed('chat notification picture refresh failed'))

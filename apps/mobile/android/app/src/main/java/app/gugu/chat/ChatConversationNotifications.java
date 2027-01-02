@@ -98,6 +98,7 @@ final class ChatConversationNotifications {
         Stored stored = load(context, owner);
         if (nothingUnread) {
             // Nothing of mine is unread: no card, ours or the push service's, and nothing counted.
+            GuguOngoingNotification.remove(context, ChatConversationNotification.cardTag(accountId), false);
             NotificationManagerCompat.from(context).cancel(ChatConversationNotification.cardTag(accountId), NOTIFICATION_ID);
             if (!stored.inbox.isEmpty()) save(context, owner, new ChatInbox(), stored.channelId, stored.labels);
             return;
@@ -105,7 +106,10 @@ final class ChatConversationNotifications {
         if (!stored.inbox.read(chatIds)) return;
         save(context, owner, stored.inbox, stored.channelId, stored.labels);
         String tag = ChatConversationNotification.cardTag(accountId);
+        // A filtered preview carries no message history. Do not replace it with older private content on a partial read.
+        if (GuguOngoingNotification.filtered(tag)) return;
         if (stored.inbox.isEmpty()) {
+            GuguOngoingNotification.remove(context, tag, false);
             NotificationManagerCompat.from(context).cancel(tag, NOTIFICATION_ID);
             return;
         }
@@ -137,6 +141,7 @@ final class ChatConversationNotifications {
         switch (whenListed(isPushCardShowing(context, tag), stored.inbox.isEmpty())) {
             case KEEP: return;
             case CANCEL:
+                GuguOngoingNotification.remove(context, tag, false);
                 NotificationManagerCompat.from(context).cancel(tag, NOTIFICATION_ID);
                 return;
             case REDRAW:
@@ -145,7 +150,8 @@ final class ChatConversationNotifications {
     }
 
     /** Removes what this device holds for one account: its card, what the card counted, and its conversation shortcuts. */
-    static synchronized void clear(Context context, String accountId) {
+    static synchronized void clear(Context context, String accountId, boolean keepWaitOwner) {
+        GuguOngoingNotification.clearAccount(context, ChatConversationNotification.cardTag(accountId), keepWaitOwner);
         NotificationManagerCompat.from(context).cancel(ChatConversationNotification.cardTag(accountId), NOTIFICATION_ID);
         String owner = ChatConversationNotification.ownerKey(accountId);
         context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().remove(owner).apply();
@@ -241,7 +247,10 @@ final class ChatConversationNotifications {
             builder.setDefaults(silent ? NotificationCompat.DEFAULT_VIBRATE : NotificationCompat.DEFAULT_ALL);
         }
         try {
-            NotificationManagerCompat.from(context).notify(tag, NOTIFICATION_ID, builder.build());
+            List<CharSequence> lines = new ArrayList<>();
+            for (int i = 0; i < Math.min(MAX_LINES, conversations.size()); i++) lines.add(line(conversations.get(i), labels));
+            GuguOngoingNotification.messages(context, tag, builder.build(), inbox.title(labels), lines, alert, false);
+            NotificationManagerCompat.from(context).cancel(tag, NOTIFICATION_ID);
             return true;
         } catch (SecurityException denied) {
             return false;
@@ -360,9 +369,11 @@ final class ChatConversationNotifications {
     }
 
     private static boolean isShowing(Context context, String tag) {
+        if (GuguOngoingNotification.filtered(tag)) return false;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return false;
         for (StatusBarNotification shown : manager.getActiveNotifications()) {
+            if (shown.getTag() == null && shown.getId() == GuguOngoingNotification.ID && GuguOngoingNotification.hasChat(tag)) return true;
             if (tag.equals(shown.getTag()) && shown.getId() == NOTIFICATION_ID) return true;
         }
         return false;
