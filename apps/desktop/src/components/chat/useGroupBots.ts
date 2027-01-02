@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { useTranslation } from 'react-i18next'
 import { permanentlyRemove } from '@gugu/core/cloud/agentIdentityRemoval'
 import { chatService } from '../../lib/chat'
 import { contactsService } from '../../lib/contacts'
