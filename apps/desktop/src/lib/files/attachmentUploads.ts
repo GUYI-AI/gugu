@@ -17,7 +17,7 @@ const copies = new Map<string, Blob>(), shas = new Map<string, string>()
 const warn = (error: unknown) => log.warn({ error: String(error) }, 'Attachment upload host failed')
 const native = globalThis.window?.electronAPI
 const invoke = (channel: string, messageId?: string) => native!.invoke(channel, messageId ? { messageId } : {})
-function progress(messageId: string, value?: DeclaredUploadProgress) {
+function progress(messageId: string, value?: DeclaredUploadProgress, replay?: boolean) {
   if (!native && value && !timings.has(messageId)) timings.set(messageId, attachmentSendTiming(messageId, value.chatId ?? ''))
   if (!value || value.failed) {
     timings.get(messageId)?.finish(value?.failed ? 'failed' : 'success', 'bytes')
@@ -34,9 +34,10 @@ function progress(messageId: string, value?: DeclaredUploadProgress) {
       }).catch(error => { if (shas.get(messageId) === value.sha256) shas.delete(messageId); warn(error) })
     }
     if (!value.failed) setAttachmentUploadProgress(messageId, value)
-    else if (failAttachmentUploadProgress(messageId, value.final ? undefined : () => { void retry(messageId).catch(warn) }, value.reason)) {
+    else {
+      failAttachmentUploadProgress(messageId, value.final ? undefined : () => { void retry(messageId).catch(warn) }, value.reason)
       // Said as the transfer stops, whether or not its conversation is on screen.
-      const notice = fileLimitNotice('send', value.name, value.reason)
+      const notice = replay ? null : fileLimitNotice('send', value.name, value.reason)
       if (notice) notify(notice)
     }
   } else {
@@ -51,7 +52,7 @@ const local = native ? null : createDeclaredUploads({
 })
 native?.eventOn('attachments:progress', value => {
   const event = value as AttachmentProgressEvent
-  progress(event.messageId, event.done ? undefined : event)
+  progress(event.messageId, event.done ? undefined : event, event.replay)
 })
 const retry = (messageId: string): Promise<unknown> => native ? invoke('attachments:retry', messageId) : local!.retry(messageId)
 export function beginAttachmentUpload(session: AttachmentUploadTask, file: Blob, plan: AttachmentUploadPlan | null): Promise<void> {
