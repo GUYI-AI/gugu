@@ -28,6 +28,7 @@ import type {
   SessionMaterialization,
   SessionMaterializationContext,
 } from '@gugu/session-core/agents/plugins';
+import { nativeAskTools } from '@gugu/session-core/agents/plugins';
 import { resolveSessionCredentialLifecycle as resolveCredentialLifecycle } from '@gugu/session-core/agents/plugins';
 
 /** 承载整份配置文档的环境变量。opencode 那家叫 OPENCODE_CONFIG_CONTENT，只有名字不同。 */
@@ -61,6 +62,10 @@ export const mimocodeSessionBundleDescriptor = {
   //    `data/trusted-workspaces.json`)。这个缺口后来以运行时通道补上(#4975):
   //    TUI 的官方旗标 `--trust`,单次 spawn、零落盘,见 ./trust.ts。❌ 不拿托管侧换回来。
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'config', tools: ['question'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'config', tools: ['question'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   platform: harnessPlatform,
   shellEnv: { passThrough: ['MIMOCODE_HOME'] },
   /**
@@ -370,7 +375,7 @@ export function materializeMimocodeSessionBundle(
   configureMimocodeCompaction(bundle, config, env);
   // Questions go through session_ask_user. The config is written for every session so the deny always applies;
   // it is merged over the caller's own document.
-  env[MIMOCODE_CONFIG_ENV] = JSON.stringify(denyOpenCodeFamilyTools(config, ['question']));
+  env[MIMOCODE_CONFIG_ENV] = JSON.stringify(denyOpenCodeFamilyTools(config, nativeAskTools(mimocodeSessionBundleDescriptor, ctx.surface)));
   if (instructionsPath) {
     // ⚠️ 少了这一行，上面那份 `instructions` 一个字都不会进系统提示，而且不报错。
     //    见 units.promptBlocks 的注释：整个加载器关在这个 gate 后面。

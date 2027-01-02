@@ -222,7 +222,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_ask_user',
-    description: 'Show the owner a compact question card. Returns pending immediately; its explicit answer arrives as a new delivery, so continue other work. Pending or withdrawn is never consent. Task agents first ask their supervising assistant via session_message. Zero and Codebuff: ask with this tool, not your built-in ask_user.',
+    description: 'Show the owner a compact question card. Returns pending immediately; its explicit answer arrives as a new delivery, so continue other work. Pending or withdrawn is never consent. Task agents first ask their supervising assistant via session_message. Zero, Codebuff, Cline in a terminal, Devin or Antigravity in chat, and Kiro: ask with this tool, not your built-in question tool.',
     schema: z.object({
       questions: z.array(z.object({
         question: z.string().trim().min(1),

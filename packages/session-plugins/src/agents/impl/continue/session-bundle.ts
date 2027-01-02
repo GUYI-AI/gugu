@@ -33,6 +33,9 @@ const unverifiedExtension = unverified('extension');
 
 export const continueSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    tui: { kind: 'launch', args: ['--exclude', 'AskQuestion'], evidence: '@continuedev/cli: --exclude <tool> overrides default policies.' },
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },

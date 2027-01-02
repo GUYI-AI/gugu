@@ -32,6 +32,9 @@ import { ampMcpAdapter } from './mcp';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
+  nativeAsk: {
+    tui: { kind: 'hook', tools: ['ask_user_choice'], evidence: "The Gugu Amp plugin rejects the call in amp.on('tool.call')." },
+  },
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['AMP_API_KEY', 'AMP_TOOLBOX'] },
   surfaces: ['tui'],

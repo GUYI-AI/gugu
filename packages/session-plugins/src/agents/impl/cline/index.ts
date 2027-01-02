@@ -16,6 +16,10 @@ import { icon } from './icon';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
+  nativeAsk: {
+    acp: { kind: 'absent', evidence: '@cline/cli: the ACP run wires no askQuestion executor, so ask_question is not registered.' },
+    tui: { kind: 'upstream-blocked', evidence: 'Only a global-settings file or a cancelling hook reach ask_question; both break the user own setup or the turn.' },
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],
   sessionpage: {

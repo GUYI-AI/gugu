@@ -92,6 +92,10 @@ export const CLAUDE_NATIVE_HOME = {
 
 export const claudeSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
+  nativeAsk: {
+    acp: { kind: 'absent', evidence: 'The chat adapter is not given form elicitation, so it leaves AskUserQuestion out. Read from the published source, not run' },
+    tui: { kind: 'launch', args: ['--disallowedTools=AskUserQuestion'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   skills: { configRoot: ['skills'], project: ['.claude/skills'], evidence: 'Claude Code reads <CLAUDE_CONFIG_DIR>/skills and <project>/.claude/skills (code.claude.com/docs skills).' },
   nativeHome: CLAUDE_NATIVE_HOME,
   configRoot: {
@@ -711,8 +715,6 @@ function materializeClaudeTui(
     ...common,
     artifacts: [...common.artifacts, ...(promptFile ? [promptFile] : [])],
     argsAppend: [
-      // Questions go through session_ask_user. The `=` form: a bare value list swallows what follows.
-      '--disallowedTools=AskUserQuestion',
       // `--allowedTools` takes every argument up to the next flag: `--plugin-dir` must follow it.
       ...(allowed.length > 0 ? ['--allowedTools', ...allowed] : []),
       ...(paths.plugin ? ['--plugin-dir', paths.plugin] : []),

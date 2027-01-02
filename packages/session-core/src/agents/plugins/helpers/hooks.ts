@@ -167,6 +167,19 @@ export function makeHookPostCommand(
     : makePosixHookPostCommand(eventType, payload);
 }
 
+/** What a hook answers when it refuses the harness's own question tool. */
+export const NATIVE_ASK_REFUSAL = 'Ask the user with session_ask_user instead (用 session_ask_user).';
+
+/**
+ * Refuses a tool call (exit 2, reason on stderr) in a process Gugu started with `GUGU_NO_NATIVE_ASK`; anywhere else it
+ * does nothing. `GUGU_HOOK_PORT` in the text marks the entry as Gugu's.
+ */
+export function makeDenyNativeAskCommand(opts: HookCommandOptions = {}): string {
+  return (opts.platform ?? process.platform) === 'win32'
+    ? `if defined GUGU_NO_NATIVE_ASK (echo ${NATIVE_ASK_REFUSAL} 1>&2 & exit 2) & rem GUGU_HOOK_PORT`
+    : `[ -z "$GUGU_NO_NATIVE_ASK" ] || { echo '${NATIVE_ASK_REFUSAL}' >&2; exit 2; } # GUGU_HOOK_PORT`;
+}
+
 // ── Public command builders ─────────────────────────────────────────────────
 
 /**

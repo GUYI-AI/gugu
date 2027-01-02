@@ -45,6 +45,10 @@ const MCP_CONFIG_FILE = 'gugu-session-mcp.json';
 
 export const codebuddySessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'absent', evidence: 'No AskUserQuestion in the tool list over ACP. Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'launch', args: ['--disallowedTools=AskUserQuestion'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: {
     envVar: 'CODEBUDDY_CONFIG_DIR',
@@ -213,8 +217,7 @@ export function materializeCodebuddySessionBundle(
     throw new Error(`CodeBuddy session adapter does not support surface '${ctx.surface}'`);
   }
   const env = definedEnv(bundle.env);
-  // Questions go through session_ask_user.
-  const argsAppend: string[] = ['--disallowedTools=AskUserQuestion'];
+  const argsAppend: string[] = [];
   const artifacts: GeneratedArtifact[] = [];
   const terminalKey = ctx.surface === 'tui' ? bundle.sessionKey : undefined;
   let runHome: string | undefined;

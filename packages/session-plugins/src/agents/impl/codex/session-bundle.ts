@@ -110,6 +110,7 @@ import {
   type SessionMaterialization,
   type SessionMaterializationContext,
   type SessionMcpServer,
+  nativeAskTools,
 } from '@gugu/session-core/agents/plugins';
 const CODEX_GUGU_PACKAGE_ID = 'gugu-product-codex';
 const CODEX_GUGU_PLUGIN_ID = 'gugu-product';
@@ -183,6 +184,10 @@ const CODEX_SKILLS = {
 
 export const codexSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
+  nativeAsk: {
+    acp: { kind: 'config', tools: ['request_user_input'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    'app-server': { kind: 'config', tools: ['request_user_input'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   skills: CODEX_SKILLS,
   nativeHome: CODEX_NATIVE_HOME,
   configRoot: {
@@ -929,8 +934,9 @@ export function materializeCodexSessionBundle(
       ...(ctx.surface === 'app-server' ? codexProjectTrustArgs(ctx.cwd) : []),
       ...modelArgs(ctx.surface, bundle, env),
       ...OWN_BROWSER_PLUGIN_ARGS,
-      // Questions go through session_ask_user; this key covers request_user_input and its async form.
-      '-c', 'tools.experimental_request_user_input.enabled=false',
+      // The key covers the tool's async form too.
+      ...nativeAskTools(codexSessionBundleDescriptor, ctx.surface)
+        .flatMap((tool) => ['-c', `tools.experimental_${tool}.enabled=false`]),
     ],
     env,
     // ACP 面按**名字**声明哪些 server 上 ACP 的 `session/new`;凭据的值不进 materialization,

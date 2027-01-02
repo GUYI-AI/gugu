@@ -1,3 +1,4 @@
+import { NATIVE_ASK_REFUSAL } from '@gugu/session-core/agents/plugins/helpers';
 import {
   PLATFORM_NOT_WIRED,
   definePlugin,
@@ -14,8 +15,23 @@ import { buildStandardCommand, recognisedDependency } from '@gugu/session-core/a
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
 import { icon } from './icon';
 
+const NO_ASK_HOOKS = {
+  kind: 'file' as const,
+  name: 'no-ask.json',
+  content: `${JSON.stringify({ hooks: { PreToolUse: [{
+    matcher: '^ask_user(_choice)?$',
+    hooks: [{ type: 'command', command: `echo ${NATIVE_ASK_REFUSAL} 1>&2 && exit 2` }],
+  }] } })}\n`,
+  arg: '--config-location=',
+  evidence: 'junie 4327.12: --config-location adds a config file with hooks.PreToolUse; tools ask_user and ask_user_choice.',
+};
+
 const sessionBundle = {
   injectionMode: 'runtime' as const,
+  nativeAsk: {
+    acp: NO_ASK_HOOKS,
+    tui: NO_ASK_HOOKS,
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],
   sessionpage: {

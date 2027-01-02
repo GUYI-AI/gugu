@@ -4,6 +4,7 @@ import {
   buildNestedEntry,
   filterUserHooks,
   isJsonConfigParseError,
+  makeDenyNativeAskCommand,
   makeStdinHookCommand,
   readJsonConfig,
   stripManagedJsonHooks,
@@ -15,7 +16,8 @@ import {
 // `.factory/settings.json` = droid 的遗留用户设置文件,只当迁移来源,同样按用户文件处置(坏了保全不覆盖)。
 const DROID_HOOKS_PATH = '.factory/hooks.json';
 const DROID_LEGACY_SETTINGS_PATH = '.factory/settings.json';
-const DROID_HOOK_SPECS = [
+const droidHookSpecs = (askTools: readonly string[]) => [
+  { hookKey: 'PreToolUse', matcher: `^(${askTools.join('|')})$`, command: makeDenyNativeAskCommand() },
   { hookKey: 'UserPromptSubmit', command: makeStdinHookCommand('start') },
   { hookKey: 'Notification', command: makeStdinHookCommand('notification') },
   { hookKey: 'Stop', command: makeStdinHookCommand('stop') },
@@ -49,10 +51,10 @@ function mergeUniqueUserHooks(
   return merged;
 }
 
-function hasAllManagedEntries(hooks: Record<string, unknown[]>): boolean {
-  return DROID_HOOK_SPECS.every(({ hookKey, command }) => {
+function hasAllManagedEntries(specs: ReturnType<typeof droidHookSpecs>, hooks: Record<string, unknown[]>): boolean {
+  return specs.every(({ hookKey, command, matcher }) => {
     const entries = Array.isArray(hooks[hookKey]) ? hooks[hookKey] : [];
-    const managedEntry = JSON.stringify(buildNestedEntry(command));
+    const managedEntry = JSON.stringify(buildNestedEntry(command, { matcher }));
     return entries.some((entry) => JSON.stringify(entry) === managedEntry);
   });
 }
@@ -69,11 +71,12 @@ async function bestEffortLegacy<T>(fallback: T, run: () => Promise<T>): Promise<
   }
 }
 
-export function buildDroidHookConfig() {
+export function buildDroidHookConfig(askTools: readonly string[]) {
+  const specs = droidHookSpecs(askTools);
   return {
     async readHooks(fs: PluginFs): Promise<HookRegistration[]> {
       const config = await readJsonConfig(fs, DROID_HOOKS_PATH, 'user');
-      return hasAllManagedEntries(getHooks(config))
+      return hasAllManagedEntries(specs, getHooks(config))
         ? [{ event: 'gugu', command: GUGU_HOOK_MARKER }]
         : [];
     },
@@ -85,11 +88,11 @@ export function buildDroidHookConfig() {
       );
       const hooks = mergeUniqueUserHooks(getHooks(config), legacyHooks);
 
-      for (const { hookKey, command } of DROID_HOOK_SPECS) {
+      for (const { hookKey, command, matcher } of specs) {
         const existing = Array.isArray(hooks[hookKey]) ? hooks[hookKey] : [];
         hooks[hookKey] = [
           ...filterUserHooks(existing as Record<string, unknown>[]),
-          buildNestedEntry(command),
+          buildNestedEntry(command, { matcher }),
         ];
       }
 
@@ -108,7 +111,7 @@ export function buildDroidHookConfig() {
     },
     async getHooksInstalled(fs: PluginFs): Promise<boolean> {
       const config = await readJsonConfig(fs, DROID_HOOKS_PATH, 'user');
-      return hasAllManagedEntries(getHooks(config));
+      return hasAllManagedEntries(specs, getHooks(config));
     },
   };
 }

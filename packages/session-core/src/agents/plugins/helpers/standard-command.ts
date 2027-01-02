@@ -132,7 +132,7 @@ export type StandardCommandSpec = {
 export function buildStandardCommand(ctx: CommandContext, spec: StandardCommandSpec): AgentCommand {
   validateForkRequest(ctx, spec);
 
-  const args = [...(spec.defaultArgs ?? [])];
+  const args = [...(spec.defaultArgs ?? []), ...(ctx.nativeAskArgs ?? [])];
   const env: Record<string, string> = { ...spec.extraEnv };
   appendSessionFlags(args, ctx, spec);
   const autoApproved = appendPermissionFlags(args, ctx, spec);

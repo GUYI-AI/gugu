@@ -60,6 +60,10 @@ const unverifiedExtension = unverified('extension');
 
 export const qoderSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'absent', evidence: 'Without form elicitation the CLI declines the question itself. Read from the published source, not run' },
+    tui: { kind: 'launch', args: ['--disallowed-tools=AskUserQuestion'], evidence: 'The argument is accepted; the tool list needs a signed-in account. 2027-01-02' },
+  },
   platform: harnessPlatform,
   // 只有终端腿拿得到平台模型(ACP 腿的注入契约 `wired: false`,信封没有 argv 载体)。会话级 0600 BYOK settings
   // 文档里写的是宿主回环中转与宿主口令,经 `--settings <path>` 指过去;网关令牌留在宿主,到期在中转上续 / 换。
@@ -371,8 +375,7 @@ export function materializeQoderSessionBundle(
   dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
 
   const entry = platformModelEntry(bundle);
-  // Questions go through session_ask_user; the chat leg already declines native questions.
-  const argsAppend: string[] = ['--disallowed-tools=AskUserQuestion'];
+  const argsAppend: string[] = [];
   const artifacts: GeneratedArtifact[] = [];
   if (entry) {
     const settingsPath = join(sessionRunHome(bundle, 'Qoder', 'qoder-capability-runs'), QODER_SETTINGS_FILE);

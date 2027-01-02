@@ -18,6 +18,7 @@ import {
   materializeOpenCodeFamilySession,
   type OpenCodeFamilySessionBrand,
 } from '../../helpers/opencode-family-session-bundle';
+import { nativeAskTools } from '@gugu/session-core/agents/plugins';
 import { resolveSessionCredentialLifecycle } from '@gugu/session-core/agents/plugins';
 import type {
   CapabilityPackage,
@@ -55,6 +56,10 @@ export const OPENCODE_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
 
 export const opencodeSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'config', tools: ['question'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'config', tools: ['question'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   platform: harnessPlatform,
   // ❌ `OPENCODE_CONFIG(_DIR)`:配置根归咕咕给(`configRootEnv`);`OPENCODE_SERVER_*` 只管 `opencode serve` / `web`,咕咕从不起这两个子命令。
   shellEnv: {
@@ -314,8 +319,6 @@ const OPENCODE_1X_SUBAGENTS = (() => {
   };
 })();
 
-const OPENCODE_QUESTION_TOOLS = ['question'];
-
 // Inspect the exact config passed at spawn, not the version now installed. An ACP mode
 // switch changes the primary agent but cannot replace the 1.x subagent rules above.
 export function opencodePermissionReloadTarget(env: Readonly<Record<string, string>>) {
@@ -324,7 +327,8 @@ export function opencodePermissionReloadTarget(env: Readonly<Record<string, stri
   if (!agent || typeof agent !== 'object') return undefined;
   const { general, explore } = agent as Record<string, unknown>;
   // What was spawned also carries the question-tool deny.
-  const spawned = denyOpenCodeFamilyTools({ agent: OPENCODE_1X_SUBAGENTS }, OPENCODE_QUESTION_TOOLS).agent;
+  const spawned = denyOpenCodeFamilyTools(
+    { agent: OPENCODE_1X_SUBAGENTS }, nativeAskTools(opencodeSessionBundleDescriptor, 'acp')).agent;
   return isDeepStrictEqual({ general, explore }, spawned)
     ? OPENCODE_PERMISSION_MODES['full-access'].id : undefined;
 }
@@ -345,7 +349,7 @@ function permissionConfig(
 
 const OPENCODE_SESSION_BRAND: OpenCodeFamilySessionBrand = {
   adapterId: 'opencode',
-  questionTools: OPENCODE_QUESTION_TOOLS,
+  nativeAsk: opencodeSessionBundleDescriptor.nativeAsk,
   configSpec: OPENCODE_FAMILY_CONFIG_SPEC,
   surfaces: opencodeSessionBundleDescriptor.surfaces,
   credentialLifecycle: opencodeCredentialLifecycle,

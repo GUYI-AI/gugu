@@ -40,6 +40,10 @@ const KILO_NATIVE_CONFIG = { kind: 'native', channel: 'process-config' } as cons
  */
 export const kilocodeSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'config', tools: ['question', 'suggest'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'config', tools: ['question', 'suggest'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   platform: harnessPlatform,
   // Kilo-Org/kilocode@03a6f07d053cd7e6aa88fa1e258e93510335259f packages/core/src/flag/flag.ts:131
   projectConfigDisableEnv: 'KILO_DISABLE_PROJECT_CONFIG',
@@ -210,7 +214,7 @@ function sessionCreatePatch(autonomy: SessionCapabilityBundle['autonomy']): Read
 const KILO_SESSION_BRAND: OpenCodeFamilySessionBrand = {
   adapterId: 'kilocode',
   // `suggest` is Kilo's non-blocking review offer, a question card too.
-  questionTools: ['question', 'suggest'],
+  nativeAsk: kilocodeSessionBundleDescriptor.nativeAsk,
   configSpec: KILO_CONFIG_SPEC,
   surfaces: kilocodeSessionBundleDescriptor.surfaces,
   credentialLifecycle: kilocodeCredentialLifecycle,

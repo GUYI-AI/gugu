@@ -29,6 +29,10 @@ const unverifiedExtension = unverified('extension');
 
 export const grokSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'launch', env: { GROK_ASK_USER_QUESTION: '0' }, evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'launch', args: ['--no-ask-user'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   platform: PLATFORM_NOT_WIRED,
   shellEnv: {
     passThrough: [

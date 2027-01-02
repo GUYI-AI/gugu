@@ -173,7 +173,7 @@ it('uses a launch-local settings file for CodeBuddy budget and compaction', () =
   };
   const { argsAppend, artifacts } = pluginRegistry.get('codebuddy')!.behavior.sessionBundle!
     .materialize({ surface: 'acp', lifecycle: 'resume', cwd: CWD }, input);
-  expect(argsAppend).toEqual(['--disallowedTools=AskUserQuestion', '--settings', artifacts[0]?.path]);
+  expect(argsAppend).toEqual(['--settings', artifacts[0]?.path]);
   const settings = JSON.parse(artifacts[0]!.content);
   expect(settings.env.CODEBUDDY_CONTEXT_WINDOW).toBe('300000');
   expect(Number(settings.env.CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE)).toBeCloseTo(50, 3);

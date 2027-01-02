@@ -533,6 +533,10 @@ async function onServerRequest(method: string, params: Json): Promise<Json> {
     const questions = clarifyQuestions(params);
     const answers: Record<string, string | null> = {};
     for (const question of questions) {
+      if (process.env.GUGU_NO_NATIVE_ASK) {
+        answers[question.qid] = 'Ask the user with session_ask_user instead (用 session_ask_user).';
+        continue;
+      }
       if (question.choices.length === 0) {
         answers[question.qid] = null; // free text has no ACP form here: skipped, Hermes' own "no answer"
         continue;

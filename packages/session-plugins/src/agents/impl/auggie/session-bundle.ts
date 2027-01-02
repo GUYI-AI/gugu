@@ -29,6 +29,10 @@ const unverifiedExtension = unverified('extension');
 
 export const auggieSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'absent', evidence: 'Read from the published source, not run' },
+    tui: { kind: 'launch', args: ['--remove-tool', 'ask-user'], evidence: 'The argument is accepted; the tool list needs a signed-in account. 2027-01-02' },
+  },
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['AUGMENT_SESSION_AUTH'] },
   surfaces: ['acp', 'tui'],

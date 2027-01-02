@@ -319,12 +319,12 @@ describe('antigravity hooks.json(托管根,两条腿共用)', () => {
     const fs = createLocalPluginFs(shadow);
     const userGroup = { Stop: [{ type: 'command', command: 'echo user' }] };
     await fs.write(ANTIGRAVITY_HOOKS_PATH, JSON.stringify({ mine: userGroup }));
-    const hooks = buildAntigravityHookConfig();
+    const hooks = buildAntigravityHookConfig(['ask_question']);
     await hooks.writeHooks(fs);
     await hooks.writeHooks(fs);
     const written = JSON.parse((await fs.read(ANTIGRAVITY_HOOKS_PATH))!) as Record<string, Record<string, unknown[]>>;
     expect(written.mine).toEqual(userGroup);
-    expect(Object.keys(written[ANTIGRAVITY_GUGU_HOOK_GROUP]!)).toEqual(['PreInvocation', 'Stop']);
+    expect(Object.keys(written[ANTIGRAVITY_GUGU_HOOK_GROUP]!)).toEqual(['PreInvocation', 'Stop', 'PreToolUse']);
     expect(isGuguHookText(JSON.stringify(written[ANTIGRAVITY_GUGU_HOOK_GROUP]))).toBe(true);
     expect(await hooks.getHooksInstalled(fs)).toBe(true);
 
@@ -336,7 +336,7 @@ describe('antigravity hooks.json(托管根,两条腿共用)', () => {
     const shadow = mkdtempSync(join(tmpdir(), 'agy-hooks-'));
     const fs = createLocalPluginFs(shadow);
     await fs.write(ANTIGRAVITY_HOOKS_PATH, JSON.stringify({ [ANTIGRAVITY_GUGU_HOOK_GROUP]: { Stop: [] } }));
-    await expect(buildAntigravityHookConfig().writeHooks(fs)).rejects.toThrow(/not Gugu-owned/);
+    await expect(buildAntigravityHookConfig(['ask_question']).writeHooks(fs)).rejects.toThrow(/not Gugu-owned/);
   });
 
   it('钩子命令两种执行法都能跑:终端腿交给 shell、聊天面板腿按词拆开直接 exec', () => {
@@ -355,7 +355,7 @@ describe('antigravity hooks.json(托管根,两条腿共用)', () => {
   it('PreInvocation 报完 session 再打出会话提示块:env 指向的档原样上 stdout,没有 env 就什么都不打', async () => {
     const shadow = mkdtempSync(join(tmpdir(), 'agy-hooks-'));
     const fs = createLocalPluginFs(shadow);
-    await buildAntigravityHookConfig().writeHooks(fs);
+    await buildAntigravityHookConfig(['ask_question']).writeHooks(fs);
     const written = JSON.parse((await fs.read(ANTIGRAVITY_HOOKS_PATH))!) as Record<string, Record<string, { command: string }[]>>;
     const command = written[ANTIGRAVITY_GUGU_HOOK_GROUP]!.PreInvocation![0]!.command;
     const contextFile = join(shadow, 'pre-invocation.json');
@@ -370,7 +370,7 @@ describe('antigravity hooks.json(托管根,两条腿共用)', () => {
   });
 
   it('session 事件的原生 id 读 conversationId(驼峰),其余照通用解析', () => {
-    const parse = buildAntigravityHookConfig().parseHookEvent;
+    const parse = buildAntigravityHookConfig(['ask_question']).parseHookEvent;
     expect(parse('session', { conversationId: ' 69a90ddd-6692-44b5-90ef-d6ab9b801266 ' })).toEqual({
       kind: 'session',
       providerSessionId: '69a90ddd-6692-44b5-90ef-d6ab9b801266',

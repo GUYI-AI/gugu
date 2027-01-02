@@ -121,13 +121,10 @@ export const provider = registerPluginBehavior(plugin, {
   },
   acp: createNativeAcpBehavior(() => ({
     args: ['agent', 'stdio'],
-    // Questions go through session_ask_user.
-    env: { GROK_ASK_USER_QUESTION: '0' },
   })),
   prompt: {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {
-        defaultArgs: ['--no-ask-user'],
         autoApproveFlag: '--always-approve',
         initialPromptFlag: '',
         resumeFlag: '-r',

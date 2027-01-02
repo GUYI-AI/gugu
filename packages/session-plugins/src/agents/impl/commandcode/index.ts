@@ -1,3 +1,4 @@
+import { nativeAskTools } from '@gugu/session-core/agents/plugins';
 import {
   definePlugin,
   registerPluginBehavior,
@@ -106,5 +107,5 @@ export const provider = registerPluginBehavior(plugin, {
         cliSessionIdOnResumeOnly: true,
       }),
   },
-  hooks: buildCommandCodeHookConfig(),
+  hooks: buildCommandCodeHookConfig(nativeAskTools(commandcodeSessionBundleDescriptor, 'tui')),
 });

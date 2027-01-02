@@ -185,6 +185,10 @@ export const kimiSessionBundleDescriptor = {
   // 托管侧:实测证明 env 注入的模型在 kimi 内部是 `__kimi_env_model__`,
   // `support_efforts` 挂不上去 ⇒ 档位只能落 config.toml(dd0463a634)。
   injectionMode: 'managed-config-root',
+  nativeAsk: {
+    acp: { kind: 'launch', env: { KIMI_CODE_TOOLS_DISABLED: 'AskUserQuestion' }, evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'launch', env: { KIMI_CODE_TOOLS_DISABLED: 'AskUserQuestion' }, evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   platform: harnessPlatform,
   // `KIMI_CODE_HOME` 与 `CODEX_HOME` / `QWEN_HOME` 同类:用户把数据根挪过家时唯一的告知方式;它也是 `kimi login` 拿到的那份环境。
   shellEnv: { passThrough: ['KIMI_API_KEY', 'KIMI_CODE_HOME'] },
@@ -1043,7 +1047,6 @@ export function materializeKimiSessionBundle(
     ...base.env,
     KIMI_CODE_NO_AUTO_UPDATE: '1',
     // Questions go through session_ask_user.
-    KIMI_CODE_TOOLS_DISABLED: 'AskUserQuestion',
   };
   // 模型不再走 `KIMI_MODEL_*` env —— 那条路拿不到档位(实测四格矩阵见 `modelConfigOverlay`)。
   const modelOverlay = modelConfigOverlay(bundle);

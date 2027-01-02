@@ -44,6 +44,10 @@ const QWEN_NATIVE_HOME = {
 
 export const qwenSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
+  nativeAsk: {
+    acp: { kind: 'launch', args: ['--exclude-tools=ask_user_question,ask_user_question_async,wait_for_user_input'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'launch', args: ['--exclude-tools=ask_user_question,ask_user_question_async,wait_for_user_input'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   // The terminal command passes `--exclude-tools`; Qwen Code below 0.4.0 exits on the unknown argument.
   runtimeCompatibility: {
     'tui': { kind: 'semver-supported-floor', supportedFloor: '0.4.0', versionArgs: ['--version'] },

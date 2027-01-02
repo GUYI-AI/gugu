@@ -1,8 +1,9 @@
-import type { CanonicalHookEvent, HookRegistration, PluginFs } from '@gugu/session-core/agents/plugins';
+import { NATIVE_ASK_HOOK_ENV, type CanonicalHookEvent, type HookRegistration, type PluginFs } from '@gugu/session-core/agents/plugins';
 import {
   defaultHookEventParser,
   isGuguHookText,
   makeStdinHookCommand,
+  NATIVE_ASK_REFUSAL,
   readJsonConfig,
   writeJsonConfig,
 } from '@gugu/session-core/agents/plugins/helpers';
@@ -71,10 +72,18 @@ const ANTIGRAVITY_HOOK_SPECS = [
   { event: 'Stop', command: execSafeHookCommand(makeStdinHookCommand('stop')) },
 ] as const;
 
-function guguGroup(): Record<string, unknown> {
-  return Object.fromEntries(
-    ANTIGRAVITY_HOOK_SPECS.map(({ event, command }) => [event, [{ type: 'command', command }]])
-  );
+// A tool event groups handlers under a matcher; without a `decision` line agy allows the call.
+const DENY_NATIVE_ASK = execSafeHookCommand(
+  `[ -z "$${NATIVE_ASK_HOOK_ENV}" ] || echo '${JSON.stringify({ decision: 'deny', reason: NATIVE_ASK_REFUSAL })}'`,
+);
+
+function guguGroup(askTools: readonly string[]): Record<string, unknown> {
+  return {
+    ...Object.fromEntries(
+      ANTIGRAVITY_HOOK_SPECS.map(({ event, command }) => [event, [{ type: 'command', command }]])
+    ),
+    PreToolUse: [{ matcher: `^(${askTools.join('|')})$`, hooks: [{ type: 'command', command: DENY_NATIVE_ASK }] }],
+  };
 }
 
 function isGuguGroup(group: unknown): boolean {
@@ -100,7 +109,7 @@ function parseAntigravityHookEvent(eventType: string, body: Record<string, unkno
  * key 级合并:只重写咕咕那一组,用户的组逐字保留(`readJsonConfig(…,'user')` 读不动就抛,
  * ❌ 不把一份读不懂的用户文件当成空的再覆盖掉)。
  */
-export function buildAntigravityHookConfig() {
+export function buildAntigravityHookConfig(askTools: readonly string[]) {
   return {
     parseHookEvent: parseAntigravityHookEvent,
     async readHooks(fs: PluginFs): Promise<HookRegistration[]> {
@@ -118,7 +127,7 @@ export function buildAntigravityHookConfig() {
           `Antigravity hooks group '${ANTIGRAVITY_GUGU_HOOK_GROUP}' in ${ANTIGRAVITY_HOOKS_PATH} is not Gugu-owned; rename it`
         );
       }
-      await writeJsonConfig(fs, ANTIGRAVITY_HOOKS_PATH, { ...config, [ANTIGRAVITY_GUGU_HOOK_GROUP]: guguGroup() }, 'user');
+      await writeJsonConfig(fs, ANTIGRAVITY_HOOKS_PATH, { ...config, [ANTIGRAVITY_GUGU_HOOK_GROUP]: guguGroup(askTools) }, 'user');
       return [ANTIGRAVITY_HOOKS_PATH];
     },
     async deleteHooks(fs: PluginFs): Promise<void> {

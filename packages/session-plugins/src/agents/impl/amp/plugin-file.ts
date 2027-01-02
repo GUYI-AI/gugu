@@ -28,6 +28,11 @@ async function notifyGugu(eventType: 'start' | 'stop' | 'session', body: Record<
 }
 
 export default function (amp: PluginAPI) {
+  // Questions go through Gugu's session_ask_user; only in processes Gugu started.
+  amp.on('tool.call', (event) => (event.tool === 'ask_user_choice' && process.env.GUGU_NO_NATIVE_ASK
+    ? { action: 'reject-and-continue', message: 'Ask the user with session_ask_user instead (用 session_ask_user).' }
+    : { action: 'allow' }));
+
   amp.on('session.start', async (event) => {
     await notifyGugu('session', { session_id: event.thread.id });
   });

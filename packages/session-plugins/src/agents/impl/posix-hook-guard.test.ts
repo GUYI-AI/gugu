@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PluginFs } from '@gugu/session-core/agents/plugins';
-import { GUGU_HOOK_MARKER, makeStdinHookCommand } from '@gugu/session-core/agents/plugins/helpers';
+import { GUGU_HOOK_MARKER, makeDenyNativeAskCommand, makeStdinHookCommand } from '@gugu/session-core/agents/plugins/helpers';
 import * as toml from 'smol-toml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { awaitPending } from '../../../../../tests/support/awaitFact';
@@ -159,7 +159,8 @@ function commandsIn(content: string): string[] {
   const found: string[] = [];
   const walk = (value: unknown): void => {
     if (typeof value === 'string') {
-      if (value.includes(GUGU_HOOK_MARKER)) found.push(value);
+      // The question-tool refusal carries the marker but posts nothing; it has its own case below.
+      if (value.includes(GUGU_HOOK_MARKER) && value !== makeDenyNativeAskCommand({ platform: 'linux' })) found.push(value);
       return;
     }
     if (Array.isArray(value)) {
@@ -257,6 +258,13 @@ describe.skipIf(process.platform === 'win32')('POSIX hook commands', () => {
       );
       expect(stdout, `${id} leaked the response body to stdout`).toBe('');
     }
+  });
+
+  it('refuses the native question tool only in a process Gugu started that way', async () => {
+    const command = makeDenyNativeAskCommand({ platform: 'linux' });
+
+    expect((await runHookCommand(command, {})).code).toBe(0);
+    expect((await runHookCommand(command, { GUGU_NO_NATIVE_ASK: '1' })).code).toBe(2);
   });
 
   it('drains a skipped stdin payload instead of breaking the writer pipe', async () => {

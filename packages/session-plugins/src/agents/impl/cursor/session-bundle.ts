@@ -1,3 +1,4 @@
+import { NATIVE_ASK_REFUSAL } from '@gugu/session-core/agents/plugins/helpers';
 import { PLATFORM_NOT_WIRED } from '@gugu/session-core/agents/plugins';
 import type {
   Degradation,
@@ -34,6 +35,15 @@ const unverifiedTui = (unit: string): Degradation => ({
 
 export const cursorSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: {
+      kind: 'reply',
+      method: 'cursor/ask_question',
+      response: { outcome: { outcome: 'skipped', reason: NATIVE_ASK_REFUSAL } },
+      evidence: 'cursor-agent 2026.12.29 asks the client with this method and passes a skipped reason to the model.',
+    },
+    tui: { kind: 'launch', args: ['--exclude-tools', 'ask_question_tool_call'], evidence: 'cursor-agent 2026.12.29 exclude-tools.ts accepts proto tool field names.' },
+  },
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['CURSOR_API_KEY'] },
   surfaces: ['acp', 'tui'],

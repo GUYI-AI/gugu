@@ -8,6 +8,7 @@ import type {
   ShellEnv,
 } from './session-bundle-agent-home';
 import type { HarnessSelfUpdateControl } from './session-bundle-self-update';
+import type { NativeAsk } from './session-bundle-native-ask';
 import type { HarnessSessionSurface, McpDeliveryExtra, SurfaceScopedUnitDelivery } from './session-bundle-delivery';
 import type { SessionRuntimeCompatibility } from './session-bundle-runtime-compat';
 import type {
@@ -230,6 +231,8 @@ export interface SessionBundleDescriptor {
    * 不声明 = 咕咕还没核过这一家。形状与判据见 `HarnessSelfUpdateControl`。
    */
   selfUpdate?: HarnessSelfUpdateControl;
+  /** How this harness's own question tool is turned off, per surface. See `NativeAskControl`. */
+  nativeAsk?: NativeAsk;
   /**
    * Turn off what this harness sends to its vendor by itself (telemetry, transcript upload): sessions
    * carry Gugu chat content and identity. Read through `harnessPinnedEnv`, so every process Gugu starts

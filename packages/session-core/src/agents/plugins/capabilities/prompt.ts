@@ -27,6 +27,8 @@ export type CommandContext = {
   effort?: string;
   /** The version the start's probe read from this executable; null when the harness declares no version gate. */
   harnessVersion?: string | null;
+  /** The `launch` arguments of this harness's `nativeAsk` declaration, set when the command is built. */
+  nativeAskArgs?: readonly string[];
   /** Per-session Fast intent. Explicit false overrides a vendor-global preference. */
   fastMode?: boolean;
 };

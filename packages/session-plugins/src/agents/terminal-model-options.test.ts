@@ -14,13 +14,15 @@ const ownAccount = { model, ownAccount: true }
 const selected = { ...ownAccount, effort: 'high' }
 // Every launch turns the harness's own question tool off.
 const noAsk = '--no-ask-user'
+const qoderNoAsk = '--disallowed-tools=AskUserQuestion'
+const cursorNoAsk = ['--exclude-tools', 'ask_question_tool_call']
 const qwenNoAsk = '--exclude-tools=ask_user_question,ask_user_question_async,wait_for_user_input'
 
 describe('terminal launch model and reasoning selection', () => {
   it.each([
-    ['cursor', cursor, ['/fixture/cursor', '--model', model]],
+    ['cursor', cursor, ['/fixture/cursor', ...cursorNoAsk, '--model', model]],
     ['copilot', copilot, ['/fixture/copilot', noAsk, '--model', model, '--effort', 'high']],
-    ['qoder', qoder, ['/fixture/qoder', '--model', model, '--reasoning-effort', 'high']],
+    ['qoder', qoder, ['/fixture/qoder', qoderNoAsk, '--model', model, '--reasoning-effort', 'high']],
     ['qwen', qwen, ['/fixture/qwen', qwenNoAsk, '--model', model]],
     ['kimi', kimi, ['/fixture/kimi', '--model', model]],
   ] as const)('uses the selected own-account model for %s without splitting it', (_id, provider, expected) => {
@@ -30,10 +32,10 @@ describe('terminal launch model and reasoning selection', () => {
 
   it.each([
     ['copilot', copilot, [noAsk, '--effort', 'high']],
-    ['qoder', qoder, ['--reasoning-effort', 'high']],
+    ['qoder', qoder, [qoderNoAsk, '--reasoning-effort', 'high']],
     ['qwen', qwen, [qwenNoAsk]],
     ['kimi', kimi, []],
-    ['cursor', cursor, []],
+    ['cursor', cursor, cursorNoAsk],
     ['mimocode', mimocode, ['--variant', 'high']],
   ] as const)('does not take over a non-native model for %s', (_id, provider, expected) => {
     const command = provider.behavior.prompt!.buildCommand({ permissionMode: 'edit', cli: '/fixture/cli', model: 'raw-gateway-model', effort: 'high' })

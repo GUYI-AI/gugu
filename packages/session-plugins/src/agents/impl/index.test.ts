@@ -1433,9 +1433,11 @@ describe('pluginRegistry', () => {
     // provider keeps its bytes (the snapshot without that pair hashes as before).
     // Native question tools off at launch: copilot and grok gain `"--no-ask-user",`, qwen its `--exclude-tools=…`,
     // mistral `--disabled-tools`, auggie `--remove-tool` (+178); without those pairs the snapshot hashes as before.
-    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16 + 32 + 61 + 178);
+    // claude, codebuddy and qoder now carry their flag in the command, cursor gains `--exclude-tools …` and continue
+    // `--exclude AskQuestion` (+343).
+    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16 + 32 + 61 + 178 + 343);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
-      'e89a6d642a9de4dde2db69abe0c298b3f20ad344c0623712156ec3848500c04b'
+      'ff3c3405168635f386a199f6e17d778e3207fef75bba6a9f11c2f678bb374ef4'
     );
   });
 
@@ -1453,6 +1455,7 @@ describe('pluginRegistry', () => {
     expect(command).toEqual({
       command: '/bin/claude',
       args: [
+        '--disallowedTools=AskUserQuestion',
         '--session-id',
         'n3-fresh-session',
         '--dangerously-skip-permissions',
@@ -2272,7 +2275,7 @@ describe('pluginRegistry', () => {
 
     expect(fresh).toEqual({
       command: 'qodercli',
-      args: ['--yolo', 'Fix the bug'],
+      args: ['--disallowed-tools=AskUserQuestion', '--yolo', 'Fix the bug'],
       env: {},
       // argv 上真的有 auto-approve flag(spec hook-status-derivation 的事实源)。
       autoApproved: true,
@@ -2288,7 +2291,7 @@ describe('pluginRegistry', () => {
       model: '',
     });
 
-    expect(resumed.args).toEqual(['-r', 'qoder-session-1', '--yolo']);
+    expect(resumed.args).toEqual(['--disallowed-tools=AskUserQuestion', '-r', 'qoder-session-1', '--yolo']);
   });
 });
 

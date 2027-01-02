@@ -18,6 +18,10 @@ import { icon } from './icon';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
+  nativeAsk: {
+    acp: { kind: 'absent', evidence: 'No ask tool in the vibe-acp tool list. Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'launch', args: ['--disabled-tools', 'ask_user_question'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   // The terminal command passes `--disabled-tools`; an older vibe exits on the unknown argument.
   runtimeCompatibility: {
     'tui': { kind: 'semver-supported-floor' as const, supportedFloor: '2.19.1', versionArgs: ['--version'] },
@@ -186,8 +190,6 @@ export const provider = registerPluginBehavior(plugin, {
   prompt: {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {
-        // Questions go through session_ask_user.
-        defaultArgs: ['--disabled-tools', 'ask_user_question'],
         autoApproveFlag: '--agent auto-approve',
         initialPromptFlag: '',
         extraEnv: ctx.model ? { VIBE_ACTIVE_MODEL: ctx.model } : undefined,

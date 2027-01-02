@@ -10,6 +10,8 @@ import { declaresSessionTuiLeg } from './session-bundle-sessionpage';
 import { MODEL_CONFIG_DIALECTS } from './session-bundle-model';
 import type { SessionBundleDescriptor } from './session-bundle-descriptor';
 import { requiredExactRuntimeCompatibility } from './session-bundle-readers';
+import { nativeAskSchema } from './session-bundle-native-ask';
+export { nativeAskLaunch, NATIVE_ASK_HOOK_ENV, nativeAskTools, type NativeAsk, type NativeAskControl } from './session-bundle-native-ask';
 import type { ISessionBundleBehavior } from './session-bundle-materialization';
 
 export type {
@@ -607,6 +609,7 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
     .optional(),
   /** ⚠️ 同上:少了这一条,`selfUpdate` 会被 zod 静默剥掉,宿主读到 undefined,会话照旧自更新。 */
   selfUpdate: harnessSelfUpdateControlSchema.optional(),
+  nativeAsk: nativeAskSchema.optional(),
   /** Same as above: not in the schema = stripped by zod, and the vendor keeps receiving data. */
   vendorDataOff: z.object({
     env: z.record(z.string().min(1), z.string()).refine((env) => Object.keys(env).length > 0, {

@@ -175,9 +175,6 @@ const plugin = definePlugin(
   { icon }
 );
 
-/** Questions go through session_ask_user. */
-const QWEN_NO_QUESTIONS = '--exclude-tools=ask_user_question,ask_user_question_async,wait_for_user_input';
-
 export const provider = registerPluginBehavior(plugin, {
   sessionBundle: {
     platformModel,
@@ -186,7 +183,7 @@ export const provider = registerPluginBehavior(plugin, {
   subscription: qwenSubscription,
   acp: {
     ...createNativeAcpBehavior(() => ({
-      args: ['--acp', '--experimental-skills', QWEN_NO_QUESTIONS],
+      args: ['--acp', '--experimental-skills'],
     })),
     revert: qwenRevert,
     // Measured on 0.31.1: `--bare` starts no MCP server and keeps a few built-ins; with every built-in excluded the
@@ -199,7 +196,6 @@ export const provider = registerPluginBehavior(plugin, {
   prompt: {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {
-        defaultArgs: [QWEN_NO_QUESTIONS],
         // 终端腿的档位 flag 全部从同一张档位表派生(#6221);edit 不在表里,composer 不摆、spawn 前已解析掉,
         // 所以这里没有 editFlag —— ❌ 别补一个:qwen 没有兑现得了 Edit 的档。
         autoApproveFlag: `--approval-mode=${QWEN_PERMISSION_MODES['full-access'].id}`,

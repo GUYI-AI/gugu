@@ -109,6 +109,10 @@ const unverifiedAutonomy: Degradation = {
 
 export const piSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'absent', evidence: 'Pi has no built-in question tool. Read from the published source, not run' },
+    tui: { kind: 'absent', evidence: 'Pi has no built-in question tool. Read from the published source, not run' },
+  },
   platform: harnessPlatform,
   shellEnv: {
     passThrough: [

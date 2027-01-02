@@ -29,8 +29,20 @@ const unverifiedSessionTuiPrompt: Degradation = {
     'first-turn hidden context belongs to the session-ACP runtime surface.',
 };
 
+const NO_ASK_OVERLAY = {
+  kind: 'file' as const,
+  name: 'no-ask.yml',
+  content: '{"ask":{"enabled":false}}\n', // JSON is valid YAML
+  arg: '--config',
+  evidence: 'oh-my-pi src/tools/settings.ts: ask.enabled; --config adds a settings overlay.',
+};
+
 export const ohMyPiSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: NO_ASK_OVERLAY,
+    tui: NO_ASK_OVERLAY,
+  },
   platform: PLATFORM_NOT_WIRED,
   shellEnv: {
     passThrough: [
