@@ -25,6 +25,7 @@ import { clearProviderSessionMissing } from '../sessions/mark-provider-session-m
 import { setProviderSessionId } from '../sessions/set-session-id';
 import type { CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
 import type { SelectedRollout } from './codex-task-source';
+import { sessionNativeIds } from './external-sessions';
 import { codexImportIdentities, commitCodexImport } from './codex-import-identity';
 import { projectFailureCode } from './project-failure-reason';
 
@@ -167,11 +168,8 @@ export async function bindLocalSession(
     }
     // A stale batch can still refer to an archived session or a previous native id.
     const [owner] = await db.select({ sessionId: sessions.id, projectId: sessions.projectId }).from(sessions)
-      .where(and(eq(sessions.provider, provider), or(
-        eq(sessions.providerSessionId, providerSessionId),
-        eq(sessions.id, providerSessionId),
-        eq(sql`json_extract(${sessions.config}, '$.nativeRecord.providerSessionId')`, providerSessionId),
-      ))).limit(1);
+      .where(and(eq(sessions.provider, provider),
+        or(...Object.values(sessionNativeIds).map(column => sql`${column} = ${providerSessionId}`)))).limit(1);
     if (owner) return { ...owner, workingDirectory, alreadyImported: true };
 
     const project = await resolveImportProject(workingDirectory);
