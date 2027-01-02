@@ -21,8 +21,9 @@
 .agent-question-card__custom { width: 100%; min-height: 54px; margin-top: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: inherit; resize: vertical; }
 .agent-question-card__footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 10px; font-size: var(--font-caption); }
 .agent-question-card__footer button { min-height: 28px; padding: 5px 10px; border-radius: 7px; }
-/* A phone's session page shows the card in a short scroll box (ConversationSettlements): the keys stay at its bottom edge. */
-[data-conversation-settlements] .agent-question-card__footer { position: sticky; bottom: 0; margin-bottom: -8px; padding-bottom: 8px; background: var(--card); }
+/* A phone's session page shows the card in a scroll box (ConversationSettlements): the keys stay at its bottom edge, except
+   while an answer is being written, when they would cover the words. */
+[data-conversation-settlements] .agent-question-card:not(:has(.agent-question-card__custom)) .agent-question-card__footer { position: sticky; bottom: 0; margin-bottom: -8px; padding-bottom: 8px; background: var(--card); }
 .agent-question-card__footer .agent-question-card__later { margin-right: auto; padding-left: 0; color: var(--muted-fg); }
 .agent-question-card__skip { color: var(--muted-fg); }
 .agent-question-card__footer .agent-question-card__discuss { padding-left: 0; padding-right: 0; }

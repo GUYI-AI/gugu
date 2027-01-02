@@ -61,3 +61,12 @@ it("a phone's session page keeps the keys of a card taller than its room in view
   expect(room.scrollHeight, 'the card is taller than its room').toBeGreaterThan(room.clientHeight)
   expect(keys.bottom).toBeLessThanOrEqual(edge)
 })
+
+it("a phone's session page does not cover a written answer with the keys", async () => {
+  await openOnPhone(500)
+  await page.getByRole('button', { name: 'Write an answer' }).click()
+  const written = harness!.container.querySelector('.agent-question-card__custom')!
+  written.scrollIntoView({ block: 'end' })
+  const keys = harness!.container.querySelector('.agent-question-card__footer')!.getBoundingClientRect()
+  expect(written.getBoundingClientRect().bottom).toBeLessThanOrEqual(keys.top)
+})
