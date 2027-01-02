@@ -1,10 +1,7 @@
 import { isDom } from '@shared/dom-realm'
 import { longPressGesture } from '@/lib/longPress';
-/**
- * Bubble padding offers the whole-message menu; its text keeps native selection. A file on the strip above the bubble
- * offers its own menu (@@@message-menu-file). The one long press (`longPressGesture`), told what was held.
- */
-export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement, open: (at: { x: number; y: number }, held: Element | null) => void, files?: HTMLElement): () => void {
+// Phone text and padding share a whole-message hold. Interactive descendants keep their own menus.
+export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement, open: (at: { x: number; y: number }, held: Element | null) => void, files?: HTMLElement, wholeMessage = false): () => void {
   let held: Element | null = null;
   const gesture = longPressGesture((at) => {
     bubble.ownerDocument.getSelection()?.removeAllRanges();
@@ -12,11 +9,10 @@ export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement
   }, (target) => {
     held = isDom(target, 'Element') ? target : null;
     if (held && files?.contains(held)) return !!held.closest('[data-message-file]');
-    return isDom(target, 'Node') && !text.contains(target) && !held?.closest('a,button,input,textarea,[contenteditable],img');
+    return isDom(target, 'Node') && (wholeMessage || !text.contains(target)) && !held?.closest('a,button,input,textarea,[contenteditable],img');
   });
   const context = (event: MouseEvent) => {
-    // Android's own contextmenu for a padding or file hold (before or after our timer) is the hold's, once; a hold
-    // starting in the text still belongs to native selection, and a keyboard's menu is its own (any key ends the hold).
+    // Android's own contextmenu for a padding or file hold (before or after our timer) is the hold's, once; a keyboard's menu remains independent.
     if (!gesture.claim(event.target)) return;
     event.preventDefault(); event.stopImmediatePropagation();
   };

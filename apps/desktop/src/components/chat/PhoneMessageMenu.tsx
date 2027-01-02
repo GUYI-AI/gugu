@@ -40,6 +40,7 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
   // 放不下才一起往上让,让的时候滑过去(usePhoneMenuSlide),❌ 整块闪到新位置。
   const [panel, setPanel] = useState<ActionPanel | 'reactions'>('actions')
   const switched = useRef(false)
+  const compactCount = panel === 'actions' && reactionsDisabled && !more.length && top.length <= 4 ? top.length : 0
   const show = (next: typeof panel) => { switched.current = true; setPanel(next) }
   useBackLayer(() => show('actions'), panel !== 'actions') // Android Back = back to the grid of actions
   const [layout, setLayout] = useState<PhoneMenuLayout & { from: number }>()
@@ -118,7 +119,7 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
       </div>
     )}
     <div ref={listRef} className="gg-phone-menu-list" data-testid="message-action-menu"
-      style={placePhoneMenuBox(layout?.list, { maxHeight: layout?.list.maxHeight, '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
+      style={placePhoneMenuBox(layout?.list, { maxHeight: layout?.list.maxHeight, maxWidth: compactCount ? 12 + compactCount * 64 : undefined, '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
       {panel === 'reactions' ? (
         <div className="gg-phone-menu-catalog"><DeferredReactionCatalog menu onPick={onReact} onClose={onClose} /></div>
       ) : (

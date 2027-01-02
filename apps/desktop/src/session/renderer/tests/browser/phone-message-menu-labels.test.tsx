@@ -110,6 +110,8 @@ it.each([3, 12])('keeps the landscape preview and last More action reachable wit
 })
 
 it.each([
+  [['copy', 'quoteToComposer', 'forward'], [], 'compact single chat menu'],
+  [['copy', 'quoteToComposer', 'selectText', 'forward'], [], 'compact single chat menu with selection'],
   [['reply', 'forward', 'copy', 'download', 'saveSticker'], [], 'one row of five, no 更多'],
   [['reply', 'copy', 'forward', 'star', 'openTopic', 'download'], ['select', 'delete'], 'two rows, 更多 holds the folded two'],
   [['reply', 'copy', 'forward'], ['delete'], 'a 更多 of one row shows it in place'],
@@ -126,6 +128,10 @@ it.each([
   </>)
   await until('menu laid out', () => document.querySelector<HTMLElement>('[data-testid="message-action-menu"]')?.style.visibility === '')
   const cells = [...document.querySelectorAll<HTMLElement>('[data-testid="message-action-menu"] [role="menuitem"]')]
+  if (!more.length && top.length <= 4) {
+    expect(cells[0].offsetWidth).toBeGreaterThanOrEqual(44)
+    expect(cells[0].offsetWidth).toBeLessThanOrEqual(64)
+  }
   const inPlace = more.length < 2
   expect(cells.map(cell => cell.dataset.testid)).toEqual([...top, ...(inPlace ? more : ['more'])].map(key => `message-action-${key}`))
   const rows = new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().top))).size

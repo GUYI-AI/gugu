@@ -14,6 +14,7 @@ export function UserMessageActions(props: {
   at?: number;
   generating: boolean;
   readOnly?: boolean;
+  collapseOnly?: boolean;
   vars: Pick<MessageVars, 'footerH'>;
   gap?: number;
   collapse?: { bubbleKey: string; anchorId: string };
@@ -33,13 +34,13 @@ export function UserMessageActions(props: {
       <Show when={props.collapse}>{target => <button type="button" class={userMessageExpand}
         title={translate('transcript.collapseFullText')} data-collapse-id={target().bubbleKey}
         data-collapse-anchor={target().anchorId}>{translate('transcript.collapseFullText')}</button>}</Show>
-      <Show when={timestamp()}>
+      <Show when={!props.collapseOnly && timestamp()}>
         {(date) => <time class={userMessageTime} dateTime={date().toISOString()} title={date().toLocaleString()}>
           {formatClock(date(), locale())}
         </time>}
       </Show>
       {/* Virtual rows are reused: copy feedback belongs to this message ID. */}
-      <Show when={props.itemId} keyed>
+      <Show when={!props.collapseOnly && props.itemId} keyed>
         {(itemId) => {
           const { copied, copy } = createClipboard((error) => commands().onCopyError?.(error));
           const copyLabel = () => copied() ? translate('transcript.copied') : translate('transcript.copy');

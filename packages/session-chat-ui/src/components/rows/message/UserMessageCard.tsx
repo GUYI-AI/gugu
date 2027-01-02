@@ -387,12 +387,12 @@ function UserMessageTail(view: UserMessageViewProps) {
             data-conversation-bubble-key={conversationBubbleKey(props.data)}>{translate('transcript.showFullText')}</button>
         </div>
       </Show>
-      <Show when={props.conversation && conversationTailLane(props.data, canCollapse()) === 'held'}>
+      <Show when={props.conversation && conversationTailLane(props.data, canCollapse(), layout()?.phone) === 'held'}>
         <div aria-hidden="true" style={{ height: `${userMessageActionsHeight(props.vars, actionGap(layout()))}px` }} />
       </Show>
-      <Show when={!props.conversation || !['none', 'held'].includes(conversationTailLane(props.data, canCollapse()))}>
+      <Show when={!props.conversation || !['none', 'held'].includes(conversationTailLane(props.data, canCollapse(), layout()?.phone))}>
         <UserMessageActions itemId={props.data.id} text={props.data.text} at={props.data.at}
-          gap={actionGap(layout())}
+          collapseOnly={props.conversation && layout()?.phone} gap={actionGap(layout())}
           collapse={canCollapse() ? { bubbleKey: conversationBubbleKey(props.data), anchorId: props.data.id } : undefined}
           generating={isGenerating()} readOnly={Boolean(props.data.guguDelivery) || (props.conversation && props.data.role === 'assistant')} vars={props.vars} />
       </Show>

@@ -820,6 +820,7 @@ it.each([true, false])('phone right bubble uses blue-gray for local and delivere
     const bubble = view.host.querySelector<HTMLElement>('[data-user-card]')!;
     expect(getComputedStyle(bubble).backgroundColor).toBe('rgb(229, 237, 249)');
     expect(view.host.textContent?.includes('Cleo')).toBe(!local);
+    expect(view.host.querySelector('[data-user-message-actions]')).toBeNull();
   } finally { view.dispose(); }
 });
 

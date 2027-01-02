@@ -31,7 +31,7 @@ export type RendererMessageMenu = MessageActionTarget & { x: number; y: number; 
   /** A picture the menu is about, for Save as sticker (`messageFileActions`). */
   stickerSource?: MessageStickerSource
   /** The phone: lift this bubble as the chat's long-press menu does. */
-  lift?: { bubble: HTMLElement; touchY: number; mine: boolean } }
+  lift?: { bubble: HTMLElement; touchY: number; mine: boolean; selection?: import('../../components/chat/phoneTextSelectionSource').PhoneTextSelectionSource | null } }
 
 export function showRendererMessageMenu(menu: Omit<RendererMessageMenu, 'requestId'>): void {
   window.dispatchEvent(new CustomEvent<RendererMessageMenu>(RENDERER_MESSAGE_MENU_OPEN, { detail: { ...menu, requestId: crypto.randomUUID() } }))

@@ -111,6 +111,18 @@ describe('initial non-conversation transcript', () => {
     expect(render()).toBe('Working for 6s')
   })
 
+  it('repeats the centered time only after a five-minute pause on the phone', () => {
+    const start = new Date(2026, 9, 16, 12).getTime();
+    const turns = [0, 4, 9].map((minutes, i) => turn(String(i), [
+      { kind: 'message', id: 'm' + i, role: 'user', text: 'hello', seq: 0 },
+    ], { kind: 'done' }, { startedAt: start + minutes * 60_000 }));
+    const dated = { ...SEGMENTERS, 'day-separator': passthrough('day-separator') };
+    for (const phone of [true, false]) {
+      const rows = flattenTier(turns, ctxWith({ agentConversation: true, phone }), dated);
+      expect(rows.filter(row => row.kind === 'day-separator')).toHaveLength(phone ? 2 : 1);
+    }
+  });
+
   it.each([false, true])('uses the send date but only times real work across midnight (conversation %s)', agentConversation => {
     const sentAt = new Date(2026, 9, 16, 23, 59).getTime();
     const openedAt = sentAt + 4 * 3600000;

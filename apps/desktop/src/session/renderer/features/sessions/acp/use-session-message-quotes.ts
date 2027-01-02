@@ -11,7 +11,9 @@ import { chatMenuFile, messageFileActions, originalBytes, useMessageFileHandlers
 import { downloadAttachment } from '@/lib/attachmentBytes';
 import { deliveredSource } from '@renderer/lib/chat/delivered-message-presentation';
 import { rendererLogger } from '@/lib/log';
+import { safeFailureLine } from '../gugu-reason';
 import { platform } from '@/platform';
+import { capturePhoneTextSelection } from '@/components/chat/phoneTextSelectionSource';
 import { notifyCopied } from '@/lib/copyFeedback';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -109,13 +111,13 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const translateCurrent = latest.current.translate;
       void platform.writeClipboardText(adjusted?.trim() ? adjusted : text).then(() => notifyCopied(translateCurrent('transcript.copied'))).catch(error => {
         log.error({ error }, 'Message copy failed');
-        toast({ title: translateCurrent('session.copyFailed'), tier: 'error' });
+        toast({ title: translateCurrent('session.copyFailed'), description: safeFailureLine(String((error as Error)?.message ?? error)), tier: 'error' });
       });
     };
     const { root, itemId } = target;
     const menuRoot = target.menuRoot ?? root;
     // The selection as a right press began (@@@menu-target), before menu focus or row recycling can change it; a touch on
-    // a link or a file too, before Android selects under the hold. A touch on the words leaves their selection to Android.
+    // a link or a file too, before Android selects under the hold. Whole-message holds clear incidental selection before opening.
     let pressed: PressedSelection | null = null;
     const press = (event: PointerEvent) => {
       const named = event.pointerType === 'touch' && isDom(event.target, 'Element') && !!event.target.closest('a[href],[data-message-file]');
@@ -162,6 +164,8 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
         return;
       }
       dropPressSelection(root, menu);
+      const selectable = () => acts.phone && menu.kind === 'message' && message.text.trim()
+        ? capturePhoneTextSelection(root, event.clientX, event.clientY) : null;
       const present = () => {
         const usable = (act: () => void) => () => { if (alive.current && latest.current.store === current) act(); };
         const { activeTurnSnapshot, committedTurns } = current.chatState.transcript.state;
@@ -171,7 +175,8 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
         const pieces = sessionForwardPieces({ itemId, message, text: message.text, sender: sender ?? null, carried, turns });
         showRendererMessageMenu({
           x: event.clientX, y: event.clientY, isRetracted: false, content: text.trim() ? text : quotedFiles.at(0)?.fileName ?? '', about,
-          ...(acts.phone ? { lift: { bubble: menuRoot, touchY: event.clientY, mine: message.role === 'user' } } : {}),
+          ...(acts.phone ? { lift: { bubble: menuRoot, touchY: event.clientY, mine: message.role === 'user',
+            selection: selectable() } } : {}),
           onCopy: about === 'image' || about === 'image-only' ? copyAttachment : usable(() => copy(text)),
           // Phone selections are copied only. Quotes need a durable source.
           ...(source && (selection === undefined || !acts.phone) ? { onQuoteToComposer: usable(() => {
@@ -199,6 +204,8 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       };
       present();
     };
+    // Keep Android from selecting a word before the whole-message hold fires.
+    if (actions.phone && platform.textSelection) root.setAttribute('data-phone-message-hold', '');
     // The message's bubble, and the strip of its own files above it.
     const unmark = store && !actions.phone ? mountSelectionMarks(store, root, menuRoot, itemId) : undefined;
     const roots = target.files ? [menuRoot, target.files] : [menuRoot];
@@ -206,8 +213,8 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
     for (const element of roots) { element.addEventListener('pointerdown', press, true); element.addEventListener('contextmenu', menuAt); }
     const unbindTouch = bindMessageQuoteTouchMenu(menuRoot, root, ({ x, y }, held) => {
       open(new MouseEvent('contextmenu', { clientX: x, clientY: y }), held);
-    }, target.files);
-    return () => { for (const element of roots) { element.removeEventListener('pointerdown', press, true); element.removeEventListener('contextmenu', menuAt); } unbindTouch(); unmark?.(); };
+    }, target.files, actions.phone);
+    return () => { for (const element of roots) { element.removeEventListener('pointerdown', press, true); element.removeEventListener('contextmenu', menuAt); } root.removeAttribute('data-phone-message-hold'); unbindTouch(); unmark?.(); };
   }, [editor, store, actions.phone]);
   return { onMessageTextMount, restorePrompt };
 }

@@ -138,7 +138,7 @@ export function flattenTier(
     utterance: previousRow?.conversationUtterance, message: previousConversation }, previousActivity);
 }
 
-export type Seam = { kind?: string; day?: string; utterance?: string; message?: ChatMessage };
+export type Seam = { activityAt?: number; kind?: string; day?: string; utterance?: string; message?: ChatMessage };
 export type Segmenters = Parameters<typeof flattenTier>[2];
 export type UnitDefs = Parameters<typeof flattenTier>[3];
 
@@ -170,6 +170,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
   // preceding tier so the committed→active seam does not re-announce a day that
   // is already on screen.
   let lastDayKey = prevDayKey;
+  let lastActivity = seam.activityAt ?? seam.message?.at;
   let conversationOwner: string | undefined;
   /** The paragraph being emitted (a conversation segment): every row it draws says so (render-verify). */
   let paragraph: { id: string; open: boolean } | undefined;
@@ -295,21 +296,27 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
   if (group) emitTurn(group);
   else emitStatus();
   if (ctx.agentConversation) decorateConversationDensity(out, seam.message);
-  return { units: out, seam: { kind: lastKind, day: lastDayKey, utterance: lastUtterance,
+  return { units: out, seam: { activityAt: lastActivity, kind: lastKind, day: lastDayKey, utterance: lastUtterance,
     message: (ctx.agentConversation && lastConversationMessage(out)) || seam.message } };
+
+  function emitTime(turn: TranscriptTurn) {
+    // A turn without a start time supplies no evidence about the calendar.
+    if (turn.startedAt !== undefined) {
+      const dayKey = localDayKey(turn.startedAt);
+      const afterPause = ctx.phone && ctx.agentConversation && lastActivity != null && turn.startedAt - lastActivity >= 5 * 60_000;
+      lastActivity = turn.endedAt ?? turn.startedAt;
+      if (dayKey !== lastDayKey || afterPause) {
+        lastDayKey = dayKey;
+        processItem({ kind: 'day-separator', id: `${turn.id}:day`, startedAt: turn.startedAt });
+      }
+    }
+  }
 
   function emitTurnLead(turn: TranscriptTurn, items: readonly ChatItem[], concealed: boolean, latest: boolean): boolean {
     // A hidden agent response must not leave an orphan date, name or duration row.
     if (concealed && !items.length) return false;
     sendInputs = turnInputs(turn);
-    // A turn without a start time supplies no evidence about the calendar.
-    if (turn.startedAt !== undefined) {
-      const dayKey = localDayKey(turn.startedAt);
-      if (dayKey !== lastDayKey) {
-        lastDayKey = dayKey;
-        processItem({ kind: 'day-separator', id: `${turn.id}:day`, startedAt: turn.startedAt });
-      }
-    }
+    emitTime(turn);
     if (concealed) {
       for (const item of items) processItem(item);
       return false;
@@ -337,7 +344,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
     let hasArtifacts = false;
     const closeReply = () => {
       const reply = replyRow?.data as ChatMessage | undefined;
-      if (hasArtifacts && replyRow && reply && hasConversationActions(reply)) {
+      if (!ctx.phone && hasArtifacts && replyRow && reply && hasConversationActions(reply)) {
         replyRow.data = { ...reply, conversationActionsMoved: true };
         activityEvent = replyRow.activityEvent;
         processItem({ kind: 'turn-completion', id: `${reply.id}:actions`, turnId: turn.id, text: reply.text, reply },
@@ -537,7 +544,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       hasArtifacts ||= summary !== null;
       closeReply();
 
-      if (completionResult !== null && !inlineCompletion) {
+      if (completionResult !== null && !inlineCompletion && !(ctx.phone && ctx.agentConversation)) {
         processItem({ kind: 'turn-completion', id: `${turn.id}:completion`, turnId: turn.id, text: completionResult }, undefined, resultOwner);
       }
 
