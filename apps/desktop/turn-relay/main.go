@@ -45,17 +45,18 @@ func serve(listener net.Listener, username, password string) (*turn.Server, erro
 			Listener: listener,
 			RelayAddressGenerator: &ownRelaysOnly{
 				RelayAddressGenerator: &turn.RelayAddressGeneratorStatic{RelayAddress: loopback, Address: "127.0.0.1"},
-				open:                  map[int]bool{},
+				open:                  map[string]bool{},
 			},
 		}},
 	})
 }
 
-// ownRelaysOnly keeps the ports of the relay addresses in use and drops anything addressed elsewhere.
+// ownRelaysOnly keeps the relay addresses this process allocated and still holds, and drops anything addressed
+// elsewhere. A write holds the lock, so a relay cannot give its port back between the check and the send.
 type ownRelaysOnly struct {
 	turn.RelayAddressGenerator
-	mu   sync.Mutex
-	open map[int]bool
+	mu   sync.RWMutex
+	open map[string]bool // "ip:port"
 }
 
 func (own *ownRelaysOnly) AllocatePacketConn(conf turn.AllocateListenerConfig) (net.PacketConn, net.Addr, error) {
@@ -63,9 +64,14 @@ func (own *ownRelaysOnly) AllocatePacketConn(conf turn.AllocateListenerConfig) (
 	if err != nil {
 		return nil, nil, err
 	}
-	port := address.(*net.UDPAddr).Port
-	own.set(port, true)
-	return &relayConn{PacketConn: conn, own: own, port: port}, address, nil
+	return own.register(conn, address), address, nil
+}
+
+func (own *ownRelaysOnly) register(conn net.PacketConn, address net.Addr) *relayConn {
+	own.mu.Lock()
+	defer own.mu.Unlock()
+	own.open[address.String()] = true
+	return &relayConn{PacketConn: conn, own: own, address: address.String()}
 }
 
 var errTCPRelay = errors.New("this relay carries UDP only")
@@ -78,42 +84,26 @@ func (own *ownRelaysOnly) AllocateConn(turn.AllocateConnConfig) (net.Conn, error
 	return nil, errTCPRelay
 }
 
-func (own *ownRelaysOnly) set(port int, open bool) {
-	own.mu.Lock()
-	defer own.mu.Unlock()
-	if open {
-		own.open[port] = true
-	} else {
-		delete(own.open, port)
-	}
-}
-
-func (own *ownRelaysOnly) allows(to net.Addr) bool {
-	address, ok := to.(*net.UDPAddr)
-	if !ok || !address.IP.IsLoopback() {
-		return false
-	}
-	own.mu.Lock()
-	defer own.mu.Unlock()
-	return own.open[address.Port]
-}
-
 type relayConn struct {
 	net.PacketConn
-	own  *ownRelaysOnly
-	port int
+	own     *ownRelaysOnly
+	address string
 }
 
 // WriteTo says a dropped packet was sent, as a network does: an error would end the allocation.
 func (conn *relayConn) WriteTo(packet []byte, to net.Addr) (int, error) {
-	if !conn.own.allows(to) {
+	conn.own.mu.RLock()
+	defer conn.own.mu.RUnlock()
+	if !conn.own.open[to.String()] {
 		return len(packet), nil
 	}
 	return conn.PacketConn.WriteTo(packet, to)
 }
 
 func (conn *relayConn) Close() error {
-	conn.own.set(conn.port, false)
+	conn.own.mu.Lock()
+	defer conn.own.mu.Unlock()
+	delete(conn.own.open, conn.address)
 	return conn.PacketConn.Close()
 }
 
