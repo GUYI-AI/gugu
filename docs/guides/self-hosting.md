@@ -84,7 +84,7 @@ To approve `gugu-server-beta login`, copy the complete link from the terminal. I
 
 ## Your website (share links, Google sign-in, legal pages)
 
-An official app connected to your backend from the sign-in screen asks the backend: set `GUGU_SITE_ORIGIN` (an https origin), `GUGU_PUBLIC_RELAY_URL` and `GUGU_SERVER_DOWNLOAD_BASE` in the environment of its functions, and `server-info` declares them. **Setting `GUGU_PUBLIC_RELAY_URL` makes the value public:** `server-info` needs no sign-in, so anyone who can reach your backend reads it, including any token in the address. It is separate from the `GUGU_RELAY_URL` you build with. It offers Google sign-in when the backend declares a site and has Google enabled. What is unset is not offered. The rest of this section is about a client you build.
+An official app connected to your backend from the sign-in screen asks the backend: set `GUGU_SITE_ORIGIN` (an https origin), `GUGU_PUBLIC_RELAY_URL` and `GUGU_SERVER_DOWNLOAD_BASE` in the environment of its functions, and `server-info` declares them. **Setting `GUGU_PUBLIC_RELAY_URL` makes the value public:** `server-info` needs no sign-in, so anyone who can reach your backend reads it, including any token in the address. It offers Google sign-in when the backend declares a site and has Google enabled. What is unset is not offered. The rest of this section is about a client you build.
 
 Share and QR links, the Google sign-in return page, the terms and privacy pages, release notes and the billing dashboard all live on one website, set at build time with `GUGU_SITE_ORIGIN`, next to your backend URL. Unset, it is the official site. For a backend without a website of its own, set it to empty in `.envs/local.env`:
 
@@ -98,12 +98,12 @@ If you host a site, set `GUGU_SITE_ORIGIN=https://your.site` (an https origin, n
 
 ## Optional remote-tunnel relay
 
-Without a relay, a machine added through Remote tunnel can chat. For remote terminals, browsers and forwarded ports, operate an `frps` server for your backend. Export `GUGU_RELAY_URL` in the build environment before building the desktop client and the server it installs. Rebuild both when changing the relay.
+Without a relay, a machine added through Remote tunnel can chat. For remote terminals, browsers and forwarded ports, operate an `frps` server for your backend and set `GUGU_PUBLIC_RELAY_URL` in the environment of its functions. `server-info` declares it, and both the app connected from the sign-in screen and the server it installs ask for it, so neither has to be built for the relay. Restart them after changing it.
 
 - Use `frp+wss://<token>@<host>` behind a WebSocket reverse proxy on port 443. You can specify a different port.
 - For a private test, `frp://<token>@<host>:<port>` uses the frps TCP port.
 
-The relay token ships in the builds. Use a dedicated value and keep it out of version control. Never supply an administrative credential. See [the example environment](../../.envs/example.env).
+The relay token is public: anyone who can reach your backend can read it. Use a dedicated value and keep it out of version control. Never supply an administrative credential. See [the example environment](../../.envs/example.env).
 
 ## Android debug build
 

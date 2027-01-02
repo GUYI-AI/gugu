@@ -131,7 +131,7 @@ The maintainers also run some hosted services. Their server side is not in these
 | Membership, credits and payments | Not needed |
 | Team organization accounts (member administration and team credits) | Groups, contacts and permissions work without them. About organization accounts: [Gugu for teams](https://gugu.nextmind.space/en/team/) |
 | Mobile push | Push is sent with the app publisher's Apple and Google credentials, which your server does not have. Android still receives in the background on its own; iPhone does not |
-| Relay for remote terminals, browsers and ports | Run your own `frps` and [build the desktop app and server with it](docs/guides/self-hosting.md#optional-remote-tunnel-relay) |
+| Relay for remote terminals, browsers and ports | Run your own `frps` and [declare it on your backend](docs/guides/self-hosting.md#optional-remote-tunnel-relay) |
 | Download site for headless server packages | [Build and host the packages yourself](docs/guides/self-hosting.md#headless-servers) |
 
 See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](docs/CONTRIBUTING.md) for installation and checks.
