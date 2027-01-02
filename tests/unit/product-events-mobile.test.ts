@@ -30,14 +30,19 @@ it('waits for a live account and opt-in, cancels on switch and drops stale succe
   expect(post).not.toHaveBeenCalled()
   write!(first, true)
   const report = mobileReporter()
+  post.mockImplementationOnce((_url, options) => new Promise<Response>((_, reject) => {
+    options.signal!.addEventListener('abort', () => reject(options.signal!.reason), { once: true })
+  }))
   report({ event: 'purchase_opened', entry: 'usage' })
   await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2))
   const init = post.mock.calls[1]![1]
   expect(init.credentials).toBe('omit')
   expect(JSON.parse(String(init.body)).batch[0]).toMatchObject({ distinct_id: first, properties: { source: 'mobile', entry: 'usage' } })
+  expect(init.signal?.aborted).toBe(false)
   state.id = 'second'
   state.change()
   await vi.waitFor(() => expect(choice?.eligible).toBe(true))
+  expect(init.signal?.aborted).toBe(true)
   expect(choice?.decision).toBe('denied')
   expect(() => write!(first, true)).toThrow()
   write!(choice!.context!, true)
@@ -45,5 +50,22 @@ it('waits for a live account and opt-in, cancels on switch and drops stale succe
   write!(choice!.context!, false)
   mobileReporter()({ event: 'app_opened' })
   expect(post).toHaveBeenCalledTimes(3)
+  state.id = 'first'
+  state.change()
+  await vi.waitFor(() => expect(choice?.context).toBe(first))
+  expect(choice?.decision).toBe('allowed')
+  const beforeLogout = mobileReporter()
+  state.live = false
+  state.change()
+  expect(choice?.eligible).toBe(false)
+  state.live = true
+  state.change()
+  await vi.waitFor(() => expect(choice?.context).toBe(first))
+  beforeLogout({ event: 'engine_login', engine: 'codex', result: 'ok' })
+  report({ event: 'engine_login', engine: 'codex', result: 'ok' })
+  expect(post).toHaveBeenCalledTimes(3)
+  mobileReporter()({ event: 'engine_login', engine: 'codex', result: 'ok' })
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(4))
+  expect(JSON.parse(String(post.mock.calls[3]![1].body)).batch[0].distinct_id).toBe(first)
   vi.unstubAllGlobals()
 })
