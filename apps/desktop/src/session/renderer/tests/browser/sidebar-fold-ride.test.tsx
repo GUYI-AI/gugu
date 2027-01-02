@@ -12,7 +12,9 @@ import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/wo
 import { SIDEBAR_MIN_WIDTH_PX, SIDEBAR_RAIL_PX, WorkspaceLayoutContextProvider, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } from '@renderer/features/sidebar/sidebar-one-list-chrome';
 import { SidebarConversationFilters } from '@renderer/features/sidebar/sidebar-conversation-filters';
-import { publishSidebarGroupAgents, toggleSidebarFilter, useSidebarFilters } from '@/lib/sidebarChatsBridge';
+import { contactCategories } from '@/lib/contactCategories';
+import { followRendererSession } from '@/lib/replica';
+import { publishSidebarGroupAgents, toggleSidebarFilter, useSidebarFilterKeys } from '@/lib/sidebarChatsBridge';
 import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import '@/styles/tokens.css';
@@ -234,9 +236,40 @@ it('selects the creation group and forgets it when the agent filter is removed',
 });
 
 function FilterProbe() {
-  const filters = useSidebarFilters();
+  const filters = useSidebarFilterKeys();
   return <output data-testid="sidebar-filter-state">{JSON.stringify(filters)}</output>;
 }
+
+it('filters by a directory group without adding a permanent control and follows its rename and deletion', async () => {
+  harness = createReactHarness();
+  harness.container.style.width = '236px';
+  followRendererSession('SIGNED_IN', 'garden-owner');
+  const garden = { id: 'garden', name: 'Garden', members: ['person:writer', 'chat:market'] };
+  const messages = page.getByRole('button', { name: /^(Messages|消息)$/ });
+  try {
+    contactCategories.set([], [garden]);
+    await harness.render(<SessionLocalizationProvider><SidebarConversationFilters /></SessionLocalizationProvider>);
+    expect(page.getByRole('button').elements()).toHaveLength(1);
+    await messages.click();
+    await expect.element(page.getByText(/^(My groups|我的分组)$/)).toBeVisible();
+    await page.getByRole('menuitemcheckbox', { name: 'Garden' }).click();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(page.getByRole('button', { name: /Garden/ })).toBeVisible();
+    contactCategories.set([], [{ ...garden, name: '春'.repeat(40) }]);
+    const chip = page.getByRole('button', { name: /春/ });
+    await expect.element(chip).toBeVisible();
+    const close = chip.element().querySelector('svg')!.getBoundingClientRect();
+    expect(close.right).toBeLessThanOrEqual(harness.container.getBoundingClientRect().right);
+    expect(close.width).toBeCloseTo(close.height);
+    await vi.waitFor(() => expect(chip.element().contains(document.elementFromPoint(close.x + close.width / 2, close.y + close.height / 2))).toBe(true));
+    contactCategories.set([], []);
+    await expect.element(messages).toBeVisible();
+    contactCategories.set([], [garden]);
+    await expect.element(messages).toBeVisible();
+  } finally {
+    followRendererSession('SIGNED_OUT', null);
+  }
+});
 
 it('opens the Messages menu and restores its default label when all filters are cleared', async () => {
   harness = createReactHarness();

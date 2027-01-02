@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 // GUYI-AI/gugu#2548 rows of the one list that are not a conversation: tasks whose agent has no conversation in the chat
 // list (yet, or ever) are handed to it, and it places them by time among its conversations.
+import { contactCategories } from '@/lib/contactCategories';
+import * as userSettings from '@gugu/core/cloud/userSettings';
+import { freshReplicaAccount } from '../../../../../../../tests/support/replicaAccount';
 import { act } from 'react';
 import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels';
 import { createRoot, type Root } from 'react-dom/client';
@@ -51,7 +54,7 @@ vi.mock('@/lib/identityDirectoryBridge', () => {
 });
 
 const { SidebarOneList } = await import('./sidebar-one-list');
-const { publishSidebarPinnedAgents, readSidebarGroupAgents, readOneListHead, readSidebarTasks, toggleSidebarFilter } = await import('@/lib/sidebarChatsBridge');
+const { publishSidebarPinnedAgents, readSidebarGroupAgents, readOneListHead, readSidebarTasks, categoryFilterKey, toggleSidebarFilter } = await import('@/lib/sidebarChatsBridge');
 const { publishChatSummaries } = await import('@/lib/chatSummariesBridge');
 /** The chat list's rows, as the shell publishes them (only what the one list reads). */
 const publishChats = (chats: { id: string; kind: string; peer?: string; at: string }[]) => publishChatSummaries(chats.map((chat) =>
@@ -77,6 +80,42 @@ const render = () => act(async () => root.render(<SidebarOneList />));
 /** Everything the list draws, top to bottom: the conversation rows' slot, then each row of its own. */
 const order = () => [...host.querySelectorAll<HTMLElement>('[data-region="sidebar-chat-list"], [data-row]')].map((node) => node.dataset.row ?? 'conversations');
 describe('rows that are not a conversation yet', () => {
+  it('scopes pins, standalone rows, keyboard order and group sessions together, then resets on account change', async () => {
+    const { followRendererSession } = await freshReplicaAccount('owner');
+    const group = { id: 'garden', name: 'Garden', members: ['person:writer', 'person:older'] };
+    const settings = vi.spyOn(userSettings, 'readUserSettingsConfig').mockResolvedValue({ items: [group] });
+    contactCategories.set([], [group]);
+    publishChats([{ id: 'room', kind: 'group', at: '2026-12-05T10:00:00.000Z' }]);
+    publishSidebarPinnedAgents([{ projectId: 'work', sessionId: 'pin', agentUserId: 'pin', home: null }]);
+    state.sessions = ['fresh', 'older'].map((id, i) => ({
+      projectId: 'work', sessionId: id, agentUserId: id, time: Date.parse('2026-12-05T11:00:00Z') - i * 7200000,
+    }));
+    try {
+      toggleSidebarFilter(categoryFilterKey('garden'));
+      await render();
+      expect(readSidebarGroupAgents().map(row => row.agentId)).toEqual(['writer']);
+      expect(readOneListHead()).toEqual([]);
+      expect(readSidebarTasks().map(row => row.sessionId)).toEqual(['older']);
+      await act(async () => toggleSidebarFilter('agent'));
+      try {
+        await act(async () => contactCategories.set([], [{ ...group, members: ['person:older'] }]));
+        expect(readSidebarGroupAgents()).toEqual([]);
+        await act(async () => contactCategories.set([], [group]));
+        expect(readSidebarGroupAgents().map(row => row.agentId)).toEqual(['writer']);
+      } finally {
+        await act(async () => toggleSidebarFilter('agent'));
+      }
+      await act(async () => followRendererSession('SIGNED_IN', 'another'));
+      await act(async () => contactCategories.set([], [group]));
+      expect(readSidebarGroupAgents()).toEqual([]);
+      expect(order()).toEqual(['task:pin', 'conversations']);
+      expect(readSidebarTasks().map(row => row.sessionId)).toEqual(['fresh', 'older']);
+    } finally {
+      settings.mockRestore();
+      await act(async () => followRendererSession('SIGNED_OUT', null));
+    }
+  });
+
   it('publishes only a verified active agent of mine, with its own session and only during the filter', async () => {
     publishChats([{ id: 'room', kind: 'group', at: '2026-12-05T10:00:00.000Z' }]);
     await render();

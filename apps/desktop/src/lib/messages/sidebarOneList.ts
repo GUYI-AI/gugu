@@ -5,6 +5,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { chatActivityAt, chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions, type DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
+import { chatKey, personKey } from '../contactGrouping'
 import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, type SidebarFilter, type SidebarPinnedAgent } from './sidebarChatsBridge'
 import type { OneListAgentRow } from '../innerSidebarBridge'
 import { readArchivedGroups, subscribeArchivedGroups } from '../archivedGroupsRead'
@@ -23,12 +24,20 @@ export function useLiveSidebarChats<T extends Pick<ChatItem, 'kind' | 'peer_user
 
 type ConversationType = (typeof SIDEBAR_CONVERSATION_TYPES)[number]
 
+export function showsGroupAgents(filters: readonly SidebarFilter[]) {
+  return filters.includes('agent') || (filters.some(filter => typeof filter !== 'string')
+    && !SIDEBAR_CONVERSATION_TYPES.some(type => filters.includes(type)))
+}
+
 export function matchesSidebarFilters(
   filters: readonly SidebarFilter[],
   type: ConversationType | undefined,
   mentions: boolean,
   unread: boolean,
+  memberId?: string | null,
 ): boolean {
+  const group = filters.find(filter => typeof filter !== 'string')
+  if (group && (!memberId || !group.has(type === 'group' ? chatKey(memberId) : personKey(memberId)))) return false
   const matchesType = !SIDEBAR_CONVERSATION_TYPES.some(option => filters.includes(option))
     || (type !== undefined && filters.includes(type))
   const matchesState = !SIDEBAR_MESSAGE_FILTERS.some(option => filters.includes(option))

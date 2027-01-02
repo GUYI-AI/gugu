@@ -7,10 +7,11 @@ import { readArchivedGroups, subscribeArchivedGroups } from '@/lib/archivedGroup
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
 import { isArchivedOwnedAgent, isOwnedAgent } from '@/lib/ownedAgentConversation';
 import { useShellIdentity } from '@/lib/shellIdentity';
-import { publishOneListHead, publishSidebarTasks, publishSidebarGroupAgents, useSidebarFilters, useSidebarBirthGroup, type OneListHeadRow, type SidebarTask } from '@/lib/sidebarChatsBridge';
+import { publishOneListHead, publishSidebarTasks, publishSidebarGroupAgents, useSidebarBirthGroup, type OneListHeadRow, type SidebarTask } from '@/lib/sidebarChatsBridge';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge';
-import { matchesSidebarFilters, withoutAgentDm } from '@/lib/sidebarOneList';
+import { useSidebarFilters } from '@/lib/messages/useSidebarFilters';
+import { matchesSidebarFilters, showsGroupAgents, withoutAgentDm } from '@/lib/sidebarOneList';
 import { groupAgentSessions } from './group-agent-rows';
 import { sidebarFamilies } from './inner-sidebar-scope';
 import { screenLayout } from '@renderer/app/screen-layout';
@@ -37,24 +38,28 @@ export const SidebarOneList = observer(function SidebarOneList() {
     const agent = id ? identities?.[id] : undefined;
     return archived.has(chatId) && isOwnedAgent(agent, owner) && !isArchivedOwnedAgent(agent, id ? profiles?.[id] : undefined, owner);
   };
-  const filters = useSidebarFilters();
+  const { filters } = useSidebarFilters();
   const pins = useSidebarPinnedAgents();
   const birthGroup = useSidebarBirthGroup();
-  const grouped = filters.includes('agent') ? groupAgentSessions(sidebarFamilies.get(), chats, archived) : [];
+  // Scope the creation-group picker and identity requests too. Unread and mentions belong to the eventual DM or task.
+  const membership = filters.filter(filter => typeof filter !== 'string');
+  const grouped = showsGroupAgents(filters) ? groupAgentSessions(sidebarFamilies.get(), chats, archived)
+    .filter(({ agentUserId }) => matchesSidebarFilters(membership, 'agent', false, false, agentUserId)) : [];
   const groupedIds = new Set(grouped.map(({ agentUserId }) => agentUserId));
-  const showAgents = !birthGroup && matchesSidebarFilters(filters, 'agent', false, false);
   // An archived or removed agent of mine leaves at once, as its conversation does: its session is archived by the computer
   // that holds it, which may be off.
   const gone = (id: string | null) => !!id && isArchivedOwnedAgent(identities?.[id], profiles?.[id], owner);
-  const pinned = showAgents ? withoutAgentDm(pins, chats.values()).filter((pin) => !gone(pin.agentUserId) && !groupedIds.has(pin.agentUserId)) : [];
+  const visible = ({ agentUserId: id }: { agentUserId: string | null }) =>
+    !gone(id) && !(id && groupedIds.has(id)) && matchesSidebarFilters(filters, 'agent', false, false, id);
+  const pinned = birthGroup ? [] : withoutAgentDm(pins, chats.values()).filter(visible);
   const pinnedIds = new Set(pinned.map((pin) => pin.sessionId));
-  const standalone = showAgents ? withoutAgentDm(sidebarStore.standaloneSessions(displaced), chats.values()) : [];
-  const withoutChat = standalone.filter((session) => !pinnedIds.has(session.sessionId) && !gone(session.agentUserId) && !(session.agentUserId && groupedIds.has(session.agentUserId)));
+  const standalone = birthGroup ? [] : withoutAgentDm(sidebarStore.standaloneSessions(displaced), chats.values()).filter(visible);
+  const withoutChat = standalone.filter((session) => !pinnedIds.has(session.sessionId));
   // After a reload nothing may have read these agents yet (their conversations are hidden). Each is asked for once; one that
   // cannot be read keeps its row.
   const asked = useRef(new Set<string>());
   const unread = identities
-    ? [...(showAgents ? pins : []), ...standalone, ...grouped].flatMap(({ agentUserId }) => agentUserId && !profiles?.[agentUserId] && !asked.current.has(agentUserId) ? [agentUserId] : [])
+    ? [...pinned, ...standalone, ...grouped].flatMap(({ agentUserId }) => agentUserId && !profiles?.[agentUserId] && !asked.current.has(agentUserId) ? [agentUserId] : [])
     : [];
   const unreadKey = [...new Set(unread)].join(',');
   useEffect(() => {
