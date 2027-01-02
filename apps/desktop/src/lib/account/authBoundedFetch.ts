@@ -1,7 +1,7 @@
 import { currentAuthSessionSignal } from '../authSessionLoss'
 import { chatSendTimings } from '../chatSendTiming'
 import { anySignal } from '@gugu/core/shared/anySignal'
-import { egress } from '@gugu/core/shared/egress'
+import { egress, type EgressFetchInit } from '@gugu/core/shared/egress'
 import { observeLoginOtpFetch } from '../loginOtpTransport'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { link } from '../connection/link'
@@ -158,7 +158,10 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   // 读重试(1/2/4s 退避 3 次)再叠三个 30s,见 restDeadlineError。storage 上传下载可以合法地很久,不在此列。
   const deadline = path.startsWith('/rest/v1/') ? AbortSignal.timeout(REST_NETWORK_TIMEOUT_MS) : null
   const send = (requestInit: RequestInit | undefined, sessionBoundary: AbortSignal) =>
-    fetchWithSignals(input, requestInit, [callerSignal, sessionBoundary, deadline], transport)
+    // `signInSignal` lets the egress send a rate-refused request again, for as long as this sign-in lasts
+    // (`@@@rate-refusal`). A command sent once is not.
+    fetchWithSignals(input, dispatch === 'once' ? requestInit : { ...requestInit, signInSignal: sessionBoundary } as EgressFetchInit,
+      [callerSignal, sessionBoundary, deadline], transport)
       // 按「哪个 signal 触发了」认超时,不按 fetch 抛出的错误对象认:WebView <116 的 fetch 不管 signal.reason,
       // 一律抛「The user aborted a request.」的 AbortError(mac1 WebView 113 实测),超时会被当成生命周期取消悄悄吞掉。
       .catch((error: unknown) => {

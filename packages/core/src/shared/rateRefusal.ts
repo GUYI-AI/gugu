@@ -1,11 +1,15 @@
 /**
  * @@@rate-refusal — the database gate refuses a write over its rate with 429
- * `{code: 'PT429', message: 'rate_limited', details: 'Retry after N seconds'}` and rolls it back, so the same request is
- * safe to send again. It is sat out under every caller (the egress; the phone runtime, which has its own fetch): a
- * short wait here, otherwise the answer goes on unchanged and the person is told (`onRateLimited`). The same bytes are
- * sent again with the same pass, and the caller's signal (its sign-in included) ends the wait. The seconds are read
+ * `{code: 'PT429', message: 'rate_limited', details: 'Retry after N seconds'}` and rolls it back. The egress handles that
+ * answer from the configured backend's Data API: the person is told (`onRateLimited`), and a short wait is sat out and
+ * the same request sent again only when it carries its sign-in's signal (`signInSignal`), which ends the wait. Without
+ * one nothing is sent again: it could go out with the pass of a sign-in the person has since left. The seconds are read
  * from the body: a page on another origin cannot read `Retry-After`. Any other 429 is its caller's business.
  */
+import { builtInSupabaseUrl } from '../cloud/config'
+import { ownServer } from '../cloud/ownServer'
+import { anySignal } from './anySignal'
+
 const MAX_ATTEMPTS = 3
 const LONGEST_WAIT_SECONDS = 10
 /** The gate's longest window is a minute; a number outside it is not the gate's. */
@@ -29,8 +33,13 @@ function urlOf(input: string | URL | Request): string {
   return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
 }
 
+function isDataApi(input: string | URL | Request): boolean {
+  const backend = ownServer()?.url ?? builtInSupabaseUrl()
+  return backend !== undefined && new URL(urlOf(input)).href.startsWith(new URL(`${backend.replace(/\/+$/, '')}/rest/v1/`).href)
+}
+
 async function refusedSeconds(input: string | URL | Request, response: Response): Promise<number | null> {
-  if (response.status !== 429 || !new URL(urlOf(input)).pathname.includes('/rest/v1/')) return null
+  if (response.status !== 429 || !isDataApi(input)) return null
   const body = await response.clone().json().catch(() => null) as { code?: unknown; message?: unknown; details?: unknown } | null
   if (body?.code !== 'PT429' || body.message !== 'rate_limited' || typeof body.details !== 'string') return null
   const seconds = Number(/^Retry after (\d+) seconds$/.exec(body.details)?.[1])
@@ -46,14 +55,20 @@ function pause(ms: number, signal: AbortSignal | null | undefined): Promise<void
   })
 }
 
+export interface SignInBoundInit extends RequestInit {
+  /** Aborts when the person leaves the sign-in this request's pass belongs to. */
+  signInSignal?: AbortSignal
+}
+
 /** `send`, with the gate's refusals handled. */
-export function handlingRateRefusals<I extends string | URL | Request, O extends RequestInit>(
+export function handlingRateRefusals<I extends string | URL | Request, O extends SignInBoundInit>(
   send: (input: I, init?: O) => Promise<Response>,
 ): (input: I, init?: O) => Promise<Response> {
   return async (input, init) => {
+    const signIn = init?.signInSignal
     // A body that is read as it is sent is gone after the first attempt.
-    const again = !(input instanceof Request && input.body) && !(init?.body instanceof ReadableStream)
-    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+    const again = signIn !== undefined && !(input instanceof Request && input.body) && !(init?.body instanceof ReadableStream)
+    const signal = anySignal([init?.signal ?? (input instanceof Request ? input.signal : undefined), signIn])
     for (let attempt = 1; ; attempt++) {
       const response = await send(input, init)
       const seconds = await refusedSeconds(input, response)

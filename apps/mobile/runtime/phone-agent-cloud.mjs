@@ -4,7 +4,6 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { phoneRequestFailure, phoneRequestOperation } from './phone-agent-network.mjs'
 import { anySignal } from '../../../packages/core/src/shared/anySignal.ts'
 import { serverNow, withServerClock } from '../../../packages/core/src/shared/serverClock.ts'
-import { handlingRateRefusals } from '../../../packages/core/src/shared/rateRefusal.ts'
 
 function jwtClaims(token) {
   try { return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) } catch { throw new Error('owner access token is malformed') }
@@ -22,7 +21,7 @@ async function authHttpError(response, operation) {
 /** Node is the phone's sole refresh authority; data clients never own a GoTrue session. */
 export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { onRequestFailure = () => undefined } = {}) {
   // Every answer from the backend tunes this runtime's `serverNow()` (`@@@server-clock`).
-  const fetcher = handlingRateRefusals(withServerClock(fetcherImpl))
+  const fetcher = withServerClock(fetcherImpl)
   const url = new URL(config.supabaseUrl)
   const local = config.allowLocalHttp === true && url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]', '10.0.2.2'].includes(url.hostname)
   if (!(url.protocol === 'https:' || local) || url.username || url.password || url.search || url.hash) throw new Error('Supabase URL must use HTTPS')

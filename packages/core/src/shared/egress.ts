@@ -15,7 +15,7 @@
  */
 
 import { anySignal } from './anySignal'
-import { handlingRateRefusals } from './rateRefusal'
+import { handlingRateRefusals, type SignInBoundInit } from './rateRefusal'
 import { runtimeBackend } from './egress/runtime'
 import { networkResponse } from './egress/response'
 
@@ -50,7 +50,7 @@ export function causeCode(error: unknown): string | undefined {
   return undefined
 }
 
-export interface EgressFetchInit extends RequestInit {
+export interface EgressFetchInit extends SignInBoundInit {
   /** Deadline until the response headers arrive. Default 30 s; 0 = none (long polls). The body has no deadline. */
   timeoutMs?: number
 }
@@ -145,7 +145,7 @@ export function createEgress(backend: EgressBackend): Egress {
     }
   }
   return {
-    // @@@rate-refusal — under every caller, so none can go round it.
+    // @@@rate-refusal
     fetch: handlingRateRefusals(once),
 
     webSocket(url, options = {}) {

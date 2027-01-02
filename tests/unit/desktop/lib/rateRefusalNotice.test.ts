@@ -13,6 +13,8 @@ const refused = () => createEgress({ name: 'test', classify: () => null, webSock
   fetch: async () => Response.json({ code: 'PT429', message: 'rate_limited', details: 'Retry after 60 seconds' }, { status: 429 }),
 }).fetch('https://backend.invalid/rest/v1/rpc/x', { method: 'POST' })
 
+vi.stubEnv('VITE_SUPABASE_URL', 'https://backend.invalid')
+
 it('says a refused request once, known by the error and not by when it is reported', async () => {
   await refused()
   notify({ title: messageForUser({ code: 'PT429', message: 'rate_limited' }), tier: 'error' })

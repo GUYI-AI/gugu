@@ -8,8 +8,14 @@ const refusal = (seconds: number) => Response.json(body(seconds), { status: 429 
 
 let told: number[]
 let stop: () => void
-beforeEach(() => { vi.useFakeTimers(); told = []; stop = onRateLimited((seconds) => told.push(seconds)) })
-afterEach(() => { stop(); vi.useRealTimers() })
+const signInSignal = new AbortController().signal
+beforeEach(() => {
+  vi.stubEnv('VITE_SUPABASE_URL', 'https://backend.invalid')
+  vi.useFakeTimers()
+  told = []
+  stop = onRateLimited((seconds) => told.push(seconds))
+})
+afterEach(() => { stop(); vi.useRealTimers(); vi.unstubAllEnvs() })
 
 /** The real egress over a backend that answers in turn. */
 function backend(...responses: Response[]) {
@@ -20,7 +26,7 @@ function backend(...responses: Response[]) {
 
 it('waits as long as asked and sends the same request again', async () => {
   const { send, egress } = backend(refusal(3), Response.json({ ok: true }))
-  const answer = egress.fetch(URL_, { method: 'POST', body: '{"a":1}', headers: { authorization: 'Bearer first' } })
+  const answer = egress.fetch(URL_, { method: 'POST', signInSignal, body: '{"a":1}', headers: { authorization: 'Bearer first' } })
   await vi.advanceTimersByTimeAsync(2_999)
   expect(send).toHaveBeenCalledTimes(1)
   await vi.advanceTimersByTimeAsync(1_001)
@@ -31,7 +37,7 @@ it('waits as long as asked and sends the same request again', async () => {
 
 it('gives up after three attempts, says so once and leaves the answer readable', async () => {
   const { send, egress } = backend(refusal(1), refusal(1), refusal(1))
-  const answer = egress.fetch(URL_, { method: 'POST', body: '{}' })
+  const answer = egress.fetch(URL_, { method: 'POST', body: '{}', signInSignal })
   await vi.advanceTimersByTimeAsync(5_000)
   expect(await (await answer).json()).toMatchObject({ code: 'PT429' })
   expect(send).toHaveBeenCalledTimes(3)
@@ -44,7 +50,7 @@ it.each([
 ])('tells the person without sending again: %s', async (name, url, response, expected) => {
   const { send, egress } = backend(response)
   const payload = name === 'a streamed body' ? new ReadableStream() : '{}'
-  expect((await egress.fetch(url, { method: 'POST', body: payload })).status).toBe(429)
+  expect((await egress.fetch(url, { method: 'POST', body: payload, signInSignal })).status).toBe(429)
   expect(send).toHaveBeenCalledTimes(1)
   expect(told).toEqual(expected)
 })
@@ -57,10 +63,19 @@ it.each([
   ['no seconds', URL_, body(0)],
   ['more seconds than the gate has', URL_, body(61)],
   ['not the Data API', 'https://backend.invalid/functions/v1/x', body(1)],
+  ['another host', 'https://elsewhere.invalid/rest/v1/rpc/send', body(1)],
+  ['the prefix further down the path', 'https://backend.invalid/other/rest/v1/rpc/send', body(1)],
 ])('is another 429 and left alone: %s', async (_name, url, answer) => {
   const { send, egress } = backend(Response.json(answer, { status: 429 }))
-  const response = await egress.fetch(url, { method: 'POST', body: '{}' })
+  const response = await egress.fetch(url, { method: 'POST', body: '{}', signInSignal })
   expect([response.status, await response.json()]).toEqual([429, JSON.parse(JSON.stringify(answer))])
   expect(send).toHaveBeenCalledTimes(1)
   expect(told).toEqual([])
+})
+
+it('does not send again a request that carries no sign-in', async () => {
+  const { send, egress } = backend(refusal(1))
+  expect((await egress.fetch(URL_, { method: 'POST', body: '{}' })).status).toBe(429)
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(told).toEqual([1])
 })
