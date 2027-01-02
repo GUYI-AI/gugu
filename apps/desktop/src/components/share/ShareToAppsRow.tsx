@@ -6,7 +6,8 @@ import { ArrowUpToLine, Share2 } from '@/lib/icons'
 import { platform } from '../../platform'
 import { rendererLogger } from '../../lib/log'
 import { resolveSharePlan, sharePayloadForMessages } from '../../lib/shareToApps'
-import { resolveAttachment, tellSourceSaved } from '../../lib/attachmentBytes'
+import { resolveAttachment, chatFiles } from '../../lib/attachmentBytes'
+import { keepFile } from '../../lib/files/keepFile'
 import { withHandoverNotice } from '../../lib/handover'
 import { useToast } from '../toastContext'
 import { ListRow } from '../ui/ListRow'
@@ -33,8 +34,10 @@ export function ShareToAppsRow({ messages, onClose, phoneForward }: {
     onClose()
     withHandoverNotice(t('forward.preparingShare'), async (signal, open) => {
       const payload = await resolveSharePlan(plan, (source) => open((progress) => resolveAttachment(source, { progress })))
-      await platform.shareToApps({ ...payload, signal })
-      for (const { source } of plan.files ?? []) tellSourceSaved(source)
+      const files = (plan.files ?? []).flatMap(({ source, name }) => chatFiles(source, name))
+      // Words alone put no file outside.
+      if (!payload.files) await platform.shareToApps({ text: payload.text, signal })
+      else await keepFile(files, async (leave) => { await platform.shareToApps({ ...payload, signal, leave }); return { saved: true } })
     }).catch((error: unknown) => {
       log.error({ detail: error instanceof Error ? error.message : String(error) }, 'share to other apps failed')
       toast(t('forward.shareFailed'), 'error', messageForUser(error))

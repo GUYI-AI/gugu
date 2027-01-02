@@ -5,6 +5,7 @@ import { sentAttachmentsOf } from '@gugu/session-core/session-record/sent-attach
 import { replyRoleOf } from '@gugu/session-core/session-record/turn-reply'
 import { sessionTimelineClient } from '@/components/session-watch/sessionTimelineClient'
 import { downloadBlob } from '@/lib/files/download'
+import { keepFile } from '@/lib/files/keepFile'
 
 /** The words and file names of one row of a turn; null for the work between (tools, thinking, notices). */
 function saidOf(item: TranscriptItem): { mine: boolean; text: string; files: readonly { name: string }[] } | null {
@@ -47,5 +48,5 @@ export async function exportPhoneSession({ local, deviceId, sessionId, title, me
     more = page.hasOlder
   }
   const name = title.replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').trim() || 'conversation'
-  await downloadBlob(new Blob([phoneSessionMarkdown(title, turns, me)], { type: 'text/markdown' }), `${name}.md`)
+  await keepFile([], (leave) => downloadBlob(new Blob([phoneSessionMarkdown(title, turns, me)], { type: 'text/markdown' }), `${name}.md`, leave))
 }

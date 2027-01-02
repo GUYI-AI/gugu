@@ -1,4 +1,3 @@
-import { currentInteractionPolicy } from '@/lib/interactionPolicy'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { sessionFileVideo } from './sessionFileVideo'
 import { videoFrame } from './video'
@@ -6,7 +5,9 @@ import { IMAGE_PREVIEW } from '../../../shared/image-preview'
 import { FileReadRevokedError, MissingFileObjectError, revisionSha, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { transferBudgetText } from './transferBudgetText'
-import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, matchAttachment, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles, tellFileSaved } from '../fileAccess'
+import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, matchAttachment, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
+import { keepFile } from './keepFile'
+import type { ChatFile, Keeping } from '../../../shared/keeping'
 import { fullKey, hasLocalAttachmentCopy, keptAttachmentCopy, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
 import { onAccountChange, replica } from '../replica'
 import { unreadableHolder, type UnreadableHolder } from '../fileHost'
@@ -787,44 +788,36 @@ export function workingCopyImageItem(name: string, read: (progress: FileProgress
  * Main saves (or opens, `open`) one attachment from this machine's copy on the desktop (`nativeDownload`); false where the
  * page does it; `saved: false`: the person cancelled. A deleted entry throws.
  */
-async function savedByMain(source: AttachmentSource, fileName: string, open?: { folder?: string }): Promise<{ saved: boolean } | null> {
+async function savedByMain(source: AttachmentSource, fileName: string, leave: Keeping, open?: { folder?: string }): Promise<{ saved: boolean } | null> {
   const ref = attachmentFileRef(source)
   // @@@local-first: bytes already known are saved from this machine; only what is not here is asked for. A folder file is
   // written over: the server says what it is now.
   const known = source.kind === 'item' ? null : await knownFile(source)
-  const saved = ref ? await nativeDownload(ref, readerOf(source), fileName, known?.sha256, open).catch((error: unknown) => { if (error instanceof MissingFileObjectError) throw new Error('missing'); throw error }) : null
+  const saved = ref ? await nativeDownload(leave, ref, readerOf(source), fileName, known?.sha256, open).catch((error: unknown) => { if (error instanceof MissingFileObjectError) throw new Error('missing'); throw error }) : null
   if (!saved) return null
   if ('status' in saved) throw new Error(saved.status === 'failed' ? 'unsent' : saved.status)
   if (saved.revision) await rememberFile(source, saved.revision, true).catch((error: unknown) => log.warn({ error }, 'file not remembered'))
   return saved
 }
 
+/** The chat files an attachment is: none for a link or a session's output. */
+export function chatFiles(source: AttachmentSource, name: string): ChatFile[] {
+  const ref = attachmentFileRef(source)
+  return ref ? [{ ref, name, actor: readerOf(source) }] : []
+}
+
 /**
  * Save one attachment to this device, said from the tap to the end (@@@save-feedback): main does it on the desktop
  * (`nativeDownload`), the page elsewhere. A deleted entry throws.
  */
-async function maySaveAttachment(source:AttachmentSource,fileName:string) {
-  const policy = currentInteractionPolicy()
-  if (policy?.refuseDownload?.()) return false
-  return !policy?.checkDownload || (await policy.checkDownload(fileName,source.kind === 'message' ? source.messageId : null,source.kind === 'item' ? source.itemId : null) && policy === currentInteractionPolicy())
-}
-
-/** `tellFileSaved` for an attachment that is a chat's file; a link or a session's output is none. */
-export function tellSourceSaved(source: AttachmentSource): void {
-  const ref = attachmentFileRef(source)
-  if (ref) tellFileSaved(ref, readerOf(source))
-}
-
 export async function downloadAttachment(source: AttachmentSource, fileName: string): Promise<void> {
-  if (!await maySaveAttachment(source,fileName)) return
-  const result = await saveWithFeedback(sourceKeyOf(source), fileName, async (task) => {
-    const main = await savedByMain(source, fileName)
+  await keepFile(chatFiles(source, fileName), (leave) => saveWithFeedback(sourceKeyOf(source), fileName, leave, async (task) => {
+    const main = await savedByMain(source, fileName, leave)
     if (main) return { saved: main.saved, announced: true }
     const bytes = await attachmentBytes(source, 'full', undefined, undefined, task.progress)
     if (bytes.status !== 'ready') throw new Error(bytes.status)
     return task.save(bytes.blob, fileName)
-  })
-  if (result.saved) tellSourceSaved(source)
+  }))
 }
 
 /**
@@ -833,18 +826,19 @@ export async function downloadAttachment(source: AttachmentSource, fileName: str
  */
 export async function openAttachmentInSystemApp(source: AttachmentSource, fileName: string, folder?: string | null): Promise<void> {
   if (!platform.capabilities.externalFileOpen) throw new Error('External file open is unavailable on this platform')
-  if (!await maySaveAttachment(source,fileName)) return
-  if (await savedByMain(source, fileName, folder ? { folder } : {})) return tellSourceSaved(source)
-  await withHandoverNotice(i18n.t('forward.preparingOpen', { ns: 'messaging' }), async (signal, open) => {
-    const file = await open((progress) => resolveAttachment(source, { progress }))
-    if (file.status !== 'ready') throw new Error(file.status)
-    signal.addEventListener('abort', () => void file.dispose(), { once: true })
-    if (signal.aborted) await file.dispose()
-    signal.throwIfAborted()
-    await openFileHandle(file, fileName)
-    tellSourceSaved(source)
+  await keepFile(chatFiles(source, fileName), async (leave) => {
+    const main = await savedByMain(source, fileName, leave, folder ? { folder } : {})
+    if (main) return main
+    return { saved: await withHandoverNotice(i18n.t('forward.preparingOpen', { ns: 'messaging' }), async (signal, open) => {
+      const file = await open((progress) => resolveAttachment(source, { progress }))
+      if (file.status !== 'ready') throw new Error(file.status)
+      signal.addEventListener('abort', () => void file.dispose(), { once: true })
+      if (signal.aborted) await file.dispose()
+      signal.throwIfAborted()
+      await openFileHandle(file, fileName, leave)
+    }) }
   })
 }
-export const openFileHandle = (file: FileHandle, fileName: string) => platform.openRemoteFile(file, fileName)
+export const openFileHandle = (file: FileHandle, fileName: string, leave: Keeping) => platform.openRemoteFile(file, fileName, leave)
 
 export { keepSentAttachment, localAttachmentCopy } from '../attachmentLocalCopies'

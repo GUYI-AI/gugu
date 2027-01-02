@@ -1,4 +1,5 @@
 import type { FileProgress } from '@gugu/core/shared/fileResolver'
+import type { Keeping } from '../../../shared/keeping'
 import { i18n } from '@/i18n'
 import { platform } from '@/platform'
 import type { SaveResult, SaveStream } from '@/platform/types'
@@ -18,12 +19,12 @@ export interface SaveTask {
 /** The saves under way, by key: each brings its notice back. */
 const running = new Map<string, () => void>()
 
-async function write(content: Blob | SaveStream, name: string, signal: AbortSignal, handedOver?: () => void): Promise<SaveResult> {
-  if (content instanceof Blob) return downloadBlob(content, name, signal, handedOver)
-  if (platform.saveStream) return platform.saveStream(content, name, signal, handedOver)
+async function write(content: Blob | SaveStream, name: string, leave: Keeping, signal: AbortSignal, handedOver?: () => void): Promise<SaveResult> {
+  if (content instanceof Blob) return downloadBlob(content, name, leave, signal, handedOver)
+  if (platform.saveStream) return platform.saveStream(content, name, leave, signal, handedOver)
   const parts: Uint8Array<ArrayBuffer>[] = []
   for await (const bytes of content.stream()) parts.push(bytes.slice())
-  return downloadBlob(new Blob(parts, { type: content.contentType }), name, signal)
+  return downloadBlob(new Blob(parts, { type: content.contentType }), name, leave, signal)
 }
 
 /**
@@ -34,9 +35,9 @@ async function write(content: Blob | SaveStream, name: string, signal: AbortSign
  *
  * A failure is thrown: the caller says it in its own words. Not saved (cancelled, already running) is `saved: false`.
  */
-export async function saveWithFeedback(key: string, name: string, run: (task: SaveTask) => Promise<SaveResult>): Promise<SaveResult> {
+export async function saveWithFeedback(key: string, name: string, leave: Keeping, run: (task: SaveTask) => Promise<SaveResult>): Promise<SaveResult> {
   const controller = new AbortController()
-  if (platform.kind === 'electron') return run({ signal: controller.signal, progress: () => {}, save: (content, fileName) => write(content, fileName, controller.signal) })
+  if (platform.kind === 'electron') return run({ signal: controller.signal, progress: () => {}, save: (content, fileName) => write(content, fileName, leave, controller.signal) })
   const shown = running.get(key)
   if (shown) {
     shown()
@@ -74,7 +75,7 @@ export async function saveWithFeedback(key: string, name: string, run: (task: Sa
     controller.signal.throwIfAborted()
     // Read from the other machine as it is written: the app has to stay up for all of it.
     if (!(content instanceof Blob)) { large = content.size > LARGE_BYTES; say() }
-    return write(content, fileName, controller.signal, () => { handedOver = true; say() })
+    return write(content, fileName, leave, controller.signal, () => { handedOver = true; say() })
   }
   say()
   try {

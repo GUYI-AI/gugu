@@ -26,6 +26,8 @@ import { hostCopy } from '../host-locale-store'
 import type { MacHelperClient } from '../device-actions/native/mac-helper-client'
 import { macFileIcons } from '../device-actions/native/mac-file-icons'
 import { chatFileActions, localFileActions } from '../chatFileActions'
+import { keepInWindow } from '../session/main/core/keep-in-window'
+import type { Keeping } from '../../shared/keeping'
 import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-streams'
 import { sessionpageSurfaceKey } from './session-surface'
 import { platformAudioTranscription } from './sessionpage-platform-transcription'
@@ -124,8 +126,9 @@ export function installDesktopFileHost({
       const home = resolveGuguHome(process.env)
       return await savedCopy(home, context.actor.accountId, sha) ?? openedCopy(home, downloads, sha)
     },
-    download: async ({ ref, actor }, name, sha, scope) => {
-      const saved = await desktopFiles.download(ref, actor, async revision => {
+    keep: (scope, file, run) => keepInWindow(webContents.fromId(scope), [file], run),
+    download: async (leave, { ref, actor }, name, sha, scope) => {
+      const saved = await desktopFiles.download(leave, ref, actor, async revision => {
         const owner = webContents.fromId(scope)
         if (!owner || owner.isDestroyed() || sha !== revision) throw new Error(hostCopy().fileActions.changed)
         return askSaveTarget(owner, sanitizeRemoteFileName(name))
@@ -133,9 +136,8 @@ export function installDesktopFileHost({
       if ('status' in saved) throw new Error(hostCopy().fileActions.unavailable)
       return saved.saved
     },
-    saved: ({ ref, actor }, scope) => webContents.fromId(scope)?.send('files:saved', { ref, actor }),
-    withFile: async ({ ref, actor }, name, sha, run) => {
-      const opened = await desktopFiles.openWith(ref, actor, name, null, undefined, undefined, run, sha)
+    withFile: async (leave, { ref, actor }, name, sha, run) => {
+      const opened = await desktopFiles.openWith(leave, ref, actor, name, null, undefined, undefined, run, sha)
       if ('status' in opened) throw new Error(hostCopy().fileActions.unavailable)
     },
     copy: path => clipboard.writeText(path),
@@ -160,10 +162,11 @@ export function installDesktopFileHost({
       return { url, release: () => releasePreview(previewId) }
     },
     cloud: { ...desktopFiles.cloud,
-      download: (scope, context, name, known) => desktopFiles.download(context.ref, context.actor,
+      // The window asked before it sent these (`nativeDownload` takes its leave).
+      download: (scope, context, name, known) => desktopFiles.download({} as Keeping, context.ref, context.actor,
         async () => askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
       openWith: async (context, name, known, folder) => {
-        const opened = await desktopFiles.openWith(context.ref, context.actor, name, known, folder, context.signal, async path => {
+        const opened = await desktopFiles.openWith({} as Keeping, context.ref, context.actor, name, known, folder, context.signal, async path => {
           const error = await shell.openPath(path)
           if (error) throw new Error(`Could not open file: ${error}`)
         })

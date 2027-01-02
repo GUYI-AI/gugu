@@ -1,5 +1,6 @@
 // @@@share-with-apps — 安卓壳的系统分享两个方向(product spec)。原生 GuguSharePlugin 只搬运;
 // 分享进来的文件在这里读成 File 就让原生删副本,界面不认识路径。
+import type { Keeping } from '../../shared/keeping'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import type { IncomingShare, IncomingShareFailure, SaveResult, SaveStream, ShareToAppsPayload } from './types'
 import { rendererLogger } from '../lib/log'
@@ -83,7 +84,7 @@ export const copyImage = async (png: Blob): Promise<void> => plugin.copyImage({ 
  * `signal` abandons the save for as long as it is staged: what was staged is let go and nothing is written. `handedOver` says
  * that time is over: the native save has it, and the system's own screen is where it is cancelled.
  */
-export async function saveStreamToDevice(source: SaveStream, name: string, signal?: AbortSignal, handedOver?: () => void): Promise<SaveResult> {
+export async function saveStreamToDevice(source: SaveStream, name: string, _leave: Keeping, signal?: AbortSignal, handedOver?: () => void): Promise<SaveResult> {
   const albumMessage = hostCatalog(getLocaleSnapshot().resolvedLocale).album.saved
   async function* untilAbandoned() {
     for await (const bytes of source.stream()) { signal?.throwIfAborted(); yield bytes }
@@ -97,8 +98,8 @@ export async function saveStreamToDevice(source: SaveStream, name: string, signa
   return plugin.save({ id, name, mimeType: source.contentType, albumMessage })
 }
 
-export const saveToDevice = (blob: Blob, name: string, signal?: AbortSignal, handedOver?: () => void): Promise<SaveResult> =>
-  saveStreamToDevice(blobSource(blob), name, signal, handedOver)
+export const saveToDevice = (blob: Blob, name: string, leave: Keeping, signal?: AbortSignal, handedOver?: () => void): Promise<SaveResult> =>
+  saveStreamToDevice(blobSource(blob), name, leave, signal, handedOver)
 
 /** 浏览器分享网页常给「标题 + 链接」两段(EXTRA_SUBJECT / EXTRA_TEXT);标题已在正文里就不重复。 */
 function incomingShareText(subject: string | null, text: string | null): string | null {

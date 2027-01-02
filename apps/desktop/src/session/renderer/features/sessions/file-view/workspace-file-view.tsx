@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MessageFilePreview, type HostedPreviewFile } from '@/components/chat/MessageFilePreview';
 import { downloadBlob } from '@/lib/download';
+import { keepFile } from '@/lib/files/keepFile';
 import { messageForUser } from '@/lib/userFacingError';
 import { useToast } from '@renderer/lib/hooks/use-toast';
 import { downloadSessionFile } from '@renderer/features/remote-hosts/workspace/remote-file-actions';
@@ -73,7 +74,7 @@ export function WorkspaceFileView({ root, tabId, projectId, workspaceId, session
     const download = () => {
       // A session's file is copied to disk by main, any size; only a project's own folder (no session) is read here.
       if (sessionId) void downloadSessionFile(sessionId, inWorkspace ? path : absolutePath, fileName);
-      else void readWorkspaceFileBytes(projectId, workspaceId, path, inWorkspace).then((blob) => downloadBlob(blob, fileName)).catch((error: unknown) => toast({ title: translate('remoteFiles.downloadFailed', { name: fileName }), description: messageForUser(error), variant: 'destructive' }));
+      else void readWorkspaceFileBytes(projectId, workspaceId, path, inWorkspace).then((blob) => keepFile([], (leave) => downloadBlob(blob, fileName, leave))).catch((error: unknown) => toast({ title: translate('remoteFiles.downloadFailed', { name: fileName }), description: messageForUser(error), variant: 'destructive' }));
     };
     return {
       kind: 'file',

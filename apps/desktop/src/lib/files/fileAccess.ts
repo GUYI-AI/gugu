@@ -11,6 +11,7 @@ import { createFileResolver, fileReadError, parseFileMetadata, requireFileRange,
 import { attachmentsEndpoint } from '../attachmentServer'
 import { budgetedCacheWriter } from '../attachmentCacheBudget'
 import { rendererLogger } from '../log'
+import type { Keeping } from '../../../shared/keeping'
 import { currentInteractionPolicy } from '../interactionPolicy'
 import { getRendererSession, observeRendererSession } from '../sessionPublication'
 
@@ -249,7 +250,7 @@ export async function nativeLocalBytes(sha256: string, contentType = ''): Promis
  * `<Downloads>/咕咕/<folder>/` (`folder`: the chat it is in). Null where the page saves (the web, the phone).
  */
 type Unavailable = Exclude<FileMetadata['status'], 'ready'>
-export async function nativeDownload(ref: FileContext['ref'], actor: FileContext['actor'], fileName: string, sha256?: string | null, open?: { folder?: string }): Promise<{ saved: boolean; revision?: FileRevision } | { status: Unavailable } | null> {
+export async function nativeDownload(_leave: Keeping, ref: FileContext['ref'], actor: FileContext['actor'], fileName: string, sha256?: string | null, open?: { folder?: string }): Promise<{ saved: boolean; revision?: FileRevision } | { status: Unavailable } | null> {
   if (!mainKeepsFiles) return null
   return await mainRead(open ? 'open-with' : 'download', { ref, actor, signal: fileReadSignal() }, { name: fileName, ...(sha256 ? { sha256 } : {}), ...(open?.folder ? { folder: open.folder } : {}) }) as { saved: boolean; revision?: FileRevision } | { status: Unavailable }
 }
@@ -265,8 +266,6 @@ export function tellFileSaved(ref: FileContext['ref'], by?: FileContext['actor']
   void endpoint({ ref, actor }).then(at => attachmentRequest(at, 'file-download', { ref, as: actor.actorId, request_id: crypto.randomUUID(), save: true }))
     .catch((error: unknown) => log.warn({ error }, 'saved file not recorded'))
 }
-// The desktop's main saves from its own menus and for an App; the window that asked says it.
-globalThis.window?.electronAPI?.eventOn('files:saved', data => { const { ref, actor } = data as Pick<FileContext, 'ref' | 'actor'>; tellFileSaved(ref, actor) })
 
 /** Where a chat file's bytes are kept, from the same metadata batch the resolver reads: no bytes, no transfer. */
 export const fileMetadata = (itemId: string) => cloud.metadata({ ref: { item_id: itemId }, actor: fileReader(), signal: fileReadSignal() })

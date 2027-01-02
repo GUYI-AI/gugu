@@ -1,5 +1,7 @@
+import type { Keeping } from '../../../../apps/desktop/shared/keeping'
 import { createHash } from 'node:crypto'
 // Arrange filesystem failures and order real operations without timers.
+const leave = {} as Keeping
 const fsHooks = vi.hoisted(() => ({} as {
   link?: (from: string, to: string) => Promise<void>
   rename?: (from: string, to: string) => Promise<void>
@@ -650,16 +652,16 @@ describe('what the window reads over the network is kept in this machine\'s file
     const cloudRef = { item_id: 'remote' }, target = join(home, 'Downloads', 'saved.bin')
     await mkdir(dirname(target))
     const reader = actor.accountId
-    expect(await access.download(cloudRef, actor, async () => null, null)).toEqual({ saved: false })
+    expect(await access.download(leave, cloudRef, actor, async () => null, null)).toEqual({ saved: false })
     expect(await savedCopy(home, reader, sha)).toBeNull()
     await expect(stat(target)).rejects.toMatchObject({ code: 'ENOENT' })
-    expect(await access.download(cloudRef, actor, async () => target, null)).toMatchObject({ saved: true, revision: { sha256: sha } })
+    expect(await access.download(leave, cloudRef, actor, async () => target, null)).toMatchObject({ saved: true, revision: { sha256: sha } })
     expect(digest(await readFile(target))).toBe(sha)
     expect(await savedCopy(home, reader, sha)).toBe(target)
     const [receipt] = await readdir(join(home, 'file-saved'))
     await writeFile(join(home, 'file-saved', receipt!), '{broken')
     expect(await savedCopy(home, reader, sha)).toBeNull()
-    await access.download(cloudRef, actor, async () => target, null)
+    await access.download(leave, cloudRef, actor, async () => target, null)
     expect(await savedCopy(home, reader, sha)).toBe(target)
     expect(await savedCopy(home, reader, '0'.repeat(64))).toBeNull()
     expect(await savedCopy(home, 'other', sha)).toBeNull()
@@ -669,18 +671,18 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(reads.remote).toBe(1)
     state.status = 'expired'
     const asked = vi.fn(async () => target)
-    expect(await access.download(cloudRef, actor, asked, null)).toEqual({ status: 'expired' })
+    expect(await access.download(leave, cloudRef, actor, asked, null)).toEqual({ status: 'expired' })
     expect(asked).not.toHaveBeenCalled()
     // Bytes the window already knows are saved from this machine: the server is not asked at all.
     const asks = network.mock.calls.length, again = join(home, 'Downloads', 'again.bin')
-    expect(await access.download(cloudRef, actor, async () => again, { bytes: (await access.here(sha))!, sha256: sha })).toEqual({ saved: true })
+    expect(await access.download(leave, cloudRef, actor, async () => again, { bytes: (await access.here(sha))!, sha256: sha })).toEqual({ saved: true })
     expect(digest(await readFile(again))).toBe(sha)
     expect(await savedCopy(home, reader, sha)).toBe(again)
     // Downloaded through a message's reference, it is on this computer for its folder item too: one record per content.
     const viaMessage = join(home, 'Downloads', 'via-message.bin')
-    await access.download({ message_id: 'm1' } as never, actor, async () => viaMessage, { bytes: (await access.here(sha))!, sha256: sha })
+    await access.download(leave, { message_id: 'm1' } as never, actor, async () => viaMessage, { bytes: (await access.here(sha))!, sha256: sha })
     expect(await savedCopy(home, reader, sha)).toBe(viaMessage)
-    await access.download(cloudRef, actor, async () => again, { bytes: (await access.here(sha))!, sha256: sha })
+    await access.download(leave, cloudRef, actor, async () => again, { bytes: (await access.here(sha))!, sha256: sha })
     await rm(again)
     expect(await savedCopy(home, reader, sha)).toBeNull()
     await writeFile(again, 'unrelated')
@@ -692,7 +694,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     const content = Buffer.alloc(600_001, 3), next = Buffer.alloc(600_001, 4)
     const { access, revisions, reads, read } = cloud({ remote: content, newer: next }), sha = revisions.remote!.sha256!
     const shown = await read('remote'); await shown.dispose()
-    const opened = await access.openWith({ item_id: 'remote' }, actor, '../shown.bin', null, '../Team')
+    const opened = await access.openWith(leave, { item_id: 'remote' }, actor, '../shown.bin', null, '../Team')
     if ('status' in opened) throw new Error(opened.status)
     expect(opened.path).toBe(join(home, 'Downloads', '咕咕', 'Team', 'shown.bin'))
     expect(digest(await readFile(opened.path))).toBe(sha)
@@ -700,15 +702,15 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(reads.remote).toBe(1)
     // Opened again: the same file, not written again.
     const inode = (await stat(opened.path)).ino
-    expect(await access.openWith({ item_id: 'remote' }, actor, 'shown.bin', null, 'Team')).toMatchObject({ saved: false, path: opened.path })
+    expect(await access.openWith(leave, { item_id: 'remote' }, actor, 'shown.bin', null, 'Team')).toMatchObject({ saved: false, path: opened.path })
     expect((await stat(opened.path)).ino).toBe(inode)
     // Edited in its app: opening the same revision opens the edit, from the bytes the window knows or the server's.
     await writeFile(opened.path, 'edited')
-    expect(await access.openWith({ item_id: 'remote' }, actor, 'shown.bin', { bytes: (await access.here(sha))!, sha256: sha }, 'Team')).toMatchObject({ saved: false, path: opened.path })
-    expect(await access.openWith({ item_id: 'remote' }, actor, 'shown.bin', null, 'Team')).toMatchObject({ saved: false, path: opened.path })
+    expect(await access.openWith(leave, { item_id: 'remote' }, actor, 'shown.bin', { bytes: (await access.here(sha))!, sha256: sha }, 'Team')).toMatchObject({ saved: false, path: opened.path })
+    expect(await access.openWith(leave, { item_id: 'remote' }, actor, 'shown.bin', null, 'Team')).toMatchObject({ saved: false, path: opened.path })
     expect(await readFile(opened.path, 'utf8')).toBe('edited')
     // A newer revision of the same name goes beside it; the edit stays.
-    const newer = await access.openWith({ item_id: 'newer' }, actor, 'shown.bin', null, 'Team')
+    const newer = await access.openWith(leave, { item_id: 'newer' }, actor, 'shown.bin', null, 'Team')
     if ('status' in newer) throw new Error(newer.status)
     expect(newer.path).toBe(join(home, 'Downloads', '咕咕', 'Team', 'shown (2).bin'))
     expect(digest(await readFile(newer.path))).toBe(revisions.newer!.sha256)
@@ -722,7 +724,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     const folder = join(home, 'Downloads', '咕咕', 'Team')
     await mkdir(folder, { recursive: true })
     const nth = (n: number) => join(folder, n === 1 ? 'notes.bin' : 'notes (' + n + ').bin')
-    const browse = (item_id: string) => access.openWith({ item_id }, actor, 'notes.bin', null, 'Team')
+    const browse = (item_id: string) => access.openWith(leave, { item_id }, actor, 'notes.bin', null, 'Team')
     return { access, browse, older, newer, third, network, nth, target: nth(1) }
   }
   it.each(['sent edit', 'identical personal file', 'legacy record', 'different inode'])(
@@ -812,7 +814,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     const seen: string[] = []
     const launch = async (item_id: string) => {
       const handoff = vi.fn(async (path: string) => { seen.push(await readFile(path, 'utf8')) })
-      const result = await access.openWith({ item_id }, actor, 'notes.bin', null, 'Team', undefined, handoff)
+      const result = await access.openWith(leave, { item_id }, actor, 'notes.bin', null, 'Team', undefined, handoff)
       if ('status' in result) throw new Error(result.status)
       // Older hosts handed off only after openWith returned and staging was removed.
       if (!handoff.mock.calls.length) await handoff(result.path)
@@ -840,7 +842,7 @@ describe('what the window reads over the network is kept in this machine\'s file
       expect(acquired).toBe(false)
       throw new Error('application declined')
     })
-    await expect(access.openWith({ item_id: 'older' }, actor, 'notes.bin', null, 'Team', undefined, launch)).rejects.toThrow('application declined')
+    await expect(access.openWith(leave, { item_id: 'older' }, actor, 'notes.bin', null, 'Team', undefined, launch)).rejects.toThrow('application declined')
     expect(launch).toHaveBeenCalledExactlyOnceWith(target)
     expect(await browse('newer')).toMatchObject({ path: target })
   })
@@ -900,7 +902,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     }
     const launch = vi.fn(async (path: string) => { expect(await readFile(path)).toEqual(newer) })
     const dest = denied ? nth(2) : target
-    expect(await access.openWith({ item_id: 'newer' }, actor, 'notes.bin', null, 'Team', undefined, launch)).toMatchObject({ path: dest, saved: true })
+    expect(await access.openWith(leave, { item_id: 'newer' }, actor, 'notes.bin', null, 'Team', undefined, launch)).toMatchObject({ path: dest, saved: true })
     expect(launch).toHaveBeenCalledExactlyOnceWith(dest)
     expect(events).toEqual(denied ? ['reserve'] : ['reserve', 'move'])
     const kept = denied ? target : backup
@@ -937,7 +939,7 @@ describe('what the window reads over the network is kept in this machine\'s file
       if (from === reserved && scenario === 'reclaimed') await writeFile(reserved, 'second save', { flag: 'wx' })
     }
     const launch = vi.fn(async (path: string) => { expect(await readFile(path)).toEqual(newer) })
-    expect(await access.openWith({ item_id: 'newer' }, actor, 'notes.bin', null, 'Team', undefined, launch)).toMatchObject({ path: nth(2), saved: true })
+    expect(await access.openWith(leave, { item_id: 'newer' }, actor, 'notes.bin', null, 'Team', undefined, launch)).toMatchObject({ path: nth(2), saved: true })
     expect(launch).toHaveBeenCalledExactlyOnceWith(nth(2))
     expect((await stat(target)).ino).toBe(original)
     expect(await readFile(target)).toEqual(older)
@@ -1057,7 +1059,7 @@ describe('what the window reads over the network is kept in this machine\'s file
       const pointed = join(directory, 'state.json')
       await writeFile(pointed, 'untouched')
       await symlink(pointed, fixture.target)
-      const save = () => fixture.access.download({ item_id: 'newer' }, actor, async () => fixture.target, null)
+      const save = () => fixture.access.download(leave, { item_id: 'newer' }, actor, async () => fixture.target, null)
       return { ...fixture, pointed, save }
     }
     it('into protected storage is refused when a file is opened under it', async () => {
@@ -1104,7 +1106,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const { access, revisions } = cloud({ remote: Buffer.alloc(1000, 3), newer: Buffer.alloc(1000, 4), fresh: Buffer.alloc(1000, 5) })
     const at = async (item: string) => {
-      const opened = await access.openWith({ item_id: item }, actor, 'report.bin', null, 'Team')
+      const opened = await access.openWith(leave, { item_id: item }, actor, 'report.bin', null, 'Team')
       if ('status' in opened) throw new Error(opened.status)
       return opened.path
     }
@@ -1125,7 +1127,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     // A file of the person's own under that name (no open wrote it) is never written over.
     const own = join(folder, 'notes.bin')
     await writeFile(own, 'mine')
-    const opened = await access.openWith({ item_id: 'fresh' }, actor, 'notes.bin', null, 'Team')
+    const opened = await access.openWith(leave, { item_id: 'fresh' }, actor, 'notes.bin', null, 'Team')
     if ('status' in opened) throw new Error(opened.status)
     expect(opened.path).toBe(join(folder, 'notes (2).bin'))
     expect(await readFile(own, 'utf8')).toBe('mine')
@@ -1134,7 +1136,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const older = Buffer.alloc(1000, 3), newer = Buffer.alloc(1000, 4)
     const { access } = cloud({ older, newer })
-    const browse = (item_id: string) => access.openWith({ item_id }, actor, 'report.docx', null, 'Team')
+    const browse = (item_id: string) => access.openWith(leave, { item_id }, actor, 'report.docx', null, 'Team')
     const folder = join(home, 'Downloads', '咕咕', 'Team')
     const target = join(folder, 'report.docx'), occupied = join(folder, 'report (2).docx'), alternate = join(folder, 'report (3).docx')
     expect(await browse('older')).toMatchObject({ saved: true, path: target })
@@ -1163,7 +1165,7 @@ describe('what the window reads over the network is kept in this machine\'s file
       await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
       const older = Buffer.alloc(1000, 3), newer = Buffer.alloc(1000, 4)
       const { access } = cloud({ older, newer })
-      const browse = (item_id: string) => access.openWith({ item_id }, actor, 'report.docx', null, 'Team')
+      const browse = (item_id: string) => access.openWith(leave, { item_id }, actor, 'report.docx', null, 'Team')
       const folder = join(home, 'Downloads', '咕咕', 'Team'), target = join(folder, 'report.docx')
       if (hasOld) expect(await browse('older')).toMatchObject({ saved: true, path: target })
       else await mkdir(folder, { recursive: true })
@@ -1188,7 +1190,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     await writeFile(original, content)
     await recordFileOrigin(home, sha, original)
     const asks = network.mock.calls.length
-    const opened = await access.openWith({ item_id: 'remote' }, actor, 'mine.bin', { bytes: (await access.here(sha))!, sha256: sha }, 'Team')
+    const opened = await access.openWith(leave, { item_id: 'remote' }, actor, 'mine.bin', { bytes: (await access.here(sha))!, sha256: sha }, 'Team')
     if ('status' in opened) throw new Error(opened.status)
     expect(opened.path).toBe(join(home, 'Downloads', '咕咕', 'Team', 'mine.bin'))
     expect(digest(await readFile(opened.path))).toBe(sha)
@@ -1206,7 +1208,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     const found = (await access.here(sha))!
     expect(found.path).toBe(original)
     await writeFile(original, 'edited while it was saved')
-    await expect(access.download(ref, actor, async () => target, { bytes: found, sha256: sha })).rejects.toThrow('changed while it was saved')
+    await expect(access.download(leave, ref, actor, async () => target, { bytes: found, sha256: sha })).rejects.toThrow('changed while it was saved')
     await expect(stat(target)).rejects.toMatchObject({ code: 'ENOENT' })
     expect((await readdir(home)).filter(name => name.startsWith('saved.bin'))).toEqual([])
     expect(network).not.toHaveBeenCalled()
@@ -1232,10 +1234,10 @@ describe('what the window reads over the network is kept in this machine\'s file
     const known = { size: 3, read: vi.fn(async () => new Uint8Array([1, 2, 3])), dispose: vi.fn(async () => {}) }
     const pickFailure = new Error('Save picker unavailable')
 
-    await expect(access.download(ref, actor, async () => null, { bytes: known, sha256: 'a'.repeat(64) })).resolves.toEqual({ saved: false })
+    await expect(access.download(leave, ref, actor, async () => null, { bytes: known, sha256: 'a'.repeat(64) })).resolves.toEqual({ saved: false })
     expect(known.dispose).toHaveBeenCalledOnce()
     known.dispose.mockClear()
-    await expect(access.download(ref, actor, async () => { throw pickFailure }, { bytes: known, sha256: 'a'.repeat(64) })).rejects.toBe(pickFailure)
+    await expect(access.download(leave, ref, actor, async () => { throw pickFailure }, { bytes: known, sha256: 'a'.repeat(64) })).rejects.toBe(pickFailure)
     expect(known.dispose).toHaveBeenCalledOnce()
     expect(known.read).not.toHaveBeenCalled()
     expect(network).not.toHaveBeenCalled()
@@ -1247,7 +1249,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     const known = { size: content.length, read: vi.fn(async (offset: number, length: number) => content.subarray(offset, offset + length)), dispose: vi.fn(async () => {}) }
     const target = join(home, 'known.bin')
 
-    await expect(access.download(ref, actor, async () => target, { bytes: known, sha256: digest(content) })).resolves.toEqual({ saved: true })
+    await expect(access.download(leave, ref, actor, async () => target, { bytes: known, sha256: digest(content) })).resolves.toEqual({ saved: true })
     expect(await readFile(target)).toEqual(Buffer.from(content))
     expect(known.dispose).toHaveBeenCalledOnce()
     expect(network).not.toHaveBeenCalled()

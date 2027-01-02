@@ -1,3 +1,4 @@
+import type { Keeping } from '../../shared/keeping'
 import type { AccountClosureV2Native } from '../../shared/account-closure-v2'
 import type { AccountClosureNative } from '../../shared/account-closure'
 import type { LocalUsageRequest, LocalUsageSnapshot } from '@gugu/core/shared/usage/dailyUsage'
@@ -56,14 +57,16 @@ export type SaveResult = { saved: boolean; announced?: boolean }
 export interface SaveStream { size: number; contentType: string; stream(): AsyncIterable<Uint8Array> }
 
 /** 交给系统分享面板的一份内容。附件只给地址,由宿主自己取字节,交出去的是文件本身。 */
-export interface ShareToAppsPayload {
+export type ShareToAppsPayload = ShareContent & {
+  /** Aborted: the person gave up while the bytes were being read, and no sheet is shown. */
+  signal?: AbortSignal
+} & ({ files?: undefined; blobs?: undefined; leave?: Keeping } | { leave: Keeping })
+export interface ShareContent {
   text?: string
   title?: string
   files?: Array<{ file: FileHandle; name: string; mimeType?: string }>
   /** Bytes made here (a live document's text, say), shared as files beside `files`. */
   blobs?: Array<{ blob: Blob; name: string }>
-  /** Aborted: the person gave up while the bytes were being read, and no sheet is shown. */
-  signal?: AbortSignal
 }
 
 /** 没收下的原因,给界面挑一句用户看得懂的话;原文只进日志。 */
@@ -198,16 +201,16 @@ export interface AppPlatform {
    * 用系统应用打开一个附件。字节怎么拿由宿主挑:桌面要字节(交给主进程落盘再打开),安卓要签名链接(原生自己下),
    * 网页开新标签页。两样都按需取,宿主只调它要的那一样。
    */
-  openRemoteFile: (file: FileHandle, filename: string) => Promise<void>
+  openRemoteFile: (file: FileHandle, filename: string, leave: Keeping) => Promise<void>
   /**
    * 「保存」:把这份字节存成一个文件。桌面走主进程的保存框(和 Files 的下载同一份);网页交给浏览器的下载(a[download]);
    * 手机上图片和视频进相册,其他文件交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
    * announced:系统已经自己告诉过人存好了,界面别再报一遍。
    * `signal` 在字节交给系统之前能取消;交出去的那一刻调 `handedOver`(只有手机壳调),之后取消不了了。
    */
-  saveFile: (blob: Blob, filename: string, signal?: AbortSignal, handedOver?: () => void) => Promise<SaveResult>
+  saveFile: (blob: Blob, filename: string, leave: Keeping, signal?: AbortSignal, handedOver?: () => void) => Promise<SaveResult>
   /** 「保存」 of bytes still arriving: the phone shells write them to disk as they come, so a file's size is not held in memory. */
-  saveStream?: (source: SaveStream, filename: string, signal?: AbortSignal, handedOver?: () => void) => Promise<SaveResult>
+  saveStream?: (source: SaveStream, filename: string, leave: Keeping, signal?: AbortSignal, handedOver?: () => void) => Promise<SaveResult>
   /** A picture a message names by a web address, fetched for the reader without their cookies or Referer (a public host only). */
   fetchWebImage: (url: string) => Promise<Blob>
   writeClipboardText: (value: string) => Promise<void>

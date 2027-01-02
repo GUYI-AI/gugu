@@ -3,6 +3,7 @@
  * Handing a file to another app: a phone reads the copy it already holds instead of downloading it again, says at once
  * that it is preparing, and shows no sheet once the person gave up.
  */
+import type { Keeping } from '../../../../apps/desktop/shared/keeping'
 import { Blob as NodeBlob } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -11,6 +12,7 @@ import { resolveFile } from '@/lib/fileAccess'
 import { withHandoverNotice } from '@/lib/handover'
 import { shareToApps } from '@/platform/capacitorShare'
 
+const leave = {} as Keeping
 const at = vi.hoisted(() => ({
   managed: vi.fn(), kept: vi.fn(), metadata: vi.fn(),
   plugin: { stage: vi.fn(), share: vi.fn() },
@@ -66,7 +68,7 @@ it('downloads what the phone does not hold', async () => {
 it('shows no share sheet and lets the staged copy go once the person gives up', async () => {
   const controller = new AbortController()
   const first = handle(), second = handle(async () => controller.abort())
-  await expect(shareToApps({ files: [{ file: first, name: 'a.png' }, { file: second, name: 'b.png' }], signal: controller.signal })).rejects.toThrow()
+  await expect(shareToApps({ leave, files: [{ file: first, name: 'a.png' }, { file: second, name: 'b.png' }], signal: controller.signal })).rejects.toThrow()
   expect(at.plugin.share).not.toHaveBeenCalled()
   expect(second.dispose).toHaveBeenCalled()
   expect(at.plugin.stage).toHaveBeenCalledWith({ op: 'abort', id: 'staged' })

@@ -51,7 +51,9 @@ import {
   FORWARD_MAX_BYTES,
 } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
-import { dialogWindowFor } from '@main/app/window';
+import { keepInWindow } from '@main/core/keep-in-window';
+import type { Keeping } from '../../../../../shared/keeping';
+import { dialogWindowFor, getMainWindow } from '@main/app/window';
 import { askSaveTarget } from '@main/core/save-dialog';
 import { fileSync, localFileService } from '@main/core/apps/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/apps/local-files';
@@ -1127,7 +1129,7 @@ async function wholeWorkingCopyFile(page: DesktopFilePage, ref: WorkspaceFileRef
 }
 
 /** A working copy's file on the disk, each piece as it comes: half of one, or pieces of two versions, are not left behind. */
-async function savePieces(page: DesktopFilePage, ref: WorkspaceFileRef, filePath: string, flag: 'w' | 'wx', saving: Saving = {}): Promise<void> {
+async function savePieces(_leave: Keeping, page: DesktopFilePage, ref: WorkspaceFileRef, filePath: string, flag: 'w' | 'wx', saving: Saving = {}): Promise<void> {
   const out = await fs.open(filePath, flag);
   try {
     let told = 0;
@@ -1156,7 +1158,7 @@ async function savePieces(page: DesktopFilePage, ref: WorkspaceFileRef, filePath
 const FOLDER_DOWNLOAD_MAX_FILES = 10_000;
 
 /** A working copy's folder saved under `target`, wherever the working copy is: listed first (how much there is), then one piece at a time. */
-async function saveFolder(page: DesktopFilePage, place: WorkspacePlace, folder: string, target: string, report: (done: number, total: number) => void, signal: AbortSignal): Promise<string[]> {
+async function saveFolder(leave: Keeping, page: DesktopFilePage, place: WorkspacePlace, folder: string, target: string, report: (done: number, total: number) => void, signal: AbortSignal): Promise<string[]> {
   const found: { id: string; in: string; name: string; size: number; link: boolean }[] = [];
   // What a link points at may be nowhere, or outside: it is not the folder's. Those are left out and said, never the reason the rest is lost.
   const skipped: string[] = [];
@@ -1183,7 +1185,7 @@ async function saveFolder(page: DesktopFilePage, place: WorkspacePlace, folder: 
     let done = 0;
     for (const file of found) {
       try {
-        await atFreeName(file.in, file.name, (at) => savePieces(page, { workspace: place.workspace, id: file.id }, at, 'wx', { signal, saved: (bytes) => report(done += bytes, total) }));
+        await atFreeName(file.in, file.name, (at) => savePieces(leave, page, { workspace: place.workspace, id: file.id }, at, 'wx', { signal, saved: (bytes) => report(done += bytes, total) }));
       } catch (error) {
         if (!file.link || signal.aborted) throw error;
         skipped.push(file.id);
@@ -1205,15 +1207,15 @@ export function stopAppFileDownload(page: DesktopFilePage, args: { transferId?: 
 }
 
 /** `wx`: written only where nothing is yet, not even a link to elsewhere; that one call is what finds the name free (`EEXIST`). */
-async function saveTo(source: SaveSource, filePath: string, flag: 'w' | 'wx', saving?: Saving): Promise<void> {
-  await writeSaved(source, filePath, flag, saving);
+async function saveTo(leave: Keeping, source: SaveSource, filePath: string, flag: 'w' | 'wx', saving?: Saving): Promise<void> {
+  await writeSaved(leave, source, filePath, flag, saving);
   await rememberSavedFile(filePath);
 }
 
-async function writeSaved(source: SaveSource, filePath: string, flag: 'w' | 'wx', saving?: Saving): Promise<void> {
+async function writeSaved(leave: Keeping, source: SaveSource, filePath: string, flag: 'w' | 'wx', saving?: Saving): Promise<void> {
   if (source.kind === 'text') return fs.writeFile(filePath, source.text, { encoding: 'utf8', flag });
   if (source.kind === 'bytes') return fs.writeFile(filePath, source.bytes, { flag });
-  if (source.kind === 'pieces') return savePieces(source.page, source.ref, filePath, flag, saving);
+  if (source.kind === 'pieces') return savePieces(leave, source.page, source.ref, filePath, flag, saving);
   // A chat's file is written beside and renamed into place: the name is claimed first, and given back if that fails.
   if (flag === 'wx') await (await fs.open(filePath, 'wx')).close();
   try {
@@ -1274,40 +1276,60 @@ export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unkno
       downloads.delete(key);
     }
   };
-  // A chat's file saved here: the window says so (`tellFileSaved`). A working copy's is not one.
-  const keptChatFile = (source: SaveSource) => { if ('id' in source) window?.webContents.send('files:saved', { ref: { item_id: source.id } }); };
+  // The main window holds the team's restriction, whichever window the dialog sits on.
+  const asked = getMainWindow()?.webContents;
+  // Every write below goes out through it (@@@keeping), which records a chat's file. A working copy's is not one.
+  const chatFiles = (source: SaveSource) => 'id' in source ? [{ ref: { item_id: source.id }, name: source.name }] : [];
   if (args.folder === true) {
     const ref = fileRefOf(args.ref);
     if (isChat(ref)) throw new AppFileError('invalid', "Only a working copy's folder is saved whole");
     await mayRead(page, ref, 'saving');
-    const options = { properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> };
-    const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
-    const into = picked.canceled ? null : picked.filePaths[0];
-    if (!into) return false;
-    const target = await atFreeName(into, path.basename(pathOfRef(ref)), (at) => fs.mkdir(at));
-    const skipped = await following(() => saveFolder(page, ref as WorkspacePlace, pathOfRef(ref), target, told, stop.signal));
+    let skipped: string[] = [];
+    const kept = await keepInWindow(asked, [], async (leave) => {
+      const options = { properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> };
+      const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+      const into = picked.canceled ? null : picked.filePaths[0];
+      if (!into) return { saved: false };
+      const target = await atFreeName(into, path.basename(pathOfRef(ref)), (at) => fs.mkdir(at));
+      skipped = await following(() => saveFolder(leave, page, ref as WorkspacePlace, pathOfRef(ref), target, told, stop.signal));
+      return { saved: true };
+    });
+    if (!kept.saved) return false;
     return skipped.length > 0 ? { skipped } : true;
   }
   if (Array.isArray(args.refs)) {
-    if (args.refs.length === 0) throw new AppFileError('invalid', 'files.download(files): give one file or more');
-    const options = { properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> };
-    const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
-    const folder = picked.canceled ? null : picked.filePaths[0];
-    if (!folder) return 0;
-    let saved = 0;
-    for (const ref of args.refs) {
-      const source = await downloadSourceOf(page, ref);
-      await atFreeName(folder, source.name, (at) => saveTo(source, at, 'wx'));
-      keptChatFile(source);
-      saved++;
-    }
-    return saved;
+    const refs = args.refs;
+    if (refs.length === 0) throw new AppFileError('invalid', 'files.download(files): give one file or more');
+    let count = 0;
+    await keepInWindow(asked, [], async () => {
+      const options = { properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> };
+      const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+      const folder = picked.canceled ? null : picked.filePaths[0];
+      if (!folder) return { saved: false };
+      for (const ref of refs) {
+        const source = await downloadSourceOf(page, ref);
+        const kept = await keepInWindow(asked, chatFiles(source), async (leave) => {
+          await atFreeName(folder, source.name, (at) => saveTo(leave, source, at, 'wx'));
+          return { saved: true };
+        });
+        if (kept.saved) count++;
+        else if (source.kind === 'file') await source.file.dispose();
+      }
+      return { saved: true };
+    });
+    return count;
   }
   const source = await downloadSourceOf(page, args.ref);
-  let done = 0;
-  const target = await saveAsked(window, source, (filePath) => following(() => saveTo(source, filePath, 'w', { signal: stop.signal, saved: (bytes, size) => told(done += bytes, size) })));
-  if (!target) return false;
-  keptChatFile(source);
+  let done = 0, target: string | null = null;
+  const kept = await keepInWindow(asked, chatFiles(source), async (leave) => {
+    target = await saveAsked(window, source, (filePath) => following(() => saveTo(leave, source, filePath, 'w', { signal: stop.signal, saved: (bytes, size) => told(done += bytes, size) })));
+    return { saved: !!target };
+  });
+  if (!kept.saved || !target) {
+    // Refused before the dialog: nothing else gives the source back.
+    if (source.kind === 'file') await source.file.dispose();
+    return false;
+  }
   savedAt?.(target);
   return true;
 }
@@ -1327,7 +1349,7 @@ async function saveAsked(window: BrowserWindow | null, source: SaveSource, write
  * Bytes the host window already holds (a chat attachment, a file preview, a session's output) saved to this computer: the
  * same save dialog and write as an App's `files.download`, the desktop's one way to save. `null` = the person cancelled.
  */
-export async function saveBytesAs(owner: WebContents | null, name: string, bytes: Uint8Array): Promise<string | null> {
+export async function saveBytesAs(leave: Keeping, owner: WebContents | null, name: string, bytes: Uint8Array): Promise<string | null> {
   const source = { name, kind: 'bytes' as const, bytes };
-  return saveAsked(owner ? BrowserWindow.fromWebContents(owner) : null, source, (filePath) => saveTo(source, filePath, 'w'));
+  return saveAsked(owner ? BrowserWindow.fromWebContents(owner) : null, source, (filePath) => saveTo(leave, source, filePath, 'w'));
 }

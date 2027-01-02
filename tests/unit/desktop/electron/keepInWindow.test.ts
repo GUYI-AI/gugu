@@ -1,0 +1,44 @@
+import { EventEmitter } from 'node:events'
+import type { WebContents } from 'electron'
+import { describe, expect, it, vi } from 'vitest'
+import { keepInWindow } from '../../../../apps/desktop/electron/session/main/core/keep-in-window'
+
+const files = [{ ref: { item_id: 'item' }, name: 'a.pdf' }]
+/** A window as main sees it: it answers each ask with `ok`, or not at all. */
+function window(ok?: boolean) {
+  const events = new EventEmitter()
+  const send = vi.fn((channel: string, data: { id: string }) => {
+    if (channel === 'files:may-keep' && ok !== undefined) events.emit('ipc-message', {}, 'files:may-keep:answer', { id: data.id, ok })
+  })
+  return Object.assign(events, { send, isDestroyed: () => false })
+}
+const as = (w: unknown) => w as WebContents
+const said = (w: ReturnType<typeof window>) => w.send.mock.calls.filter(([channel]) => channel === 'files:saved')
+
+describe('keepInWindow: main asks the window before a file goes out and tells it after', () => {
+  it('runs and says which file went when the window allows it', async () => {
+    const w = window(true), run = vi.fn(async () => ({ saved: true }))
+    await expect(keepInWindow(as(w), files, run)).resolves.toEqual({ saved: true })
+    expect(said(w)).toEqual([['files:saved', { files }]])
+    expect(w.listenerCount('ipc-message') + w.listenerCount('destroyed')).toBe(0)
+  })
+  it('does not run when the window refuses, or there is none', async () => {
+    const run = vi.fn(async () => ({ saved: true }))
+    await expect(keepInWindow(as(window(false)), files, run)).resolves.toEqual({ saved: false })
+    await expect(keepInWindow(null, files, run)).resolves.toEqual({ saved: false })
+    expect(run).not.toHaveBeenCalled()
+  })
+  it('does not run when the window goes before it answers', async () => {
+    const w = window(), run = vi.fn(async () => ({ saved: true }))
+    const asked = keepInWindow(as(w), files, run)
+    w.emit('destroyed')
+    await expect(asked).resolves.toEqual({ saved: false })
+    expect(run).not.toHaveBeenCalled()
+  })
+  it('says nothing of a cancelled save, or of bytes that are no chat file', async () => {
+    const w = window(true)
+    await keepInWindow(as(w), files, async () => ({ saved: false }))
+    await keepInWindow(as(w), [], async () => ({ saved: true }))
+    expect(said(w)).toEqual([])
+  })
+})

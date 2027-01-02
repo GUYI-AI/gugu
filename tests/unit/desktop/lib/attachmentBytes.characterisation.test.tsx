@@ -36,7 +36,7 @@ vi.mock('@/lib/fileAccess', async original => ({
   tellFileSaved: files.told,
 }))
 vi.mock('@/lib/files/saveFeedback', () => ({
-  saveWithFeedback: (_key: string, _name: string, run: (task: object) => Promise<unknown>) => run({ progress: () => {}, save: files.save }),
+  saveWithFeedback: (_key: string, _name: string, _leave: object, run: (task: object) => Promise<unknown>) => run({ progress: () => {}, save: files.save }),
 }))
 vi.mock('@/lib/attachmentLocalCopies', async original => ({
   ...await original<object>(),
