@@ -1,3 +1,4 @@
+import { AgentFolderList, AgentFoldersRow, type OpenAgentFolder } from '@renderer/features/sessions/agent-folders-details'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { hasProfile, type ContactWithProfile } from '@gugu/core/shared/types/contacts'
@@ -26,13 +27,15 @@ import { AgentPauseItem, ArchiveAgentItem, CopyAgentIdItem } from './AgentMenuIt
 import { createInstructionsNav, whenLeft } from './instructionsNav'
 import { AgentWebhookPane } from './AgentWebhookPane'
 
-export type AgentDetailsSheetPage = 'instructions' | 'groups' | 'webhooks'
+export type AgentDetailsSheetPage = 'instructions' | 'groups' | 'webhooks' | 'folders'
 
 /**
  * My agent's 详情 on its own: a full page on a phone, a dialog on desktop when the agent has no conversation to draw it
  * beside. 指令 / 所在的群 / Webhook open as pages of their own over it.
  */
-export function AgentDetailsSheet({ agentId, onClose, settings }: { settings?: ReactNode; agentId: string; onClose: () => void }) {
+export type AgentDetailsFolders = { chatId: string; inPrivateChat: boolean; onOpen: OpenAgentFolder }
+
+export function AgentDetailsSheet({ agentId, onClose, settings, folders }: { folders?: AgentDetailsFolders; settings?: ReactNode; agentId: string; onClose: () => void }) {
   const { t } = useTranslation('agents')
   const [page, setPage] = useState<AgentDetailsSheetPage | null>(null)
   const mobile = useMobileShell()
@@ -62,10 +65,14 @@ export function AgentDetailsSheet({ agentId, onClose, settings }: { settings?: R
               ? <ReadFailed kind="block" message={t('settings.profileUnread')} onRetry={retryOf(unread)} />
               : <Unknown className="w-48" />}</div>
           </>
-        ) : page === 'instructions' ? <AgentInstructionsPage agent={held} nav={nav} onBack={back} />
+        ) : page === 'folders' && folders ? <AgentFolderList mobile={mobile} chatId={folders.chatId} onBack={back} onOpen={folders.onOpen} />
+          : page === 'instructions' ? <AgentInstructionsPage agent={held} nav={nav} onBack={back} />
           : page === 'groups' ? <AgentGroupsPage agent={held} onBack={back} onOpened={onClose} />
             : page === 'webhooks' ? <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4"><AgentWebhookPane agent={held} onBack={back} /></div>
-              : <DetailsRoot settings={settings} agent={held} details={details} mobile={mobile} onPage={setPage} onClose={onClose} />}
+              : <DetailsRoot settings={<>
+                  {folders && <AgentFoldersRow chatId={folders.chatId} inPrivateChat={folders.inPrivateChat} onOpen={() => setPage('folders')} />}
+                  {settings}
+                </>} agent={held} details={details} mobile={mobile} onPage={setPage} onClose={onClose} />}
       </div>
     </Sheet>
   )

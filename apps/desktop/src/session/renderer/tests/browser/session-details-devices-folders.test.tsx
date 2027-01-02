@@ -171,3 +171,23 @@ it('reserves the folder row during creation and opens the correct group when it 
   await entry.click();
   await expect.element(page.getByTestId('group-folder-row')).toHaveTextContent('repo');
 });
+
+it('opens the selected phone mount in Files with its own device and full path', async () => {
+  await page.viewport(390, 844);
+  const { AgentFolderList } = await import('@renderer/features/sessions/agent-folders-details');
+  const onOpen = vi.fn(async () => {});
+  mounts.byChat.set('group-1', ['/srv/a/repo', '/srv/b/docs']);
+  harness = createReactHarness();
+  await harness.render(
+    <DevicesContext.Provider value={devices}>
+      <AgentFolderList mobile chatId="group-1" onBack={() => {}} onOpen={onOpen} />
+    </DevicesContext.Provider>
+  );
+  const entries = page.getByTestId('group-folder-open');
+  await entries.filter({ hasText: 'docs' }).click();
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith('group-1', expect.objectContaining({
+    root: 'workspace', workspace: 'folder:box//srv/b/docs', folder: null,
+  }));
+  await entries.filter({ hasText: 'repo' }).click();
+  expect(onOpen).toHaveBeenLastCalledWith('group-1', expect.objectContaining({ workspace: 'folder:box//srv/a/repo' }));
+});

@@ -62,7 +62,7 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
   }
 
   function open({ deviceId, path }: GroupMount) {
-    if (phone) return openPhoneFolder(deviceId, path)
+    if (phone && !openInSession) return openPhoneFolder(deviceId, path)
     const viewState = { root: 'workspace', workspace: folderWorkspace(deviceId, path), folder: null, revealRequest: crypto.randomUUID() }
     if (openInSession) return void runFolderAction(() => openInSession(viewState))
     openPanelItem(chatId, folderItem(), { viewState })
