@@ -1,7 +1,6 @@
 import { useId, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { useTranslation } from 'react-i18next'
-import { edition } from '@gugu/edition/renderer'
 import { readExpressionPreferences, RECENT_LIMIT, writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
 import { PopoverContent, PopoverTitle } from '../ui/Popover'
 import { Heart, PhoneChatHeart, PhoneChatSmile, Smile, Sticker } from '@/lib/icons'
@@ -9,6 +8,7 @@ import { Hint } from '../ui/Tooltip'
 import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
 import { OwnStickerShelf } from './sticker-library/OwnStickerShelf'
+import { useOwnStickers } from './sticker-library/useOwnStickers'
 import { PigeonStickerShelf } from './sticker-library/PigeonStickerShelf'
 import { CustomStickerShelf } from './CustomStickerShelf'
 import { usePhoneEmojiRows } from './use-phone-emoji-rows'
@@ -18,8 +18,6 @@ import { composerFluentEmoji } from '@/lib/stickers/composerFluentEmojiCatalog'
 import './sticker-library/stickerPicker.css'
 
 type Tab = 'stickers' | 'emoji' | 'pigeon' | 'own'
-const noStickers: NonNullable<NonNullable<typeof edition.chat>['useStickers']> = () => null
-const useOwnStickers = edition.chat?.useStickers ?? noStickers
 type PackReader = (signal: AbortSignal) => Promise<File>
 /**
  * Every composer opens this one picker. A tab shows only when the composer says where a picked sticker goes:
@@ -46,7 +44,8 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, mobil
   const favorites = shelfUserId && onSticker ? { userId: shelfUserId, send: onSticker } : null
   const pack = onPackSticker ? { send: onPackSticker } : null
   const [tab, setTab] = useState<Tab>('emoji')
-  const ownStickers = useOwnStickers(tab === 'own'), own = onPackSticker && ownStickers ? { ...ownStickers, send: onPackSticker } : null
+  const own = useOwnStickers(tab === 'own', onPackSticker)
+  const offered: Record<Tab, unknown> = { emoji: true, stickers: favorites, pigeon: pack, own }
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const [prefs] = useState(() => readExpressionPreferences(accountId))
@@ -91,8 +90,8 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, mobil
   </div>
   const panel = mobile ? 'px-3 pb-2' : 'gg-expression-panel'
   // The organization may take its stickers away while they are looked at.
-  const body = <Tabs.Root data-phone-flow-expression-tabs={mobile || undefined} value={tab === 'own' && !own ? 'emoji' : tab} onValueChange={next => {
-    if (next === tab || !(next === 'emoji' || (next === 'stickers' && favorites) || (next === 'pigeon' && pack) || (next === 'own' && own))) return
+  const body = <Tabs.Root data-phone-flow-expression-tabs={mobile || undefined} value={offered[tab] ? tab : 'emoji'} onValueChange={next => {
+    if (next === tab || !offered[next as Tab]) return
     setTab(next); setQuery(''); setActive(0)
   }}>
     <Tabs.Panel value="emoji" className={panel}>
