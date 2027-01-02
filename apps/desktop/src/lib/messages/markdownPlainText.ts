@@ -33,12 +33,48 @@ export function firstFencedLine(text: string): string {
   return lines.find((line, index) => mask[index] && line.trim() && !/^ {0,3}(`{3,}|~{3,})/.test(line))?.trim() ?? ''
 }
 
+const JOINED_PAGE = /^(`{3,}|~{3,})(html-render(?: height=\d+)?) +(<[^\n]*)$/gim
+
+/** A fence that draws is what it says: an html-render page the words on it, one without words and a diagram `chartLabel`. */
 function withoutFencedBlocks(text: string, chartLabel?: string): string {
-  const charts = new Map<number, string>();
-  const mask = fencedLineMask(text, (index, info) => {
-    if (chartLabel && /^(?:html-render|mermaid|svg)(?:\s|$)/i.test(info.trimStart())) charts.set(index, chartLabel);
+  // A preview with its lines joined (a delivered quote's) still opens its page: give the fence its lines back.
+  const lines = text.replace(JOINED_PAGE, (_, fence: string, info: string, rest: string) => {
+    const end = rest.indexOf(fence)
+    return end < 0 ? `${fence}${info}\n${rest}` : `${fence}${info}\n${rest.slice(0, end)}\n${fence}\n${rest.slice(end + fence.length)}`
+  }).split('\n')
+  const drawn = new Map<number, string>();
+  const mask = fencedLineMask(lines.join('\n'), (index, info) => {
+    const kind = /^(html-render|mermaid|svg)(?:\s|$)/i.exec(info.trimStart())?.[1]?.toLowerCase()
+    if (!kind) return
+    const shown = (kind === 'html-render' && pageWords(fenceBody(lines, index))) || chartLabel
+    if (shown) drawn.set(index, shown);
   });
-  return text.split('\n').flatMap((line, index) => charts.has(index) ? [charts.get(index)!] : mask[index] ? [] : [line]).join('\n');
+  return lines.flatMap((line, index) => drawn.has(index) ? [drawn.get(index)!] : mask[index] ? [] : [line]).join('\n');
+}
+
+/** The lines inside the fence opened at `open`, to its end or to where the text was cut. */
+function fenceBody(lines: readonly string[], open: number): string {
+  const fence = /`{3,}|~{3,}/.exec(lines[open]!)![0]
+  const close = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}\\s*$`)
+  const end = lines.findIndex((line, index) => index > open && close.test(line))
+  return lines.slice(open + 1, end < 0 ? undefined : end).join('\n')
+}
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+
+/** The words a page shows, written as character references so that none of them is read as Markdown. A cut page too. */
+function pageWords(html: string): string {
+  const words = html
+    .replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|title)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
+    .replace(/<[/!]?[a-z](?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^'">])*(?:>|$)/gi, ' ')
+    .replace(/&(?:(amp|lt|gt|quot|apos|nbsp)|#(\d{1,7})|#x([0-9a-f]{1,6}));/gi, (entity, name: string | undefined, decimal?: string, hex?: string) => {
+      if (name) return ENTITIES[name.toLowerCase()]!
+      const point = decimal ? Number(decimal) : parseInt(hex!, 16)
+      return point <= 0x10ffff ? String.fromCodePoint(point) : entity
+    })
+    .replace(/\s+/g, ' ')
+    .trim()
+  return Array.from(words, char => `&#${char.codePointAt(0)};`).join('')
 }
 
 /**
