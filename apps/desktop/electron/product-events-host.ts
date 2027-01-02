@@ -46,7 +46,7 @@ export function registerProductEvents(deps: { serverMode: boolean; tier: string;
     const { account, allowed } = reading()
     const event = account && allowed ? cleanProductEvent(input) : null
     if (!account || !event) return
-    const once = event.event === 'onboarding_step' ? event.properties.step : event.event === 'app_opened' ? new Date().toDateString() : null
+    const once = event.event === 'app_opened' ? new Date().toDateString() : null
     if (once !== null) {
       const key = `${account} ${event.event} ${once}`
       if (told.has(key)) return

@@ -30,9 +30,8 @@ let owner: string | undefined
 let consent: ReturnType<typeof registerErrorSummaryConsent>
 const fetch = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, body: null }))
 const sent = () => fetch.mock.calls.flatMap(([, init]) => (JSON.parse(String(init.body)) as { batch: { event: string; distinct_id: string; properties: Record<string, unknown> }[] }).batch)
-const told = () => sent().map(row => [row.event, row.properties.step, row.distinct_id].filter(Boolean).join(' '))
+const told = () => sent().map(row => [row.event, row.distinct_id].join(' '))
 const report = (event: unknown, account = owner) => ipcMain.emit('product-event:report', { sender: {} }, { account, event })
-const step = (name: string) => report({ event: 'onboarding_step', step: name })
 const settled = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)) }
 
 function start(build = PUBLISHED) {
@@ -100,7 +99,6 @@ describe('product events host', () => {
     ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))
     expect(leaving?.aborted).toBe(true)
     fetch.mockClear()
-    step('home')
     report({ event: 'agent_create', result: 'ok' })
     app.emit('browser-window-focus')
     await settled()
@@ -113,27 +111,9 @@ describe('product events host', () => {
     registerProductEvents(PUBLISHED)
     ipc.invoke('error-summary:consent-write', 'denied', 'anonymous')
     signIn('u1')
-    step('home')
+    report({ event: 'agent_create', result: 'ok' })
     await settled()
     expect(fetch).not.toHaveBeenCalled()
-  })
-
-  it('tells a step once for each account in a run, and once more after the app is started again', async () => {
-    start()
-    step('home'); step('card_sales'); step('home')
-    signIn('u2')
-    step('home')
-    signIn('u1')
-    step('home')
-    await settled()
-    expect(told().filter(row => row.startsWith('onboarding_step'))).toEqual([
-      `onboarding_step home ${hash('u1')}`, `onboarding_step card_sales ${hash('u1')}`, `onboarding_step home ${hash('u2')}`])
-    quit()
-    fetch.mockClear()
-    start()
-    step('home')
-    await settled()
-    expect(told()).toEqual([`app_opened ${hash('u1')}`, `onboarding_step home ${hash('u1')}`])
   })
 
   it.each([
@@ -176,7 +156,7 @@ describe('product events host', () => {
   it('goes on when the receiver refuses or is out of reach, without trying again', async () => {
     fetch.mockRejectedValueOnce(new Error('offline'))
     start()
-    step('home')
+    report({ event: 'agent_create', result: 'ok' })
     await settled()
     expect(fetch).toHaveBeenCalledTimes(2)
   })

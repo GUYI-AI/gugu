@@ -264,21 +264,6 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     setSendWhenFolderChosen(false);
     handleCreateSession();
   }, [sendWhenFolderChosen, canSend, handleCreateSession]);
-  // #2569 第一屏卡片放进来的话,人按卡片时就是要发:这一框一能发就替他发一次。只一次 —— 没成就和任何首句一样,
-  // 原因写在框下、话留在框里,等他再按。
-  const handoff = draft?.handoff;
-  // A first-screen card's words (`words`) that cannot be sent as things stand stop waiting, so the card stops turning
-  // and can be pressed again: the words stay in the box, under what says why.
-  const cannotSend = blocked || Boolean(blockReason) || (initialSession.modelKnown
-    && (!initialSession.provider || Boolean(initialSession.providerError) || initialSession.engineOutdated));
-  useEffect(() => {
-    if (cannotSend && handoff?.words !== undefined && handoff.sendWhenReady) draft?.holdCardSend();
-  }, [cannotSend, draft, handoff]);
-  useEffect(() => {
-    if (!draft || !handoff?.sendWhenReady || !canSend) return;
-    draft.setHandoff({ ...handoff, sendWhenReady: false });
-    handleCreateSession();
-  }, [draft, handoff, canSend, handleCreateSession]);
   // The folder comes first: a send without one asks for it, then goes.
   const submit = askFolder ? () => { if (canAsk) void askFolder().then(setSendWhenFolderChosen); }
     : handleCreateSession;

@@ -11,10 +11,9 @@
 const RESULTS = ['ok', 'failed', 'cancelled'] as const
 const TURN_RESULTS = ['completed', 'failed', 'stopped'] as const
 
-/** `step`, `engine` and `reason` are short names written in the code, never text a person or a program produced. */
+/** `engine` and `reason` are short names written in the code, never text a person or a program produced. */
 export type ProductEvent =
   | { event: 'app_opened' }
-  | { event: 'onboarding_step'; step: string }
   | { event: 'engine_install'; engine: string; result: (typeof RESULTS)[number]; reason?: string; duration_ms?: number }
   | { event: 'agent_create'; engine?: string; result: Exclude<(typeof RESULTS)[number], 'cancelled'>; reason?: string; duration_ms?: number }
   | { event: 'agent_start_failed'; reason: string }
@@ -36,7 +35,6 @@ const result = (values: readonly string[]): Field => ({ required: true, read: on
 
 const EVENTS: Record<ProductEvent['event'], Record<string, Field>> = {
   app_opened: {},
-  onboarding_step: { step: name },
   engine_install: { engine: name, result: result(RESULTS), reason: optionalName, duration_ms: duration },
   agent_create: { engine: optionalName, result: result(['ok', 'failed']), reason: optionalName, duration_ms: duration },
   agent_start_failed: { reason: name },

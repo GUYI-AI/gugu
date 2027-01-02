@@ -46,29 +46,23 @@ export function CreationSetting({ field, missing, children }: { field: keyof typ
 const FOLDER_STARTERS = ['groupAgent.explainFolder', 'groupAgent.writeProgress', 'groupAgent.summarizeFile'] as const;
 const GENERAL_STARTERS = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'] as const;
 
-/** What a page draws in place of the title and the starters; 'pending': not known yet, neither is drawn. */
-/** `hidden`: the box holds the person's own words or files (a pressed card's words in it do not count). */
-export type CreationIntro = { title: string; body: ReactNode; hidden?: boolean } | 'pending';
-
-/** Only the starter row follows draft edits. Identity and custom intro pages own their own visibility. */
-const CreationHero = observer(function CreationHero({ title, intro, draftKey, prompts, hasFolder, onFill }: {
+/** Only the starter row follows draft edits. Identity owns its own visibility. */
+const CreationHero = observer(function CreationHero({ title, draftKey, prompts, hasFolder, onFill }: {
   title?: string;
-  intro?: CreationIntro;
   draftKey: string;
   prompts?: readonly string[];
   hasFolder?: boolean;
   onFill: (prompt: string) => void;
 }) {
-  const own = typeof intro === 'object' ? intro : undefined;
-  const unknown = intro === 'pending' || (!prompts && hasFolder === undefined);
-  const hidden = own ? own.hidden : unknown || composerDrafts.get(draftKey).trim().length > 0;
-  const starters = own ? [] : prompts ?? (hasFolder ? FOLDER_STARTERS : GENERAL_STARTERS).map(key => t(key));
+  const unknown = !prompts && hasFolder === undefined;
+  const hidden = unknown || composerDrafts.get(draftKey).trim().length > 0;
+  const starters = prompts ?? (hasFolder ? FOLDER_STARTERS : GENERAL_STARTERS).map(key => t(key));
   return (
     <>
-      {title && <h1 className={cn('gg-type-page-title text-balance', intro === 'pending' && 'invisible')}>{own?.title ?? title}</h1>}
-      <div data-slot={own ? undefined : 'composer-empty-starters'} aria-hidden={hidden || undefined}
-        className={cn('flex justify-center', own ? 'w-full' : 'mt-3 flex-wrap gap-2', hidden && 'invisible')}>
-        {own ? own.body : starters.map(prompt => (
+      {title && <h1 className="gg-type-page-title text-balance">{title}</h1>}
+      <div data-slot="composer-empty-starters" aria-hidden={hidden || undefined}
+        className={cn('mt-3 flex flex-wrap justify-center gap-2', hidden && 'invisible')}>
+        {starters.map(prompt => (
           <Button key={prompt} variant="secondary" size="sm" className="rounded-[var(--radius-capsule)]"
             onClick={() => onFill(prompt)}>{prompt}</Button>
         ))}
@@ -79,7 +73,7 @@ const CreationHero = observer(function CreationHero({ title, intro, draftKey, pr
 
 /** A single creation surface. The phone carries the title in its back bar; each runtime supplies its pickers and editor. */
 export function AgentCreationBody({
-  identity, title, draftKey, hasFolder, prompts, intro, notice, controls, children, testId,
+  identity, title, draftKey, hasFolder, prompts, notice, controls, children, testId,
 }: {
   identity?: ReactNode;
   title?: string;
@@ -90,7 +84,6 @@ export function AgentCreationBody({
    */
   hasFolder?: boolean;
   prompts?: readonly string[];
-  intro?: CreationIntro;
   notice?: ReactNode;
   controls: ReactNode;
   children?: ReactNode;
@@ -115,11 +108,10 @@ export function AgentCreationBody({
         </div>
       ) : (
         <div className={cn('flex min-h-0 items-center justify-center overflow-y-auto px-4', !centered && 'flex-1')}>
-          <div className={cn('my-auto flex max-w-full flex-col items-center gap-2 text-center', (centered || typeof intro === 'object') && 'w-full')}>
-            {title && identity && !intro && <h1 className="sr-only">{title}</h1>}
+          <div className={cn('my-auto flex max-w-full flex-col items-center gap-2 text-center', centered && 'w-full')}>
+            {title && identity && <h1 className="sr-only">{title}</h1>}
             {identity ?? <Illustration name="new-task" className="mb-0.5" />}
-            {(!centered || intro) && <CreationHero title={title} intro={intro} draftKey={draftKey}
-              prompts={prompts} hasFolder={hasFolder} onFill={fill} />}
+            {!centered && <CreationHero title={title} draftKey={draftKey} prompts={prompts} hasFolder={hasFolder} onFill={fill} />}
           </div>
         </div>
       )}

@@ -23,7 +23,6 @@ async function read() {
 }
 
 it('does not call an empty choice settled while the installed agents are still being read', async () => {
-  // A first-screen card pressed now keeps waiting to send; a settled empty choice would cancel it.
   expect(await read()).toMatchObject({ providerId: null, known: false })
 })
 

@@ -26,16 +26,11 @@ type DraftPicks = Pick<ComposerDraft, 'sessionView' | 'permissionMode' | 'sandbo
 export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string; picks: DraftPicks };
 export type DraftContextSelection = { provider: AgentProviderId | null; choice: SessionContextChoice };
 
-/**
- * #2569 A first turn a first-screen card puts in this box: pressing the card was pressing send. Kept until the task
- * exists, so a retry carries it too.
- */
+/** What an example on the phone put in this box with its words: not the person's own. Kept until the task exists. */
 type ComposerHandoff = {
-  /** Send it as soon as this box can. Cleared on the first attempt and when the person edits the words. */
-  sendWhenReady: boolean;
-  /** What a first-screen card put in the box: these words are not the person's typing. */
+  /** The words put in the box: not the person's typing. */
   words?: string;
-  /** The data files a card on the phone put in with its words. */
+  /** The data files put in with them. */
   files?: readonly File[];
 };
 
@@ -81,20 +76,14 @@ export class ComposerDraft {
   get hasOwnInput(): boolean {
     return this.pending.some(({ file }) => !file || !this.handoff?.files?.includes(file)) || (this.prompt.trim() !== '' && this.prompt !== this.handoff?.words);
   }
-  /** The person is putting a file in: what a first-screen press has on its way is now theirs to send. */
-  holdCardSend(): void {
-    if (this.handoff) this.handoff = { ...this.handoff, sendWhenReady: false };
-  }
   setPrompt(text: string): void {
     const next = text.trim() ? text : '';
     if (next === this.prompt) return;
     this.prompt = next;
     this.deliveryError = null;
-    if (this.handoff?.sendWhenReady) this.handoff = { ...this.handoff, sendWhenReady: false };
   }
   setPending(pending: ComposerAttachmentDraft['pending']): void {
     this.pending = pending;
-    if (pending.length) this.holdCardSend();
     this.deliveryError = null;
   }
   setCreating(creating: boolean): void { this.creating = creating; }
@@ -190,10 +179,7 @@ export const composerDrafts = {
    */
   leaveAccount: action((account: string | null): void => {
     const staying = new Map([...drafts].filter(([, draft]) => account !== null && !draft.creating && !draft.unsent.length && !draft.unanswered.length));
-    for (const [key, draft] of staying) {
-      if (draft.handoff) draft.setHandoff({ ...draft.handoff, sendWhenReady: false });
-      drafts.delete(key);
-    }
+    for (const key of staying.keys()) drafts.delete(key);
     for (const key of [...drafts.keys()]) composerDrafts.discard(key);
     if (account !== null) away.set(account, staying);
   }),
