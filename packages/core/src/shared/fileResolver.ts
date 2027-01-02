@@ -126,7 +126,8 @@ type ResolvedPreview = Exclude<FileMetadata, { status: 'ready' | 'expired' }> | 
  */
 export type FileProgress = (done: number, total: number, stalled?: true) => void
 /** `reader`: whom a read goes for when it goes as this device's owner (`actor`), an agent's read of a file held here. */
-export type FileContext = { ref: FileRef; actor: FileActor; reader?: FileActor; signal?: AbortSignal; download?: true; progress?: FileProgress }
+/** `save`: a person is keeping this file, not looking at it: the download request says so. */
+export type FileContext = { ref: FileRef; actor: FileActor; reader?: FileActor; signal?: AbortSignal; download?: true; save?: true; progress?: FileProgress }
 export interface FileProviders {
   saveTo?(revision: FileRevision, context: FileContext, directory: string, name: string, store?: boolean): Promise<SavedFile>
   download?(revision: FileRevision, context: FileContext, sink: import('./fileDigest').FileSink): Promise<FileBytes>
@@ -294,12 +295,12 @@ export function createFileResolver(providers: FileProviders) {
    * (`acknowledgement`): expiry and revocation are not all pushed. A reader that shows them takes them down only if the
    * server refuses (`isFileReadRefusal`). Not here: the file is resolved as ever.
    */
-  function resolveFile(ref: FileRef, actor: FileActor, options?: { purpose?: 'file'; signal?: AbortSignal; progress?: FileContext['progress']; showFirst?: true; lastKnown?: FileRevision }): Promise<ResolvedFile>
-  async function resolveFile(ref: FileRef, actor: FileActor, options: { purpose?: 'file' | 'preview'; metadata?: FileMetadata; localOnly?: boolean; signal?: AbortSignal; progress?: FileContext['progress']; showFirst?: true; lastKnown?: FileRevision } = {}): Promise<ResolvedFile | ResolvedPreview | null> {
+  function resolveFile(ref: FileRef, actor: FileActor, options?: { purpose?: 'file'; signal?: AbortSignal; progress?: FileContext['progress']; save?: true; showFirst?: true; lastKnown?: FileRevision }): Promise<ResolvedFile>
+  async function resolveFile(ref: FileRef, actor: FileActor, options: { purpose?: 'file' | 'preview'; metadata?: FileMetadata; localOnly?: boolean; signal?: AbortSignal; progress?: FileContext['progress']; save?: true; showFirst?: true; lastKnown?: FileRevision } = {}): Promise<ResolvedFile | ResolvedPreview | null> {
     if (!actor.accountId || !actor.actorId) throw new Error('File reader is not signed in')
     fileRefKey(ref)
     const cancellation = new AbortController()
-    const context: FileContext = { ref: Object.freeze({ ...ref }), actor: Object.freeze({ ...actor }), signal: options.signal, ...(options.progress ? { progress: options.progress } : {}) }
+    const context: FileContext = { ref: Object.freeze({ ...ref }), actor: Object.freeze({ ...actor }), signal: options.signal, ...(options.progress ? { progress: options.progress } : {}), ...(options.save ? { save: true as const } : {}) }
     context.signal?.throwIfAborted()
     // The server names a folder file as it is now. This device can answer a message's or an attachment's file, or a local probe.
     const local = options.localOnly || !('item_id' in ref) ? await providers.local(context) : null
