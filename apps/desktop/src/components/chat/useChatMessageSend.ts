@@ -3,14 +3,14 @@ import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { buildRosterNameIndex } from '@gugu/core/shared/rosterNameMatching.mjs'
 import { activeMentionPicks, firstMentionedUserId, type MentionCandidate } from '@/lib/mention'
-import { composeDraftDelivery } from './composerAddress'
+import { composeDraftDelivery, draftHasWords } from './composerAddress'
 import { rememberGroupMention } from '@/lib/groupMentionRecall'
 import { scheduleComposerFocus } from '@/lib/focusComposer'
 import { rendererLogger } from '@/lib/log'
 import { chatSendFailureNotice } from './chatSendFailureNotice'
 import { useToast } from '../toastContext'
 import { mergeIntoDraft, type ChatDraftState } from './useChatDraft'
-import { additionalCitations, contentWithQuote } from './messageQuoteContent'
+import { passageCitations, contentWithQuote } from './messageQuoteContent'
 import { copiesToCome } from './draftPhotos'
 import type { ChatMessageComposerProps, ComposerAudience } from './chatComposerModels'
 import { revokeAttachmentPreviewUrls, useChatStore, withPreviewUrl, type DraftAudience } from '../../store/chatContext'
@@ -46,25 +46,30 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
   const rosterNameIndex = useMemo(() => buildRosterNameIndex(groupMembers ?? []), [groupMembers])
   const comments = annotationDraft?.items ?? EMPTY_COMMENTS
   const passages = quoteContent?.passages
-  const annotations = useMemo(() => chatId && passages && passages.length > 1
-    ? [...additionalCitations(chatId, passages), ...comments] : comments, [chatId, passages, comments])
+  const citations = useMemo(() => {
+    if (!chatId || !passages?.length) return null
+    const rows = passageCitations(chatId, passages)
+    return { all: [...rows, ...comments], rest: [...rows.slice(1), ...comments] }
+  }, [chatId, passages, comments])
   const planFor = useCallback((text: string) => {
     const targets = activeMentionPicks(text, mentionTargets, members)
+    const citeFirst = !!citations && (!draftHasWords(text) || attachments.length > 0 || comments.some(item => item.kind === 'browser'))
+    const annotations = citations ? (citeFirst ? citations.all : citations.rest) : comments
     const delivery = composeDraftDelivery({
       text, mentionIds: targets.map(target => target.userId),
       members, group: isGroupChat, index: rosterNameIndex, replyId: quoteContent?.messageId,
       chatId, whisperId: whisperTarget?.userId, canAttach: !!onSendAttachments,
       attachments: attachments.map(attachment => attachment.file), annotations,
     })
-    return { delivery, targets }
-  }, [mentionTargets, members, isGroupChat, rosterNameIndex, quoteContent?.messageId, chatId,
-    whisperTarget?.userId, onSendAttachments, attachments, annotations])
+    return { delivery, targets, inlineQuote: citeFirst ? null : quoteContent }
+  }, [mentionTargets, members, isGroupChat, rosterNameIndex, chatId,
+    whisperTarget?.userId, onSendAttachments, attachments, citations, comments, quoteContent])
   const handleSend = useCallback(async (value?: string) => {
     // Enter reaches this hook directly, including while an attachment is becoming a message.
     if (sendingRef.current) return
     const submittedAt = performance.now()
     // Voice/input can commit a newer document than the last React render.
-    const { delivery, targets } = planFor(value ?? draft.live.read())
+    const { delivery, targets, inlineQuote } = planFor(value ?? draft.live.read())
     const { typed, words, annotations: annotated, replyId: replyToMessageId, isWhisper } = delivery
     if (disabled) {
       toast(disabledReason || t('composer.disabled'), 'info')
@@ -89,7 +94,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
       return
     }
     const annotationFields = annotations ? { annotations } : {}
-    const content = contentWithQuote(words, quoteContent)
+    const content = contentWithQuote(words, inlineQuote)
     sendingRef.current = true
     setSending(true)
     const revision = draft.revisionOf(draftChatId)
@@ -199,7 +204,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
       setSending(false)
     }
     rollback?.()
-  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, heldBack, whisperTarget, takeDraftAudience, returnDraftAudience, inputRef, mobile, annotationDraft, comments, resolvedLocale])
+  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, onQuoteConsumed, t, toast, disabled, disabledReason, heldBack, whisperTarget, takeDraftAudience, returnDraftAudience, inputRef, mobile, annotationDraft, comments, resolvedLocale])
 
   return { sending, handleSend, planFor }
 }

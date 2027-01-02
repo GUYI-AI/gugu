@@ -12,12 +12,13 @@ export interface QuoteSelection {
 export type ChatPassage = Passage & { anchor: QuoteAnchor; audience: ReplySource; originalContent: string | null }
 
 /** The first source is the structural reply, including its audience. A private exchange never joins public excerpts. */
-export function chatPassages(items: readonly ChatPassage[]) {
-  const head = items[0]
+export function chatPassages(items: readonly ChatPassage[], offset = 0) {
+  const passages = items.map((item, i) => ({ ...item, number: offset + i + 1 }))
+  const head = passages[0]
   if (!head) return null
   return { messageId: head.anchor.itemId, source: head.audience, senderName: head.sender, originalContent: head.originalContent,
     // The one-line reply preview parses Markdown, so a leading '1.' would disappear as a list marker.
-    content: items.length > 1 ? '1 · ' + head.text : head.text, passages: items }
+    content: passages.length > 1 || offset ? head.number + ' · ' + head.text : head.text, passages }
 }
 
 export function appendPassage(items: readonly ChatPassage[] | undefined, next: ChatPassage) {
@@ -25,13 +26,23 @@ export function appendPassage(items: readonly ChatPassage[] | undefined, next: C
   return chatPassages(prior.some(p => samePassage(p.anchor, next.anchor)) ? prior : [...prior, next])
 }
 
-/** Further sources use the same per-message citations as comments. The preview and delivery see the same sources. */
-export function additionalCitations(chatId: string, passages: readonly ChatPassage[]): SessionAnnotation[] {
-  return passages.slice(1).map(({ anchor, id, text, sender, audience }, i) => ({
-    kind: 'message', id, number: i + 2, authorId: audience.sender_user_id, authorName: sender, messageId: anchor.itemId,
-    text: (i + 2) + ' · ' + text, annotation: '', audience,
+/** With no separate body (comments or attachments), the first excerpt travels as a citation too.
+ * The structural reply id stays the same for delivery and notification preview. */
+export function passageCitations(chatId: string, passages: readonly ChatPassage[]): SessionAnnotation[] {
+  return passages.map(({ anchor, id, text, sender, audience, number }, i) => ({
+    kind: 'message', id, number: number ?? i + 1, authorId: audience.sender_user_id, authorName: sender, messageId: anchor.itemId,
+    text: (number ?? i + 1) + ' · ' + text, annotation: '', audience,
     source: { kind: 'chat', chatId, messageId: anchor.itemId },
   }))
+}
+
+/** The citation itself links to the replied-to message; do not also display the whole source above it. */
+export function citesReply(msg: MessageItem) {
+  if (msg.content_type === 'text' && msg.content?.trim()) return false
+  const first = msg.annotations?.[0]
+  const source = first?.source
+  return first?.comment === '' && source?.kind === 'chat' && source.chatId === msg.chat_id &&
+    source.messageId === msg.reply_to_message_id && source.excerpt.startsWith(first.number + ' · ')
 }
 
 /** Existing composer wire format; ordinary Markdown blockquotes are left alone. */

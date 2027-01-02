@@ -1,3 +1,4 @@
+import { unknownMemberName } from '@/lib/memberFallbackName'
 import { quoteAnchor, watchQuoteMarks } from './quoteMarks'
 import { useChatStoreSelect } from '@/store/chatContext'
 import { EyeOff } from '@/lib/icons'
@@ -36,7 +37,7 @@ import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reaso
 import { messageExpression } from './messageStickerPresentation'
 import { buildBubbleStyle, messageStatusSlot, usePhoneTextBubble } from './messageBubbleStyle'
 import { MessageBody } from './MessageBody'
-import { selectionActions, type QuoteSelection } from './messageQuoteContent'
+import { citesReply, selectionActions, type QuoteSelection } from './messageQuoteContent'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { MessageQuote } from './MessageQuote'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
@@ -166,7 +167,7 @@ export const MessageBubble = memo(function MessageBubble({
   const commentOn = (at: Range | Element | DOMRect, text: string) => {
     const bubble = bubbleRef.current!
     openCommentLine({ kind: 'chat', chatId: msg.chat_id }, at, bubble.closest<HTMLElement>('[data-unread-stream-surface]') ?? bubble, {
-      kind: 'message', messageId: msg.id, authorId: msg.sender_user_id ?? null, authorName: avatarName, text,
+      kind: 'message', messageId: msg.id, authorId: msg.sender_user_id ?? null, authorName: avatarName.trim() || unknownMemberName(), text,
       source: { kind: 'chat', chatId: msg.chat_id, messageId: msg.id }, ...(msg.is_whisper ? { audience: { is_whisper: true, sender_user_id: msg.sender_user_id, to_user_ids: msg.to_user_ids } } : {}),
     })
   }
@@ -285,7 +286,7 @@ export const MessageBubble = memo(function MessageBubble({
   const timeInline = !!failure || !!placeholder || (msg.content_type === 'text' && !emoji && !quotedReply)
   const timestamp = messageTimestamp(msg, streaming)
   // A reply that is itself retracted or unreadable shows no quote: its placeholder stands alone (owner to decide).
-  const replyQuote = msg.reply_to_message_id && showReplyQuote && !placeholder ? <MessageQuote msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : null
+  const replyQuote = msg.reply_to_message_id && showReplyQuote && !placeholder && !citesReply(msg) ? <MessageQuote msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : null
   return (
     <div
       data-kbd-scope=""

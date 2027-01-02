@@ -8,7 +8,7 @@ export function markSelection(range: Range, name: string): () => void {
 }
 
 export type QuoteAnchor = { itemId: string; start: number; raw: string };
-export type Passage = Readonly<{ id: string; sender: string; text: string; anchor?: QuoteAnchor }>;
+export type Passage = Readonly<{ id: string; sender: string; text: string; number?: number; anchor?: QuoteAnchor }>;
 
 export function samePassage(a?: QuoteAnchor, b?: QuoteAnchor) {
   return !!a && !!b && a.itemId === b.itemId && a.start === b.start && a.raw === b.raw;
@@ -92,7 +92,7 @@ function paint(root: HTMLElement, bubble: HTMLElement, layer: HTMLElement, items
   const { ink, exactRange } = measureText(root);
   const bounds = layer.getBoundingClientRect(), card = bubble.getBoundingClientRect();
   const placed: Spot[] = [], clear: (() => void)[] = [];
-  items.forEach(({ anchor, id, text }, index) => {
+  items.forEach(({ anchor, id, text, number }, index) => {
     if (anchor?.itemId !== itemId) return;
     const range = exactRange(anchor);
     const end = range && Array.from(range.getClientRects()).filter(r => r.width > 0).at(-1);
@@ -103,8 +103,8 @@ function paint(root: HTMLElement, bubble: HTMLElement, layer: HTMLElement, items
     button.type = 'button';
     button.className = 'gg-quote-number gg-quote-mark';
     button.id = 'quote-mark-' + id;
-    button.dataset.number = String(index + 1);
-    button.setAttribute('aria-label', (index + 1) + ' · ' + text);
+    button.dataset.number = String(number ?? index + 1);
+    button.setAttribute('aria-label', button.dataset.number + ' · ' + text);
     const spot = position(end, bounds, card, ink, placed);
     if (spot.edge) button.dataset.edge = '';
     button.style.left = spot.x + 'px';

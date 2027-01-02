@@ -1,3 +1,4 @@
+import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -183,4 +184,58 @@ it.each(['group', 'dm'] as const)('pairs selected passages with %s messages and 
   expect(text).toContain('2 · 先留五分钟')
   expect(text).toContain('这两段时间够用吗？')
   expect(text).not.toContain('再回到大组')
+})
+
+it.each(['comments', 'attachment'] as const)('renders the first selected passage once without a typed reply (%s)', async mode => {
+  await page.viewport(860, 750)
+  harness = createReactHarness()
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg)'
+  const sendMessage = vi.fn(async (..._input: Parameters<ChatMessageComposerProps['onSend']>) => undefined)
+  const sendAttachments = vi.fn(async (..._input: Parameters<NonNullable<ChatMessageComposerProps['onSendAttachments']>>) => undefined)
+  const rows = [message({ id: 'a', chat_id: group.id, sender_user_id: 'ada', seq: 1, content: '周六下午开场，先留五分钟给大家准备。' }),
+    message({ id: 'b', chat_id: group.id, sender_user_id: null, seq: 2, content: '讨论分两组，每人讲两分钟。' })]
+  const draw = (messages: typeof rows) => renderWithAppProviders(harness, <ChatAreaPanel mobile={false} />, {
+    auth: { id: 'me' }, chat: { activeChat: group, activeChatId: group.id, messages, sendMessage, sendAttachments,
+      identitiesById: { ada: displayIdentity('ada', { display_name: '林夏' }) } },
+  })
+  await draw(rows)
+  await until('render both sources', () => !!harness.container.querySelector('[data-msg-id="b"]')?.textContent?.includes('每人讲两分钟'))
+  await quoteIn('a', '先留五分钟')
+  await quoteIn('b', '每人讲两分钟')
+  await quoteIn('a', '周六下午')
+  if (mode === 'comments') {
+    await act(async () => {
+      // A removed draft can have spent earlier numbers. Set this fixture's two existing labels explicitly.
+      for (const [i, note] of ['开场', '讨论'].entries()) {
+        draft().add({ kind: 'file', file: { name: 'plan.md', target: 'plan.md' }, places: [], annotation: note }, i + 1)
+      }
+    })
+  } else {
+    const input = harness.container.querySelector<HTMLInputElement>('[data-chat-composer-host] input[type="file"]')!
+    const transfer = new DataTransfer()
+    transfer.items.add(new File(['test'], 'notes.txt', { type: 'text/plain' }))
+    input.files = transfer.files
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+  }
+  const numbers = mode === 'comments' ? ['3', '4', '5'] : ['1', '2', '3']
+  const markers = () => Array.from(harness.container.querySelectorAll<HTMLElement>('.gg-quote-mark'), mark => mark.dataset.number).sort()
+  await until('numbers agree after adding notes', () => markers().join() === numbers.join())
+  expect(Array.from(harness.container.querySelectorAll('.gg-quote-chip .gg-quote-number'), e => e.textContent)).toEqual(numbers)
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await until('sent without a body', () => sendMessage.mock.calls.length + sendAttachments.mock.calls.length === 1)
+  const file = sendAttachments.mock.calls[0]?.[1]
+  const options = file ?? sendMessage.mock.calls[0]?.[1]
+  const result = messageItemFromRow({ id: 'c', chat_id: group.id, seq: 3, content_type: file ? 'attachment' : 'text',
+    content: file ? attachmentEnvelope('notes.txt', 4, 'text/plain', file.caption) : sendMessage.mock.calls[0]![0],
+    sender_user_id: 'me', reply_to_message_id: options?.replyToMessageId, reply_to_content: rows[0]!.content,
+    reply_to_sender_user_id: 'ada', annotations: options?.annotations }, 'me')!
+  expect(result.unreadable).toBeUndefined()
+  expect(result.reply_to_message_id).toBe('a')
+  await draw([...rows, result])
+  const reply = () => harness.container.querySelector('[data-msg-id="c"]')
+  await until('returned citations', () => !!reply()?.querySelector('[data-citation-excerpt]'))
+  expect(Array.from(reply()!.querySelectorAll('[data-citation-excerpt]'), node => node.textContent).slice(0, 3))
+    .toEqual(['先留五分钟', '每人讲两分钟', '周六下午'].map((words, i) => numbers[i] + ' · ' + words))
+  expect(reply()!.textContent).not.toContain('给大家准备')
+  expect(reply()!.querySelector('[data-testid="message-reply-quote"]')).toBeNull()
 })
