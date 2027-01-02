@@ -4,7 +4,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../../support/testHarness'
 import { OutboxHost as SessionInputOutboxHost } from '../../../../apps/desktop/src/hooks/useOutboxHost'
-import { enqueueSessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
+import { enqueueSessionInput, retrySessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
 import { installOutboxCore, memoryOutboxStorage, settle } from '../../../helpers/sessionInputOutbox'
 import { SessionInputQueue } from '../../../../apps/desktop/src/components/chat/SessionInputQueue'
 import { updateDeviceSessions } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
@@ -45,7 +45,7 @@ const signIn = (owner: string) => { core?.dispose(); scope.owner = owner; core =
 const rows = () => state().rows
 /** What used to be a flush: a host or the network came back, everything waiting goes now. */
 const kick = async () => { await retrySessionInputs(); await settle() }
-beforeEach(() => { toast.mockClear(); notices.show.mockClear(); notices.dismiss.mockClear(); harness = createReactHarness(); signIn('account-a') })
+beforeEach(() => { wakeCloud.mockClear(); toast.mockClear(); notices.show.mockClear(); notices.dismiss.mockClear(); harness = createReactHarness(); signIn('account-a') })
 afterEach(() => { harness.cleanup(); core?.dispose(); core = undefined; scope.owner = 'account-a'; scope.platform = 'electron'; scope.phones = []; scope.devices = [{ device_id: 'host-a', is_online: false, capabilities: {} }]; scope.received.clear(); scope.send.mockReset(); scope.machines = [] })
 
 describe('native input shell lifecycle', () => {
@@ -174,15 +174,22 @@ describe('native input shell lifecycle', () => {
     expect(rows()).toMatchObject([{ id: inputId, text: 'keep this text for me' }])
   })
 
-  it('wakes a sleeping cloud computer when something is sent to it', async () => {
-    signIn('asleep-cloud')
-    scope.devices = [{ device_id: 'host-a', is_online: false, capabilities: {}, cloud_computer: 'asleep' } as never]
+  it.each([false, true])('wakes a sleeping cloud computer for what a person sends, not for its own resends (still online: %s)', async online => {
+    signIn(`asleep-cloud-${online}`)
+    scope.devices = [{ device_id: 'host-a', is_online: online, capabilities: {}, cloud_computer: 'asleep' } as never]
+    updateDeviceSessions('host-a', { cached: false, connected: true, sessions: [{ conversationId: 'voice-task', nativeInputVersion: 2 } as never] })
+    scope.send.mockResolvedValue({ ok: false, error: { code: 'send_failed', message: 'offline', admission: 'uncertain' } })
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
+    let id = ''
     await act(async () => {
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'voice-task', text: 'spoken, not typed', queued: false })
-      await vi.waitFor(() => expect(wakeCloud).toHaveBeenCalled())
+      id = (await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'voice-task', text: 'spoken, not typed', queued: false })).id
+      await vi.waitFor(() => expect(rows()[0]?.failure).toBeDefined())
     })
-    expect(scope.send).not.toHaveBeenCalled()
+    expect(wakeCloud).toHaveBeenCalledTimes(1)
+    for (let count = 0; count < 4; count++) await act(kick)
+    expect(wakeCloud).toHaveBeenCalledTimes(1)
+    await act(async () => { await retrySessionInput(id); await settle() })
+    expect(wakeCloud).toHaveBeenCalledTimes(2)
   })
 
   it('names attached files in the sender queue instead of printing their link syntax', async () => {

@@ -1,4 +1,4 @@
-import { state, changed, EMPTY, publishRows, sessionInputKind, type SessionSend, setSessionInputEnqueueCheck, SESSION_INPUT } from '@/lib/outbox/kinds/sessionInput'
+import { state, changed, EMPTY, publishRows, sessionInputKind, type SessionSend, setSessionInputEnqueueCheck, setSessionInputPersonSendListener, retrySessionInput, SESSION_INPUT } from '@/lib/outbox/kinds/sessionInput'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { NativeConversationReadHost } from '@/components/chat/NativeConversationReadHost'
 import { ChatSummariesHost } from '@/components/chat/ChatSummariesHost'
@@ -36,9 +36,12 @@ function wireRequest(input: SessionInput) {
     ...(pictureSizes ? { pictureSizes } : {}), ...(input.steerIfBusy ? { steerIfBusy: true as const } : {}) }
 }
 
-/** Something was sent to a sleeping cloud computer (typed, spoken or a saved draft): wake it. The message goes once it is back. */
-function wakeForSend(device: Device) {
-  if (device.cloud_computer !== 'asleep') return
+/**
+ * A person sent something to a sleeping cloud computer (typed, spoken or a saved draft): wake it. The message goes once
+ * it is back. A row may still read online for a while after its computer sleeps, so only the sleep state counts.
+ */
+function wakeForSend(device: Device | undefined) {
+  if (device?.cloud_computer !== 'asleep') return
   void wakeCloudComputer().catch((error: unknown) => rendererLogger('session-input').warn({ error }, 'wake for a waiting message failed'))
 }
 
@@ -97,7 +100,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           failures.set(id, { description, notice })
           notice.begin().failed({ title: translateSessionMessage('acpFailure.sendMessage'), description, tier: 'error',
             action: input.failure.code === 'send-failed' && input.failure.needsFile ? undefined : { label: translateSessionMessage('transcript.retrySend'), onClick: () => {
-              if (own.valid()) void runNativeInputAction(sessionId, id, deviceId, () => box.retry(id))
+              if (own.valid()) void runNativeInputAction(sessionId, id, deviceId, () => retrySessionInput(id))
             } },
           })
         },
@@ -106,10 +109,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           const { deviceId, sessionId, id } = input
           const device = hosts.current.find(row => row.device_id === deviceId)
           const remoteId = !deviceId || device?.is_current_device ? null : deviceId
-          if (remoteId && device && !device.is_online) {
-            wakeForSend(device)
-            throw new SessionInputFailureError({ code: 'host-offline' })
-          }
+          if (remoteId && device && !device.is_online) throw new SessionInputFailureError({ code: 'host-offline' })
           const phone = device && isPhoneDevice(device)
           if (remoteId && !phone) {
             if (!nativeInputVersion(remoteId, sessionId)) throw new SessionInputFailureError({ code: 'host-not-ready' })
@@ -140,6 +140,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           throw new Error(translateSessionMessage('composer.annotationHostUpdateRequired'))
         }
       }),
+      setSessionInputPersonSendListener(deviceId => wakeForSend(hosts.current.find(row => row.device_id === deviceId))),
       box.subscribe(publishRows),
       subscribeDeviceSessions(checkHosts.current),
     ]
