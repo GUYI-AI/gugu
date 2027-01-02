@@ -190,7 +190,7 @@ describe('the account process asks the window of this computer', () => {
   })
 
   // The session host refuses another computer what belongs to the screen showing the page (device-session-host.ts
-  // remoteInvokePolicy); its handlers tell the two apart by this mark, set from the link's hello alone.
+  // remotePolicy); its handlers tell the two apart by this mark, set from the link's hello alone.
   it('marks a request as asked by this computer\'s window only on the window\'s own link', async () => {
     const { socketPath } = await accountProcess({ 'fixture.asker': (_payload, ctx) => ({ result: { window: ctx.window ?? null } }) })
     async function ask(hello: Record<string, unknown>) {

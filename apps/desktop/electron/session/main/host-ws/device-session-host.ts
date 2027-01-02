@@ -29,7 +29,7 @@ import { AGENT_STATUS_FEED_SNAPSHOT_CHANNEL } from '@shared/lib/ipc/shell-port';
 import { NAMESPACE_ROUTES, windowChannels } from '@shared/lib/ipc/account-process-routes';
 import { serializeHostWsError } from '@shared/lib/ipc/host-ws-protocol';
 import { log } from '../lib/logger';
-import { FrameSessionHost, type FrameInvokePolicy, type FrameSocket } from './frame-host';
+import { FrameSessionHost, type FramePolicy, type FrameSocket } from './frame-host';
 import { createRemotePtyPacer } from './remote-pty-pacer';
 import { ptySessionRegistry } from '../core/pty/pty-session-registry';
 
@@ -60,16 +60,17 @@ const REMOTE_DENIED_CHANNELS: ReadonlySet<string> = new Set([
 /** The layout memory of the screen showing the page (the account's, but never another computer's to write). */
 const REMOTE_DENIED_NAMESPACES = new Set(['viewState']);
 
-const remoteInvokePolicy: FrameInvokePolicy = (channel) =>
-  !REMOTE_DENIED_NAMESPACES.has(channel.split('.', 1)[0] ?? '') && !REMOTE_DENIED_CHANNELS.has(channel);
+/** Another computer: every frame but the calls this machine keeps to itself. */
+const remotePolicy: FramePolicy = (frame) => frame.t !== 'invoke'
+  || (!REMOTE_DENIED_NAMESPACES.has(frame.channel.split('.', 1)[0] ?? '') && !REMOTE_DENIED_CHANNELS.has(frame.channel));
 
 /**
- * Who asks decides what is refused: another computer gets `remoteInvokePolicy`; the window of this computer, over its own
+ * Who asks decides what is refused: another computer gets `remotePolicy`; the window of this computer, over its own
  * account process's local link (`ctx.window`), is the screen showing the page and asks what the page sends this
  * computer's session host (account-process-routes.ts), as the window's in-process host does with no policy.
  */
-function askerPolicy(ctx: DeviceRpcHandlerContext): FrameInvokePolicy | undefined {
-  return ctx.window ? undefined : remoteInvokePolicy;
+function askerPolicy(ctx: DeviceRpcHandlerContext): FramePolicy | undefined {
+  return ctx.window ? undefined : remotePolicy;
 }
 
 /**
@@ -123,7 +124,7 @@ function openDeviceWindow(
   frameHost: FrameSessionHost,
   asker: DeviceRpcAskerContext | undefined,
   packed: boolean,
-  policy: FrameInvokePolicy | undefined,
+  policy: FramePolicy | undefined,
 ): void {
   clients.get(client)?.close('replaced');
   let frameCb: ((frame: string | Uint8Array) => void) | null = null;
@@ -199,7 +200,7 @@ function forwardDeviceWindowFrames(clients: Map<string, ClientLink>, payload: un
   return { result: { ok: true, now: Date.now() } };
 }
 
-async function callDeviceSessionHost(host: () => FrameSessionHost | null, payload: unknown, policy: FrameInvokePolicy | undefined) {
+async function callDeviceSessionHost(host: () => FrameSessionHost | null, payload: unknown, policy: FramePolicy | undefined) {
   const frameHost = host();
   if (!frameHost) return { error: { code: 'unavailable', message: 'session host is not running on this machine' } };
   const body = (payload ?? {}) as { channel?: unknown; args?: unknown };

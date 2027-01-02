@@ -4,7 +4,7 @@
 // serves). This is the one table that says which side answers a request the page pins to this computer: the renderer
 // routes by it (account-process-host-bridge.ts) and the window registers exactly its `window` rows (window-host-boot.ts).
 // The same table is the page's list of what never leaves this computer for another machine (machine-routing.ts), and
-// what another computer is refused here (device-session-host.ts `remoteInvokePolicy`).
+// what another computer is refused here (device-session-host.ts `remotePolicy`).
 import { MACHINE_SHELL_CHANNELS } from './machine-shell-channels';
 export type ChannelSide = 'window' | 'account';
 
