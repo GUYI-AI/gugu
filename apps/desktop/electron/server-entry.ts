@@ -179,7 +179,7 @@ function tightenOwnTree(): void {
 }
 
 /** The installation says which server it is on; nothing left in the environment moves it. */
-function useInstalledServer(): void {
+function applyInstalledServer(): void {
   const server = readInstallation(serverHome)?.server
   if (server) process.env[OWN_SERVER_ENV] = JSON.stringify(server)
   else delete process.env[OWN_SERVER_ENV]
@@ -566,7 +566,7 @@ async function runCommand(command: string | undefined, args: string[]): Promise<
     delete process.env.GUGU_TOOLS_HOME
   }
   // `desktop-account` keeps the window's server; `prepare-install` is handed the installing app's.
-  if (command !== 'desktop-account' && command !== 'prepare-install') useInstalledServer()
+  if (command !== 'desktop-account' && command !== 'prepare-install') applyInstalledServer()
   if (['start', 'run-account', 'login', 'managed-host', 'logout', 'unregister', 'revoke-login', 'resume', 'match-version'].includes(command ?? '')
     || (command === 'service' && args[0] === 'install')) {
     prepareRuntimeInstallation()

@@ -55,7 +55,7 @@ it.skipIf(process.platform === 'win32')('boots the trial account on the server t
     const record = { schema: 1, backendUrl: own.url, channel: 'beta', updateOwner: 'server', server: { url: own.url, anonKey: 'fixture' } }
     fs.writeFileSync(path.join(tmp, 'installation.json'), JSON.stringify(record))
     vi.stubEnv('GUGU_SERVER_HOME', tmp)
-    // The account's choice of backend (server-entry useInstalledServer, tested there) over the record it finds.
+    // The account's choice of backend (server-entry applyInstalledServer, tested there) over the record it finds.
     const binary = path.join(tmp, 'gugu-server')
     fs.writeFileSync(binary, `#!/usr/bin/env node
 const fs = require('node:fs')
