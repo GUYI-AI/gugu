@@ -1,3 +1,4 @@
+import { i18n } from '@/i18n'
 import { fencedLineMask } from '@gugu/core/shared/markdownFences'
 import { linkPillReferences, type LinkPillReference } from '@gugu/session-shared/markdown/dialect'
 
@@ -11,13 +12,13 @@ const INLINE_CODE = /((`+)(?!`)[^\n]*?\2(?!`))/
  * Previews arrive cut at a length limit, so a marker can lose its partner (`**10/27 全天复盘** **凌晨…`);
  * leftover markers outside code are dropped too, not just matched pairs.
  */
-export function markdownPlainText(text: string, { chartLabel, resolveLink, chatId }: { chartLabel?: string; resolveLink?: PreviewLinkName; chatId?: string } = {}): string {
+export function markdownPlainText(text: string, { resolveLink, chatId }: { resolveLink?: PreviewLinkName; chatId?: string } = {}): string {
   if (resolveLink && /gugu-/i.test(text)) text = linkPillReferences(text, chatId).reduceRight((source, ref) => {
     const before = source.slice(0, ref.start)
     if (/\]\([ \t]*<?$/.test(before)) return source // Cut destination: let replaceInlineLinks keep the supplied label.
     return before + Array.from(resolveLink(ref), char => `&#${char.codePointAt(0)};`).join('') + source.slice(ref.end)
   }, text)
-  return withoutTableSyntax(withoutFencedBlocks(text.replace(/\r\n?/g, '\n'), chartLabel))
+  return withoutTableSyntax(withoutFencedBlocks(text.replace(/\r\n?/g, '\n')))
     .split(INLINE_CODE)
     .filter((_, index) => index % 3 !== 2)
     .map((part, index) => (index % 2 === 1 ? part : plainSegment(part)))
@@ -33,48 +34,21 @@ export function firstFencedLine(text: string): string {
   return lines.find((line, index) => mask[index] && line.trim() && !/^ {0,3}(`{3,}|~{3,})/.test(line))?.trim() ?? ''
 }
 
-const JOINED_PAGE = /^(`{3,}|~{3,})(html-render(?: height=\d+)?) +(<[^\n]*)$/gim
+// A preview with its lines joined (a delivered quote's) has a whole figure, or the start of one, inside a line.
+const JOINED_FIGURE = /(`{3,}|~{3,})(html-render|mermaid|svg)(?: height=\d+)? +(?!height=)(?=\S)[^\n]*?(?:\1|$)/gim
 
-/** A fence that draws is what it says: an html-render page the words on it, one without words and a diagram `chartLabel`. */
-function withoutFencedBlocks(text: string, chartLabel?: string): string {
-  // A preview with its lines joined (a delivered quote's) still opens its page: give the fence its lines back.
-  const lines = text.replace(JOINED_PAGE, (_, fence: string, info: string, rest: string) => {
-    const end = rest.indexOf(fence)
-    return end < 0 ? `${fence}${info}\n${rest}` : `${fence}${info}\n${rest.slice(0, end)}\n${fence}\n${rest.slice(end + fence.length)}`
-  }).split('\n')
-  const drawn = new Map<number, string>();
-  const mask = fencedLineMask(lines.join('\n'), (index, info) => {
-    const kind = /^(html-render|mermaid|svg)(?:\s|$)/i.exec(info.trimStart())?.[1]?.toLowerCase()
-    if (!kind) return
-    const shown = (kind === 'html-render' && pageWords(fenceBody(lines, index))) || chartLabel
-    if (shown) drawn.set(index, shown);
+/**
+ * A fence that draws (a card, a diagram) is named, never read: its source is not what it shows, and guessing what a
+ * page shows from its markup would put hidden words in the preview.
+ */
+function withoutFencedBlocks(text: string): string {
+  const source = text.replace(JOINED_FIGURE, '\n$1$2\n$1\n')
+  const charts = new Set<number>();
+  const mask = fencedLineMask(source, (index, info) => {
+    if (/^(?:html-render|mermaid|svg)(?:\s|$)/i.test(info.trimStart())) charts.add(index);
   });
-  return lines.flatMap((line, index) => drawn.has(index) ? [drawn.get(index)!] : mask[index] ? [] : [line]).join('\n');
-}
-
-/** The lines inside the fence opened at `open`, to its end or to where the text was cut. */
-function fenceBody(lines: readonly string[], open: number): string {
-  const fence = /`{3,}|~{3,}/.exec(lines[open]!)![0]
-  const close = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}\\s*$`)
-  const end = lines.findIndex((line, index) => index > open && close.test(line))
-  return lines.slice(open + 1, end < 0 ? undefined : end).join('\n')
-}
-
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
-
-/** The words a page shows, written as character references so that none of them is read as Markdown. A cut page too. */
-function pageWords(html: string): string {
-  const words = html
-    .replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|title)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
-    .replace(/<[/!]?[a-z](?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^'">])*(?:>|$)/gi, ' ')
-    .replace(/&(?:(amp|lt|gt|quot|apos|nbsp)|#(\d{1,7})|#x([0-9a-f]{1,6}));/gi, (entity, name: string | undefined, decimal?: string, hex?: string) => {
-      if (name) return ENTITIES[name.toLowerCase()]!
-      const point = decimal ? Number(decimal) : parseInt(hex!, 16)
-      return point <= 0x10ffff ? String.fromCodePoint(point) : entity
-    })
-    .replace(/\s+/g, ' ')
-    .trim()
-  return Array.from(words, char => `&#${char.codePointAt(0)};`).join('')
+  const label = charts.size ? i18n.t('chatPreview.chart', { ns: 'messaging' }) : ''
+  return source.split('\n').flatMap((line, index) => charts.has(index) ? [label] : mask[index] ? [] : [line]).join('\n');
 }
 
 /**

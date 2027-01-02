@@ -72,14 +72,7 @@ it('formats the latest call in place of the last message, using its own marker',
   expect(chatPreviewText(file, { ...call, is_sticker: true })).toBe('Image')
 })
 
-it('shows an html-render page by its words, and by the marker when it has none', () => {
-  const read = (page: string) => chatPreviewText({ last_message_preview: ['~~~html-render', page, '~~~'].join('\n'), last_message_notice: null })
-  setLocalePreference('en-US')
-  expect(read('<p class="private">Ship now?</p>')).toBe('Ship now?')
-  expect(read('<svg class="private"></svg>')).toBe('[Chart]')
-})
-
-it.each(['mermaid', 'svg'])('keeps a localized marker for %s without showing source', (kind) => {
+it.each(['html-render', 'mermaid', 'svg'])('keeps a localized marker for %s without showing source', (kind) => {
   const content = ['~~~' + kind, 'private source', '~~~'].join('\n')
   const read = (text: string) => chatPreviewText({ last_message_preview: text, last_message_notice: null })
   setLocalePreference('zh-CN')

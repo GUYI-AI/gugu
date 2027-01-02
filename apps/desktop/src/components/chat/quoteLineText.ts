@@ -39,7 +39,7 @@ export function quoteLineText(t: TFunction<'messaging'>, quoted: { id: string; c
   const shown = words ?? widgetMessagePreview(raw) ?? raw
   const card = composerCardPreview(shown)
   const references = displayAgentReferences(card?.text ?? shown, (_id, label) => `@${label}`)
-  const plain = (markdownPlainText(references, { chartLabel: t('chatPreview.chart') }) || firstFencedLine(references)).replace(CJK_GAP, '').replace(/\s+/g, ' ').trim()
+  const plain = (markdownPlainText(references) || firstFencedLine(references)).replace(CJK_GAP, '').replace(/\s+/g, ' ').trim()
   if (plain || card) return { card: card?.type ?? null, text: plain }
   // Markdown that is only a picture has no words, and is not gone.
   return /!\[[^\]]*\]\(/.test(references) ? { card: null, text: t('quoteLine.image') } : gone

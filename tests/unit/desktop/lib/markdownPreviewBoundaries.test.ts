@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { markdownPlainText } from '../../../../apps/desktop/src/lib/markdownPlainText'
 
 it('replaces numeric references beyond Unicode without throwing', () => {
@@ -63,16 +64,13 @@ it('reads the rows of a cut table that lost its delimiter line', () => {
   expect(markdownPlainText('727 |\n| West | 22.3% |\n| East | 1 |')).toBe('727 West 22.3% East 1')
 })
 
-it('shows the words of an html-render page, never its markup, also when the preview cut it', () => {
+it('names an html-render card and never reads its markup: hidden words, a cut preview, joined lines, no words', () => {
   const fence = String.fromCharCode(96).repeat(3)
-  const page = '<style>p{color:red}</style><p>Ship *now*?</p><button onclick="if (a > 1) gugu.reply(\'yes\')">Yes &amp; go</button><script>run()</script>'
-  expect(markdownPlainText(`before\n${fence}html-render height=80\n${page}\n${fence}\nafter`)).toBe('before Ship *now*? Yes & go after')
-  expect(markdownPlainText(`${fence}html-render\n<p>Ship now?</p><button onclick="gugu.reply('a`)).toBe('Ship now?')
-  expect(markdownPlainText(`${fence}html-render\n<svg viewBox="0 0 1 1"></svg>\n${fence}`, { chartLabel: '[Chart]' })).toBe('[Chart]')
-})
-
-it('reads a page whose lines a delivered quote joined into one', () => {
-  const fence = String.fromCharCode(96).repeat(3)
-  expect(markdownPlainText(`${fence}html-render <p>Ship now?</p><button onclick="gugu.reply('a…`)).toBe('Ship now?')
-  expect(markdownPlainText(`${fence}html-render height=80 <b>Done</b> ${fence} see above`)).toBe('Done see above')
+  setLocalePreference('en-US')
+  const page = '<p>paid</p><span style="display:none">unpaid</span><template>later</template>'
+  expect(markdownPlainText(`${fence}html-render\n${page}\n${fence}`)).toBe('[Chart]')
+  expect(markdownPlainText(`before\n${fence}html-render height=80\n<p hidden>x`)).toBe('before [Chart]')
+  expect(markdownPlainText(`${fence}html-render <p>Ship now?</p><button onclick="gugu.reply('a…`)).toBe('[Chart]')
+  expect(markdownPlainText(`see ${fence}html-render height=80 <b>Done</b> ${fence} above`)).toBe('see [Chart] above')
+  expect(markdownPlainText(`${fence}html-render\n<svg></svg>\n${fence}`)).toBe('[Chart]')
 })
