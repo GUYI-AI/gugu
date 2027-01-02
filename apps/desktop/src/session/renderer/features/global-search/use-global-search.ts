@@ -227,9 +227,13 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
       capped: Math.max(rows.length, hits.length) >= SEARCH_LIMIT,
     }
   }
-  const failed = [messagesApply && messages, everywhere, turnsApply && turns].find(reading => reading && refreshFailure(reading))
-  const error = messagesApply && messageSearch.key(query, null, null, false, []) === null
-    ? new Error(translateSessionMessage('globalSearch.signedOut')) : failed ? refreshFailure(failed) : null
+  const failure = () => {
+    if (messagesApply && messageSearch.key(query, null, null, false, []) === null) {
+      return { error: new Error(translateSessionMessage('globalSearch.signedOut')) }
+    }
+    const failed = [messagesApply && messages, everywhere, turnsApply && turns].find(reading => reading && refreshFailure(reading))
+    return failed ? { error: refreshFailure(failed), retry: retryOf(failed) } : { error: null }
+  }
   const visible = () => {
     const applied = [messagesApply && messages, turnsApply && turns].filter(reading => reading !== false)
     const pending = applied.some(reading => reading.state === 'unknown')
@@ -264,6 +268,6 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
       stale: runnable && known && previous,
     }
   }
-  return { query, scopes, unresolved, ...visible(), elsewhere: hiddenHits(), error, retry: failed ? retryOf(failed) : undefined, awaitsCloud: messagesApply && messages.state === 'unknown',
+  return { query, scopes, unresolved, ...visible(), elsewhere: hiddenHits(), ...failure(), awaitsCloud: messagesApply && messages.state === 'unknown',
     sessionIndex: turnsApply && turns.state === 'value' ? turns.value.index : undefined }
 }

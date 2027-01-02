@@ -216,6 +216,9 @@ function listClassName({ hasQuery, picking, phone, stale }: { hasQuery: boolean;
     hasQuery && 'min-h-48 pb-2', stale && 'gg-stale')
 }
 
+const hasSearchTerms = (text: string, chips: SearchChip[], picking: boolean) =>
+  !picking && (!!text.trim() || chips.some(chip => chip.kind === 'from' || chip.kind === 'type'))
+
 /** Search chats and local sessions. Opening a result yields focus to it instead of returning focus to the opener. */
 export function GlobalSearch({ sessions, phone = false, desktop = false, currentGroupId, onClose, onOpen }: {
   desktop?: boolean
@@ -275,7 +278,7 @@ export function GlobalSearch({ sessions, phone = false, desktop = false, current
     updateSearchSession({ text: text.slice(0, token?.start ?? text.length).replace(/\s+$/, ''), chips: [...kept, candidate.chip], selectedId: null })
     inputRef.current?.focus()
   }
-  const hasQuery = !picking && (!!text.trim() || chips.some((chip) => chip.kind === 'from' || chip.kind === 'type'))
+  const hasQuery = hasSearchTerms(text, chips, picking)
   const inputRef = useRef<HTMLInputElement>(null)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [dateNote, setDateNote] = useState<string | null>(null)
@@ -332,6 +335,25 @@ export function GlobalSearch({ sessions, phone = false, desktop = false, current
     if (event.key === 'Enter') pickScope(candidates[Math.min(candidateAt, candidates.length - 1)]!)
     else setCandidateAt(at => Math.min(candidates.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1))))
     return true
+  }
+  const searchControls = () => {
+    if (!desktop || picking) return null
+    return <>
+        {currentGroupId && !view.scopes.some(chip => chip.kind === 'in' || chip.kind === 'in-task') && (
+          <button type="button" data-testid="global-search-current-group" title={chatName(currentGroupId)}
+            className="shrink-0 rounded-lg bg-foreground/5 px-2 py-1 text-sm text-foreground/75 hover:bg-foreground/10"
+            onClick={() => { setChips([...chips, { kind: 'in', chatId: currentGroupId }]); inputRef.current?.focus() }}>
+            {translate('globalSearch.currentGroup')}
+          </button>
+        )}
+        {!hasQuery && (
+          <button type="button" aria-expanded={filtersOpen} data-testid="global-search-filter-toggle"
+            className="h-8 shrink-0 rounded-lg px-2 text-sm text-foreground/70 hover:bg-foreground/5 aria-expanded:bg-foreground/10"
+            onClick={() => setFiltersOpen(!filtersOpen)}>
+            {translate('globalSearch.filters')}
+          </button>
+        )}
+    </>
   }
   const searchStatus = () => {
     const sessionIndex = hasQuery && (facet === 'all' || facet === 'task') ? view.sessionIndex : undefined
@@ -392,9 +414,14 @@ export function GlobalSearch({ sessions, phone = false, desktop = false, current
       )}
     </>
   }
+  const resultStatus = () => {
+    if (!hasQuery || view.unresolved || view.error) return null
+    if (view.hits === null || (loadingTitles && !resultIds.length)) return <PendingResults awaitsCloud={view.awaitsCloud} />
+    if (view.loading || loadingTitles || titles.failed || resultIds.length) return null
+    return <NothingFound query={view.query} scopes={view.scopes} narrowed={facet !== 'all' || chips.length > 0} />
+  }
   const searchResults = () => {
     const showNames = !picking && names.length > 0
-    const hasResultsQuery = hasQuery && !view.unresolved && !view.error
     return <>
       {hasQuery && view.unresolved && <div className="px-3 py-8 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: view.unresolved })}</div>}
       {showNames && (
@@ -404,10 +431,7 @@ export function GlobalSearch({ sessions, phone = false, desktop = false, current
             selected={selected === row.id} onSelect={() => { if (selected !== row.id) updateSearchSession({ selectedId: row.id }) }} onOpen={(beside) => openName(row, beside)} />)}
         </div>
       )}
-      {hasResultsQuery && (view.hits === null || (loadingTitles && resultIds.length === 0)) && <PendingResults awaitsCloud={view.awaitsCloud} />}
-      {hasResultsQuery && !view.loading && !loadingTitles && !titles.failed && view.hits !== null && resultIds.length === 0 && (
-        <NothingFound query={view.query} scopes={view.scopes} narrowed={facet !== 'all' || chips.length > 0} />
-      )}
+      {resultStatus()}
       {showNames && ordered.length > 0 && inChat && <SectionLabel>{translate('globalSearch.content')}</SectionLabel>}
     </>
   }
@@ -446,20 +470,7 @@ export function GlobalSearch({ sessions, phone = false, desktop = false, current
             else if (event.key === 'Backspace' && tokenChip && !tokenChip.partial) { event.preventDefault(); updateSearchSession({ text: '', selectedId: null }) }
             else if (event.key === 'Backspace' && !event.currentTarget.value && chips.length) { event.preventDefault(); setChips(chips.slice(0, -1)) }
           }} />
-        {currentGroupId && !picking && !view.scopes.some(chip => chip.kind === 'in' || chip.kind === 'in-task') && (
-          <button type="button" data-testid="global-search-current-group" title={chatName(currentGroupId)}
-            className="shrink-0 rounded-lg bg-foreground/5 px-2 py-1 text-sm text-foreground/75 hover:bg-foreground/10"
-            onClick={() => { setChips([...chips, { kind: 'in', chatId: currentGroupId }]); inputRef.current?.focus() }}>
-            {translate('globalSearch.currentGroup')}
-          </button>
-        )}
-        {desktop && !hasQuery && !picking && (
-          <button type="button" aria-expanded={filtersOpen} data-testid="global-search-filter-toggle"
-            className="h-8 shrink-0 rounded-lg px-2 text-sm text-foreground/70 hover:bg-foreground/5 aria-expanded:bg-foreground/10"
-            onClick={() => setFiltersOpen(!filtersOpen)}>
-            {translate('globalSearch.filters')}
-          </button>
-        )}
+        {searchControls()}
       </SearchFieldRow>
 
       {hasQuery && (
