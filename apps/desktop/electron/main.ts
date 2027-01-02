@@ -92,6 +92,7 @@ import './shellPath' // load order only: used by ./desktop-ready-stages
 import { bindElectronSupabaseAuth, onElectronAccessTokenExpired, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
 import { requestRendererAuthRenewal } from './ipc-bridge'
 import { createAccountResumeHandler, createDesktopSleepRecorder } from './server/account-resume-wiring'
+import { dropPooledConnections } from './egress/install-node'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
 import './device-command-wake' // load order only: used by ./device-runtime-start
 import './owned-agent-changes' // load order only: used by ./sessionpage/desktop-owner-connections
@@ -1192,6 +1193,9 @@ const resumeAccountMessaging = createAccountResumeHandler({
   readRosterAuth: () => state.authProvider?.getAuth(),
   agentsWithInbox,
   reconnect: resumeElectronSupabaseRealtime,
+  dropConnections: dropPooledConnections,
+  retryAuth: () => state.authProvider?.retryNow?.(),
+  publishPresence: () => state.deviceRuntimeHost?.notifyHostInfoChanged(),
   reconcile: async () => { await state.reconcileSessionpagePlatformOnResume?.() },
   notifyCommands: () => state.deviceRuntimeHost?.notifyCommandsChanged(),
 })
@@ -1199,7 +1203,7 @@ const resumeAccountMessaging = createAccountResumeHandler({
 // With accounts in their own processes, the sessions and their activity are in the account's: it is told of a sleep and a wake.
 const recordDeviceSleep = accountProcessHost?.deviceSlept ?? createDesktopSleepRecorder(loadEmdashBridge)
 const resumeFromNativeSleep = accountProcessHost
-  ? (source: string): void => { resumeAccountMessaging(source); accountProcessHost.hostResumed() }
+  ? (source: string, slept: boolean): void => { resumeAccountMessaging(source, slept); accountProcessHost.hostResumed() }
   : resumeAccountMessaging
 
 // @@@fail-loud(owner 拍板 2026-07-24):会话页起不来(桥缺件/资产损坏/boot 失败)= 应用级

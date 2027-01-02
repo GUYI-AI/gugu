@@ -3,6 +3,13 @@ import { installSystemCertificates, nodeEgressBackend } from './node'
 import { createEnvironmentFetch } from './environment'
 import { envRoutes, installProxyRoutes, type RoutesFor } from './proxy-route'
 
+let transport: ReturnType<typeof nodeEgressBackend> | null = null
+
+/** Connections pooled before the host slept are dead. Later requests open new ones as soon as this is called. */
+export function dropPooledConnections(): Promise<void> {
+  return transport?.closeConnections() ?? Promise.resolve()
+}
+
 const stderrLog: EgressBackend['log'] = ({ kind, host, backend }) => {
   process.stderr.write(`${JSON.stringify({ event: 'egress: no answer', kind, host, backend })}\n`)
 }
@@ -15,7 +22,8 @@ const stderrLog: EgressBackend['log'] = ({ kind, host, backend }) => {
 export function installNodeEgress({ routes = envRoutes(), name = 'node-env', log = stderrLog, explain }: { routes?: RoutesFor; name?: string; log?: EgressBackend['log']; explain?: EgressBackend['explain'] } = {}): void {
   installSystemCertificates()
   installProxyRoutes(routes)
-  installEgress(createEgress(nodeEgressBackend({ name, routes, log, explain })))
+  transport = nodeEgressBackend({ name, routes, log, explain })
+  installEgress(createEgress(transport))
   installEnvironmentFetch(createEnvironmentFetch(log, explain))
 }
 

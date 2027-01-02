@@ -18,7 +18,18 @@ afterEach(() => vi.useRealTimers())
 // These read the Chinese sentences; the language follows the shell (cli-text.ts).
 beforeEach(() => { vi.stubEnv('LC_ALL', 'zh_CN.UTF-8') })
 
+const awake = () => ({ dropConnections: vi.fn(async () => undefined), retryAuth: vi.fn(), publishPresence: vi.fn(async () => undefined) })
+
 describe('retained account resume', () => {
+  it.each([[true, ['connections', 'retry', 'presence', 'inbox']], [false, ['inbox']]])(
+    'after a sleep (%s) drops the old connections and the auth holdoff before anything is sent', (slept, expected) => {
+      const order: string[] = []
+      const note = (name: string) => async () => { order.push(name) }
+      createHostResumeHandler({ dropConnections: note('connections'), retryAuth: () => { order.push('retry') },
+        publishPresence: note('presence'), pullUnread: note('inbox'), reconnect: async () => undefined,
+        reconcile: async () => undefined, notifyCommands: vi.fn(), observed: vi.fn(), failed: vi.fn() })('controller', slept)
+      expect(order).toEqual(expected)
+    })
   it('attests native suspend/resume only, never an unpaired resume or a wall-clock stall', () => {
     const listeners = new Map<string, () => void>(), record = vi.fn()
     let now = 1000
@@ -46,9 +57,9 @@ describe('retained account resume', () => {
     const reconnect = vi.fn(() => never)
     const reconcile = vi.fn(() => never)
     const notifyCommands = vi.fn()
-    const resume = createHostResumeHandler({ pullUnread, reconnect, reconcile, notifyCommands, observed: vi.fn(), failed: vi.fn() })
-    resume('controller')
-    resume('native-power')
+    const resume = createHostResumeHandler({ pullUnread, reconnect, reconcile, notifyCommands, observed: vi.fn(), failed: vi.fn(), ...awake() })
+    resume('controller', false)
+    resume('native-power', true)
     expect(pullUnread).toHaveBeenCalledOnce()
     expect(reconnect).toHaveBeenCalledOnce()
     expect(reconcile).toHaveBeenCalledOnce()
@@ -59,7 +70,7 @@ describe('retained account resume', () => {
     const failed = vi.fn()
     const pullUnread = vi.fn(async () => undefined)
     createHostResumeHandler({ pullUnread, reconnect: () => { throw Error('socket') }, reconcile: async () => undefined,
-      notifyCommands: vi.fn(), observed: vi.fn(), failed })('controller')
+      notifyCommands: vi.fn(), observed: vi.fn(), failed, ...awake() })('controller', false)
     expect(pullUnread).toHaveBeenCalledOnce()
     expect(failed).toHaveBeenCalledWith('realtime', expect.any(Error))
   })
@@ -71,7 +82,7 @@ describe('retained account resume', () => {
     const listeners = new Map<string, () => void>()
     const resume = createAccountResumeHandler({ kickInbox, agentsWithInbox, readRosterAuth: async () => ({ accessToken: 'account-token' }),
       reconnect: async () => undefined,
-      reconcile: async () => undefined, notifyCommands: vi.fn() })
+      reconcile: async () => undefined, notifyCommands: vi.fn(), ...awake() })
     installNativeResumeSource({ on: (event, callback) => listeners.set(event, callback) }, vi.fn(), resume)
     vi.setSystemTime(Date.now() + 30_000)
     await vi.advanceTimersByTimeAsync(1_000)

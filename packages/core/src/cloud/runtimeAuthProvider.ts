@@ -10,6 +10,8 @@ export interface RuntimeAuth {
 
 export interface RuntimeAuthProvider {
   getAuth: (options?: { forceRefresh?: boolean }) => Promise<RuntimeAuth | null>
+  /** The network is usable again: a holdoff from an earlier failure no longer applies. */
+  retryNow?: () => void
 }
 
 export class RuntimeAuthError extends Error {
@@ -168,6 +170,9 @@ export function createRefreshingRuntimeAuthProvider(
   const backoffBaseMs = input.backoffBaseMs ?? 5_000
   const backoffMaxMs = input.backoffMaxMs ?? 5 * 60_000
   let inflight: Promise<void> | null = null
+  // Which retryNow() the refresh in flight started after.
+  let epoch = 0
+  let inflightEpoch = 0
   // @@@refresh-spin-guards - two terminal/holdoff states keep getAuth() from hammering GoTrue:
   let expired: RuntimeAuthExpiredError | null = null
   let backoffUntilMs = 0
@@ -192,6 +197,7 @@ export function createRefreshingRuntimeAuthProvider(
   }
 
   async function refresh(): Promise<void> {
+    const startedIn = epoch
     try {
       if (input.beforeRefresh) await input.beforeRefresh()
       const rotated = await refreshSupabaseSession({
@@ -213,6 +219,7 @@ export function createRefreshingRuntimeAuthProvider(
       }
       // TRANSIENT: arm bounded exponential backoff before the next attempt, then re-throw so the
       // caller sees the failure this tick (it does not silently succeed).
+      if (startedIn !== epoch) throw err
       const delayMs = Math.min(backoffBaseMs * 2 ** backoffStep, backoffMaxMs)
       backoffStep += 1
       backoffUntilMs = now() * 1000 + delayMs
@@ -230,6 +237,12 @@ export function createRefreshingRuntimeAuthProvider(
     }
     const exp = accessTokenExpirySeconds(accessToken)
     if (!forceRefresh && exp !== null && exp - skew > now()) return
+    // One started before retryNow() may be on a connection that is gone: wait it out (❌ two at once: the refresh
+    // token is single-use), then ask again.
+    if (inflight && inflightEpoch !== epoch) {
+      await inflight.catch(() => {})
+      return ensureFresh(forceRefresh)
+    }
     // Inside the transient backoff window: don't re-hit GoTrue. If the cached token is still usable,
     // serve it; otherwise fail loud (the host will surface lastError) until the holdoff elapses.
     if (now() * 1000 < backoffUntilMs) {
@@ -237,11 +250,19 @@ export function createRefreshingRuntimeAuthProvider(
       throw new RuntimeAuthUnavailableError('Supabase token refresh is backing off after a transient failure')
     }
     // Single-flight: concurrent ticks share one refresh so the rotating chain isn't double-spent.
-    if (!inflight) inflight = refresh().finally(() => { inflight = null })
+    if (!inflight) {
+      inflightEpoch = epoch
+      inflight = refresh().finally(() => { inflight = null })
+    }
     await inflight
   }
 
   return {
+    retryNow() {
+      epoch += 1
+      backoffStep = 0
+      backoffUntilMs = 0
+    },
     async getAuth(options) {
       if (!accessToken || !refreshToken) return null
       await ensureFresh(options?.forceRefresh)
