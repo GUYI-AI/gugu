@@ -130,7 +130,7 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
   }
 
   private async annotate({ query, capture }: Extract<SessionAppPageControl, { action: 'annotate' }>): Promise<SessionAppPageControlResult> {
-    const target = await this.page.executeJavaScript(browserAnnotationScript(query)) as BrowserAnnotationTarget;
+    const target = await this.page.executeJavaScript(browserAnnotationScript(query, capture)) as BrowserAnnotationTarget;
     if (!capture) return { target };
     const image = await this.page.capturePage(undefined, { stayHidden: true });
     if (image.isEmpty() || this.page.getURL() !== target.url) throw new Error('The page changed during selection');

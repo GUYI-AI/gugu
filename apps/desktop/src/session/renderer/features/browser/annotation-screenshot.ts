@@ -20,7 +20,10 @@ export async function markedAnnotationScreenshot(dataUrl: string, target: Browse
   context.strokeStyle = marker;
   context.fillStyle = marker;
   context.lineWidth = 2;
-  context.strokeRect(x, y, width, height);
+  if (!target.selector || !target.lines?.length) context.strokeRect(x, y, width, height);
+  for (const line of target.lines ?? []) {
+    context.fillRect(line.x, line.y + line.height - 2, line.width, 2);
+  }
   const markX = Math.max(12, Math.min(target.viewport.width - 12, x));
   const markY = Math.max(12, Math.min(target.viewport.height - 12, y));
   context.beginPath(); context.arc(markX, markY, 12, 0, Math.PI * 2); context.fill();

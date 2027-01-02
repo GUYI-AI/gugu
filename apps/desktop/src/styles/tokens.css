@@ -1491,7 +1491,18 @@ body.barcode-scanner-active #root {
   inherits: true;
   initial-value: transparent;
 }
-/* Session draft selections share a number with the composer. Keep marks out of transcript measurement and selection. */
+/* Text quotations and page comments share the composer's numbers. Keep overlays out of layout and selection. */
+.gg-comment-area, .gg-comment-line {
+  pointer-events: none;
+  position: absolute;
+  background-color: var(--live-soft);
+}
+.gg-comment-area { border: 2px solid var(--live); }
+.gg-comment-line { border-bottom: 2px solid var(--live); }
+.gg-quote-marks:focus-within :is(.gg-comment-area, .gg-comment-line) {
+  background-color: var(--text-selection);
+  border-color: var(--live-fg);
+}
 ::highlight(gugu-quote-selection) {
   background-color: var(--live-soft);
   text-decoration: underline var(--live) 2px;
@@ -1548,7 +1559,7 @@ body.barcode-scanner-active #root {
   color: var(--fg);
   font-size: var(--font-body);
 }
-.gg-quote-chip:is(:hover, :focus-within) { border-color: var(--live); background: var(--live-soft); }
+.gg-quote-chip:is(:hover, :focus-within), .gg-quote-chip:has(> [aria-current="true"]) { border-color: var(--live); background: var(--live-soft); }
 .gg-quote-locate {
   display: flex;
   align-items: center;

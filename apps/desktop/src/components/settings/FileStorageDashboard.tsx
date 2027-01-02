@@ -36,16 +36,14 @@ type Expiring = FileStorageOverview['expiring'][number]
 type SortKey = 'name' | 'group' | 'size' | 'expires'
 type StorageSort = { key: SortKey; dir: 1 | -1 }
 
-/**
- * 「文件存储与读取」上半(owner 10-28 批的设计稿 evidence/file-storage-design):一条按类着色的用量条 + 一行数字;
- * 旁边一个次级按钮「从云端删除…」,二次确认里勾要删的类别;即将过期的文件一行一个、列对齐、表头可排序,默认 5 个;
- * 每台机器一行。只算自己上传的,数据是 chat.file_storage_overview_as 一次读回来的。删除只删云端副本(file_storage_mark_as
- * release),和发送时的「临时 / 一直保留」是同一个标记。❌ 环形图、柱状图、每行一个大按钮。
- */
+// The overview owns the counts and class breakdown. A separate personal quota, when supplied,
+// includes reservations. Only temporary copies can be released from this page.
 const fileStorageOverview = replica({
   name: 'fileStorageOverview',
   scope: 'account',
   read: () => readFileStorageOverview(),
+  // Another device can remove a file. Refresh visible counts on the same cadence as resourceUsage.
+  refreshEvery: 60_000,
   persist: { maxBytes: 2048, maxEntries: 1 },
 })
 
@@ -58,7 +56,8 @@ function reloadStorage() {
 
 export function FileStorageDashboard() {
   const { t } = useTranslation('settings')
-  const reading = useReplica(fileStorageOverview, [])
+  const shown = useContext(SurfaceShownContext)
+  const reading = useReplica(fileStorageOverview, [], { read: shown })
   const overview = reading.state === 'value' ? reading.value : null
   const failed = reading.state === 'error' ? messageForUser(reading.error) : ''
   const [all, setAll] = useState(false)
@@ -187,7 +186,8 @@ function StorageMeter({ overview }: { overview: FileStorageOverview }) {
   const closeRules = () => setRulesOpen(false)
   const total = storage ? storage.used + storage.reserved : Number(overview.total_bytes)
   const limit = storage?.limit
-  const segments = storageBarSegments(overview, total, limit)
+  // Without a positive denominator the file mix would always paint a full bar.
+  const segments = limit != null && limit > 0 ? storageBarSegments(overview, total, limit) : null
   return (
     <>
       <section className="gg-phone-file-meter" data-testid="file-storage-usage">
@@ -203,11 +203,11 @@ function StorageMeter({ overview }: { overview: FileStorageOverview }) {
           <StorageCleanup temporary={overview.classes.temporary} />
         </div>
         {/* The two file classes share the occupied part, leaving unused capacity visible. */}
-        <svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden className="gg-phone-file-bar mt-[10px] block h-[10px] w-full overflow-hidden rounded-full bg-[var(--muted)]">
+        {segments && <svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden className="gg-phone-file-bar mt-[10px] block h-[10px] w-full overflow-hidden rounded-full bg-[var(--muted)]">
           {segments.map(({ name, x, width }) => (
             <rect key={name} data-testid={`file-storage-bar-${name}`} x={x} y={0} width={width} height={10} className={FILL[name]} />
           ))}
-        </svg>
+        </svg>}
         <div className="gg-phone-file-legend mt-[10px] flex flex-wrap gap-5 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
           {CLASSES.map((name) => (
             <span key={name} data-testid={`file-storage-legend-${name}`} className="inline-flex items-center">
@@ -300,11 +300,11 @@ function StorageCleanup({ temporary }: { temporary: FileStorageOverview['classes
   )
 }
 
-function storageBarSegments(overview: FileStorageOverview, stored: number, limit: number | null | undefined) {
+function storageBarSegments(overview: FileStorageOverview, stored: number, limit: number) {
   const used = CLASSES.filter((name) => Number(overview.classes[name].bytes) > 0)
   const bytesOf = (name: FileStorageClass) => Number(overview.classes[name].bytes)
   const usedBytes = used.reduce((sum, name) => sum + bytesOf(name), 0)
-  const width = limit ? 1000 * Math.min(1, stored / limit) : 1000
+  const width = 1000 * Math.min(1, stored / limit)
   return used.map((name, index) => {
     const before = used.slice(0, index).reduce((sum, other) => sum + bytesOf(other), 0)
     return { name, x: (before / usedBytes) * width + (index ? 1 : 0), width: Math.max(0, (bytesOf(name) / usedBytes) * width - (index ? 1 : 0) - (index < used.length - 1 ? 1 : 0)) }

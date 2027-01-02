@@ -91,6 +91,12 @@ export default {
     "stoppedAt": "Stopped at {{percent}}%",
     "stopped": "This step was interrupted"
   },
+  "wake": {
+    "machine": "Restoring the computer",
+    "service": "Checking its services",
+    "connect": "Connecting",
+    "tip": "Tip: the longer it has been asleep, the longer it takes to wake."
+  },
   "delivery": {
     "trialFree": "Free trial",
     "trialTitle": "Your trial",

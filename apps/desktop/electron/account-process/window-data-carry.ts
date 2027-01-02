@@ -9,9 +9,8 @@ import { appPartitionPrefix, renamedAppPartitionDir } from '../../src/session/sh
 import { shortId } from '../../src/session/shared/short-id'
 import { BROUGHT_APP_SOURCES, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR } from '../../shared/session-layout'
 import {
-  ANTIGRAVITY_TOKEN, antigravitySignInSaved, APP_INSTALL_DIRECTORIES, APP_INSTALL_DIRECTORY, BACKEND_SESSION_PREFIX, claudeIdentityAt,
-  codexAuthIdentity, createClaudeCredentialStore, CURRENT_DB_FILENAME, decodeTmuxSessionName, defaultTmuxBackendDeps, mergeAccount, oauthIsOlder,
-  oauthOf, readAccountAt, RENAMED_FROM_DB_FILENAME, TMUX_SESSION_PREFIX, vaultAt, withOauth, type ClaudeCredentialStore,
+  ANTIGRAVITY_TOKEN, antigravitySignInSaved, APP_INSTALL_DIRECTORIES, APP_INSTALL_DIRECTORY, BACKEND_SESSION_PREFIX,
+  codexAuthIdentity, CURRENT_DB_FILENAME, decodeTmuxSessionName, defaultTmuxBackendDeps, RENAMED_FROM_DB_FILENAME, TMUX_SESSION_PREFIX,
 } from '../sessionpage/host-api/account-data'
 import { ACCOUNT_ID, carriedAt, carry, carryEntry, CarryStoppedError, flush, MACHINE, MARKER, present, readJson, readRoster, writeWhole, type Copy } from './account-home-carry'
 
@@ -147,7 +146,6 @@ type From = {
   accountId: string
   warn: (message: string, detail: Record<string, unknown>) => void
   stopped?: () => boolean
-  claude?: ClaudeCredentialStore
 }
 
 /**
@@ -204,7 +202,7 @@ export async function carryWindowData(from: From): Promise<{ carried: string[], 
 
 type Carrier = ReturnType<typeof carrier>
 /** `before`: what earlier starts could not bring, by its path; only that, and what is under it, is tried. */
-function carrier({ windowData, accountData, machineHome, accountId, warn, stopped, claude = createClaudeCredentialStore() }: From, before: string[] | null) {
+function carrier({ windowData, accountData, machineHome, accountId, warn, stopped }: From, before: string[] | null) {
   const accountHome = path.join(accountData, 'home'), partial = path.join(accountData, CARRYING)
   const moved = new Set<string>(['apps', 'app-sources', 'extension-data', 'harness-connections'] satisfies DataName[])
   const copy: Copy = { partial: `${partial}.file`, stopped, durable: true, moves: [
@@ -238,7 +236,7 @@ function carrier({ windowData, accountData, machineHome, accountId, warn, stoppe
     if (made.bytes !== now.bytes || made.stamps.size !== now.stamps.size) throw new Error('The copy is not whole')
   }
   return {
-    windowData, accountData, machineHome, accountHome, accountId, warn, claude, before, partial, copy, carried, left, roomFor,
+    windowData, accountData, machineHome, accountHome, accountId, warn, before, partial, copy, carried, left, roomFor,
     lastAccount: readDeviceRuntimeOwner({ ...process.env, GUGU_HOME: machineHome }) === accountId,
     inWindow: (name: DataName, ...rest: string[]) => dataPath(windowData, name, ...rest),
     inAccount: (name: DataName, ...rest: string[]) => dataPath(accountData, name, ...rest),
@@ -272,54 +270,26 @@ function carrier({ windowData, accountData, machineHome, accountId, warn, stoppe
   }
 }
 
-const liveRecord = (machineHome: string) => homePath(machineHome, 'agent-homes', 'claude', 'live-account.json')
-type Live = { account?: string, connectionId?: string, identity?: string }
-const claudeInUse = (machineHome: string): Live => existsSync(liveRecord(machineHome)) ? readJson(liveRecord(machineHome)) as Live : {}
-
-/** Whether the terminal's Claude sign-in the window kept is another account's: that one has the same. */
-async function terminalIsAnothers({ windowData, machineHome, accountId }: Carrier): Promise<boolean> {
-  const claudeOf = (data: string) => claudeIdentityAt(dataPath(data, 'harness-connections', 'claude', TERMINAL, '.claude'))
-  const identity = await claudeOf(windowData)
-  if (!identity) return false
-  const inUse = claudeInUse(machineHome)
-  if (inUse.account && inUse.account !== accountId && inUse.connectionId === 'native' && inUse.identity === identity) return true
-  for (const other of (await accountsIn(windowData)).filter(id => id !== accountId)) {
-    if (await claudeOf(dataPath(windowData, 'accounts', other)) === identity) return true
-  }
-  return false
-}
-
 async function bringConnections(by: Carrier): Promise<void> {
   const added = await by.listed('harness-connections', () => readDatabase(by.accountData, (db, has) => has('provider_accounts')
     ? db.prepare('SELECT account_id FROM provider_accounts').pluck().all() as string[] : []) ?? [])
   if (by.left.includes('harness-connections')) return
-  const signIns = {
-    claude: async (source: string, target: string, id: string) => {
-      if (!await bringClaude(by.claude, path.join(source, '.claude'), path.join(target, '.claude'))) return false
-      // The account had opened without it and has made no other since: it claims Claude anew, now with this one.
-      const { account, connectionId, identity } = claudeInUse(by.machineHome), claudeHome = homePath(by.machineHome, 'agent-homes', 'claude', '.claude')
-      if (account === by.accountId && connectionId === (id === TERMINAL ? 'native' : id) && !identity && !await claudeIdentityAt(claudeHome)) {
-        writeWhole(liveRecord(by.machineHome), JSON.stringify({ account: '', connectionId, identity }))
-      }
-      return true
-    },
-    codex: bringCodex, antigravity: bringAntigravity,
-  }
+  // Claude's folders hold only older conversations: its sign-in stays in the root it was made in (claude-home.ts).
+  const signIns = { claude: async () => false, codex: bringCodex, antigravity: bringAntigravity }
   // Every account's store lists the terminal's (`native`), so the list does not say whose it is.
-  const ours = async (provider: string, id: string) => id === TERMINAL || id === 'native'
-    ? by.lastAccount && !(provider === 'claude' && await terminalIsAnothers(by)) : added.includes(id)
+  const ours = (id: string) => id === TERMINAL || id === 'native' ? by.lastAccount : added.includes(id)
   for (const [provider, bringSignIn] of Object.entries(signIns)) {
     for (const id of await by.listed(`harness-connections/${provider}`, () => namesIn(by.inWindow('harness-connections', provider)))) {
       const source = by.inWindow('harness-connections', provider, id), target = by.inAccount('harness-connections', provider, id)
       if (id === 'managed-live-account.json' && provider === 'codex') {
-        // Which connection the sign-in in the shared Codex home is of. Claude's is read where it is (claude-auth-slot.ts).
-        await by.attempt(`harness-connections/${provider}/${id}`, async () => await ours(provider, String((readJson(source) as { connectionId?: unknown }).connectionId)) && by.whole(source, target))
+        // Which connection the sign-in in the shared Codex home is of.
+        await by.attempt(`harness-connections/${provider}/${id}`, async () => ours(String((readJson(source) as { connectionId?: unknown }).connectionId)) && by.whole(source, target))
       }
       if (id.endsWith('.json') || id === 'unrecognized-sign-ins') continue
       await by.attempt(`harness-connections/${provider}/${id}`, async () => {
-        if (!(await lstat(source)).isDirectory() || !await ours(provider, id)) return false
+        if (!(await lstat(source)).isDirectory() || !ours(id)) return false
         // The sign-in by itself, then the rest of the folder: a Claude connection's older sessions are in it.
-        const brought = await bringSignIn(source, target, id)
+        const brought = await bringSignIn(source, target)
         await by.roomFor(await reading(source, undefined))
         await mkdir(path.dirname(target), { recursive: true, mode: 0o700 })
         return await carryEntry({ ...by.copy, skip: file => path.basename(file) === '.credentials.json' }, source, target) > 0 || brought
@@ -535,18 +505,7 @@ function carryAppRecords(from: string, to: string, records: string[], appId: str
 }
 
 // A connection's sign-in, from its folder in the window's data to the account's: where that has none, or an older one of
-// the same Claude or ChatGPT account. One made anew in the account's stays.
-async function bringClaude(store: ClaudeCredentialStore, from: string, to: string): Promise<boolean> {
-  const text = await store.read(vaultAt(from)), oauth = oauthOf(text), account = await readAccountAt(from)
-  if (!oauth || !account) return false
-  const own = await store.read(vaultAt(to)), ownOauth = oauthOf(own)
-  if (ownOauth && (await claudeIdentityAt(to) !== account.identity || !oauthIsOlder(ownOauth, oauth))) return false
-  // The sign-in last: cut short before it, the account still has none, or its older one, and this is done again.
-  await mergeAccount(path.join(to, '.claude.json'), account.fields)
-  await store.write(vaultAt(to), own === null ? text! : withOauth(own, oauth))
-  return true
-}
-
+// the same ChatGPT account. One made anew in the account's stays.
 async function bringCodex(source: string, target: string): Promise<boolean> {
   const read = (folder: string) => {
     const file = path.join(folder, '.codex', 'auth.json')

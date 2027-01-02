@@ -31,7 +31,7 @@ import { withLoopbackNoProxy } from '@gugu/session-core/agents/agent-env';
 import { err, ok, type Result } from '@gugu/session-shared';
 import type { AgentAuthStatus } from '@gugu/session-core/agents/plugins';
 import type { AgentConfigAuthError } from '@gugu/session-core/workspace-server';
-import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, claudeConnectionSignedOut, codexPlanAsReported, completeCodexAccountLogin, recordCodexReportedPlan, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
+import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, codexPlanAsReported, completeCodexAccountLogin, recordCodexReportedPlan, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
 import { detectCustomModelProtocols, listCustomModels, lookupCustomModelEfforts, saveCustomModel, removeCustomModel, testCustomModel } from '@main/core/agents/custom-models';
 import { scanAgentHomes, importHarnessHome, diffHarnessHome, reimportHarnessHome } from '@main/core/agents/agent-homes';
 import { connectionFailure } from '@main/core/sessions/subscription-sessions-busy';
@@ -279,14 +279,12 @@ export function withHostResolvedCli(
     renameConnection: (input) => connectionOperation(() => renameHarnessConnection(input)),
     // 读模型清单在宿主里做:key 只发给那个地址本身(#2507)。
     removeConnection: ({ stopBusySessions, ...input }) => connectionOperation(async () => {
-      // 按原生解析取这份 env:❌ 解开要删的那把 key(它解不开时也得删得掉)。
-      const nativeEnv = (await runContextFor({ providerId: input.providerId, connectionId: 'native' })).env;
       const current = (await listHarnessConnections(input.providerId)).some((connection) => connection.current && connection.id === input.connectionId);
       if (current) {
         // 删当前连接 = 一次切换,落回原生(#2507):与「切换连接」同一条路 —— 有会话在忙就先不切(拒绝带着
         // 「关掉并切换」的出路),在跑的会话停下、换回原生凭据,下一条消息接着原对话跑。
         const { switchSubscription } = await import('@main/core/sessions/subscription-switch');
-        await switchSubscription(input.providerId, 'native', nativeEnv, { stopBusySessions });
+        await switchSubscription(input.providerId, 'native', { stopBusySessions });
       }
       if (input.providerId === 'codex') {
         const cancelled = await client.cancelLogin(input);
@@ -296,7 +294,7 @@ export function withHostResolvedCli(
         // The CLI's own sign-in is removed by the CLI's own sign-out, in the root its sign-in writes: the terminal is signed out too.
         const signedOut = await client.signOut({ ...input, runContext: await runContextFor({ ...input, forLogin: true }) });
         if (!signedOut.success) throw new Error(`Could not sign the CLI out: ${'message' in signedOut.error ? signedOut.error.message : signedOut.error.type}`);
-      } else await removeHarnessConnection(input.providerId, input.connectionId, { nativeEnv });
+      } else await removeHarnessConnection(input.providerId, input.connectionId);
       if (input.providerId === 'codex') {
         const { clearCodexSubscriptionModelCatalog } = await import('@main/core/agents/harness-model-catalog');
         await clearCodexSubscriptionModelCatalog(input.connectionId);
@@ -313,7 +311,7 @@ export function withHostResolvedCli(
     selectConnection: ({ stopBusySessions, ...input }) => connectionOperation(async () => {
       if (input.providerId === 'codex') {
         const { switchSubscription } = await import('@main/core/sessions/subscription-switch');
-        await switchSubscription(input.providerId, canonicalCodexConnectionId(input.connectionId), {}, { stopBusySessions });
+        await switchSubscription(input.providerId, canonicalCodexConnectionId(input.connectionId), { stopBusySessions });
         readCurrentCodexUsage(withHostResolvedCli(client));
         return;
       }
@@ -324,7 +322,7 @@ export function withHostResolvedCli(
         // 已有会话跟着默认订阅走:换凭据前要先停掉在跑的会话(#26)。API Key 连接的家(#2507)同一条:
         // 在跑的进程手里是旧的那把 key,停掉后下一条消息用新连接接着跑。
         const { switchSubscription } = await import('@main/core/sessions/subscription-switch');
-        await switchSubscription(input.providerId, input.connectionId, (await runContextFor({ providerId: input.providerId })).env, { stopBusySessions });
+        await switchSubscription(input.providerId, input.connectionId, { stopBusySessions });
       } else {
         await selectHarnessConnection(input.providerId, input.connectionId);
       }
@@ -367,14 +365,6 @@ export function withHostResolvedCli(
       if (status.success && status.data.kind === 'authenticated' && isCodexAccountDraft(providerId, connectionId)) {
         const settled = await connectionOperation(() => completeCodexAccountLogin(connectionId));
         if (!settled.success) return settled;
-      }
-      if (status.success && status.data.kind === 'unknown' && providerId === 'claude' && connectionId) {
-        // A keychain that cannot be read leaves it unknown.
-        const signedOut = await claudeConnectionSignedOut(connectionId).catch((error: unknown) => {
-          log.warn('Could not read whether a Claude connection has a saved sign-in', { error: String(error) });
-          return false;
-        });
-        if (signedOut) return ok({ kind: 'unauthenticated' as const });
       }
       return status;
     },

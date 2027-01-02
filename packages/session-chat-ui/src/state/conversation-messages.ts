@@ -98,9 +98,9 @@ export function conversationMessages(turns: readonly TranscriptTurn[], cache?: C
     const native = readMessageQuote(data.text);
     // Numbered selections share the transcript's existing multi-source citation layout and click targets.
     if (native?.selections) return { ...data, text: native.body, annotations: [
-      ...native.selections.map(({ source, excerpt, sender, link }, i) => ({
-        number: i + 1, target: sender || link, comment: '', promptText: excerpt,
-        source: { ...source, excerpt: `${i + 1}. ${conversationQuoteText(excerpt)}` },
+      ...native.selections.map(({ source, excerpt, sender, link, number }) => ({
+        number, target: sender || link, comment: '', promptText: excerpt,
+        source: { ...source, excerpt: `${number}. ${conversationQuoteText(excerpt)}` },
       })),
       ...data.annotations ?? [],
     ] };

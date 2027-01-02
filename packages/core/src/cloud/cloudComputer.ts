@@ -49,6 +49,8 @@ export type CloudComputerSnapshot = {
   plan?: string | null
   /** 还没交付时走到哪一步。 */
   progress?: CloudComputerProgress | null
+  /** 唤醒中、机器已经恢复、管家在检查它上面的服务时 = 'service'。 */
+  wakeStep?: 'service' | null
   /** 醒着、但到这一刻就要停了(到期、积分用完)。 */
   stopsAt?: string | null
   /** 被云服务商收回的那台:文件最后一次存下来的时刻;没有 = 没存下来。 */
@@ -129,6 +131,7 @@ function parseCloudComputerSnapshot(value: unknown): CloudComputerSnapshot {
     adoptingFrom: text(record.adopting_from),
     plan: text(record.plan),
     progress: parseProgress(record.progress),
+    wakeStep: record.wakeStep === 'service' ? 'service' : null,
     stopsAt: text(record.stopsAt),
     archivedAt: text(record.archivedAt),
   }

@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { LeanPage, TimelineOlderResult, TimelineSnapshot } from '@gugu/session-core/session-record/contract'
 import { itemHeld, turnHeld } from '@gugu/session-core/session-record/held-turn'
@@ -27,21 +28,55 @@ export type WholePages = {
   older(beforeTurnId: string, limit: number): Promise<Pick<TimelineOlderResult, 'turns' | 'epoch'>>
 }
 
-/** Rows of a turn carry the turn's id before their own (`<turn>:<item>`). */
-const heldTurnOf = (turns: readonly TranscriptTurn[], itemId: string) =>
-  turns.find((turn) => itemId.startsWith(`${turn.id}:`) && turnHeld(turn))
+/** A synthetic process row also starts with its turn id. Turn ids can themselves contain colons. */
+function owner(ids: ReadonlySet<string>, item: string) {
+  for (let end = item.lastIndexOf(':'); end > 0; end = item.lastIndexOf(':', end - 1)) {
+    const id = item.slice(0, end)
+    if (ids.has(id)) return id
+  }
+}
 
 type Scope = { run: number; epoch: string | null; closed: boolean }
 type Demand = { turn: TranscriptTurn; next: string | undefined; scope: Scope }
 const currentScope = (asked: Scope, now: Scope) =>
   !now.closed && asked.run === now.run && asked.epoch === now.epoch
 
-/** A whole read may already be on a different timeline before the reset reaches our subscription. */
-async function wholeTurn(pages: WholePages, { turn, next, scope }: Demand): Promise<TranscriptTurn | null> {
-  const page = next ? await pages.older(next, 1) : await pages.snapshot(1)
-  const epoch = 'cursor' in page ? page.cursor.epoch : page.epoch
-  const result = page.turns.at(-1)
-  return epoch === scope.epoch && result?.id === turn.id && result.startedAt === turn.startedAt ? result : null
+/** Join only consecutive requested turns. Crossing a gap would fetch an unopened fold. */
+function pagesOf(batch: Demand[]) {
+  const groups: Demand[][] = []
+  for (const demand of batch) {
+    const last = groups.at(-1)
+    if (last && last.length < 16 && last.at(-1)?.next === demand.turn.id) last.push(demand)
+    else groups.push([demand])
+  }
+  return groups
+}
+
+/** A byte-limited response keeps the newest suffix. Ask for the missing prefix using its own anchor. */
+async function readPage(pages: WholePages, group: Demand[], current: () => boolean, turns: Map<string, TranscriptTurn>) {
+  let count = group.length
+  let next = group[count - 1]!.next
+  while (count && current()) {
+    const { turn: last, scope } = group[count - 1]!
+    const page = next ? await pages.older(next, count) : await pages.snapshot(count)
+    if (('cursor' in page ? page.cursor.epoch : page.epoch) !== scope.epoch) break
+    // The host may have appended turns since the last push. Only a snapshot can move
+    // past our window. If it moved entirely, try its oldest anchor once.
+    const end = page.turns.findLastIndex(t => t.id === last.id && t.startedAt === last.startedAt)
+    if (end < 0) {
+      if (next || !page.turns.length) throw new Error('Held turn missing from timeline page')
+      next = page.turns[0]!.id
+      continue
+    }
+    for (let i = end; i >= 0 && count; i--) {
+      const expected = group[count - 1]!.turn
+      const turn = page.turns[i]!
+      if (turn.id !== expected.id || turn.startedAt !== expected.startedAt) break
+      next = turn.id
+      turns.set(turn.id, turn)
+      count--
+    }
+  }
 }
 
 /**
@@ -74,16 +109,17 @@ export function createHeldTurnReader(input: {
 }): (itemId: string) => void {
   // A replacement page can reuse a turn id while its predecessor is still being read.
   const reading = new Map<string, Demand>()
-  const wanted = new Set<string>()
+  const wanted = new Map<string, Scope>()
+  const index = new WeakMap<readonly TranscriptTurn[], Set<string>>()
   let timer: ReturnType<typeof setTimeout> | null = null
   const collect = (scope: Scope): Demand[] => {
     const turns = input.turns()
     const batch: Demand[] = []
-    for (const id of wanted) {
-      const index = turns.findIndex(turn => turn.id === id)
-      const turn = turns[index]
-      if (scope.closed || !turn || !turnHeld(turn)) continue
-      const next = turns[index + 1]?.id
+    for (const [i, turn] of turns.entries()) {
+      const id = turn.id
+      const asked = wanted.get(id)
+      if (!asked || !currentScope(asked, scope) || !turnHeld(turn)) continue
+      const next = turns[i + 1]?.id
       const prior = reading.get(id)
       if (prior && currentScope(prior.scope, scope) && prior.next === next && prior.turn.startedAt === turn.startedAt &&
           turn.items.every(item => !itemHeld(item) || prior.turn.items.includes(item))) continue
@@ -99,31 +135,54 @@ export function createHeldTurnReader(input: {
     const scope = input.scope()
     const batch = collect(scope)
     if (!batch.length) return
-    const results = await Promise.allSettled(batch.map(demand => wholeTurn(input.pages, demand)))
+    const groups = pagesOf(batch)
+    const results = await mapWithConcurrency(groups, async group => {
+      const turns = new Map<string, TranscriptTurn>()
+      try {
+        await readPage(input.pages, group, () => currentScope(scope, input.scope()), turns)
+        return { turns }
+      } catch (error) {
+        // A later request for a clipped prefix can fail after the newer rows arrived.
+        return { turns, error }
+      }
+    })
     const latest = new Map(input.turns().map(turn => [turn.id, turn]))
     const whole = new Map<string, TranscriptTurn>()
     const errors: unknown[] = []
-    for (const [index, demand] of batch.entries()) {
-      const { turn } = demand
-      if (reading.get(turn.id) !== demand) continue
-      reading.delete(turn.id)
-      const current = latest.get(turn.id)
-      if (!current || current.startedAt !== turn.startedAt || !currentScope(scope, input.scope())) continue
-      const result = results[index]!
-      if (result.status === 'rejected') {
-        if (turn.items.some(item => itemHeld(item) && current.items.includes(item))) errors.push(result.reason)
-        continue
+    for (const [i, group] of groups.entries()) {
+      const result = results[i]!
+      let report = false
+      for (const demand of group) {
+        const { turn } = demand
+        if (reading.get(turn.id) !== demand) continue
+        reading.delete(turn.id)
+        const current = latest.get(turn.id)
+        if (!current || current.startedAt !== turn.startedAt || !currentScope(scope, input.scope())) continue
+        const read = result.turns.get(turn.id)
+        if (!read) {
+          if ('error' in result && turn.items.some(item => itemHeld(item) && current.items.includes(item))) report = true
+          continue
+        }
+        const filled = fillUnchanged(turn, current, read)
+        if (filled) whole.set(turn.id, filled)
       }
-      const filled = result.value && fillUnchanged(turn, current, result.value)
-      if (filled) whole.set(turn.id, filled)
+      if (report) errors.push(result.error)
     }
     if (whole.size) input.land(whole)
     for (const error of errors) input.failed(error)
   }
   return (itemId) => {
-    const turn = heldTurnOf(input.turns(), itemId)
-    if (!turn || input.scope().closed) return
-    wanted.add(turn.id)
+    const scope = input.scope()
+    if (scope.closed) return
+    const turns = input.turns()
+    let ids = index.get(turns)
+    if (!ids) {
+      ids = new Set(turns.map(turn => turn.id))
+      index.set(turns, ids)
+    }
+    const id = owner(ids, itemId)
+    if (id === undefined) return
+    wanted.set(id, scope)
     timer ??= setTimeout(() => void read(), 30)
   }
 }

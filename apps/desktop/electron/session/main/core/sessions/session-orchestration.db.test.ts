@@ -2029,50 +2029,16 @@ describe('session orchestration', () => {
     expect(mocks.sendMessage).not.toHaveBeenCalled();
   });
 
-  it('inherits an active ACP source for spawn but never replaces an explicit source', async () => {
-    const activity = await import('./session-activity-source');
-    const inherited = 'gugu-chat://00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002';
-    const explicit = 'gugu-chat://00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000003';
-    const read = vi.spyOn(activity, 'readCurrentActivitySource').mockResolvedValue(inherited);
-    try {
-      await runSessionAction(context, { action: 'spawn', prompt: 'See the inherited request.' });
-      expect(lastAcpDelegationEnvelope()).toContain(inherited);
-      await runSessionAction(context, { action: 'spawn', prompt: 'See the explicit request.', source_link: explicit });
-      expect(lastAcpDelegationEnvelope()).toContain(explicit);
-      expect(lastAcpDelegationEnvelope()).not.toContain(inherited);
-      expect(read).toHaveBeenCalledExactlyOnceWith('caller');
-    } finally {
-      read.mockRestore();
-    }
-  });
-
-  it('reads no active source for a session that is not up: it has no running turn', async () => {
-    const activity = await import('./session-activity-source');
-    const read = vi.spyOn(activity, 'readCurrentActivitySource').mockRejectedValue(new Error('no instance for this key'));
+  it('names no source for a spawn or a message the agent gave none', async () => {
+    await runSessionAction(context, { action: 'spawn', prompt: 'See the request.' });
+    const child = childRows()[0]!.id;
+    const row = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(child) as { config: string };
+    expect(JSON.parse(row.config)).not.toHaveProperty('activitySourceLinks');
+    expect(lastAcpDelegationEnvelope()).not.toContain('Source:');
     insertSession('spawner');
-    mocks.lifeKinds = { caller: 'failed' };
-    try {
-      await expect(runSessionAction(context, { action: 'message', session_ids: ['spawner'], text: 'I did not start.' })).resolves.toMatchObject({ recipients: [{ to: 'session:spawner' }] });
-      expect(read).not.toHaveBeenCalled();
-    } finally { read.mockRestore(); }
-  });
-
-  it('checks cancellation again after reading an inherited source and before dispatching spawn', async () => {
-    const activity = await import('./session-activity-source');
-    const controller = new AbortController();
-    const failure = new Error('cancelled while reading the active source');
-    const read = vi.spyOn(activity, 'readCurrentActivitySource').mockImplementationOnce(async () => {
-      controller.abort(failure);
-      return undefined;
-    });
-    try {
-      await expect(runSessionAction(context, { action: 'spawn', prompt: 'Do not start.' }, controller.signal)).rejects.toBe(failure);
-      expect(read).toHaveBeenCalledExactlyOnceWith('caller');
-      expect(childRows()).toEqual([]);
-      expectNothingStarted();
-    } finally {
-      read.mockRestore();
-    }
+    await runSessionAction(context, { action: 'message', session_ids: ['spawner'], text: 'Done.' });
+    const target = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get('spawner') as { config: string | null };
+    expect(target.config ?? '').not.toContain('activitySourceLinks');
   });
 
   it('validates an explicit question source before asking the person', async () => {

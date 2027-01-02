@@ -48,3 +48,12 @@ function delivered(mine: CloudComputerPeriod, snapshot: CloudComputerSnapshot): 
   if (snapshot.state === 'error' && snapshot.progress) return { kind: 'delivering', planId, failed: true }
   return computer(wakeTrouble(snapshot.reason ?? null) ?? (snapshot.state === 'error' ? 'wakefail' : null))
 }
+
+/** 唤醒等待屏上的三步,按先后。 */
+export const CLOUD_WAKE_STEPS = ['machine', 'service', 'connect'] as const
+
+/** 唤醒此刻走到哪一步:管家还没说醒 = 恢复机器 / 检查服务;说醒了、人还在等 = 连接它上面的 server。 */
+export function cloudWakeStep(snapshot: CloudComputerSnapshot): (typeof CLOUD_WAKE_STEPS)[number] {
+  if (snapshot.state === 'awake') return 'connect'
+  return snapshot.wakeStep ?? 'machine'
+}

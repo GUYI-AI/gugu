@@ -1,11 +1,8 @@
-import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { codexAuthIdentity, copyCodexUpgradeSignIn, type CodexAuthSlotPaths } from './codex-auth-slot';
-import { activateClaudeAccount, restoreClaudeTerminalForMigration, type ClaudeAuthSlotPaths } from './claude-auth-slot';
-import { createClaudeCredentialStore } from './claude-credential-store';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -18,9 +15,6 @@ async function root() {
 }
 async function put(root: string, file: string, text: string) {
   await mkdir(root, { recursive: true }); await writeFile(join(root, file), text);
-}
-async function fileHash(root: string, file: string) {
-  return createHash('sha256').update(await readFile(join(root, file))).digest('hex');
 }
 function codexAuth(account: string, refresh: string) {
   const payload = Buffer.from(JSON.stringify({ sub: account, 'https://api.openai.com/auth': { chatgpt_account_id: 'fixture-workspace' } })).toString('base64url');
@@ -59,87 +53,4 @@ it('never copies a Codex OAuth sign-in, even one whose identity is verified', as
   await expect(copyCodexUpgradeSignIn(previous, managed, 'gugu-a', codexAuthIdentity(JSON.parse(account))!)).resolves.toBe(false);
   await expect(readFile(join(managed.nativeRoot, 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await readFile(join(previous.nativeRoot, 'auth.json'), 'utf8')).toBe(account);
-});
-
-function claudePaths(root: string): ClaudeAuthSlotPaths {
-  return { nativeRoot: join(root, 'terminal'), nativeGlobalConfig: join(root, 'terminal/.claude.json'),
-    nativeSuffixed: true, vaultRoot: (id) => join(root, 'vaults', id), backupDir: join(root, 'backup'),
-    liveStateFile: join(root, 'old-live.json'), account: 'gugu', store: createClaudeCredentialStore({ platform: 'linux' }), lockRetries: 0 };
-}
-async function claudeSignIn(path: string, id: string, refresh: string, expiresAt = 1) {
-  await put(path, '.credentials.json', JSON.stringify({ claudeAiOauth: { refreshToken: refresh, expiresAt }, mcpLogin: 'fixture-mcp' }));
-  await put(path, '.claude.json', JSON.stringify({ oauthAccount: { accountUuid: id }, hasCompletedOnboarding: true, mcpServers: { terminal: { command: 'true' } } }));
-}
-it('moves only the owned Claude OAuth account and preserves the terminal account and MCP sign-ins', async () => {
-  const dir = await root(), old = claudePaths(dir), ids = ['native', 'gugu-a'];
-  await claudeSignIn(old.nativeRoot, 'terminal-b', 'b-current');
-  await claudeSignIn(old.vaultRoot('gugu-a'), 'gugu-a', 'a-old');
-  await activateClaudeAccount(old, ids, 'gugu-a', 'native');
-  await claudeSignIn(old.nativeRoot, 'gugu-a', 'a-rotated', 10);
-  await restoreClaudeTerminalForMigration(old, ids);
-  const managed = { ...old, nativeRoot: join(dir, 'managed'), nativeGlobalConfig: join(dir, 'managed/.claude.json'),
-    liveStateFile: join(dir, 'managed-live.json'),
-    vaultRoot: (id: string) => id === 'native' ? join(dir, 'managed-native') : old.vaultRoot(id) };
-  await activateClaudeAccount(managed, ids, 'gugu-a', 'native');
-  const terminal = JSON.parse(await readFile(join(old.nativeRoot, '.credentials.json'), 'utf8'));
-  expect(terminal.claudeAiOauth.refreshToken).toBe('b-current');
-  expect(terminal.mcpLogin).toBe('fixture-mcp');
-  expect(JSON.parse(await readFile(old.nativeGlobalConfig, 'utf8')).oauthAccount.accountUuid).toBe('terminal-b');
-  expect(JSON.parse(await readFile(join(managed.nativeRoot, '.credentials.json'), 'utf8')).claudeAiOauth.refreshToken).toBe('a-rotated');
-  expect(JSON.parse(await readFile(join(old.vaultRoot('native'), '.credentials.json'), 'utf8'))).not.toHaveProperty('claudeAiOauth');
-  expect(JSON.parse(await readFile(join(old.vaultRoot('native'), '.claude.json'), 'utf8'))).not.toHaveProperty('oauthAccount');
-  await expect(activateClaudeAccount(managed, ids, 'native', 'gugu-a')).rejects.toThrow('no saved sign-in');
-  const managedBefore = await fileHash(managed.nativeRoot, '.credentials.json');
-  await claudeSignIn(old.nativeRoot, 'terminal-b', 'b-refreshed', 20);
-  expect(await fileHash(managed.nativeRoot, '.credentials.json')).toBe(managedBefore);
-  const terminalBefore = await fileHash(old.nativeRoot, '.credentials.json');
-  await claudeSignIn(managed.nativeRoot, 'gugu-a', 'a-rotated-again', 30);
-  expect(await fileHash(old.nativeRoot, '.credentials.json')).toBe(terminalBefore);
-});
-
-it('retains the old Claude vault while terminal identity verification fails', async () => {
-  const old = claudePaths(await root());
-  const legacy = old.vaultRoot('native');
-  await claudeSignIn(old.nativeRoot, 'terminal-c', 'c-current');
-  await claudeSignIn(legacy, 'terminal-b', 'b-current');
-  await writeFile(old.liveStateFile, JSON.stringify({ connectionId: 'native', identity: 'terminal-b', nativeVaultCleanup: true }));
-  const saved = await fileHash(legacy, '.credentials.json');
-  await expect(restoreClaudeTerminalForMigration(old, ['native', 'gugu-a'])).rejects.toThrow('verify the restored Claude');
-  expect(await fileHash(legacy, '.credentials.json')).toBe(saved);
-  await claudeSignIn(old.nativeRoot, 'terminal-b', 'b-renewed');
-  const renewed = await fileHash(old.nativeRoot, '.credentials.json');
-  await restoreClaudeTerminalForMigration(old, ['native', 'gugu-a']);
-  expect(await fileHash(old.nativeRoot, '.credentials.json')).toBe(renewed);
-  expect(JSON.parse(await readFile(join(legacy, '.credentials.json'), 'utf8'))).toEqual({ mcpLogin: 'fixture-mcp' });
-});
-
-it.each([['terminal-b', true], ['terminal-c', false]])('cleans an already-native Claude vault only when the live terminal is %s', async (terminal, matching) => {
-  const old = claudePaths(await root());
-  const legacy = old.vaultRoot('native');
-  await claudeSignIn(old.nativeRoot, terminal, 'live');
-  await claudeSignIn(legacy, 'terminal-b', 'vault');
-  await writeFile(old.liveStateFile, JSON.stringify({ connectionId: 'native', identity: 'terminal-b' }));
-  const configFiles = ['.credentials.json', '.claude.json'];
-  const before = await Promise.all(configFiles.map((file) => fileHash(old.nativeRoot, file)));
-  const legacyBefore = await Promise.all(configFiles.map((file) => fileHash(legacy, file)));
-
-  const result = await restoreClaudeTerminalForMigration(old, ['native']);
-
-  if (matching) expect(result).not.toHaveProperty('legacyVaultUnverified');
-  else expect(result).toHaveProperty('legacyVaultUnverified', true);
-  expect(await Promise.all(configFiles.map((file) => fileHash(old.nativeRoot, file)))).toEqual(before);
-  if (matching) {
-    expect(JSON.parse(await readFile(join(legacy, '.credentials.json'), 'utf8'))).toEqual({ mcpLogin: 'fixture-mcp' });
-    expect(JSON.parse(await readFile(join(legacy, '.claude.json'), 'utf8'))).not.toHaveProperty('oauthAccount');
-  } else expect(await Promise.all(configFiles.map((file) => fileHash(legacy, file)))).toEqual(legacyBefore);
-});
-
-it('keeps the latest owned Claude sign-in when the terminal had no native account', async () => {
-  const dir = await root(), old = claudePaths(dir), ids = ['native', 'gugu-a'];
-  await claudeSignIn(old.nativeRoot, 'gugu-a', 'a-current', 10);
-  await writeFile(old.liveStateFile, JSON.stringify({ connectionId: 'gugu-a', identity: 'gugu-a' }));
-  expect(await restoreClaudeTerminalForMigration(old, ids)).toMatchObject({ terminalNeedsSignIn: true, relogin: null, moved: { connectionId: 'gugu-a' } });
-  expect(JSON.parse(await readFile(join(old.nativeRoot, '.credentials.json'), 'utf8'))).toEqual({ mcpLogin: 'fixture-mcp' });
-  expect(JSON.parse(await readFile(join(old.vaultRoot('gugu-a'), '.credentials.json'), 'utf8')).claudeAiOauth.refreshToken).toBe('a-current');
-  expect(await restoreClaudeTerminalForMigration(old, ids)).toEqual({ terminalNeedsSignIn: true, relogin: null });
 });

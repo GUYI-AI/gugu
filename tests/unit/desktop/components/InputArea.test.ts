@@ -511,7 +511,10 @@ describe('ChatMessageComposer', () => {
         }
       })
       const labels = [...container.querySelectorAll('.gg-quote-number')].map(el => Number(el.textContent))
-      if (mode === 'screenshot') expect(labels).toEqual([8, 9, 10])
+      if (mode === 'screenshot') {
+        expect(labels).toEqual([8, 9, 10, 7])
+        expect(container.querySelector('[data-composer-annotations] .gg-quote-locate')?.textContent).toBe('7Existing screenshot')
+      }
       if (mode === 'comments' || mode === 'mixed') expect(labels).toEqual([3, 4, 5])
       if (mode === 'attachment') {
         const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
@@ -533,7 +536,7 @@ describe('ChatMessageComposer', () => {
       expect(excerpts).not.toContain('extra')
       if (mode === 'deleted' || mode === 'unknown') expect(citations[0]?.target).toBe('未知成员')
       if (mode === 'screenshot') {
-        expect(citations.map(a => a.number)).toEqual([8, 9, 10, 7])
+        expect(citations.map(a => a.number)).toEqual(labels)
         expect(citations.at(-1)?.promptText).toContain('marked-7.png')
       }
       if (mode === 'comments' || mode === 'attachment') {

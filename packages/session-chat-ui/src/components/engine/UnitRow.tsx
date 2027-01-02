@@ -242,7 +242,10 @@ export function UnitRow(props: UnitRowProps) {
 
   createEffect(() => {
     const unit = renderUnit();
-    if (unit && shownFromFold(unit, props.viewState)) commands().onHeldShown?.(unit.itemId);
+    if (!unit || !shownFromFold(unit, props.viewState)) return;
+    const read = commands().onHeldShown;
+    read?.(unit.itemId);
+    if (read) unit.heldSteps?.forEach(id => read(id));
   });
 
   createEffect(() => {

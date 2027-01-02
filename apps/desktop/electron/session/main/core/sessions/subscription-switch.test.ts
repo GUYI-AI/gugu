@@ -97,23 +97,23 @@ it('stops idle Codex sessions before the credentials change and hands them back 
   summary('a');
   summary('b');
   summary('claude', { providerId: 'claude' });
-  await switchSubscription('codex', 'work', {});
+  await switchSubscription('codex', 'work');
   expect(mocks.calls).toEqual(['stop:a', 'stop:b', 'select:codex:work', 'reclaimed:a', 'reclaimed:b']);
 });
 
 it('does the same for Claude and leaves the other provider’s sessions running', async () => {
   summary('a', { providerId: 'claude' });
   summary('codex');
-  await switchSubscription('claude', 'work', {});
+  await switchSubscription('claude', 'work');
   expect(mocks.calls).toEqual(['stop:a', 'select:claude:work', 'reclaimed:a']);
 });
 
 it('refuses while a session of that provider is mid-turn and touches nothing', async () => {
   summary('idle');
   summary('busy', { isGenerating: true });
-  await expect(switchSubscription('codex', 'work', {})).rejects.toThrow('1 Codex session is still working');
+  await expect(switchSubscription('codex', 'work')).rejects.toThrow('1 Codex session is still working');
   summary('claude-busy', { providerId: 'claude', pendingPermissionCount: 1 });
-  await expect(switchSubscription('claude', 'work', {})).rejects.toThrow('1 Claude session is still working');
+  await expect(switchSubscription('claude', 'work')).rejects.toThrow('1 Claude session is still working');
   expect(mocks.calls).toEqual([]);
 });
 
@@ -121,7 +121,7 @@ it('says which provider and how many sessions are working, so the UI can word it
   summary('a', { isGenerating: true });
   summary('b', { queuedPromptCount: 2 });
   summary('idle');
-  const refusal = await switchSubscription('codex', 'work', {}).catch((error: unknown) => error);
+  const refusal = await switchSubscription('codex', 'work').catch((error: unknown) => error);
   expect(refusal).toBeInstanceOf(SubscriptionSessionsBusyError);
   expect(refusal).toMatchObject({ providerId: 'codex', count: 2 });
   expect(connectionFailure(refusal)).toEqual({
@@ -136,9 +136,9 @@ it('counts sessions that are starting or replaying as working', async () => {
   summary('starting', { lifecycle: 'starting' });
   summary('replaying', { lifecycle: 'replaying' });
   summary('idle');
-  await expect(switchSubscription('codex', 'work', {})).rejects.toMatchObject({ count: 2 });
+  await expect(switchSubscription('codex', 'work')).rejects.toMatchObject({ count: 2 });
   expect(mocks.calls).toEqual([]);
-  await switchSubscription('codex', 'work', {}, { stopBusySessions: true });
+  await switchSubscription('codex', 'work', { stopBusySessions: true });
   expect(mocks.calls).toEqual(['stop:starting', 'stop:replaying', 'stop:idle', 'select:codex:work', 'reclaimed:starting', 'reclaimed:replaying', 'reclaimed:idle']);
 });
 
@@ -146,14 +146,14 @@ it('counts sessions that are starting or replaying as working', async () => {
 it('closes working sessions too when the user chose to close them and switch', async () => {
   summary('busy', { isGenerating: true });
   summary('idle');
-  await switchSubscription('codex', 'work', {}, { stopBusySessions: true });
+  await switchSubscription('codex', 'work', { stopBusySessions: true });
   expect(mocks.calls).toEqual(['stop:busy', 'stop:idle', 'select:codex:work', 'reclaimed:busy', 'reclaimed:idle']);
   // 进度条读的是真关掉了几个:开始时 0/2;ACP 会话在 session-life 的窗口里一起停下,停完一次推到 2/2。
   expect(mocks.progress).toEqual(['0/2', '2/2']);
 });
 
 it('reports no progress when there is nothing to close', async () => {
-  await switchSubscription('codex', 'work', {});
+  await switchSubscription('codex', 'work');
   expect(mocks.calls).toEqual(['select:codex:work']);
   expect(mocks.progress).toEqual([]);
 });
@@ -165,7 +165,7 @@ it('keeps the old subscription and says why when a session does not stop', async
   const { stopExactSessionpageSession } = await import('./session-transport-stop');
   vi.mocked(stopExactSessionpageSession).mockClear();
   vi.mocked(stopExactSessionpageSession).mockRejectedValueOnce(new Error('taskkill /T /F 4242 failed: exit 1; Access is denied.'));
-  await expect(switchSubscription('codex', 'work', {})).rejects.toThrow('Access is denied');
+  await expect(switchSubscription('codex', 'work')).rejects.toThrow('Access is denied');
   expect(vi.mocked(stopExactSessionpageSession)).toHaveBeenCalledTimes(1);
   expect(mocks.calls).toEqual([]);
 });
@@ -175,11 +175,11 @@ it('stops a terminal of that provider still in tmux with nothing attached to it,
   row('left', 'claude');
   row('other', 'codex');
   row('custom', 'claude', 'working', 'custom:481825a8-60b9-4c83-8d1b-f104e3db0269:model');
-  await switchSubscription('claude', 'work', {});
+  await switchSubscription('claude', 'work');
   expect(mocks.calls).toEqual(['stop:left', 'select:claude:work', 'reclaimed:left']);
   mocks.calls.length = 0;
   row('working', 'claude', 'working');
-  await expect(switchSubscription('claude', 'work', {})).rejects.toMatchObject({ count: 1 });
+  await expect(switchSubscription('claude', 'work')).rejects.toMatchObject({ count: 1 });
   expect(mocks.calls).toEqual([]);
 });
 
@@ -192,7 +192,7 @@ it('still hands stopped sessions back when the credential switch fails', async (
   summary('a');
   const { selectHarnessConnection } = await import('@main/core/agents/harness-connections');
   vi.mocked(selectHarnessConnection).mockRejectedValueOnce(new Error('keyring'));
-  await expect(switchSubscription('codex', 'work', {})).rejects.toThrow('keyring');
+  await expect(switchSubscription('codex', 'work')).rejects.toThrow('keyring');
   expect(mocks.calls).toEqual(['stop:a', 'reclaimed:a']);
 });
 
@@ -200,7 +200,7 @@ it('keeps running sessions alive when the target connection cannot be switched t
   summary('a');
   const { assertHarnessConnectionSelectable } = await import('@main/core/agents/harness-connections');
   vi.mocked(assertHarnessConnectionSelectable).mockRejectedValueOnce(new Error('no saved sign-in'));
-  await expect(switchSubscription('codex', 'work', {})).rejects.toThrow('no saved sign-in');
+  await expect(switchSubscription('codex', 'work')).rejects.toThrow('no saved sign-in');
   expect(mocks.calls).toEqual([]);
 });
 
@@ -208,14 +208,14 @@ it('rests a side chat of a session on that provider too: it runs on the same con
   summary('a');
   summary('view-a');
   mocks.forks.set('view-a', 'a');
-  await switchSubscription('codex', 'work', {});
+  await switchSubscription('codex', 'work');
   expect(mocks.calls).toEqual(['stop:a', 'stop:view-a', 'select:codex:work', 'reclaimed:a', 'reclaimed:view-a']);
 });
 
 it('holds a resting session of that provider through the swap too: a delivery mid-swap must not start it', async () => {
   summary('a');
   mocks.resting = ['resting'];
-  await switchSubscription('codex', 'work', {});
+  await switchSubscription('codex', 'work');
   expect(mocks.calls).toEqual(['stop:a', 'stop:resting', 'select:codex:work', 'reclaimed:a']);
 });
 
@@ -224,7 +224,7 @@ it('account switches leave busy custom-model sessions and their side chats runni
   mocks.models.set('custom', 'custom:481825a8-60b9-4c83-8d1b-f104e3db0269:model');
   mocks.forks.set('custom-side', 'custom');
   summary('custom-side', { providerId: 'codex', isGenerating: true });
-  await switchSubscription('codex', 'work', {});
+  await switchSubscription('codex', 'work');
   expect(mocks.calls).toEqual(['select:codex:work']);
 });
 
@@ -235,7 +235,7 @@ it('holds running, forked and resting Codex sessions with the same model as the 
   mocks.resting = ['resting'];
   mocks.models.set('running', 'gpt-6.2-sol');
   mocks.models.set('resting', 'gpt-6.2-sol');
-  await switchSubscription('codex', 'next-connection', {});
+  await switchSubscription('codex', 'next-connection');
   expect(mocks.calls).toEqual(['stop:running', 'stop:resting', 'stop:fork', 'select:codex:next-connection',
     'reclaimed:running', 'reclaimed:fork']);
 });

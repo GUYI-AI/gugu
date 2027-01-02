@@ -25,6 +25,7 @@ import { agentOpensFiles, isAgentHostDevice, isPhoneDevice } from '@gugu/core/cl
 import { cloudComputerRetryHelps } from '@gugu/core/cloud/cloudComputer'
 import { useCloudComputerTalk } from '@/components/cloudComputer/talk'
 import { CloudComputerTalkLine } from '@/components/cloudComputer/TalkLine'
+import { CloudWakeSteps } from '@/components/cloudComputer/WakeSteps'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { Button } from '@/components/ui/Button'
@@ -150,6 +151,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   // 叫不醒和积分用完,页头已经带着重试 / 充值;这里补页头说不全的:到期带续费、收回,和两句提醒。
   const cloudTalk = useCloudComputerTalk(local ? null : device.device_id, { wakeFailed: false, wake: retryWake })
   const shownTalk = !answering && !wakeCreditPrompt(wakeIssue?.kind, answering) ? cloudTalk : null
+  const wakeSteps = cloudAsleep && !answering && !wakeIssue && !wakeDropped && !shownTalk ? <CloudWakeSteps deviceId={device.device_id} /> : null
   const connection = local && !hostSilent ? 'online' as const : connectionStateOf({
     answering,
     deviceOnline: local || device.is_online,
@@ -335,7 +337,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           timelineUnavailable={timelineUnavailable}
           onStop={cancel}
           stopping={cancelling}
-          footerNotice={<><SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}{shownTalk && <CloudComputerTalkLine talk={shownTalk} />}</>}
+          footerNotice={<>{wakeSteps}<SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}{shownTalk && <CloudComputerTalkLine talk={shownTalk} />}</>}
           onLoadOlder={loadOlder}
           onHeldShown={fillHeld}
           emptyNote={answering && waitingForRecord && (phase === 'loading' || timeline.turns.length > 0) ? (

@@ -630,3 +630,31 @@ it('references the declared sign-in, copies only declared keys, and never writes
   await source('secret-store/token', 'private');
   expect(await referenceSignIn(home)).toBe('relogin');
 });
+
+it('publishes history through an account root\'s one link to the shared conversations, and through no other', async () => {
+  const historySession = () => ({ id: 'one', primary: true });
+  const { root, home } = await fixture([], '.test', { historySession });
+  const own = { ...home, historySession, sharedProjects: join(root, 'machine', 'projects') };
+  await mkdir(join(home.userConfigRoot, 'projects'), { recursive: true });
+  await writeFile(join(home.userConfigRoot, 'projects/one.jsonl'), 'line');
+  await mkdir(own.sharedProjects, { recursive: true });
+  await mkdir(home.configRoot, { recursive: true });
+  const link = join(home.configRoot, 'projects');
+  const append = () => appendAgentHomeHistory(own, ['projects/one.jsonl'], { signal: new AbortController().signal, validate: async () => {} });
+  await mkdir(join(root, 'elsewhere'));
+  await symlink(join(root, 'elsewhere'), link, 'junction');
+  await expect(append()).rejects.toThrow('Invalid managed history directory');
+  await rm(link);
+  await symlink(own.sharedProjects, link, 'junction');
+  expect((await append()).added).toEqual(['projects/one.jsonl']);
+  expect(await readFile(join(own.sharedProjects, 'one.jsonl'), 'utf8')).toBe('line');
+});
+
+it('runs nothing in, and publishes nothing into, a root that could not be set up', async () => {
+  const { home } = await fixture([], '.test', { historySession: () => ({ id: 'one', primary: true }) });
+  const broken = { ...home, unusable: 'Claude\'s folder could not be set up' };
+  await expect(ensureAgentHome(broken)).rejects.toThrow('could not be set up');
+  await expect(appendAgentHomeHistory(broken, ['one.jsonl'], { signal: new AbortController().signal, validate: async () => {} }))
+    .rejects.toThrow('could not be set up');
+  await expect(stat(home.configRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+});

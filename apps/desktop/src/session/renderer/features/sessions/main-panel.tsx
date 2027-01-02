@@ -24,6 +24,7 @@ import { leaveSessionView } from '@renderer/features/sessions/leave-session-view
 import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import { cloudWakeFailureText } from '@renderer/features/remote-hosts/connection-status';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { CloudWakeSteps } from '@/components/cloudComputer/WakeSteps';
 import { useCloudComputerGate } from './use-cloud-computer-gate';
 import { useCloudComputerTalk } from '@/components/cloudComputer/talk';
 import { CloudComputerHelp } from '@/components/cloudComputer/TalkLine';
@@ -218,8 +219,9 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
   if (cloud && needsWorkspace && !cloudTrouble) {
     if (cloud.failure) return <CloudWakeErrorScreen {...cloud} failure={cloud.failure} />;
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center text-foreground-muted">
-        <LoadingIndicator ariaLabel={translate('remoteHost.status.waking', { device: cloud.label })} label={translate('remoteHost.status.waking', { device: cloud.label })} />
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 text-foreground-muted">
+        <p className="font-sans text-sm" role="status">{translate('remoteHost.status.waking', { device: cloud.label })}</p>
+        <CloudWakeSteps deviceId={cloud.deviceId} />
       </div>
     );
   }

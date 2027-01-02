@@ -1,4 +1,6 @@
 import { useLayoutEffect, type MutableRefObject, type ReactNode } from 'react';
+import { useObserver } from 'mobx-react-lite';
+import { sessionAnnotations } from '../annotations/session-annotations';
 import { SelectionChips } from '@/components/chat/SelectionChips';
 import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
 import { InlineImageChip, type PromptEditorRef } from '@gugu/session-ui/react/components';
@@ -18,7 +20,7 @@ type RevealQuote = (reference: string) => void;
 function previewOf(quote: SessionQuoteDraft | null, replace?: (next: SessionQuoteDraft | null) => void, reveal?: RevealQuote) {
   if (!quote) return null;
   if ('selections' in quote) return <SelectionChips<SessionSelection> items={quote.selections}
-    remove={replace && (item => replace(selectedDraft(quote.selections.filter(q => q !== item))))}
+    remove={replace && (item => replace(selectedDraft(quote.selections.filter(q => q !== item), (quote.selections[0]?.number ?? 1) - 1)))}
     reveal={reveal && (item => reveal(messageQuoteLink(item.source)))} />;
   return <ComposerContextRow><MessageQuotePreview quote={{ senderName: quote.sender, content: quote.text.trim() || (quote.files ?? []).map(file => file.fileName).join(', '),
     ...(quote.files?.[0] ? { attachment: quote.files[0] } : {}) }} onClear={replace && (() => replace(null))} /></ComposerContextRow>;
@@ -39,6 +41,13 @@ export function useSessionPromptEditor<Edit extends { text: string }>(store: {
     store.setDraftText(text);
     editor.current?.setText(text);
   }, [store, store.draftText, editor]);
+  const selections = quote && 'selections' in quote ? quote.selections : null;
+  const offset = useObserver(() => selections ? sessionAnnotations.forSession(store.sessionId).quoteOffset : 0);
+  useLayoutEffect(() => {
+    if (selections && selections[0]?.number !== offset + 1 && sessionQuotes.get().get(store) === quote) {
+      setSessionQuote(store, selectedDraft(selections, offset));
+    }
+  }, [quote, selections, offset, store]);
   const editing = store.queuedPromptEdit;
   const queuedQuote = editing ? sessionQuoteOf(editing.text) : null;
   return {
