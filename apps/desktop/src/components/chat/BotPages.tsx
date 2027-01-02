@@ -44,7 +44,7 @@ function useWatchFirstPoll(reread: () => unknown, waiting: boolean) {
   }, [reread, waiting])
 }
 
-/** 新建机器人, in a group or from the market (which names the product it is for). */
+/** 新建机器人, from the market (which names the product it is for). */
 export function BotCreateDialog({ create: make, error, initial, onClose, onCreated }: {
   create: (input: NewBot) => Promise<{ id: string; token: string } | null>
   error: string | null

@@ -196,7 +196,7 @@ type MemberProfileCardProps = {
    * the listen mode; no model, folders, session, whisper or share.
    */
   bot?: GroupBot | null
-  /** Its creator's 「设置」 (the bot's settings page in the group info). */
+  /** Its creator's 「设置」 (the bot's settings, the ones the market and contacts open). */
   onOpenBotSettings?: () => void
 }
 
@@ -460,9 +460,7 @@ function profileListenMode(
     <div className={profileListenClass}>
       <div className="flex h-8 items-center gap-3">
         <div className={profileListenLabelClass}>{bot ? t('group.bots.receives', { ns: 'messaging' }) : listenHeading}</div>
-        {/* A bot's 收到什么 is said, not switched, on its card: whoever may change it does so on its settings page. */}
-        {bot ? <span className="ml-auto text-sm text-[var(--muted-fg)]" data-profile-bot-receives={member.id}>{rosterUnknown ? <Unknown /> : t(listenMode === 'active' ? 'group.bots.listenActive' : 'group.bots.listenPassive', { ns: 'messaging' })}</span> : (
-        <div className={profileListenSegmentClass} role="group" aria-label={listenHeading}>
+        <div className={profileListenSegmentClass} role="group" aria-label={bot ? t('group.bots.receives', { ns: 'messaging' }) : listenHeading}>
           {rosterUnknown ? <Unknown /> : LISTEN_MODES.map((mode) => (
             <Hint key={mode} label={t(`group.memberList.listen.${mode}Hint`, { ns: 'messaging' })} side="top">
               <button
@@ -473,11 +471,12 @@ function profileListenMode(
                 style={{ cursor: canEditListenMode ? 'pointer' : 'default' }}
                 onClick={canEditListenMode ? () => { void editControls?.onChangeListenMode?.(mode) } : undefined}
               >
-                {mode === 'passive' ? t('profile.listenModes.passive') : t('profile.listenModes.proactive')}
+                {bot ? t(mode === 'passive' ? 'group.bots.listenPassive' : 'group.bots.listenActive', { ns: 'messaging' })
+                  : mode === 'passive' ? t('profile.listenModes.passive') : t('profile.listenModes.proactive')}
               </button>
             </Hint>
           ))}
-        </div>)}
+        </div>
       </div>
       {/* 只接了档位的卡(消息头像 / 话题)没有下面那块管理区,没改成的原因就写在分段下面。 */}
       {!showEdits && editControls?.editError ? (

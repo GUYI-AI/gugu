@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { permanentlyRemove } from '@gugu/core/cloud/agentIdentityRemoval'
-import type { ListenMode } from '@gugu/core/shared/types/chat'
 import { chatService } from '../../lib/chat'
 import { contactsService } from '../../lib/contacts'
 import { validateAgentAvatarFile } from '../../lib/agentAvatar'
 import { groupJoinError } from '../../lib/agents/groupAgentJoinService'
 import { createGroupBots, type MyBot } from '@gugu/core/cloud/groupBots'
 import { createThenDescribe, type GroupBot } from '../../lib/groups/groupBots'
-import { confirmInvite, confirmNewBot } from '../../lib/groups/inviteConfirm'
+import { confirmInvite } from '../../lib/groups/inviteConfirm'
 import { chatDb, identityDb } from '../../lib/supabase'
 import { useChatStoreSelect } from '../../store/chatContext'
 import { refreshFailure, replica, useReplica, valueOf } from '../../lib/replica'
@@ -75,14 +74,6 @@ export function useGroupBotMap(chatId: string | null): ReadonlyMap<string, Group
   const home = useBotHome(chatId)
   const bots = valueOf(useReplica(groupBotList, home ? [home] : null))
   return new Map((bots ?? []).map((bot) => [bot.id, bot]))
-}
-
-/** 「机器人 3 个」(gugu-dev#2745):本群在座的机器人数,读到之前不写数。 */
-export function useGroupBotCount(chatId: string): string | undefined {
-  const { t } = useTranslation('messaging')
-  const home = useBotHome(chatId)
-  const bots = valueOf(useReplica(groupBotList, home ? [home] : null))
-  return bots ? t('group.bots.count', { count: bots.filter((bot) => bot.seated).length }) : undefined
 }
 
 /** The bot behind this member of this group, or null (not a bot, or the list is not read yet). */
@@ -165,28 +156,10 @@ function useBotChanges() {
     }
   }, [])
 
-  /** The key comes back here once; the caller shows it on the connect page and nowhere else. */
-  const createWith = async (input: NewBot, make: () => Promise<(() => Promise<{ id: string; token: string }>) | null>) => {
-    // A picture that would be refused is refused before the bot exists.
-    const refused = input.avatar ? validateAgentAvatarFile(input.avatar) : null
-    if (refused) { setChangeError(refused); return null }
-    const { avatar } = input
-    setChangeError(null)
-    const create = await make().catch((failure: unknown) => { setChangeError(messageForUser(failure)); return null })
-    if (!create) return null
-    const made = await change(() => createThenDescribe(create, [
-      ...(input.bio.trim() ? [(botId: string) => contactsService.updateOwnedAgentProfile(botId, { bio: input.bio })] : []),
-      ...(avatar ? [(botId: string) => contactsService.uploadOwnedAgentAvatar(botId, avatar)] : []),
-    ]))
-    // The bot is made and its key goes to the connect page; a failed bio or picture is said there.
-    if (made?.describeError) setChangeError(messageForUser(made.describeError))
-    return made?.bot ?? null
-  }
-
   return {
     changeError,
     change,
-    createWith,
+    fail: setChangeError,
     actions: {
       clearError: () => setChangeError(null),
       rotate: (bot: BotIdentity) => change(() => currentGroupBots().rotate(bot.id)),
@@ -199,28 +172,12 @@ function useBotChanges() {
 }
 
 export type BotActions = ReturnType<typeof useBotChanges>['actions']
-export type GroupBotsState = ReturnType<typeof useGroupBots>
 export type MyBotsState = ReturnType<typeof useMyBots>
 
-/** A group's bots, and what is done to them there. */
-export function useGroupBots(chatId: string) {
-  const reading = useReplica(groupBotList, [chatId])
+/** A group's bots, each with its seat there; read again as shown. */
+export function useGroupBotList(chatId: string): GroupBot[] | null {
   useReadAsShown(chatId)
-  const { changeError, change, createWith, actions } = useBotChanges()
-  const readError = refreshFailure(reading)
-
-  return {
-    ...actions,
-    bots: valueOf(reading) ?? null,
-    error: changeError ?? (readError ? messageForUser(readError) : null),
-    /** Created in this group, and added to it. */
-    create: (input: NewBot) => createWith(input, async () => {
-      const go = await confirmNewBot(chatId)
-      return go && (() => currentGroupBots().create(chatId, input.name.trim(), input.origin.trim() || null, go.confirmed))
-    }),
-    /** What it receives: the group managers' to change (the database refuses its creator otherwise). */
-    setListenMode: (bot: GroupBot, mode: ListenMode) => change(() => chatService.setAgentListenMode(chatId, bot.id, mode)),
-  }
+  return valueOf(useReplica(groupBotList, [chatId])) ?? null
 }
 
 /** The viewer's own bots, managed from the market and from contacts. */
@@ -228,15 +185,27 @@ export function useMyBots() {
   const reading = useReplica(myBotList, [])
   // A last poll moves with no seat change: read as the page opens.
   useEffect(() => { void myBotList.refresh() }, [])
-  const { changeError, change, createWith, actions } = useBotChanges()
+  const { changeError, change, fail, actions } = useBotChanges()
   const readError = refreshFailure(reading)
 
   return {
     ...actions,
     bots: valueOf(reading) ?? null,
     error: changeError ?? (readError ? messageForUser(readError) : null),
-    /** In no group yet. */
-    create: (input: NewBot) => createWith(input, async () => () => currentGroupBots().createOwn(input.name.trim(), input.origin.trim() || null)),
+    /** In no group yet. The key comes back here once; the caller shows it on the connect page and nowhere else. */
+    create: async (input: NewBot) => {
+      // A picture that would be refused is refused before the bot exists.
+      const refused = input.avatar ? validateAgentAvatarFile(input.avatar) : null
+      if (refused) { fail(refused); return null }
+      const { avatar } = input
+      const made = await change(() => createThenDescribe(() => currentGroupBots().createOwn(input.name.trim(), input.origin.trim() || null), [
+        ...(input.bio.trim() ? [(botId: string) => contactsService.updateOwnedAgentProfile(botId, { bio: input.bio })] : []),
+        ...(avatar ? [(botId: string) => contactsService.uploadOwnedAgentAvatar(botId, avatar)] : []),
+      ]))
+      // The bot is made and its key goes to the connect page; a failed bio or picture is said there.
+      if (made?.describeError) fail(messageForUser(made.describeError))
+      return made?.bot ?? null
+    },
     /** The same addition as the group's 添加成员: null when the person says no to the sandbox question. */
     addToGroup: (bot: BotIdentity, chatId: string) => change(async () => {
       const go = await confirmInvite(chatId, [bot.id], 'add')

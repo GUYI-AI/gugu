@@ -1,11 +1,11 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { GroupBotConnect, GroupBotSettings } from '@/components/chat/GroupBotPages'
+import { BotConnect, BotSettings } from '@/components/chat/BotPages'
 import { GroupWebhookDetail } from '@/components/chat/GroupWebhookPages'
-import type { GroupBotsState } from '@/components/chat/useGroupBots'
+import type { BotActions } from '@/components/chat/useGroupBots'
 import type { GroupWebhooksState } from '@/components/chat/useGroupWebhooks'
-import type { GroupBot } from '@/lib/groups/groupBots'
+import type { MyBot } from '@/lib/groups/groupBots'
 import type { GroupWebhook } from '@/lib/groups/groupWebhooks'
 import { platform } from '@/platform'
 import { clickElement, createReactHarness, renderWithAppProviders, typeInto } from '../../../../../../../tests/support/testHarness'
@@ -19,9 +19,9 @@ vi.mock('@gugu/core/cloud/config', async original => ({
 
 vi.mock('@/hooks/useContactAliases', () => ({ useContactAliases: () => ({ left: 'Former teammate' }) }))
 
-const bot: GroupBot = {
-  id: 'bot', name: 'Dot', origin: 'Studio', bio: 'Summarizes reviews', avatar: null, ownerUserId: 'creator',
-  seated: true, disabled: false, pending: false, listenMode: 'passive', lastPolledAt: '2026-01-15T10:00:00Z', guguNumber: null,
+const bot: MyBot = {
+  id: 'bot', name: 'Dot', origin: 'Studio', bio: 'Summarizes reviews', avatar: null,
+  disabled: false, lastPolledAt: '2026-01-15T10:00:00Z', guguNumber: null, groups: [],
 }
 const hook: GroupWebhook = {
   id: 'hook', name: 'Build', token: 'sample', chatId: 'chat', createdBy: null, createdByName: null,
@@ -42,37 +42,22 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function botState(changes: Partial<GroupBotsState> = {}): GroupBotsState {
-  return {
-    bots: [bot], error: null, clearError: vi.fn(), create: vi.fn(), rotate: vi.fn(),
-    setDisabled: vi.fn(), setProfile: vi.fn(), setAvatar: vi.fn(), setListenMode: vi.fn(), remove: vi.fn(), ...changes,
-  }
+function botActions(changes: Partial<BotActions> = {}): BotActions {
+  return { clearError: vi.fn(), rotate: vi.fn(), setDisabled: vi.fn(), setProfile: vi.fn(), setAvatar: vi.fn(), remove: vi.fn(), ...changes }
 }
 
 function webhookState(changes: Partial<GroupWebhooksState> = {}): GroupWebhooksState {
   return { hooks: [hook], error: null, create: vi.fn(), update: vi.fn(), setDisabled: vi.fn(), rotate: vi.fn(), remove: vi.fn(), ...changes }
 }
 
-function showBot(viewer: { id: string; canManage: boolean }, changes: Partial<GroupBotsState>, onConnect = vi.fn()) {
-  const bots = botState(changes)
-  return renderWithAppProviders(h, <GroupBotSettings {...props} bots={bots} botId={bot.id} groupName="Studio" viewer={viewer} onConnect={onConnect} />)
+function showBot(changes: Partial<BotActions>, onConnect = vi.fn()) {
+  return renderWithAppProviders(h, <BotSettings {...props} bot={bot} actions={botActions(changes)} error={null} own
+    title="Dot" subtitle={null} groups={null} onConnect={onConnect} />)
 }
 
-it('lets managers select delivery without exposing another creator’s key, profile or switch', async () => {
-  const setListenMode = vi.fn()
-  await showBot({ id: 'manager', canManage: true }, { setListenMode })
-  for (const id of ['integration-edit', 'agent-details-avatar', 'group-bot-open-instructions', 'group-bot-reset', 'group-bot-delete']) {
-    expect(byId(id)).toBeNull()
-  }
-  expect(switchControl()).toBeNull()
-  await clickElement(byId('group-bot-receives')!.querySelector<HTMLInputElement>('input[value="active"]')!)
-  expect(setListenMode).toHaveBeenCalledExactlyOnceWith(bot, 'active')
-})
-
-it('keeps delivery read-only for the creator and commits an edited name only after composition', async () => {
+it('commits an edited name only after composition', async () => {
   const setDisabled = vi.fn(), setProfile = vi.fn()
-  await showBot({ id: 'creator', canManage: false }, { setDisabled, setProfile })
-  expect(byId('group-bot-receives')!.querySelector('input')).toBeNull()
+  await showBot({ setDisabled, setProfile })
   await clickElement(switchControl()!)
   expect(setDisabled).toHaveBeenCalledExactlyOnceWith(bot, true)
   await click('integration-edit')
@@ -90,13 +75,13 @@ it('keeps delivery read-only for the creator and commits an edited name only aft
 it('only shows the regenerated key during the first visit to the connection page', async () => {
   const rotate = vi.fn(async () => 'synthetic-key')
   const onConnect = vi.fn()
-  await showBot({ id: 'creator', canManage: true }, { rotate }, onConnect)
+  await showBot({ rotate }, onConnect)
   await click('group-bot-reset')
   expect(rotate).not.toHaveBeenCalled()
   await click('group-bot-confirm')
   expect(rotate).toHaveBeenCalledExactlyOnceWith(bot)
   expect(onConnect).toHaveBeenCalledExactlyOnceWith(bot.id)
-  const view = <GroupBotConnect head={props.head} bodyStyle={{}} chatId="chat" botId={bot.id} bots={botState()} />
+  const view = <BotConnect head={props.head} bodyStyle={{}} bot={bot} botId={bot.id} error={null} reread={vi.fn()} />
   await renderWithAppProviders(h, view)
   expect(byId('group-bot-key')!.textContent).toBe('synthetic-key')
   expect(byId('group-bot-instructions')!.textContent).toContain('synthetic-key')
@@ -108,7 +93,7 @@ it('only shows the regenerated key during the first visit to the connection page
 
 it.each(['bot', 'webhook'])('keeps %s on screen when deletion is cancelled or refused', async kind => {
   const remove = vi.fn(async () => null)
-  if (kind === 'bot') await showBot({ id: 'creator', canManage: true }, { remove })
+  if (kind === 'bot') await showBot({ remove })
   else await h.render(<GroupWebhookDetail {...props} destination={{ agentName: 'Dot' }} webhookId={hook.id}
     webhooks={webhookState({ remove })} />)
   await click(`group-${kind}-delete`)
