@@ -132,6 +132,8 @@ final class GuguJavaScriptRuntime {
     func lifeView(_ input: [String: Any]) throws -> [String: Any] { try queueRule("lifeView", input) }
     /// Whether a message the host takes now joins the queue above the composer (`phoneWaits`, shared likewise).
     func waits(_ input: [String: Any]) throws -> Bool { try queueRule("waits", input)["waits"] as? Bool == true }
+    /// Whom a reply goes to and whether it stays a whisper (the shared `resolveReplyDelivery`); nil: nobody to answer.
+    func replyDelivery(_ input: [String: Any]) throws -> [String: Any]? { try queueRule("replyDelivery", input)["delivery"] as? [String: Any] }
     private func queueRule(_ rule: String, _ input: [String: Any]) throws -> [String: Any] {
         let json = try Self.json(input)
         return try queue.sync {
@@ -139,7 +141,7 @@ final class GuguJavaScriptRuntime {
                   text.isString, let data = text.toString()?.data(using: .utf8),
                   let value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 scriptError = nil
-                throw GuguHostFailure(code: "runtime_not_ready", message: "Waiting inputs could not be read")
+                throw GuguHostFailure(code: "runtime_not_ready", message: "A shared phone rule could not be read")
             }
             return value
         }

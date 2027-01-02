@@ -46,7 +46,6 @@ final class GuguIOSTaskScheduler {
         binding = store.binding; self.store = store; self.lifecycle = lifecycle; self.runtime = runtime; self.broker = broker
         self.check = check; self.executor = executor; self.changed = changed; self.modelTransport = modelTransport
         self.sourceAuthorization = sourceAuthorization
-        messages = GuguIOSMessageBridge(store: store, broker: broker, check: check)
         self.checkTerminalPresence = checkTerminalPresence
         // Only the owner-scoped projection can write presence. A task's JS
         // context never receives this transport or the owner's credentials.
@@ -74,6 +73,7 @@ final class GuguIOSTaskScheduler {
                 }
             } catch { reply(Self.envelope(error)) }
         }, cancel: { _ in }, event: { _ in })
+        messages = GuguIOSMessageBridge(store: store, broker: broker, rules: projection, check: check)
         queue.setSpecific(key: key, value: true)
         // These records were admitted by an earlier scheduler/process; they are
         // visible interrupted custody, not an instruction to replay execution.
