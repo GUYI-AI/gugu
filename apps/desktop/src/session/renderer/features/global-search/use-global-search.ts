@@ -3,7 +3,7 @@ import { chatActor } from '@renderer/lib/chat/actor-identity'
 import { chatDisplayName } from '@renderer/lib/chat/chat-name'
 import { readChatSummary, resolveChatId, useChatSummaries, useContactAliasMap } from '@/lib/chatSummariesBridge'
 import { translateSessionMessage } from '../../localization/locale-store'
-import { refreshFailure, retryOf, replica, replicaAccount, useReplica, valueOf, type Reading, type Replica } from '@/lib/replica'
+import { refreshFailure, replica, replicaAccount, useReplica, valueOf, type Reading, type Replica } from '@/lib/replica'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { subscribeMessageGone } from '@/lib/messageGone'
@@ -52,7 +52,6 @@ export interface SearchView {
   /** The cloud has not answered for these words. */
   awaitsCloud: boolean
   error: Error | null
-  retry?: () => Promise<void>
   sessionIndex?: SessionTurnIndexStatus
   /** Hits and counts are the previous words' while these words' are on their way. */
   stale: boolean
@@ -236,12 +235,9 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
       capped: Math.max(rows.length, hits.length) >= SEARCH_LIMIT,
     }
   }
-  const failure = () => {
-    if (messagesApply && messageSearch.key(query, null, null, false, []) === null) {
-      return { error: new Error(translateSessionMessage('globalSearch.signedOut')) }
-    }
-    const failed = [messagesApply && messages, everywhere, turnsApply && turns].find(reading => reading && refreshFailure(reading))
-    return failed ? { error: refreshFailure(failed), retry: retryOf(failed) } : { error: null }
+  const error = () => {
+    if (messagesApply && messageSearch.key(query, null, null, false, []) === null) return new Error(translateSessionMessage('globalSearch.signedOut'))
+    return (messagesApply ? refreshFailure(messages) : null) ?? refreshFailure(everywhere) ?? (turnsApply ? refreshFailure(turns) : null)
   }
   const visible = () => {
     const applied = [messagesApply && messages, turnsApply && turns].filter(reading => reading !== false)
@@ -271,12 +267,12 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     const known = !runnable || (!pending && !(previous && all.length === 0))
     return {
       counts: known ? { all: all.length, message: messageHits.length, task: sessionHits.length, file: messageHits.filter(hit => hit.file).length } : null,
-      hits: known || all.length ? all.filter(hit => inFacet(facet, hit.kind, hit.kind === 'message' && hit.file)) : null,
+      hits: known ? all.filter(hit => inFacet(facet, hit.kind, hit.kind === 'message' && hit.file)) : null,
       capped: Math.max(rows.length, turnHits.length) >= SEARCH_LIMIT,
       loading: runnable && (pending || previous),
       stale: runnable && known && previous,
     }
   }
-  return { query, scopes, unresolved, ...visible(), elsewhere: hiddenHits(), ...failure(), awaitsCloud: messagesApply && messages.state === 'unknown',
+  return { query, scopes, unresolved, ...visible(), elsewhere: hiddenHits(), error: error(), awaitsCloud: messagesApply && messages.state === 'unknown',
     sessionIndex: turnsApply && turns.state === 'value' ? turns.value.index : undefined }
 }

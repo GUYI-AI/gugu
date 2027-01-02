@@ -8,7 +8,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { focusComposer, KeyboardRegionEdge, moveRegion, navigationBlocked } from '@renderer/app/keyboard-regions';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { keyRevealedTaskPage } from '@renderer/lib/commands/keyboard-dispatcher';
-import { openGlobalSearch, searchFromShortcut } from '@renderer/features/global-search/search-session';
+import { searchFromShortcut } from '@renderer/features/global-search/search-session';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
 import { useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
@@ -50,7 +50,7 @@ export function AppKeyboardShortcuts() {
   useCommandProvider({
     scopeId: 'app',
     getCommands: (doc = document) => [
-      { id: 'app.quickSwitcher', execute: () => openGlobalSearch() },
+      { id: 'app.quickSwitcher', execute: () => openPalette(doc, '') },
       { id: 'app.commandPalette', execute: () => openPalette(doc, '> ') },
       { id: 'app.searchPanel', execute: () => showGlobalSearch({}) },
       { id: 'app.globalSearch', execute: () => searchFromShortcut(taskOnScreen(currentSessionId)) },

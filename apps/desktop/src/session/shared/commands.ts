@@ -293,8 +293,8 @@ export const COMMANDS = defineCommands({
     whenSessionPageHidden: 'reveal',
     capture: true,
     defaultHotkey: 'Mod+K',
-    label: 'Search',
-    description: 'Find agents, groups, contacts, messages and files',
+    label: 'Quick Switcher',
+    description: 'Switch between agents, groups, and contacts',
     category: 'Navigation',
   },
   'app.globalSearch': {

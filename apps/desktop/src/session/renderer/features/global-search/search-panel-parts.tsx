@@ -15,7 +15,7 @@ import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { remoteHostsStore } from '../remote-hosts/remote-hosts-store'
 
 /**
- * @@@search-panel — the one panel both finders are: global search (Mod+K, Mod+O, Mod+Shift+F, ⌘F in a chat) and the command palette.
+ * @@@search-panel — the one panel both finders are: global search (Mod+Shift+F, ⌘F in a chat) and Go to (Mod+K / Mod+O).
  * The same frame, field row, rows and footer. Results and filter candidates use the member-list avatar size.
  * Two lines down both: the faces 16 in, the words after one face column and its gap (FINDER_COLUMNS; the phone page has
  * its own, phone-message-search.css); the field's glyph sits in that column. ❌ Set on PANEL_CLASS: the command palette

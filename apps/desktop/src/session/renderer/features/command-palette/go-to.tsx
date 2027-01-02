@@ -74,10 +74,17 @@ function useGoToDestinations(search: string, tasks: readonly FoundItem[], tasksS
   ];
 }
 
-/** The same local and remote agent titles, recent order and destinations in search and the command palette. */
-export function usePaletteTasks(search: string, enabled: boolean) {
+/**
+ * @@@search-panel Go to (Mod+K / Mod+O): find by name, Ctrl/Cmd opens beside. Search messages hands the query
+ * to global search, and a leading `>` switches to commands.
+ */
+export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: string; onDone: () => void; onCommands: (text: string) => void }) {
+  const { translate } = useSessionMessages();
+  const [text, setText] = useState(initialText);
+  const [composition, setComposition] = useState<string | null>(null);
+  const search = text.trim();
   const debounced = useDebounce(search, 100);
-  const reading = useReplica(goToSearch, enabled ? [debounced] : null, { keepPrevious: true });
+  const reading = useReplica(goToSearch, [debounced], { keepPrevious: true });
   // Words typed but not settled into a read yet are as unknown as a read on its way: ❌ "nothing found" in between.
   const settled = debounced === search;
   const results = reading.state === 'value' ? reading.value : null;
@@ -97,24 +104,11 @@ export function usePaletteTasks(search: string, enabled: boolean) {
       !isRetiredAssistantAgent(sessionAgentBindings.bindingFor(id)?.agentUserId, assistantId));
     return paletteSessions(local, remoteHostsStore.allListedSessions(), search, assistantId, recent).map(({ id, projectId, title }): FoundItem => ({
       // My agent's private chat is its task: found by either, it is listed once, as the task.
-      id: `task:${id}`, agent: true, name: title, sameAs: sessionAgentBindings.bindingFor(id)?.agentUserId, face: () => <SessionFace sessionId={id} />, badge: <OtherDevice sessionId={id} />,
+      id: `task:${id}`, name: title, sameAs: sessionAgentBindings.bindingFor(id)?.agentUserId, face: () => <SessionFace sessionId={id} />, badge: <OtherDevice sessionId={id} />,
       open: (beside) => { if (projectId) followLink({ kind: 'session', sessionId: id, projectId, ...(beside ? { beside: true as const } : {}) }); },
     }));
   });
   const tasks = useOrderAtOpen(sessions ?? [], results && !stale ? search : null);
-  return { tasks, sessions, failed, stale, reading };
-}
-
-/**
- * @@@search-panel Go to (after removing the command prefix): find by name, Ctrl/Cmd opens beside. Search messages hands the query
- * to global search, and a leading `>` switches to commands.
- */
-export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: string; onDone: () => void; onCommands: (text: string) => void }) {
-  const { translate } = useSessionMessages();
-  const [text, setText] = useState(initialText);
-  const [composition, setComposition] = useState<string | null>(null);
-  const search = text.trim();
-  const { tasks, sessions, failed, stale, reading } = usePaletteTasks(search, true);
   const destinations = useGoToDestinations(search, tasks, !!sessions || !!failed);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const sections = pickSections<FoundItem>([

@@ -83,5 +83,5 @@ it.each(['hover', 'focus'])('shows the search shortcut on %s in the narrow sideb
   }
   await until('search tooltip mounted', () => tooltip() !== null)
   await expect.element(tooltip()!).toBeVisible()
-  expect(tooltip()!.textContent).toMatch(/^(?:Search|搜索) \((?:⌘K|Ctrl\+K)\)$/)
+  expect(tooltip()!.textContent).toMatch(/^(?:Search|搜索) \((?:⇧⌘F|Ctrl\+Shift\+F)\)$/)
 })

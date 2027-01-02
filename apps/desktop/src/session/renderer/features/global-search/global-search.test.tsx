@@ -189,10 +189,21 @@ it('does not reuse another account message search', async () => {
   await render('回滚', false)
   expect(host.textContent).toContain(rows[0].content)
   const calls = remote.messages.mock.calls.length
-  remote.messages.mockResolvedValue({ data: [], error: null })
+  const old = options()[0]!
+  const response = Promise.withResolvers<{ data: typeof rows; error: null }>()
+  remote.messages.mockReturnValue(response.promise)
   await act(async () => { publishSelfIdentity({ userId: 'other-account', displayName: null, guguNumber: null }); signIn('other-account') })
+  expect(old.isConnected).toBe(false)
+  expect(options()).toHaveLength(0)
+  await act(async () => {
+    old.click()
+    host.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
+  expect(remote.opened).toEqual([])
+  await act(async () => response.resolve({ data: [rows[1]!], error: null }))
   await settle()
   expect(host.textContent).not.toContain(rows[0].content)
+  expect(options()[0]?.textContent).toContain('回滚方案.pdf')
   expect(remote.messages.mock.calls.length).toBeGreaterThan(calls)
 })
 const tab = (key: string) => [...host.querySelectorAll<HTMLElement>('[role=tab]')].find((button) => button.textContent!.startsWith(key))!
@@ -422,7 +433,7 @@ describe('global search panel', () => {
     let answer!: (value: { data: typeof rows; error: null }) => void
     remote.messages.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
     await render('回滚')
-    expect(options().map(option => option.textContent)).toEqual([expect.stringContaining('已经把回滚开关打开了')])
+    expect(host.querySelector('[data-testid="global-search-pending"]')).not.toBeNull()
     expect(host.textContent).not.toContain('globalSearch.emptyFor')
     expect(host.querySelector('[role=tablist] [data-unknown]')).not.toBeNull()
     await act(async () => answer({ data: rows, error: null }))
@@ -875,8 +886,7 @@ describe('names in global search', () => {
     await act(async () => root.render(<QueryClientProvider client={replicaClient}>
       <GlobalSearch sessions desktop currentGroupId={GROUP} onClose={() => {}} onOpen={() => {}} /><SessionProbe />
     </QueryClientProvider>))
-    expect(host.querySelector('[data-testid=global-search-quick]')).toBeNull()
-    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid=global-search-filter-toggle]')!.click())
+    expect(host.querySelector('[data-testid=global-search-all]')?.textContent).toBe('globalSearch.facet.all')
     expect(host.querySelector('[data-testid=global-search-quick]')).not.toBeNull()
     await act(async () => updateSearchSession({ text: '设计' }))
     await settle()
@@ -885,6 +895,11 @@ describe('names in global search', () => {
     expect(sessionSnapshot()).toMatchObject({ text: '设计', chips: [{ kind: 'in', chatId: GROUP }] })
     expect(document.activeElement).toBe(host.querySelector('[data-testid=global-search-input]'))
     expect(host.querySelector('[data-testid=global-search-current-group]')).toBeNull()
+    expect(host.querySelector('[data-testid=global-search-all]')).toBeNull()
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="globalSearch.removeChip"]')!.click())
+    expect(sessionSnapshot()).toMatchObject({ text: '设计', chips: [] })
+    expect(host.querySelector('[data-testid=global-search-all]')).not.toBeNull()
+    expect(document.activeElement).toBe(host.querySelector('[data-testid=global-search-input]'))
   })
 
   it('finds a topic across groups by default and opens it from the input', async () => {

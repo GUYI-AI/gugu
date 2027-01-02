@@ -9,7 +9,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 /** Opens the existing global search from the desktop sidebar. */
 export function SidebarSearchTrigger() {
   const { translate } = useSessionMessages();
-  const hotkey = getEffectiveHotkey('app.quickSwitcher', useShortcutOverrides());
+  const hotkey = getEffectiveHotkey('app.globalSearch', useShortcutOverrides());
   const label = translate('sidebar.searchConversations');
   const shortcut = hotkey ? formatHotkeyText(hotkey) : null;
   return (

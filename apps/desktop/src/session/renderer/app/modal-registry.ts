@@ -22,7 +22,7 @@ export type { ModalRegistryEntry } from '@/components/ui/modal-registry'
 export const modalRegistry = {
   // The two finders grow and shrink as results come and go: their top edge stays put, only the bottom moves.
   commandPaletteModal: createModal(CommandPaletteModal, { size: 'lg', position: 'top' }),
-  globalSearchModal: createModal(GlobalSearchModal, { size: 'lg', position: 'top', movableAndResizable: true }),
+  globalSearchModal: createModal(GlobalSearchModal, { size: 'lg', position: 'top' }),
   githubDeviceFlowModal: createModal(GithubDeviceFlowModal, { size: 'md' }),
   confirmActionModal: createModal(ConfirmActionDialog, { size: 'xs' }),
   openWithChooserModal: createModal(OpenWithChooser, { size: 'sm' }),
