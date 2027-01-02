@@ -190,7 +190,6 @@ function useBotChanges() {
     actions: {
       clearError: () => setChangeError(null),
       rotate: (bot: BotIdentity) => change(() => currentGroupBots().rotate(bot.id)),
-      setOrigin: (bot: BotIdentity, origin: string) => change(() => currentGroupBots().setOrigin(bot.id, origin.trim() || null)),
       setDisabled: (bot: BotIdentity, disabled: boolean) => change(() => currentGroupBots().setDisabled(bot.id, disabled)),
       setProfile: (bot: BotIdentity, fields: { display_name?: string; bio?: string }) => change(() => contactsService.updateOwnedAgentProfile(bot.id, fields)),
       setAvatar: (bot: BotIdentity, file: File) => change(() => contactsService.uploadOwnedAgentAvatar(bot.id, file)),

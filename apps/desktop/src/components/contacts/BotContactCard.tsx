@@ -13,7 +13,7 @@ import { profileCardStyles as styles } from './contactsPanelStyles'
 import { ProfileCardAction } from './ProfileCardAction'
 
 /**
- * gugu-dev#2745 One of the viewer's bots, opened from contacts (desktop pane, phone partner page): where it runs and
+ * gugu-dev#2745 One of the viewer's bots, opened from contacts (desktop pane, phone partner page): what product it comes from and
  * when it last came instead of a device and a status; its one action is its settings.
  */
 export function BotContactCard({ contact, bot }: { contact: ContactUser; bot: MyBot }) {

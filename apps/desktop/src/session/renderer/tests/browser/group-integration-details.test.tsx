@@ -44,7 +44,7 @@ afterEach(() => {
 
 function botState(changes: Partial<GroupBotsState> = {}): GroupBotsState {
   return {
-    bots: [bot], error: null, clearError: vi.fn(), create: vi.fn(), rotate: vi.fn(), setOrigin: vi.fn(),
+    bots: [bot], error: null, clearError: vi.fn(), create: vi.fn(), rotate: vi.fn(),
     setDisabled: vi.fn(), setProfile: vi.fn(), setAvatar: vi.fn(), setListenMode: vi.fn(), remove: vi.fn(), ...changes,
   }
 }

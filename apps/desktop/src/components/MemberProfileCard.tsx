@@ -192,7 +192,7 @@ type MemberProfileCardProps = {
   aliasControls?: MemberProfileAliasControls
   fill?: boolean
   /**
-   * gugu-dev#2745 This member is a group bot: 「机器人」 by its name, where it runs instead of a device, 收到什么 instead of
+   * gugu-dev#2745 This member is a group bot: 「机器人」 by its name, the product it comes from instead of a device, 收到什么 instead of
    * the listen mode; no model, folders, session, whisper or share.
    */
   bot?: GroupBot | null
