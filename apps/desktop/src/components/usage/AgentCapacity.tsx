@@ -13,6 +13,7 @@ import { useResourcePricing } from '@/lib/usage/useResourcePricing'
 import { useCapability } from '@/lib/installationCapabilities'
 import { useAuth } from '@/store/auth'
 import { Button } from '../ui/Button'
+import { useHomeLimitKeys } from './useHomeLimitKeys'
 import { AgentArchiveList } from './AgentArchiveList'
 import './creation-capacity.css'
 
@@ -47,14 +48,14 @@ function WarningCard({ id, testId, title, shared, matter }: {
 }
 
 export function PhoneHomeWarning() {
-  const limit = useAgentLimit(true, true)
+  const limit = useAgentLimit(true, true, useHomeLimitKeys())
   return <><AgentWarning limit={limit} /><GroupWarning /></>
 }
 
 /** The home card for the groups a person made, shown when the server says they are near the limit. */
 export function GroupWarning() {
   const { t } = useTranslation('contacts')
-  const usage = useLimitUsage(GROUPS)
+  const usage = useLimitUsage(useHomeLimitKeys() ?? GROUPS)
   const item = usage?.items.find(row => row.key === 'groups_per_user')
   if (!item?.warning || item.observe_only || item.limit === null || item.used + item.reserved >= item.limit) return null
   return <WarningCard id="resource-group-near" testId="group-limit-warning" matter={usage?.evaluated_at} shared={item.shared}

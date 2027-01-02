@@ -256,6 +256,7 @@ vi.mock('@renderer/lib/ipc', async (original) => {
 // one (identity.mount_group_folder, recorded here); no cloud is here.
 const myMountRows = vi.hoisted(() => ({ rows: [] as Record<string, string>[] }));
 vi.mock('@/components/usage/AgentArchiveList', () => ({ AgentArchiveList: () => null }));
+vi.mock('@/store/auth', async (original) => ({ ...await original<object>(), useAuth: () => ({ user: { id: 'owner' } }) }));
 vi.mock('@/lib/supabase', () => ({
   dataClient: {},
   getCurrentAuthUserId: () => null,
