@@ -230,7 +230,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
         options: z.array(z.object({ label: z.string().trim().min(1), description: z.string().optional() }).strict()).min(2).max(5),
         multi_select: z.boolean().optional(),
       }).strict()).min(1).max(3),
-      source_link: sourceLinkSchema.optional(),
+      source_link: sourceLinkSchema.describe('The group message you are asking about (the delivery\'s source_link): the card is posted there too. Omitted, only your owner is asked.').optional(),
     }).strict(),
     action: 'ask_user',
   },

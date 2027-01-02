@@ -8,7 +8,6 @@ import './app-session-calls';
 import { isActivityAction, runActivityAction } from '../activity/actions';
 import './tab-hygiene';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
-import { readCurrentActivitySource } from './session-activity-source';
 import './session-direct-identity';
 import '@main/core/session-timeline/preview-rpc';
 import '@main/core/sessions/session-service';
@@ -22,7 +21,6 @@ import '@shared/extensions/manifest';
 import '@shared/extensions/file-openers';
 import './session-deferred-messages';
 import './child-harness-default';
-import { sessionLife } from './session-life';
 import { platformOptionId } from '@shared/platform-model-id';
 import {
   listLocalHarnesses,
@@ -82,16 +80,6 @@ export type {
   SessionCallerContext,
 } from './orchestration/types';
 
-function needsCallerActivitySource(
-  action: SessionAction,
-  caller: SessionRow,
-): action is Extract<SessionAction, { action: 'spawn' | 'message' | 'ask_user' }> {
-  return (action.action === 'spawn' || action.action === 'message' || action.action === 'ask_user')
-    && !action.source_link && transportOf(caller) === 'acp'
-    // Only a session that is up has a turn the action could come from (one whose start failed tells its spawner so).
-    && sessionLife().status(caller.id).kind === 'ready';
-}
-
 async function listCallerHarnesses(caller: SessionRow) {
   const childDefault = await callerChildHarnessDefault(caller.id, caller.provider ?? null);
   return {
@@ -142,6 +130,7 @@ async function askCallerUser(
   action: Extract<SessionAction, { action: 'ask_user' }>,
   signal?: AbortSignal,
 ) {
+  // Only the message the agent names puts the card in its group (question-card.ts); unnamed, only the owner is asked.
   if (action.source_link && !parseConversationLink(action.source_link)?.messageId) throw new Error('Invalid question source');
   const { postAgentQuestion } = await import('./agent-question');
   signal?.throwIfAborted();
@@ -215,12 +204,6 @@ export async function runSessionAction(
   const caller = await callerRow(context);
   signal?.throwIfAborted();
   if (action.action === 'session_search') return searchSessions(caller.id, action);
-
-  if (needsCallerActivitySource(action, caller)) {
-    const source = await readCurrentActivitySource(caller.id);
-    signal?.throwIfAborted();
-    if (source) action = { ...action, source_link: source };
-  }
 
   if (action.action === 'list_harnesses') return listCallerHarnesses(caller);
 
