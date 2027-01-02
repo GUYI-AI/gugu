@@ -687,6 +687,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       classifyLink: classifyFileLink,
       // A link on the agent's page is asked on this page: a folder file opens beside it, whatever chats exist.
       onOpenLink: (href) => followConversationLink(href, page),
+      // submitPrompt toasts a failure; the page stays to be used again.
+      onPageReply: (text) => void store?.submitPrompt(text).catch(() => undefined),
       conversationPage: () => page,
       onOpenWebLink: (href, click) => openWebLink(href, click) || refuseUnopenableLink(href),
       onUnopenableLink: () => refuseLink(null),

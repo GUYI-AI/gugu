@@ -1,7 +1,7 @@
 import { loadOnce } from '@/lib/loadOnce'
 import { memoizeByReference } from '@/lib/memoizeByReference'
 import { sameShallow } from '@/lib/selectStore'
-import { lazy, Suspense, memo, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
+import { lazy, Suspense, memo, use, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 import { rendererLogger } from '@/lib/log'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
@@ -29,6 +29,8 @@ import { LINK_PILL_CLASS, linkPillTarget, rehypeLinkPills } from './linkPills'
 import { rehypeWholeNames } from './wholeNames'
 import { useAuth } from '../../store/auth'
 import { useChatStore } from '../../store/chatContext'
+import { ChatContext } from '../../store/chatStoreContext'
+import { sendPageReply } from './pageReply'
 import { MentionPill } from './MentionPill'
 // Lazy: a link pill reads through the chat's readers (file metadata, messages, topics); Markdown itself stays free of them.
 const LinkPill = lazy(() => import('./LinkPill').then(module => ({ default: module.LinkPill })))
@@ -151,7 +153,7 @@ const loadCaches = loadOnce(() => import('@gugu/session-chat-ui/caches').then(mo
  * Code is coloured and figures are drawn from the transcript's caches (highlights, drawn diagrams, the heights pages
  * reported); they stay out of the first chunk until a block needs them. Returns the undo of what it drew.
  */
-function finish(root: HTMLElement, labels: FigureHost['labels']): () => void {
+function finish(root: HTMLElement, labels: FigureHost['labels'], reply: FigureHost['reply']): () => void {
   if (!root.querySelector('pre > code[class*="language-"]')) return () => undefined
   let undo = (): void => undefined
   let gone = false
@@ -160,6 +162,7 @@ function finish(root: HTMLElement, labels: FigureHost['labels']): () => void {
     highlightCodeBlocks(root, shared)
     undo = drawFigures(root, {
       labels,
+      reply,
       peekMermaid: shared.peekMermaid,
       renderMermaid: shared.renderMermaid,
       pageHeight: shared.htmlRenderHeight,
@@ -218,6 +221,8 @@ export const Markdown = memo(function Markdown({
   const { t } = useTranslation(['common', 'messaging'])
   const openWebLink = useOpenWebLink()
   const root = useRef<HTMLDivElement>(null)
+  // None outside the app's chats: a page there has nothing to reply to.
+  const chat = useContext(ChatContext)
   const [slots, setSlots] = useState<Slot[]>([])
   useEffect(() => hookFilePillCopy(), [])
   useEffect(() => hookLinkIconFallback(), [])
@@ -258,7 +263,11 @@ export const Markdown = memo(function Markdown({
       expandPage: translateSessionMessage('transcript.htmlRenderExpand'),
       closePage: translateSessionMessage('transcript.htmlRenderClose'),
       svgFailed: (reason) => t(`messaging:message.svgFigure.${SVG_FAILURE[reason]}`),
-    }) : undefined
+    }, chat && message ? {
+      label: translateSessionMessage('transcript.htmlRenderReplyAs'), send: translateSessionMessage('transcript.htmlRenderReplySend'),
+      cancel: translateSessionMessage('transcript.htmlRenderReplyCancel'),
+      submit: (text) => sendPageReply(chat.store.get().sendMessageToChat, message, text),
+    } : undefined) : undefined
   // A source edit can retry a failed renderer even if the normalized markup is unchanged.
   }, [html, content, t, shown])
 

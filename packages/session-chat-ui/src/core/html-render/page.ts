@@ -48,6 +48,9 @@ const HTML_RENDER_CSP = "default-src data: blob: https: 'unsafe-inline' 'unsafe-
 
 const OPEN_LINK_METHOD = 'ui/open-link'
 const SIZE_CHANGED_METHOD = 'ui/notifications/size-changed'
+const MESSAGE_METHOD = 'ui/message'
+/** A longer reply is not offered: the reader confirms the words they see. */
+export const HTML_RENDER_REPLY_MAX = 4000
 const CONTROL_METHOD = 'gugu/html-render-control'
 const GESTURE_METHOD = 'gugu/html-render-gesture'
 /** Host to page: how it is looked at while opened large (`view` null: in place). */
@@ -138,12 +141,25 @@ export function readHtmlRenderContentSize(data: unknown): { width: number; heigh
  * click elsewhere in the app leaves the focus outside the frame.
  */
 export function readHtmlRenderLinkRequest(data: unknown, frame: HTMLIFrameElement): string | undefined {
+  const url = requestFromReader(data, frame, OPEN_LINK_METHOD)?.url
+  return typeof url === 'string' && /^(https?|gugu(-[a-z0-9-]+)?):\/\//i.test(url) ? url : undefined
+}
+
+/** The words a page asks to send as the reader (`ui/message`, MCP Apps), under the same condition as a link. */
+export function readHtmlRenderReplyRequest(data: unknown, frame: HTMLIFrameElement): string | undefined {
+  const params = requestFromReader(data, frame, MESSAGE_METHOD)
+  const content = params?.content as { type?: unknown; text?: unknown } | undefined
+  if (params?.role !== 'user' || content?.type !== 'text' || typeof content.text !== 'string') return undefined
+  const text = content.text.trim()
+  return text && text.length <= HTML_RENDER_REPLY_MAX ? text : undefined
+}
+
+function requestFromReader(data: unknown, frame: HTMLIFrameElement, wanted: string): Record<string, unknown> | undefined {
   if (!navigator.userActivation.isActive || document.activeElement !== frame) return undefined
   if (typeof data !== 'object' || data === null) return undefined
   const { jsonrpc, method, params } = data as Record<string, unknown>
-  if (jsonrpc !== '2.0' || method !== OPEN_LINK_METHOD || typeof params !== 'object' || params === null) return undefined
-  const { url } = params as Record<string, unknown>
-  return typeof url === 'string' && /^(https?|gugu(-[a-z0-9-]+)?):\/\//i.test(url) ? url : undefined
+  if (jsonrpc !== '2.0' || method !== wanted || typeof params !== 'object' || params === null) return undefined
+  return params as Record<string, unknown>
 }
 
 const BASE_CSS =
@@ -230,7 +246,7 @@ window.addEventListener("click",function(e){if(dragged){dragged=false;e.preventD
 // Reports the page's height whenever it changes, and hands http(s) and Gugu link clicks to the host (the frame cannot navigate).
 // An in-page `#id` is this page's own fragment navigation (`:target`, `hashchange`): a srcdoc page resolves a bare `#id`
 // against the host's address, so the default click would load that into the frame instead.
-const BOOTSTRAP_SCRIPT = `(function(){if(window.parent===window)return;var n=0,h,w;${FRAME_CONTROL_SCRIPT}${FRAME_VIEW_SCRIPT}document.addEventListener("click",function(e){var l=e.isTrusted?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null,u;if(!l)return;if(l.getAttribute("href").charAt(0)==="#"){e.preventDefault();location.replace(location.href.split("#")[0]+l.getAttribute("href"));return;}try{u=new URL(l.getAttribute("href"),document.baseURI);}catch(x){return;}if(!/^(https?|gugu(-[a-z0-9-]+)?):$/.test(u.protocol))return;e.preventDefault();window.parent.postMessage({jsonrpc:"2.0",id:"gg-link-"+(++n),method:${JSON.stringify(OPEN_LINK_METHOD)},params:{url:u.href}},"*");},true);var z=function(){var v=${HTML_RENDER_HEIGHT_EXPRESSION};if(v===h&&innerWidth===w)return;h=v;w=innerWidth;window.parent.postMessage({jsonrpc:"2.0",method:${JSON.stringify(SIZE_CHANGED_METHOD)},params:{width:w,height:v}},"*");};var o=window.ResizeObserver?new ResizeObserver(z):null;if(o)o.observe(document.documentElement);document.addEventListener("DOMContentLoaded",function(){if(o&&document.body)o.observe(document.body);z();});window.addEventListener("load",z);window.addEventListener("resize",z);})();`
+const BOOTSTRAP_SCRIPT = `(function(){if(window.parent===window)return;var n=0,h,w;window.gugu={reply:function(t){window.parent.postMessage({jsonrpc:"2.0",id:"gg-reply-"+(++n),method:${JSON.stringify(MESSAGE_METHOD)},params:{role:"user",content:{type:"text",text:String(t)}}},"*");}};${FRAME_CONTROL_SCRIPT}${FRAME_VIEW_SCRIPT}document.addEventListener("click",function(e){var l=e.isTrusted?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null,u;if(!l)return;if(l.getAttribute("href").charAt(0)==="#"){e.preventDefault();location.replace(location.href.split("#")[0]+l.getAttribute("href"));return;}try{u=new URL(l.getAttribute("href"),document.baseURI);}catch(x){return;}if(!/^(https?|gugu(-[a-z0-9-]+)?):$/.test(u.protocol))return;e.preventDefault();window.parent.postMessage({jsonrpc:"2.0",id:"gg-link-"+(++n),method:${JSON.stringify(OPEN_LINK_METHOD)},params:{url:u.href}},"*");},true);var z=function(){var v=${HTML_RENDER_HEIGHT_EXPRESSION};if(v===h&&innerWidth===w)return;h=v;w=innerWidth;window.parent.postMessage({jsonrpc:"2.0",method:${JSON.stringify(SIZE_CHANGED_METHOD)},params:{width:w,height:v}},"*");};var o=window.ResizeObserver?new ResizeObserver(z):null;if(o)o.observe(document.documentElement);document.addEventListener("DOMContentLoaded",function(){if(o&&document.body)o.observe(document.body);z();});window.addEventListener("load",z);window.addEventListener("resize",z);})();`
 
 function bootstrapMarkup(scan: string, rootCss: string): string {
   return [

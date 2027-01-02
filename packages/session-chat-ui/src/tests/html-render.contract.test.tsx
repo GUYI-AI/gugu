@@ -244,3 +244,46 @@ window.addEventListener('message', forge);
     expect(opened).toEqual(['https://example.org/clicked', 'https://example.org/keyed']);
   });
 });
+
+describe('html-render replies', () => {
+  it('sends words a page offers only after the reader confirms them outside the frame', async () => {
+    const source = `<button onclick="gugu.reply('Ship it now')">ship</button><script>window.addEventListener('load', () => gugu.reply('unasked'));</script>`;
+    const block = parseMarkdownToBlocks('t', '```html-render\n' + source + '\n```')[0] as HtmlBlock;
+    const ctx = makeContractCtx({ width: 480 });
+    const measured = htmlBlockDef.measure(block, ctx);
+    const sent: string[] = [];
+    root = document.createElement('div');
+    root.style.position = 'relative';
+    root.style.height = `${measured.height}px`;
+    document.body.appendChild(root);
+    const Render = htmlBlockDef.Render;
+    dispose = render(() => (
+      <ThemeContext.Provider value={() => ctx.theme}>
+        <CachesContext.Provider value={ctx.caches}>
+          <CommandsContext.Provider value={() => ({ onPageReply: (text: string) => { sent.push(text); } })}>
+            <Render node={measured} />
+          </CommandsContext.Provider>
+        </CachesContext.Provider>
+      </ThemeContext.Provider>
+    ), root);
+
+    await until('the page mounts', () => root!.querySelectorAll('iframe').length === 1);
+    const frame = page.frameLocator(page.getByTitle('Rendered page'));
+    await frame.getByText('ship').click();
+    const offered = () => root!.querySelector('.gg-md-page-reply');
+    await until('the reader is asked', () => offered() !== null);
+    // The words the page posted on load, with nobody acting in it, were never offered.
+    expect(offered()!.textContent).toContain('Ship it now');
+    expect(sent).toEqual([]);
+
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    expect(offered()).toBeNull();
+    expect(sent).toEqual([]);
+
+    await frame.getByText('ship').click();
+    await until('the reader is asked again', () => offered() !== null);
+    await page.getByRole('button', { name: 'Send' }).click();
+    expect(sent).toEqual(['Ship it now']);
+    expect(offered()).toBeNull();
+  });
+});

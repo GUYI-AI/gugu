@@ -20,7 +20,7 @@ import {
   HTML_RENDER_NEAR_MARGIN,
   keepHtmlRenderPage,
   readHtmlRenderContentSize,
-  readHtmlRenderLinkRequest,
+  readHtmlRenderLinkRequest, readHtmlRenderReplyRequest,
   readHtmlRenderControl,
   readHtmlRenderGesture,
 } from '@session-chat/core/html-render/page';
@@ -49,6 +49,8 @@ export type FigureHost = {
   setPageHeight(source: string, width: number, height: number): void;
   /** A link clicked inside a page. */
   openLink(url: string): void;
+  /** Where words a page offers go, as the reader, once they confirm them; without it a page cannot reply. */
+  reply?: PageReply;
   /** A retained transcript can leave the screen without unmounting its rows. */
   watchShown?(changed: (shown: boolean) => void): () => void;
   /** Opens a drawn diagram large (`drawn`: its `<svg>` on the page); without it a diagram is not a button. */
@@ -63,6 +65,9 @@ export type FigureHost = {
    */
   servePage?(): ServedPage;
 };
+
+/** `label` says over the offered words that they will go out as the reader's own. */
+export type PageReply = { label: string; send: string; cancel: string; submit(text: string): void };
 
 /** One page's address: `address` registers this version of the page and says where to load it; `release` ends it. */
 export type ServedPage = { address(page: string): Promise<string>; release(): void };
@@ -186,6 +191,7 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
   focus(): void;
   escape(): void;
   openLink(url: string): void;
+  reply(text: string): void;
   gesture(data: unknown): void;
 }) {
   // Scripts run, but the page reaches neither this window, its storage, popups nor top navigation: its origin is its own
@@ -217,6 +223,8 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
     }
     const url = readHtmlRenderLinkRequest(event.data, frame);
     if (url) callbacks.openLink(url);
+    const reply = readHtmlRenderReplyRequest(event.data, frame);
+    if (reply) callbacks.reply(reply);
   };
   load();
   parent.append(frame);
@@ -295,16 +303,44 @@ function pageExpansion(wrapper: HTMLElement, host: FigureHost, frame: () => HTML
   return { expand, leave, view, open: () => wrapper.hasAttribute('popover') };
 }
 
+/** Asks the reader, over the page and outside its frame, before its words go out under their name. */
+function replyConfirmation(wrapper: HTMLElement, host: FigureHost) {
+  let bar: HTMLElement | undefined;
+  const dismiss = () => { bar?.remove(); bar = undefined; };
+  const offer = (text: string) => {
+    const reply = host.reply;
+    if (!reply) return;
+    dismiss();
+    const words = make('div', 'gg-md-page-reply__words');
+    words.textContent = text;
+    const label = make('span', 'gg-md-page-reply__label');
+    label.textContent = reply.label;
+    words.prepend(label);
+    const button = (name: string, className: string, act: () => void) => {
+      const made = make('button', className, { type: 'button' });
+      made.textContent = name;
+      made.addEventListener('click', (event) => { event.stopPropagation(); dismiss(); act(); });
+      return made;
+    };
+    bar = make('div', 'gg-md-page-reply', { role: 'group' });
+    bar.append(words, button(reply.cancel, 'gg-md-page-reply__cancel', () => {}),
+      button(reply.send, 'gg-md-page-reply__send', () => reply.submit(text)));
+    wrapper.append(bar);
+  };
+  return { offer, dismiss };
+}
+
 function drawPage(box: HTMLElement, host: FigureHost): () => void {
   const source = sourceOf(box);
   const declared = declaredOf(box);
   const opening = () => htmlRenderOpeningHeight(host.pageHeight(source, box.clientWidth), declared);
   const wrapper = make('div', 'gg-md-page-dialog');
+  const confirmation = replyConfirmation(wrapper, host);
   let page: ReturnType<typeof mountPage> | null = null;
   let interacted = false;
   let visible = false;
   let near = false;
-  const unload = () => { page?.unmount(); page = null; };
+  const unload = () => { confirmation.dismiss(); page?.unmount(); page = null; };
   const restoreHeight = () => {
     if (!near && !interacted) unload();
     if (page) page.frame.height = box.dataset.height!;
@@ -342,6 +378,7 @@ function drawPage(box: HTMLElement, host: FigureHost): () => void {
         },
         escape: () => popup?.leave(true),
         openLink: (url) => { popup?.leave(true); host.openLink(url); },
+        reply: (text) => { focus(); confirmation.offer(text); },
       });
     }
   }, { rootMargin: HTML_RENDER_NEAR_MARGIN });
