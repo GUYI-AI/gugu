@@ -1,7 +1,6 @@
 import { egress } from '../shared/egress'
 import { withBoundedOperation } from './boundedOperation'
-import { backendFetch } from '../shared/backendFetch'
-import { serverNow } from '../shared/serverClock'
+import { serverNow, withServerClock } from '../shared/serverClock'
 
 export interface RuntimeAuth {
   accessToken: string
@@ -102,7 +101,7 @@ export async function refreshSupabaseSession(input: {
 }): Promise<{ accessToken: string; refreshToken: string }> {
   const url = `${input.supabaseUrl.replace(/\/$/, '')}/auth/v1/token?grant_type=refresh_token`
   const send: (url: string, init: RequestInit) => Promise<Response> = input.fetchImpl ?? egress.fetch
-  const doFetch = backendFetch(send)
+  const doFetch = withServerClock(send)
   const timeoutMs = input.timeoutMs ?? RUNTIME_AUTH_REFRESH_TIMEOUT_MS
   return await withBoundedOperation(
     timeoutMs,

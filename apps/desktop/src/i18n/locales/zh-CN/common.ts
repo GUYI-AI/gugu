@@ -158,6 +158,7 @@ export default {
   },
   "toast": {
     "dismiss": "关闭提示",
+    "rateRefused": "操作太频繁，请稍后再试。",
     "rateLimited": "操作太频繁，请 {{seconds}} 秒后再试。"
   },
   "tabs": {

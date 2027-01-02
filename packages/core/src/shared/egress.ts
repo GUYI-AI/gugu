@@ -15,6 +15,7 @@
  */
 
 import { anySignal } from './anySignal'
+import { handlingRateRefusals } from './rateRefusal'
 import { runtimeBackend } from './egress/runtime'
 import { networkResponse } from './egress/response'
 
@@ -103,47 +104,49 @@ export function createEgress(backend: EgressBackend): Egress {
     backend.log?.({ kind: error.kind, host: error.host, backend: backend.name, cause: error.cause })
     return error
   }
-  return {
-    async fetch(input, init = {}) {
-      const scheme = new URL(typeof input === 'string' ? input : 'url' in input ? input.url : input.href).protocol
-      if (scheme !== 'http:' && scheme !== 'https:') throw new TypeError('Egress fetch requires an HTTP or HTTPS URL')
-      const { timeoutMs = DEFAULT_FETCH_TIMEOUT_MS, ...rest } = init
-      const host = egressHost(input)
-      const deadline = new AbortController()
-      const caller = rest.signal ?? (typeof input === 'object' && 'signal' in input ? input.signal : undefined)
-      const signal = anySignal([caller, deadline.signal])
-      let onAbort: (() => void) | undefined
-      let timedOut = false
-      const timer = timeoutMs > 0 ? setTimeout(() => { timedOut = true; deadline.abort() }, timeoutMs) : undefined
-      try {
-        signal.throwIfAborted()
-        const aborted = new Promise<never>((_resolve, reject) => {
-          onAbort = () => reject(signal.reason)
-          signal.addEventListener('abort', onAbort, { once: true })
-        })
-        const response = await Promise.race([backend.fetch(input, { ...rest, signal }), aborted])
-        // A proxy that wants credentials answers 407 itself; no origin server does. The egress does not authenticate.
-        if (response.status === 407) {
-          void response.body?.cancel().catch(() => {})
-          throw new EgressError('proxy-auth', host, new Error('407 Proxy Authentication Required'))
-        }
-        return networkResponse(response, error => {
-          if (signal.aborted) return signal.reason
-          const kind = backend.classify(error)
-          return kind ? report(new EgressError(kind, host, error)) : error
-        })
-      } catch (error) {
-        if (error instanceof EgressError) throw report(error)
-        if (timedOut) throw report(new EgressError('timeout', host, error))
-        if (caller?.aborted || isAbort(error)) throw error
-        const kind = backend.classify(error)
-        if (kind) throw report(new EgressError(kind, host, error))
-        throw error
-      } finally {
-        clearTimeout(timer)
-        if (onAbort) signal.removeEventListener('abort', onAbort)
+  const once: Egress['fetch'] = async (input, init = {}) => {
+    const scheme = new URL(typeof input === 'string' ? input : 'url' in input ? input.url : input.href).protocol
+    if (scheme !== 'http:' && scheme !== 'https:') throw new TypeError('Egress fetch requires an HTTP or HTTPS URL')
+    const { timeoutMs = DEFAULT_FETCH_TIMEOUT_MS, ...rest } = init
+    const host = egressHost(input)
+    const deadline = new AbortController()
+    const caller = rest.signal ?? (typeof input === 'object' && 'signal' in input ? input.signal : undefined)
+    const signal = anySignal([caller, deadline.signal])
+    let onAbort: (() => void) | undefined
+    let timedOut = false
+    const timer = timeoutMs > 0 ? setTimeout(() => { timedOut = true; deadline.abort() }, timeoutMs) : undefined
+    try {
+      signal.throwIfAborted()
+      const aborted = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(signal.reason)
+        signal.addEventListener('abort', onAbort, { once: true })
+      })
+      const response = await Promise.race([backend.fetch(input, { ...rest, signal }), aborted])
+      // A proxy that wants credentials answers 407 itself; no origin server does. The egress does not authenticate.
+      if (response.status === 407) {
+        void response.body?.cancel().catch(() => {})
+        throw new EgressError('proxy-auth', host, new Error('407 Proxy Authentication Required'))
       }
-    },
+      return networkResponse(response, error => {
+        if (signal.aborted) return signal.reason
+        const kind = backend.classify(error)
+        return kind ? report(new EgressError(kind, host, error)) : error
+      })
+    } catch (error) {
+      if (error instanceof EgressError) throw report(error)
+      if (timedOut) throw report(new EgressError('timeout', host, error))
+      if (caller?.aborted || isAbort(error)) throw error
+      const kind = backend.classify(error)
+      if (kind) throw report(new EgressError(kind, host, error))
+      throw error
+    } finally {
+      clearTimeout(timer)
+      if (onAbort) signal.removeEventListener('abort', onAbort)
+    }
+  }
+  return {
+    // @@@rate-refusal — under every caller, so none can go round it.
+    fetch: handlingRateRefusals(once),
 
     webSocket(url, options = {}) {
       const scheme = new URL(String(url)).protocol

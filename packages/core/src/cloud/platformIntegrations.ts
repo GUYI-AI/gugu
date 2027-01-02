@@ -29,8 +29,7 @@ import { trimmedLabel as text } from './trimmed-label';
 import { egress } from '../shared/egress'
 import { CloudComputerError, cloudComputerErrorFromResponse } from './cloudComputer'
 import { anySignal } from '../shared/anySignal'
-import { backendFetch } from '../shared/backendFetch'
-import { serverNow } from '../shared/serverClock'
+import { serverNow, withServerClock } from '../shared/serverClock'
 import { parsePlatformConnectionReceipt, type PlatformConnectionReceipt } from './connections'
 
 type PlatformIntegrationAccount = {
@@ -226,7 +225,7 @@ export function createPlatformIntegrationsClient(options: {
 }): PlatformIntegrationsClient {
   // This client owns a total operation deadline, including the response body. Each answer also tunes this runtime's
   // server clock (`@@@server-clock`); OAuth deadlines are read against it.
-  const doFetch = backendFetch(options.fetch ?? ((input: string | URL | Request, init?: RequestInit) => egress.fetch(input, { ...init, timeoutMs: 0 })))
+  const doFetch = withServerClock(options.fetch ?? ((input: string | URL | Request, init?: RequestInit) => egress.fetch(input, { ...init, timeoutMs: 0 })))
   const timeoutMs = options.requestTimeoutMs ?? PLATFORM_REQUEST_TIMEOUT_MS
   const headers = async (): Promise<Record<string, string>> => ({
     Authorization: `Bearer ${await options.accessToken()}`,

@@ -158,6 +158,7 @@ export default {
   },
   "toast": {
     "dismiss": "Dismiss",
+    "rateRefused": "Too many requests. Try again shortly.",
     "rateLimited": "Too many requests. Try again in {{seconds}}s."
   },
   "tabs": {

@@ -1,7 +1,7 @@
 import { createClient, processLock } from '@supabase/supabase-js'
 import { egress } from '../shared/egress'
 import { getSupabaseAnonKey, getSupabaseUrl } from './config'
-import { backendFetch } from '../shared/backendFetch'
+import { withServerClock } from '../shared/serverClock'
 
 type SupabaseCreateOptions = NonNullable<Parameters<typeof createClient>[2]>
 
@@ -48,8 +48,8 @@ export function createGuguSupabaseClient(options: GuguSupabaseClientOptions = {}
     const upload = /^(POST|PUT)$/i.test(init?.method ?? 'GET') && new URL(url).pathname.startsWith('/storage/v1/object/')
     return egress.fetch(input as string | URL | Request, { ...init, ...(upload ? { timeoutMs: 0 } : {}) })
   }) as typeof globalThis.fetch
-  // Outside any `wrapFetch`, so each attempt gets its own deadline (`@@@backend-fetch`).
-  const global = { headers: options.headers, fetch: backendFetch(options.wrapFetch ? options.wrapFetch(egressFetch) : egressFetch) }
+  // Every client of our backend also tunes this runtime's server clock (`@@@server-clock`).
+  const global = { headers: options.headers, fetch: withServerClock(options.wrapFetch ? options.wrapFetch(egressFetch) : egressFetch) }
   const realtime = { ...options.realtime, transport: EgressRealtimeSocket as never }
 
   // @@@access-token-client — accessToken 与自有 auth 互斥(supabase-js 约束):令牌客户端

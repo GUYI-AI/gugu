@@ -1,3 +1,4 @@
+import { isRateRefusal } from '@gugu/core/shared/rateRefusal'
 import { DEVICE_LIMIT_REACHED_PREFIX, machineLimitMessage, machineLimitRefusalFromError } from '@gugu/core/cloud/machineLimit'
 import { i18n } from '@/i18n/runtime'
 import { rendererLogger } from '@/lib/log'
@@ -78,6 +79,8 @@ export function safeErrorDiagnostic(error: unknown): { name: string; code?: stri
 type ErrorDisplay = { fallback: string; scope?: string }
 
 export function messageForUser(error: unknown, display?: ErrorDisplay): string {
+  // The notice outlet knows this sentence and folds it into its one rate notice (`@@@one-rate-notice`).
+  if (isRateRefusal(error)) return i18n.t('common:toast.rateRefused')
   const machine = machineLimitRefusalFromError(error)
   if (machine) return machineLimitMessage(machine)
   // The server's resource sentence survives wrappers and the operation's generic fallback.
