@@ -99,14 +99,15 @@ export function appFileMenuItems(menu: AppFileMenu, named: { conversation: Annot
   appItems: ContentMenuEntry[], editing?: { history?: Parameters<typeof fileViewerMenuItems>[3]; canPaste: boolean }): ContentMenuEntry[] {
   const { conversation, file } = named;
   const text = menu.pick?.text ?? '';
+  const places = menu.pick?.places;
+  const quotable = !!conversation && !!file;
+  const canAnnotate = quotable && Boolean(places?.length || text.trim());
   // A chat folder's file has a gugu link, at the place the pointer is on; a computer's file is named by its path only.
   const link = file && parseGroupFileLink(menu.place ? placeTarget(file, menu.place) : file.target);
   return fileViewerMenuItems({
-    action: 'snapshot', requestId: '', selection: { text }, editable: !!editing,
+    action: 'snapshot', requestId: '', selection: { text, places }, editable: !!editing,
     ...(editing ? { enabled: { paste: editing.canPaste } } : {}),
-    quotable: !!conversation && !!file,
-    commentable: !!conversation && !!file && Boolean(text.trim()),
-    citable: !!conversation && !!file && Boolean(text.trim()),
+    quotable, commentable: canAnnotate, citable: canAnnotate,
     resourceActions: link ? RESOURCE_ACTIONS.map(({ id }) => ({ id, label: copy.resourceActions[id] })) : undefined,
   }, copy.fileViewerMenu, async (action) => {
     if (action === 'copy') await run.copy(text);

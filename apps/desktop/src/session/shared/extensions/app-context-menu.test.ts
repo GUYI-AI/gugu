@@ -80,3 +80,19 @@ it('API 68 file menu: nothing selected quotes the file; no conversation, no quot
   editor.row('Cut').click();
   expect(editor.run.edit).toHaveBeenCalledWith('cut');
 });
+
+it('cites and comments on empty cells and slide objects without inventing clipboard text', () => {
+  const selection = { places: [{ at: { range: 'Sheet1!B8:B10' }, label: 'B8:B10' }] };
+  const { labels, row, run } = fileMenu({ selection });
+  expect(labels).toEqual(['Cite', 'Comment', 'Copy gugu URL~', 'Copy URL & send to…~', 'Mark']);
+  row('Cite').click();
+  row('Comment').click();
+  expect(run.ask).toHaveBeenNthCalledWith(1, expect.objectContaining({ action: 'cite-selection', pick: selection }));
+  expect(run.ask).toHaveBeenNthCalledWith(2, expect.objectContaining({ action: 'comment-selection', pick: selection }));
+  const slide = { at: { slide: '3', shape: '12' } };
+  const editor = fileMenu({ selection: { places: [slide] } }, named, { canPaste: true });
+  expect(editor.labels.slice(0, 3)).toEqual(['Cite', 'Comment', 'Paste']);
+  expect(fileMenu({ place: slide }).labels[0]).toBe('Quote File');
+  expect(fileMenu({ selection }, { ...named, conversation: null }).labels).toEqual(['Copy gugu URL~', 'Copy URL & send to…~', 'Mark']);
+  expect(fileMenu({ selection }, { ...named, file: null }).labels).toEqual(['Mark']);
+});
