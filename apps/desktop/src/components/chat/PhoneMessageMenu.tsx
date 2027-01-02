@@ -37,7 +37,7 @@ export function PhoneMessageMenu({ open, bubble, touchY, mine, top, more, reacti
 
 function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onReact, onClose }: Omit<Parameters<typeof PhoneMessageMenu>[0], 'open'>) {
   const { t } = useTranslation('messaging')
-  // @@@phone-menu-panel — 气泡下面那块只换内容:一格格动作、「更多」那几行、全部表情。外框同宽同圆角,回应条和气泡留在原处;
+  // @@@phone-menu-panel — 常用操作和「更多」共用一个网格。切换操作或表情时，回应条和气泡留在原处，
   // 放不下才一起往上让,让的时候滑过去(usePhoneMenuSlide),❌ 整块闪到新位置。
   const [panel, setPanel] = useState<'actions' | 'more' | 'reactions'>('actions')
   const switched = useRef(false)
@@ -108,7 +108,9 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
   // The preview's copy moves inside it when a long message's clipping changes.
   usePhoneMenuSlide(switched, () => [previewRef.current, previewRef.current?.firstElementChild, reactionsRef.current, listRef.current], layout)
   const grid = phoneMenuGrid(top, more)
-  const cells = grid.cells.length + (grid.more.length > 0 ? 1 : 0)
+  const inMore = panel === 'more'
+  const actions = inMore ? grid.more : grid.cells
+  const cells = actions.length + (inMore || grid.more.length > 0 ? 1 : 0)
   return <>
     <div ref={frameRef} className="gg-phone-menu-frame" aria-hidden />
     <div ref={previewRef} className="gg-phone-menu-preview" aria-hidden onClick={onClose} data-mine={mine || undefined} data-centred={layout?.centred || undefined}
@@ -124,15 +126,14 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
       style={placePhoneMenuBox(layout?.list, { maxHeight: layout?.list.maxHeight, '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
       {panel === 'reactions' ? (
         <div className="gg-phone-menu-catalog"><DeferredReactionCatalog menu onPick={onReact} onClose={onClose} /></div>
-      ) : panel === 'more' ? <>
-        <MenuItem icon={<PhoneChatChevronLeft size={22} strokeWidth={1.7} />} closeOnClick={false} className="gg-phone-menu-back"
-          onClick={() => show('actions')} data-testid="message-action-more-back">{t('message.actions.more')}</MenuItem>
-        {renderPhoneMenuRows(grid.more, onClose)}
-      </> : (
-        // Five cells or fewer make one row; more make rows of four (two at most: phoneMenuGrid).
+      ) : (
         <div className="gg-phone-menu-grid" data-one-row={cells <= 5 || undefined}>
-          {grid.cells.map((item) => <PhoneMenuCell key={item.key} item={item} onClose={onClose} />)}
-          {grid.more.length > 0 && (
+          {inMore && (
+            <MenuItem icon={<PhoneChatChevronLeft size={22} strokeWidth={1.7} />} closeOnClick={false} className="gg-phone-menu-cell"
+              onClick={() => show('actions')} data-testid="message-action-more-back"><>{t('common.back')}</></MenuItem>
+          )}
+          {actions.map((item) => <PhoneMenuCell key={item.key} item={item} onClose={onClose} />)}
+          {!inMore && grid.more.length > 0 && (
             <MenuItem icon={<PhoneChatEllipsis size={22} strokeWidth={1.7} className="gg-phone-menu-ellipsis" />} closeOnClick={false} className="gg-phone-menu-cell" data-testid="message-action-more"
               onClick={() => show('more')}><>{t('message.actions.more')}</></MenuItem>
           )}
@@ -172,17 +173,6 @@ const phoneActionIcons: Partial<Record<string, IconComponent>> = {
   download: PhoneMessageDownload,
   saveSticker: PhoneMessageSticker,
   delete: PhoneMessageDelete,
-}
-
-function renderPhoneMenuRows(items: MessageActionItem[], onClose: () => void) {
-  return items.map((item) => {
-    const { onSelect } = item
-    const Icon = phoneActionIcons[item.key] ?? item.icon
-    return <MenuItem key={item.key} icon={<Icon size={22} />} disabled={item.disabled} danger={item.danger} data-testid={`message-action-${item.key}`}
-      onClick={onSelect ? () => { onSelect(); onClose() } : undefined}>
-      {item.label}
-    </MenuItem>
-  })
 }
 
 type PhoneMenuOrigin = { rect: Rect; radius: string }
