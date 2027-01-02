@@ -29,3 +29,10 @@ it.each([`    ${fence}`, `> ${fence}`, `- ${fence}`])('ends a card where the cha
   // A delivered quote names the card before it joins the lines.
   expect(nameFigures(content, '[Chart]')).toBe('[Chart]\nafter')
 })
+
+it.each(['html&#45;render', 'html\\-render'])('knows a card whose language is written as %s', (language) => {
+  const content = [`${fence}${language}`, '<p hidden>INTERNAL</p>', fence, 'after'].join('\n')
+  setLocalePreference('en-US')
+  expect(markdownPlainText(content)).toBe('[Chart] after')
+  expect(nameFigures(content, '[Chart]')).toBe('[Chart]\nafter')
+})

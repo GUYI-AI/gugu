@@ -9,7 +9,8 @@ const FIGURE = /^(?:html-render|mermaid|svg)$/i
  * Call it while the lines are still lines.
  */
 export function nameFigures(markdown: string, name: string): string {
-  if (!/(?:`{3}|~{3})[ \t]*(?:html-render|mermaid|svg)/i.test(markdown)) return markdown
+  // Only a fence is asked of the raw text: its language may be written escaped (`html&#45;render`), and the parser decodes it.
+  if (!/`{3}|~{3}/.test(markdown)) return markdown
   const found: Nodes[] = []
   const visit = (node: Nodes) => {
     if (node.type === 'code' && node.lang && FIGURE.test(node.lang)) found.push(node)
