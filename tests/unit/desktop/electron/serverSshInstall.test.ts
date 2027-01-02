@@ -533,12 +533,15 @@ describe.skipIf(!hasCurl)('远端脚本真跑(file:// 假下载站)', () => {
     }
   })
   it('installs a package built for another backend when the app hands over its own server', () => {
-    const site = fakeReleaseSite(OTHER_BACKEND)
+    // Keeps what prepare-install was handed: serverEntryCommands takes the same through the real command.
+    const site = fakeReleaseSite(OTHER_BACKEND, 'case "$1" in help) echo "help prepare-install --grant-stdin";; prepare-install) printf \'%s\\n\' "$GUGU_SERVER_BACKEND" "$GUGU_OWN_SERVER" > "$GUGU_SERVER_HOME/handed";; esac')
     try {
       const command = oneLineInstallCommand(site.base, BACKEND, 'stable', 'curl', { url: BACKEND, anonKey: 'fixture-public-key' })
       const run = runScript(command, { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '' })
       expect(run.status, run.stderr).toBe(0)
       expect(fs.existsSync(path.join(site.home, '.gugu-server', 'current'))).toBe(true)
+      expect(fs.readFileSync(path.join(site.home, '.gugu-server', 'handed'), 'utf8'))
+        .toBe(`${BACKEND}\n${JSON.stringify({ url: BACKEND, anonKey: 'fixture-public-key' })}\n`)
     } finally {
       fs.rmSync(site.root, { recursive: true, force: true })
     }
@@ -969,6 +972,8 @@ describe('读远端输出', () => {
 type Machine = {
   installed: boolean
   grant: boolean
+  /** 装着的那份连的后端(默认就是桌面的);null = 读不到。 */
+  backend?: string | null
   /** 装着的版本号(默认 0.2.50);装上新的之后变成 0.2.99。 */
   version?: string
   /** 装着的那份说的协议版本:缺省 = REMOTE_PROTOCOL_VERSION(这台桌面说得上话);null = 不认 `protocol`(太旧);crash = 那条命令崩了。 */
@@ -1017,6 +1022,7 @@ function fakeSsh(machine: Machine, seen: string[], calls: string[][] = []): Spaw
         'distro=Ubuntu 22.04.4 LTS', `libc=${machine.libc ?? 'glibc 2.35'}`,
         ...(machine.installed ? [`installed=${machine.version ?? '0.2.50'}`] : []),
         ...(machine.installed && machine.grant ? ['grant=1'] : []),
+        ...(machine.installed && machine.backend !== null ? [`backend=${machine.backend ?? BACKEND}`] : []),
         ...(!machine.installed
           ? []
           : machine.protocol === null
@@ -1140,7 +1146,7 @@ describe('runSshInstall', () => {
       userId: 'u1', email: 'me@x.y', signedIn: true, running: false,
       signedOut: { reason: 'removed', at: '2026-11-03T04:02:00Z' },
     }] })
-    const probeRaw = `${PROBE_BEGIN}\nos=Linux\narch=x86_64\nuser=alice\nhostname=box\nlibc=glibc 2.35\ninstalled=1136\ngrant=1\nprotocol_exit=0\nprotocol=${REMOTE_PROTOCOL_VERSION}\nstatus_exit=0\n${report}\n${PROBE_END}\n`
+    const probeRaw = `${PROBE_BEGIN}\nos=Linux\narch=x86_64\nuser=alice\nhostname=box\nlibc=glibc 2.35\ninstalled=1136\nbackend=${BACKEND}\ngrant=1\nprotocol_exit=0\nprotocol=${REMOTE_PROTOCOL_VERSION}\nstatus_exit=0\n${report}\n${PROBE_END}\n`
     const { final, seen } = await install({ installed: true, grant: true, running: true, probeRaw }, { mintGrant })
     expect(mintGrant).toHaveBeenCalledTimes(1)
     expect(seen.filter(script => script.includes('login --grant-stdin'))).toHaveLength(1)
@@ -1165,6 +1171,21 @@ describe('runSshInstall', () => {
     expect(final.steps[3]).toMatchObject({ status: 'done', replaces: '0.2.131' })
     const order = seen.map((stdin) => (stdin.includes('--no-login') ? 'install' : stdin.includes('service install') ? 'service' : stdin.includes('login --grant-stdin') ? 'login' : null)).filter(Boolean)
     expect(order).toEqual(['install', 'service', 'login'])
+    expect(final.failure).toBeNull()
+  })
+
+  it.each([[[] as string[]], [['u1 me@x.y']]])('reuses nothing and issues no grant for a server installed on another backend (accounts: %s)', async accounts => {
+    const mintGrant = vi.fn(async () => ({ deviceCode: 'ZGV2aWNlY29kZTEyMzQ1Njc4' }))
+    const { final, seen } = await install({ installed: true, grant: true, running: false, backend: OTHER_BACKEND, accounts }, { mintGrant })
+    expect(final.failure).toMatchObject({ reason: 'installedOtherBackend', detail: expect.stringContaining(OTHER_BACKEND) })
+    expect(mintGrant).not.toHaveBeenCalled()
+    // The look at the machine is all that ran there.
+    expect(seen).toHaveLength(1)
+  })
+
+  it('runs the installer when the installed server does not say its backend', async () => {
+    const { final, seen } = await install({ installed: true, grant: true, running: true, backend: null })
+    expect(seen.some(script => script.includes('--no-login'))).toBe(true)
     expect(final.failure).toBeNull()
   })
 

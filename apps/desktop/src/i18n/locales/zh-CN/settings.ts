@@ -786,6 +786,7 @@ export default {
         "noPermission": "没有家目录的写权限。请换用其他用户或联系管理员授权。",
         "noExec": "家目录所在磁盘禁止执行程序（noexec）。请联系管理员或换用其他机器。",
         "noDownloadSite": "请先为自己的后端构建咕咕 server 安装包，放到自己的下载站。构建桌面端时，用 GUGU_SERVER_DOWNLOAD_BASE 指定该站点。",
+        "installedOtherBackend": "该设备上装着的咕咕 server 连的是另一个后端。请先在那边卸载，或换一个系统用户。",
         "otherBackend": "下载站提供的咕咕 server 连的是另一个后端。请发布为当前后端构建的安装包。",
         "installerOutdated": "下载站上的安装脚本太旧。请先更新下载站上的 install.sh，然后重试。",
         "desktopDownloadFailed": "下载咕咕 server 失败。请检查这台电脑的网络。",

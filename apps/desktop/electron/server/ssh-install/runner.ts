@@ -11,7 +11,7 @@
  *
  * 依赖全部注入(spawn ssh、向云端要登录凭证、本机下载),单测里换成假的就能把整条状态机走一遍。
  */
-import { ownServer, type OwnServer } from '@gugu/core/cloud/ownServer'
+import type { OwnServer } from '@gugu/core/cloud/ownServer'
 import type {
   ServerSshInstallFailure,
   ServerSshInstallFailureReason,
@@ -381,6 +381,11 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       throw new StepFailure('accountMismatch', `This system user is already signed in to another Gugu account (${server}). Sign out on that server or use another system user.`, { accountMismatch: { server } })
     }
 
+    // Reusing an installation, or handing it a sign-in grant, needs it to be on this desktop's backend.
+    if (found.backend && found.backend !== deps.backend) {
+      throw new StepFailure('installedOtherBackend', `The Gugu server installed here is on ${found.backend}, not ${deps.backend}. It was left as it is.`)
+    }
+
     // A version signal is not consent to restart work through the fallback installer.
     if (upgradeOnly && !deps.now) {
       if (found.protocolCheck === 'unknownCommand') {
@@ -398,7 +403,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     current = 'download'
     const tooOld = installedServerTooOld(found)
     const replacing = tooOld && found.running ? found.installedVersion : null
-    if (found.installedVersion && found.supportsGrant && !tooOld && !ownServer()) {
+    if (found.installedVersion && found.backend && found.supportsGrant && !tooOld) {
       run.setStep('download', {
         status: 'skipped',
         skippedBecause: 'alreadyInstalled',

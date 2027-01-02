@@ -506,6 +506,9 @@ export function probeScript(): string {
     '  if [ "$PC" = 0 ]; then echo "protocol=$(printf \'%s\\n\' "$PO" | tr -d \'\\r\' | grep -E \'^[0-9]+$\' | tail -n 1)"; fi',
     `  if [ "$PC" = 2 ] && printf '%s' "$PO" | grep -qF '${unknownCommandLine('protocol')}'; then echo protocol_unknown=1; fi`,
     '  echo "protocol_err=$(printf \'%s\\n\' "$PO" | tail -n 1 | tr -d \'\\r\' | cut -c1-200)"',
+    // 这份安装连哪个后端:installation.json(首次安装记的),没有就看在用的包。
+    '  R="$(cat "$H/installation.json" 2>/dev/null || cat "$H/current/app/dist-electron/server-build.json" 2>/dev/null)"',
+    '  echo "backend=$(printf \'%s\' "$R" | sed -n \'s/.*"backendUrl":"\\([^"]*\\)".*/\\1/p\')"',
     'fi',
     'if [ -x "$B" ]; then',
     '  SO="$("$B" status --json 2>&1)"; SC=$?',
@@ -536,6 +539,8 @@ export type ProbeResult = {
   libc: string
   installedVersion: string | null
   supportsGrant: boolean
+  /** 装着的那份连的后端;读不到(很老的包)= null。 */
+  backend: string | null
   /** 装着的那份说的桌面↔server 协议版本;没报出来(不认这条命令 / 命令失败 / 没装)= null。 */
   installedProtocol: number | null
   /**
@@ -600,6 +605,7 @@ export function parseProbeOutput(stdout: string): ProbeResult | null {
     hostname: text('hostname'), distro: text('distro'), libc: text('libc'),
     installedVersion: fields.get('installed') || null,
     supportsGrant: fields.get('grant') === '1',
+    backend: fields.get('backend') || null,
     installedProtocol,
     protocolCheck,
     protocolError: protocolCheck === 'failed' ? `exit ${fields.get('protocol_exit') ?? '?'}: ${fields.get('protocol_err') ?? ''}`.trim() : null,

@@ -150,6 +150,31 @@ it.each([
   expect(used && JSON.parse(used)).toEqual(server)
 })
 
+it('writes the server the installer hands over, and is still on it after a restart with none', async () => {
+  const actual = await vi.importActual<typeof import('../../../../apps/desktop/electron/server/server-package-environment.mts')>(
+    '../../../../apps/desktop/electron/server/server-package-environment.mts')
+  mocks.prepareInstallation.mockImplementation(actual.prepareInstallation)
+  const server = { url: 'https://own.example.test', anonKey: 'fixture' }
+  vi.stubEnv('GUGU_SERVER_BACKEND', server.url)
+  vi.stubEnv('GUGU_OWN_SERVER', JSON.stringify(server))
+
+  expect((await invoke('prepare-install')).code).toBe(0)
+
+  expect(JSON.parse(fs.readFileSync(path.join(home, 'installation.json'), 'utf8')))
+    .toMatchObject({ backendUrl: server.url, server })
+
+  vi.resetModules()
+  vi.stubEnv('GUGU_SERVER_BACKEND', undefined)
+  vi.stubEnv('GUGU_OWN_SERVER', undefined)
+  vi.mocked(process.exit).mockClear()
+  let used: string | undefined
+  mocks.installService.mockImplementation(async () => { used = process.env.GUGU_OWN_SERVER; return true })
+
+  await invoke('service', 'install')
+
+  expect(JSON.parse(used!)).toEqual(server)
+})
+
 it('reports the prepared installation for the controller without launching a candidate', async () => {
   const installation = { channel: 'beta', updateOwner: 'controller' }
   mocks.prepareInstallation.mockReturnValue(installation)
