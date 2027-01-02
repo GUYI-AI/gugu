@@ -68,7 +68,7 @@ export function DetailsList({ children }: { children: ReactNode }) {
  * whole: a text value gives way first (truncates); a control that does not fit beside them wraps under them and is never wider than the row.
  */
 export function DetailsRow({ icon, label, end, chevron, onClick, danger, testId, disabled, title }: {
-  icon: ReactNode; label: string; end?: ReactNode; chevron?: boolean; onClick?: () => void; danger?: boolean; testId?: string; disabled?: boolean
+  icon: ReactNode; label: ReactNode; end?: ReactNode; chevron?: boolean; onClick?: () => void; danger?: boolean; testId?: string; disabled?: boolean
   /** What the row does, for a pointer held over it. */
   title?: string
 }) {

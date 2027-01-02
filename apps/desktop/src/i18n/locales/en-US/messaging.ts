@@ -880,7 +880,8 @@ export default {
       "allowMemberInviteDescription": "Regular members can invite their contacts",
       "avatarEditor": {
         "ask": "Give this group a new avatar based on what we talk about here",
-        "draw": "Let an agent draw one",
+        "drawWith": "Let {{name}} draw one",
+        "otherAgent": "Someone else",
         "reset": "Restore default",
         "title": "Edit avatar",
         "upload": "Upload an image"

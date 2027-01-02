@@ -9,8 +9,7 @@ import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
 import { DetailsList, DetailsRow } from '../details/DetailsParts'
 import { GroupAvatarAgentPicker } from './GroupAvatarAgentPicker'
-import { useOwnedAgents } from '@/hooks/useOwnedAgents'
-import { useRosters } from '@/lib/rosterChanges'
+import { useAskForGroupAvatar, useGroupAvatarDrawers } from './useGroupAvatarDrawers'
 import { Image, Pencil } from '@/lib/icons'
 import '../ui/ask.css'
 
@@ -66,8 +65,8 @@ function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset
   const close = () => { if (!busy) onClose() }
   const fileInput = useRef<HTMLInputElement>(null)
   const [pickingAgent, setPickingAgent] = useState(false)
-  const members = useRosters([chatId])[chatId]
-  const agents = useOwnedAgents().filter((agent) => members?.includes(agent.id))
+  const agents = useGroupAvatarDrawers(chatId)
+  const { ask, error, sending } = useAskForGroupAvatar(chatId, onClose)
   if (pickingAgent) return <GroupAvatarAgentPicker chatId={chatId} agents={agents} onSent={onClose} onClose={() => setPickingAgent(false)} />
   return (
     <Sheet onClose={close} desktopWidth="400px" mobileFitContent dimNested="soft" testId="group-avatar-editor" ariaLabel={t('group.settings.avatarEditor.title')}>
@@ -81,10 +80,14 @@ function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset
           <DetailsList>
             <DetailsRow icon={<Image />} label={t('group.settings.avatarEditor.upload')} chevron disabled={busy}
               testId="group-avatar-upload" onClick={() => fileInput.current?.click()} />
-            {agents.length > 0 && <DetailsRow icon={<Pencil />} label={t('group.settings.avatarEditor.draw')} chevron disabled={busy}
-              testId="group-avatar-draw" onClick={() => setPickingAgent(true)} />}
+            {agents[0] && <DetailsRow icon={<Pencil />} disabled={busy || sending} testId="group-avatar-draw" title={agents[0].alias || agents[0].display_name}
+              label={<span className="block max-w-[14rem] truncate">{t('group.settings.avatarEditor.drawWith', { name: agents[0].alias || agents[0].display_name })}</span>}
+              onClick={() => void ask(agents[0]!)}
+              end={agents.length > 1 && <Button variant="ghost" size="sm" data-testid="group-avatar-other-agent" disabled={busy || sending}
+                onClick={(event) => { event.stopPropagation(); setPickingAgent(true) }}>{t('group.settings.avatarEditor.otherAgent')}</Button>} />}
           </DetailsList>
         </div>
+        {error && <p role="alert" className="m-0 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</p>}
         {avatarUrl && <Button variant="ghost" data-testid="group-avatar-reset" disabled={busy} onClick={() => { void onReset().then(onClose) }}>{t('group.settings.avatarEditor.reset')}</Button>}
       </div>
     </Sheet>

@@ -8,15 +8,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness, renderWithAppProviders, waitForCondition } from '../../support/testHarness'
 
 const send = vi.hoisted(() => vi.fn(async (_chatId: string, _text: string, _opts: unknown): Promise<string | undefined> => 'message-1'))
-const seats = vi.hoisted(() => ({ ids: [] as string[] }))
-vi.mock('@/store/chatContext', async (original) => ({ ...await original<object>(), useChatStore: () => ({ sendMessageToChat: send }) }))
+const seats = vi.hoisted(() => ({
+  ids: [] as string[], status: {} as Record<string, string>,
+  messages: [] as { chat_id: string; sender_user_id: string; created_at: string; to_user_ids?: string[] }[],
+}))
+vi.mock('@/store/chatContext', async (original) => ({ ...await original<object>(), useChatStore: () => ({ sendMessageToChat: send, messages: seats.messages }) }))
+vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...await original<object>(), useAgentDisplayStatuses: () => seats.status }))
 vi.mock('@/lib/rosterChanges', async (original) => ({ ...await original<object>(), useRosters: () => ({ 'chat-1': seats.ids }) }))
-vi.mock('@/hooks/useOwnedAgents', () => ({ useOwnedAgents: () => [{ id: 'mine', display_name: 'Ayaka', avatar: null }] }))
+vi.mock('@/hooks/useOwnedAgents', () => ({ useOwnedAgents: () => [{ id: 'mine', display_name: 'Ayaka', avatar: null }, { id: 'other', display_name: 'Keqing', avatar: null }] }))
 
 const { GroupAvatarControl } = await import('../../../apps/desktop/src/components/chat/GroupAvatarEditor')
 
 let harness: ReturnType<typeof createReactHarness>
-beforeEach(() => { harness = createReactHarness(); seats.ids = ['mine'] })
+beforeEach(() => { harness = createReactHarness(); seats.ids = ['mine']; seats.status = {}; seats.messages = [] })
 afterEach(() => { harness.cleanup(); vi.clearAllMocks() })
 
 const one = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
@@ -50,25 +54,55 @@ describe('group avatar editor', () => {
     expect(one('group-avatar-draw')).toBeNull()
   })
 
-  it('asks the picked Agent in the chat and closes', async () => {
+  const drawer = () => one('group-avatar-draw')?.textContent
+  const pick = (id: string) => document.querySelector<HTMLElement>(`[data-pick-row="${id}"]`)
+  const spoke = (id: string, minutesAgo = 1) => ({ chat_id: 'chat-1', sender_user_id: id, created_at: new Date(Date.now() - minutesAgo * 60_000).toISOString() })
+
+  it('asks the named Agent in one press and closes', async () => {
     await open()
+    expect(one('group-avatar-other-agent')).toBeNull()
     await press(one('group-avatar-draw'))
-    await press(document.querySelector<HTMLElement>('[data-pick-row="mine"]'))
-    await waitForCondition(() => one('group-avatar-agents') === null, 'picker stays open')
+    await waitForCondition(() => one('group-avatar-editor') === null, 'editor stays open')
     expect(send).toHaveBeenCalledWith('chat-1', expect.stringContaining('@Ayaka'), { toUserIds: ['mine'] })
-    expect(one('group-avatar-upload')).toBeNull()
+  })
+
+  it('names the Agent that spoke here latest, whoever was addressed since', async () => {
+    seats.ids = ['mine', 'other']
+    seats.messages = [spoke('mine', 10), spoke('other', 5), { ...spoke('me', 1), to_user_ids: ['mine'] }]
+    await open()
+    expect(drawer()).toContain('Keqing')
+  })
+
+  it('names another one while that Agent is offline', async () => {
+    seats.ids = ['mine', 'other']
+    seats.messages = [spoke('other')]
+    seats.status = { other: 'offline' }
+    await open()
+    expect(drawer()).toContain('Ayaka')
+  })
+
+  it('offers the others in the same order, and asks only the one picked', async () => {
+    seats.ids = ['mine', 'other']
+    seats.messages = [spoke('other')]
+    await open()
+    await press(one('group-avatar-other-agent'))
+    expect([...document.querySelectorAll<HTMLElement>('[data-pick-row]')].map((row) => row.dataset.pickRow)).toEqual(['other', 'mine'])
+    expect(send).not.toHaveBeenCalled()
+    await press(pick('mine'))
+    await waitForCondition(() => one('group-avatar-agents') === null, 'picker stays open')
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledWith('chat-1', expect.stringContaining('@Ayaka'), { toUserIds: ['mine'] })
   })
 
   it.each([
     ['is not sent', () => send.mockResolvedValueOnce(undefined)],
     ['cannot be kept', () => send.mockRejectedValueOnce(new Error('storage full'))],
-  ])('stays on the picker, says so and takes another press when the message %s', async (_, fail) => {
+  ])('stays open, says so and takes another press when the message %s', async (_, fail) => {
     fail()
     await open()
     await press(one('group-avatar-draw'))
-    await press(document.querySelector<HTMLElement>('[data-pick-row="mine"]'))
     await waitForCondition(() => document.querySelector('[role="alert"]') !== null, 'no error shown')
-    await press(document.querySelector<HTMLElement>('[data-pick-row="mine"]'))
-    await waitForCondition(() => one('group-avatar-agents') === null, 'second press ignored')
+    await press(one('group-avatar-draw'))
+    await waitForCondition(() => one('group-avatar-editor') === null, 'second press ignored')
   })
 })

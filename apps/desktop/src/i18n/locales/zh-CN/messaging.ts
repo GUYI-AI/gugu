@@ -877,7 +877,8 @@ export default {
       "allowMemberInviteDescription": "开启后普通成员也可邀请联系人入群",
       "avatarEditor": {
         "ask": "根据群聊内容换个群头像",
-        "draw": "让智能体画一个",
+        "drawWith": "让 {{name}} 画一个",
+        "otherAgent": "换人",
         "reset": "恢复默认",
         "title": "修改头像",
         "upload": "上传图片"
