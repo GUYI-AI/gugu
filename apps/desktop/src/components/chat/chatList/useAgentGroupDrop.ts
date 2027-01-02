@@ -1,4 +1,4 @@
-import { useRef, type DragEvent } from 'react'
+import { useEffect, useRef, type DragEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { groupRoster } from '@/hooks/useRoomCollab'
 import { myAgentJoinRequests } from '@/lib/agentJoinRequests'
@@ -12,19 +12,65 @@ const TYPE = 'application/x-gugu-sidebar-agent'
 type Agent = { id: string; name: string }
 const closest = (event: DragEvent, selector: string) => (event.target as HTMLElement).closest<HTMLElement>(selector)
 
+/** Only the avatar follows the pointer. The actual row stays mounted, with its unread marks and status. */
+function followAgent(event: DragEvent, row: HTMLElement) {
+  const doc = row.ownerDocument
+  const leading = row.querySelector<HTMLElement>('.gg-list-row-leading')
+  const preview = doc.createElement('div')
+  preview.className = 'gg-agent-drag-preview'
+  preview.setAttribute('aria-hidden', 'true')
+  if (leading) {
+    const face = leading.cloneNode(true) as HTMLElement
+    face.querySelectorAll('.gg-avatar-unread-mark, .av-status').forEach(mark => mark.remove())
+    face.style.transform = `scale(${28 / (leading.offsetWidth || 28)})`
+    preview.append(face)
+  } else preview.textContent = row.dataset.dragName?.slice(0, 1) ?? ''
+  const blank = doc.createElement('canvas')
+  blank.width = blank.height = 1
+  event.dataTransfer.setDragImage(blank, 0, 0)
+  const move = ({ clientX, clientY }: MouseEvent) => {
+    // Place the badge above the pointer so the destination's second line stays legible.
+    const x = clientX + 48 > doc.documentElement.clientWidth ? clientX - 44 : clientX + 12
+    const y = clientY >= 44 ? clientY - 42 : clientY + 12
+    preview.style.transform = `translate(${x}px, ${y}px)`
+    preview.hidden = false
+  }
+  const leave = (e: globalThis.DragEvent) => { if (!e.relatedTarget) preview.hidden = true }
+  move(event.nativeEvent)
+  doc.body.append(preview)
+  doc.addEventListener('dragover', move, true)
+  doc.addEventListener('dragleave', leave, true)
+  return () => {
+    doc.removeEventListener('dragover', move, true)
+    doc.removeEventListener('dragleave', leave, true)
+    preview.remove()
+  }
+}
+
 /** The drag belongs to this list. Never take an identity from an external drop or change the conversation on hover. */
 export function useAgentGroupDrop(mine: ReadonlySet<string>) {
   const { t } = useTranslation('messaging')
   const source = useRef<Agent | null>(null)
   const over = useRef<HTMLElement | null>(null)
   const busy = useRef(false)
+  const stopPreview = useRef<(() => void) | null>(null)
   const highlight = (row: HTMLElement | null) => {
     if (row === over.current) return
     over.current?.removeAttribute('data-agent-drop')
+    over.current?.querySelector('[data-invite-preview]')?.removeAttribute('data-invite-preview')
     over.current = row
-    row?.setAttribute('data-agent-drop', '')
+    if (!row || !source.current) return
+    row.setAttribute('data-agent-drop', '')
+    row.querySelector('.gg-list-row-subtitle')?.parentElement?.setAttribute('data-invite-preview',
+      t('group.inviteConfirm.release', { agent: source.current.name }))
   }
-  const clear = () => { source.current = null; highlight(null) }
+  const clear = () => {
+    stopPreview.current?.()
+    stopPreview.current = null
+    source.current = null
+    highlight(null)
+  }
+  useEffect(() => () => { stopPreview.current?.() }, [])
   const target = (event: DragEvent) => source.current && mine.has(source.current.id) && event.dataTransfer.types.includes(TYPE)
     ? closest(event, '[data-chat-kind="group"][data-chat-id]') : null
 
@@ -60,12 +106,13 @@ export function useAgentGroupDrop(mine: ReadonlySet<string>) {
       clear()
       const row = closest(event, '[data-drag-agent]')
       const id = row?.dataset.dragAgent, name = row?.dataset.dragName
-      if (!id || !name || !mine.has(id)) return
+      if (!row || !id || !name || !mine.has(id)) return
       if (busy.current) { event.preventDefault(); return }
       source.current = { id, name }
       event.dataTransfer.clearData()
       event.dataTransfer.setData(TYPE, 'agent')
       event.dataTransfer.effectAllowed = 'copy'
+      stopPreview.current = followAgent(event, row)
     },
     onDragOver(event: DragEvent) {
       const row = target(event)
