@@ -275,7 +275,7 @@ export default {
     "edit": "Edit group",
     "delete": "Delete group",
     "confirm": "Delete “{{name}}”?",
-    "explain": "Your contacts and group chats will stay in your directory.",
+    "explain": "Your contacts, agents and group chats will stay in your directory.",
     "add": "Add to group",
     "members": "Add members",
     "empty": "No members yet",

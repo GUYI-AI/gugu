@@ -7,6 +7,7 @@ import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/cont
 import { useContactsStore, type ContactsLoadStatus } from '../../store/contactsContext'
 import { useDevicesStore } from '../../store/devicesContext'
 import { useDisplayDevices } from '@/hooks/useCloudComputerName'
+import { ownedAgents } from './contactSelectors'
 import { partitionContactsByDevice, type ContactsDeviceScope } from './contactsByDevice'
 import { useReplica, valueOf } from '../../lib/replica'
 import { myBotList } from '../chat/useGroupBots'
@@ -49,6 +50,7 @@ export function useContactsSections(agents: ContactUser[], people: ContactUser[]
   const myBots = valueOf(useReplica(myBotList, []))
   const { people: members, section: organization } = useDirectoryWithAliases()
   return useMemo(() => {
+    const owned = ownedAgents(agents, currentUserId)
     const botIds = new Set((myBots ?? []).map((bot) => bot.id))
     const bots = agents.filter((agent) => botIds.has(agent.id))
     const partition = partitionContactsByDevice(agents.filter((agent) => !botIds.has(agent.id)), groups, rosterIds, devices, currentUserId)
@@ -66,11 +68,11 @@ export function useContactsSections(agents: ContactUser[], people: ContactUser[]
       { key: 'people', kind: 'people', title: t('panel.contactSectionTitle'), agents: [], groups: [], people, count: countOf(people, contactsStatus), primary: false },
       { key: 'groups', kind: 'groups', title: t('panel.groupSectionTitle'), agents: [], groups: partition.cloudGroups, people: [], count: countOf(partition.cloudGroups, groupChatsStatus), primary: false },
       ...(categories?.map((category): ContactsSection => {
-        const rows = categoryRows(category, people, groups)
+        const rows = categoryRows(category, people, groups, owned)
         const ready = contactsStatus === 'ready' && groupChatsStatus === 'ready'
         return {
-          key: category.id, kind: 'category', title: category.name, category, ...rows, agents: [],
-          count: ready ? rows.people.length + rows.groups.length : undefined, primary: false,
+          key: category.id, kind: 'category', title: category.name, category, ...rows,
+          count: ready ? rows.people.length + rows.agents.length + rows.groups.length : undefined, primary: false,
         }
       }) ?? []),
     ]
