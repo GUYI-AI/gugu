@@ -7,6 +7,8 @@ import { xhrAttachmentUpload } from '../attachmentUploadTransport'
 import { failAttachmentUploadProgress, setAttachmentUploadProgress } from '../attachmentUploadProgress'
 import { noteAttachmentChanged } from '../attachmentChanges'
 import { requests } from '../connection/clock'
+import { notify } from '../notices'
+import { fileLimitNotice } from './fileLimitNotice'
 import { rendererLogger } from '../log'
 
 const log = rendererLogger('chat/attachment-uploads')
@@ -31,8 +33,12 @@ function progress(messageId: string, value?: DeclaredUploadProgress) {
         else shas.delete(messageId)
       }).catch(error => { if (shas.get(messageId) === value.sha256) shas.delete(messageId); warn(error) })
     }
-    if (value.failed) failAttachmentUploadProgress(messageId, value.final ? undefined : () => { void retry(messageId).catch(warn) }, value.reason)
-    else setAttachmentUploadProgress(messageId, value)
+    if (!value.failed) setAttachmentUploadProgress(messageId, value)
+    else if (failAttachmentUploadProgress(messageId, value.final ? undefined : () => { void retry(messageId).catch(warn) }, value.reason)) {
+      // Said as the transfer stops, whether or not its conversation is on screen.
+      const notice = fileLimitNotice('send', value.name, value.reason)
+      if (notice) notify(notice)
+    }
   } else {
     copies.delete(messageId); shas.delete(messageId)
     setAttachmentUploadProgress(messageId)

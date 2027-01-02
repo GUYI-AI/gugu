@@ -12,8 +12,11 @@ export function setAttachmentUploadProgress(messageId: string, progress?: Attach
   for (const listener of listeners.get(messageId) ?? []) listener()
 }
 
-export function failAttachmentUploadProgress(messageId: string, retry?: () => void, reason?: string): void {
+/** True when this transfer was not already stopped: what is said once about a failure is said then. */
+export function failAttachmentUploadProgress(messageId: string, retry?: () => void, reason?: string): boolean {
+  const first = !values.get(messageId)?.failed
   setAttachmentUploadProgress(messageId, { failed: true, retry, reason })
+  return first
 }
 
 export function useAttachmentUploadProgress(messageId: string): AttachmentUploadProgress | undefined {
