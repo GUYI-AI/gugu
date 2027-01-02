@@ -32,21 +32,22 @@ export function useBrowserAnnotations({ conversation, browserId, visible, availa
   const [jump, setJump] = useState<PageJump | null>(null);
   const exit = useCallback(() => { setJump(null); setActive(false); }, []);
   const draft = conversation && sessionAnnotations.forConversation(conversation);
-  const readPage = useEffectEvent((item: PageComment) => inspect(pageProbe(item), false));
+  // Only the chip click probes the page. Unmounting the pane revokes an in-flight jump.
+  const locate = useEffectEvent(async (item: PageComment, button: HTMLButtonElement, signal: AbortSignal) => {
+    const result = await inspect(pageProbe(item), false).catch(error => {
+      log.error({ error, browserId }, 'Could not locate the commented page');
+    });
+    if (signal.aborted || !result || !samePageTarget(item, result.target)) return false;
+    if (button.ownerDocument.activeElement !== button || !draft?.items.some(row => row.id === item.id)) return false;
+    setJump({ id: item.id, target: result.target, done: () => setJump(null) });
+    setActive(true);
+    return true;
+  });
   useEffect(() => {
     if (!visible || !available || !draft) return;
-    let current = true;
-    const unbind = draft.bindPage(browserId, async (item, button) => {
-      const result = await readPage(item).catch(error => {
-        log.error({ error, browserId }, 'Could not locate the commented page');
-      });
-      if (!current || !result || !samePageTarget(item, result.target)) return false;
-      if (button.ownerDocument.activeElement !== button || !draft.items.some(row => row.id === item.id)) return false;
-      setJump({ id: item.id, target: result.target, done: () => setJump(null) });
-      setActive(true);
-      return true;
-    });
-    return () => { current = false; unbind(); };
+    const lifetime = new AbortController();
+    const unbind = draft.bindPage(browserId, (item, button) => locate(item, button, lifetime.signal));
+    return () => { lifetime.abort(); unbind(); };
   }, [browserId, visible, available, draft]);
   const { translate } = useSessionMessages();
   return {
@@ -177,24 +178,20 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
     return () => { request.current++; stopBrowsing(); stop(); stopPreview?.(); win.removeEventListener('keydown', down); win.removeEventListener('keyup', up); win.removeEventListener('blur', blur); };
   }, [browserId, editorOpen, onExit, subscribeSpaceRelease]);
 
-  // On entry and after browsing, only restore marks verified in this view.
-  const restore = useEffectEvent(async (item: PageComment) => {
-    const result = await inspect(pageProbe(item), false).catch(() => null);
-    return result && samePageTarget(item, result.target) ? item : null;
-  });
-  const saved = useEffectEvent(() => browserItems);
-  useEffect(() => {
-    if (browsing) return;
-    let current = true;
-    void Promise.all(saved().map(restore)).then(items => {
-      if (!current) return;
-      const matched = items.filter(item => item !== null);
-      if (!matched.length) return;
-      setPage(matched[0]!);
-      setVerified(ids => new Set([...ids, ...matched.map(item => item.id)]));
-    });
-    return () => { current = false; };
-  }, [browsing]);
+  // Entry and Space release each focus a new surface. Do not read again on every pointer move or editor close.
+  const inspected = useRef<HTMLDivElement | null>(null);
+  const restoreMarks = async (layer: HTMLDivElement) => {
+    if (inspected.current === layer) return;
+    inspected.current = layer;
+    const items = await Promise.all(browserItems.map(async item => {
+      const result = await inspect(pageProbe(item), false).catch(() => null);
+      return result && samePageTarget(item, result.target) ? item : null;
+    }));
+    const matched = items.filter(item => item !== null);
+    if (layer !== root.current || !matched.length) return;
+    setPage(matched[0]!);
+    setVerified(ids => new Set([...ids, ...matched.map(item => item.id)]));
+  };
 
   const point = (event: PointerEvent<HTMLDivElement>): Point => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -237,6 +234,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
   };
   return <>
     {!browsing && <div ref={root} tabIndex={-1} data-occludes-browser-page data-browser-annotation-layer
+      onFocus={event => { if (event.target === event.currentTarget) void restoreMarks(event.currentTarget); }}
       aria-label={translate('annotations.hint')} aria-description={translate('annotations.hintBrowse')} className="absolute inset-0 z-10 touch-none cursor-crosshair overflow-hidden outline-none"
       onPointerDown={event => { if (editorOpen || busy || event.button !== 0) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); start.current = point(event); setDrag(null); setHover(null); }}
       onPointerMove={event => {

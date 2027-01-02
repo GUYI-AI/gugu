@@ -24,7 +24,7 @@ export const PageCommentMenu = observer(function PageCommentMenu({ draft, hidden
       <MessageSquare className="size-3.5" />{translate('annotations.mode')}<ChevronDown className="size-3.5" />
     </PopoverTrigger>
     <PopoverContent menu align="end" data-occludes-browser-page data-browser-annotation-controls
-      className="min-w-40 gap-1 p-1">
+      className="gap-1 p-1">
       <Button variant="ghost" type="button" size="sm" className={row} disabled={busy || !draft.canSend}
         title={draft.canSend ? undefined : translate('annotations.sendUnavailable')} data-send-comments onClick={() => run(draft.send)}>
         <ArrowUp className="size-4" />{translate('annotations.send')}
