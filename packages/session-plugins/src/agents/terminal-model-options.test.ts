@@ -12,13 +12,16 @@ import { provider as qwen } from './impl/qwen'
 const model = "provider/model 'two words'"
 const ownAccount = { model, ownAccount: true }
 const selected = { ...ownAccount, effort: 'high' }
+// Every launch turns the harness's own question tool off.
+const noAsk = '--no-ask-user'
+const qwenNoAsk = '--exclude-tools=ask_user_question,ask_user_question_async,wait_for_user_input'
 
 describe('terminal launch model and reasoning selection', () => {
   it.each([
     ['cursor', cursor, ['/fixture/cursor', '--model', model]],
-    ['copilot', copilot, ['/fixture/copilot', '--model', model, '--effort', 'high']],
+    ['copilot', copilot, ['/fixture/copilot', noAsk, '--model', model, '--effort', 'high']],
     ['qoder', qoder, ['/fixture/qoder', '--model', model, '--reasoning-effort', 'high']],
-    ['qwen', qwen, ['/fixture/qwen', '--model', model]],
+    ['qwen', qwen, ['/fixture/qwen', qwenNoAsk, '--model', model]],
     ['kimi', kimi, ['/fixture/kimi', '--model', model]],
   ] as const)('uses the selected own-account model for %s without splitting it', (_id, provider, expected) => {
     const { command, args } = provider.behavior.prompt!.buildCommand({ ...selected, permissionMode: 'edit', cli: expected[0] })
@@ -26,9 +29,9 @@ describe('terminal launch model and reasoning selection', () => {
   })
 
   it.each([
-    ['copilot', copilot, ['--effort', 'high']],
+    ['copilot', copilot, [noAsk, '--effort', 'high']],
     ['qoder', qoder, ['--reasoning-effort', 'high']],
-    ['qwen', qwen, []],
+    ['qwen', qwen, [qwenNoAsk]],
     ['kimi', kimi, []],
     ['cursor', cursor, []],
     ['mimocode', mimocode, ['--variant', 'high']],
@@ -40,12 +43,12 @@ describe('terminal launch model and reasoning selection', () => {
   it('replaces only competing model flags, including alias; preserves unrelated and positional arguments', () => {
     const command = qwen.behavior.prompt!.buildCommand({ ...ownAccount, permissionMode: 'edit', cli: '/fixture/qwen',
       extraArgs: ['--model=old-long', '-m', 'old-short', '--marker', '--', '--model=literal'] })
-    expect(command.args).toEqual(['--model', model, '--marker', '--', '--model=literal'])
+    expect(command.args).toEqual([qwenNoAsk, '--model', model, '--marker', '--', '--model=literal'])
   })
 
   it('does not append a model token masquerading as an option', () => {
     const command = qwen.behavior.prompt!.buildCommand({ ...ownAccount, model: '--debug', permissionMode: 'edit', cli: '/fixture/qwen' })
-    expect(command.args).toEqual([])
+    expect(command.args).toEqual([qwenNoAsk])
   })
 
   it('passes Pi an accepted startup thinking level just once, including resume', () => {

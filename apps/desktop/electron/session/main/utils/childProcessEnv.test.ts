@@ -43,10 +43,10 @@ it.each([
     expect(Object.keys(launchEnv).map(key => key.toUpperCase()).filter(key => denied.includes(key))).toEqual([]);
     if (surface === 'tui') {
       expect(materialized.argsAppend).toEqual(tuiArgs);
-      expect(provider.behavior.prompt!.buildCommand({ cli, model: '', permissionMode }).args).toEqual(tuiArgs);
+      expect(provider.behavior.prompt!.buildCommand({ cli, model: '', permissionMode }).args).toEqual(['--no-ask-user', ...tuiArgs]);
     } else {
       expect(provider.behavior.acp!.buildSpawn({ cwd, cli, env: launchEnv, capabilityArgs: materialized.argsAppend }).args)
-        .toEqual(['--acp']);
+        .toEqual(['--acp', '--excluded-tools=ask_user']);
     }
   }
 });

@@ -5,7 +5,7 @@ import { createAgentPluginRegistry } from './registry';
 describe('terminal command of a stored own session', () => {
   it.each([
     ['amp', []], ['cline', []], ['commandcode', ['--trust', '--skip-onboarding']], ['continue', []], ['devin', []],
-    ['grok', []], ['mistral', []], ['qoder', []], ['zero', []],
+    ['grok', ['--no-ask-user']], ['mistral', ['--disabled-tools', 'ask_user_question']], ['qoder', []], ['zero', []],
   ] as const)('%s', (id, args) => {
     const prompt = createAgentPluginRegistry().get(id)!.behavior.prompt!;
     expect(prompt.buildCommand({ permissionMode: 'own', model: '', cli: '/fixture/cli' }).args).toEqual(args);

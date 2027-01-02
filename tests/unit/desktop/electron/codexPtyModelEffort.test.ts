@@ -33,6 +33,8 @@ function codexAppServerCapabilities(bundle: SessionCapabilityBundle) {
 }
 /** Codex's own browser plugins stay off in every session: js works the web pages. */
 const OWN_BROWSER_OFF = ['-c', 'plugins.browser@openai-bundled.enabled=false', '-c', 'plugins.chrome@openai-bundled.enabled=false']
+/** And so does codex's question tool: agents ask through session_ask_user. */
+const QUESTIONS_OFF = ['-c', 'tools.experimental_request_user_input.enabled=false']
 const started: {
   cwd: string
   extraArgs: string[]
@@ -273,7 +275,7 @@ describe('codex-app-server loader 的 model 单元', () => {
       '-c', 'projects={ "/tmp/worktree" = { trust_level = "trusted" } }',
     ]],
   ])('%s → emits only the selected model fields', (_label, model, expected) => {
-    expect(codexAppServerCapabilities({ ...base, model }).extraArgs ?? []).toEqual([...expected, ...OWN_BROWSER_OFF])
+    expect(codexAppServerCapabilities({ ...base, model }).extraArgs ?? []).toEqual([...expected, ...OWN_BROWSER_OFF, ...QUESTIONS_OFF])
   })
   it('空串 / null → 一条模型或强度都不下发', () => {
     const models: Array<SessionModelCapability | null> = [
@@ -282,7 +284,7 @@ describe('codex-app-server loader 的 model 单元', () => {
     ]
     for (const model of models) {
       expect(codexAppServerCapabilities({ ...base, model }).extraArgs ?? [])
-        .toEqual(['-c', 'projects={ "/tmp/worktree" = { trust_level = "trusted" } }', ...OWN_BROWSER_OFF])
+        .toEqual(['-c', 'projects={ "/tmp/worktree" = { trust_level = "trusted" } }', ...OWN_BROWSER_OFF, ...QUESTIONS_OFF])
     }
   })
 })

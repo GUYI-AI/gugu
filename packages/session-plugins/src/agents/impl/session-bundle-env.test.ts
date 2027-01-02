@@ -173,7 +173,7 @@ it('uses a launch-local settings file for CodeBuddy budget and compaction', () =
   };
   const { argsAppend, artifacts } = pluginRegistry.get('codebuddy')!.behavior.sessionBundle!
     .materialize({ surface: 'acp', lifecycle: 'resume', cwd: CWD }, input);
-  expect(argsAppend).toEqual(['--settings', artifacts[0]?.path]);
+  expect(argsAppend).toEqual(['--disallowedTools=AskUserQuestion', '--settings', artifacts[0]?.path]);
   const settings = JSON.parse(artifacts[0]!.content);
   expect(settings.env.CODEBUDDY_CONTEXT_WINDOW).toBe('300000');
   expect(Number(settings.env.CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE)).toBeCloseTo(50, 3);
@@ -249,14 +249,15 @@ describe.each([
       expect(config('acp', tier).agent['full-access']).toMatchObject({ mode: 'primary', permission: { '*': 'allow' } });
     }
     const { permission, agent } = config('acp', 'full-access');
-    expect(permission).toBe('allow');
+    const noQuestions: Rules = id === 'kilocode' ? { question: 'deny', suggest: 'deny' } : { question: 'deny' };
+    expect(permission).toEqual(id === 'mimocode' ? 'allow' : { '*': 'allow', ...noQuestions });
     for (const mode of askingModes) {
       expect(agent[mode]!.permission).toEqual({ ...config('acp', 'edit').permission as Rules, [subagentKey]: 'deny' });
     }
   });
 
   it.skipIf(id === 'kilocode')('follows the launch tier in a terminal, where the agent is hidden', () => {
-    expect(config('tui', 'full-access').permission).toBe('allow');
+    expect(config('tui', 'full-access').permission).toEqual(id === 'mimocode' ? 'allow' : { '*': 'allow', question: 'deny' });
     expect(config('tui', 'edit').permission).toMatchObject({ bash: 'ask' });
     for (const tier of ['edit', 'full-access'] as const) {
       const { agent } = config('tui', tier);
@@ -288,7 +289,7 @@ describe('approval tier boundaries after the plan migration', () => {
       expect(config.permission).toMatchObject({ edit: 'ask', bash: 'ask' });
     }
     const full = JSON.parse(build('opencode', 'acp', 'full-access').env.OPENCODE_CONFIG_CONTENT!);
-    expect(full.permission).toBe('allow');
+    expect(full.permission).toEqual({ '*': 'allow', question: 'deny' });
     expect(full.agent.build.permission).toMatchObject({ edit: 'ask', task: 'deny' });
   });
 

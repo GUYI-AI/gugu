@@ -10,6 +10,7 @@ import {
   openCodeFamilyModePermissionConfig,
   type OpenCodeFamilyPermissionSpec,
   openCodeFamilyTextOnly,
+  denyOpenCodeFamilyTools,
 } from '../../helpers/opencode-family-permission-config';
 import { opencodeIs2x } from '../../helpers/opencode-family-catalog-probe';
 import { parseOpenCodeFamilyConfig, type OpenCodeFamilyConfigSpec } from '../../helpers/opencode-family-session-config';
@@ -321,6 +322,8 @@ const OPENCODE_1X_SUBAGENTS = (() => {
   };
 })();
 
+const OPENCODE_QUESTION_TOOLS = ['question'];
+
 // Inspect the exact config passed at spawn, not the version now installed. An ACP mode
 // switch changes the primary agent but cannot replace the 1.x subagent rules above.
 export function opencodePermissionReloadTarget(env: Readonly<Record<string, string>>) {
@@ -328,7 +331,9 @@ export function opencodePermissionReloadTarget(env: Readonly<Record<string, stri
   const { agent } = parseOpenCodeFamilyConfig(spec, env[spec.configEnvKey]);
   if (!agent || typeof agent !== 'object') return undefined;
   const { general, explore } = agent as Record<string, unknown>;
-  return isDeepStrictEqual({ general, explore }, OPENCODE_1X_SUBAGENTS)
+  // What was spawned also carries the question-tool deny.
+  const spawned = denyOpenCodeFamilyTools({ agent: OPENCODE_1X_SUBAGENTS }, OPENCODE_QUESTION_TOOLS).agent;
+  return isDeepStrictEqual({ general, explore }, spawned)
     ? OPENCODE_PERMISSION_MODES['full-access'].id : undefined;
 }
 
@@ -348,7 +353,7 @@ function permissionConfig(
 
 const OPENCODE_SESSION_BRAND: OpenCodeFamilySessionBrand = {
   adapterId: 'opencode',
-  questionTools: ['question'],
+  questionTools: OPENCODE_QUESTION_TOOLS,
   configSpec: OPENCODE_FAMILY_CONFIG_SPEC,
   surfaces: opencodeSessionBundleDescriptor.surfaces,
   credentialLifecycle: opencodeCredentialLifecycle,

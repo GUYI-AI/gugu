@@ -1423,9 +1423,11 @@ describe('pluginRegistry', () => {
     // in `GUGU_OPENCODE_FIRST_PROMPT` (+32); every other provider keeps its bytes.
     // claude blanks CLAUDE_CODE_EFFORT_LEVEL on every launch: `"--settings","{\"env\":{…}}",` (+61); every other
     // provider keeps its bytes (the snapshot without that pair hashes as before).
-    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16 + 32 + 61);
+    // Native question tools off at launch: copilot and grok gain `"--no-ask-user",`, qwen its `--exclude-tools=…`,
+    // mistral `--disabled-tools`, auggie `--remove-tool` (+178); without those pairs the snapshot hashes as before.
+    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16 + 32 + 61 + 178);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
-      'c5e5aa2fbcf556fdcedd2c9099e224c844c5fdc0c9ad24e5672a835fa57983f5'
+      'e89a6d642a9de4dde2db69abe0c298b3f20ad344c0623712156ec3848500c04b'
     );
   });
 
@@ -2009,7 +2011,7 @@ describe('pluginRegistry', () => {
 
     expect(result).toEqual({
       command: 'grok',
-      args: ['--always-approve', 'Fix the bug'],
+      args: ['--no-ask-user', '--always-approve', 'Fix the bug'],
       env: {},
       // argv 上真的有 auto-approve flag(spec hook-status-derivation 的事实源)。
       autoApproved: true,
@@ -2034,7 +2036,7 @@ describe('pluginRegistry', () => {
       model: 'my-model',
     });
 
-    expect(result.args).toEqual(['--always-approve', '-m', 'my-model', 'Fix the bug']);
+    expect(result.args).toEqual(['--no-ask-user', '--always-approve', '-m', 'my-model', 'Fix the bug']);
   });
 
   it('Antigravity 不再钉静态模型表 —— 模型目录由运行中的 ACP 服务自报;终端腿首句等 gugu MCP 就绪后经 local-session 注入(#6335)', () => {
@@ -2145,7 +2147,7 @@ describe('pluginRegistry', () => {
 
     expect(result).toEqual({
       command: 'vibe',
-      args: ['--agent', 'auto-approve', 'Fix the bug'],
+      args: ['--disabled-tools', 'ask_user_question', '--agent', 'auto-approve', 'Fix the bug'],
       env: { VIBE_ACTIVE_MODEL: 'mistral-medium-3.5' },
       // argv 上真的有 auto-approve flag(spec hook-status-derivation 的事实源)。
       autoApproved: true,

@@ -40,7 +40,7 @@ describe('Claude bundle materialization', () => {
     const promptFile = fresh.artifacts.find((file) => file.path.endsWith('.md') && file.content === fresh.prompt?.value);
     expect(promptFile).toMatchObject({ mode: 0o600 });
     expect(fresh.argsAppend).toEqual([...resumed.argsAppend, '--append-system-prompt-file', promptFile?.path]);
-    expect(resumed.argsAppend[0]).toBe('--plugin-dir');
+    expect(resumed.argsAppend.slice(0, 2)).toEqual(['--disallowedTools=AskUserQuestion', '--plugin-dir']);
     expect(resumed.prompt).toBeUndefined();
     expect(resumed.artifacts.map((file) => file.path)).not.toContain(promptFile?.path);
   });
