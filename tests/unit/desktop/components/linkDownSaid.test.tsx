@@ -85,7 +85,7 @@ it('how many contacts: no number while they are not known, the number of those h
     return <ContactsSectionNav sections={useContactsSections(none, people, none, 'me')} selectedKey={null} onSelect={vi.fn()} requests={{ count: 0, active: false, disabled: false, onSelect: vi.fn() }} />
   }
   const said = () => harness.container.querySelector('[data-section-key="people"]')!.textContent
-  for (const [status, held, words] of [['loading', none, '个人'], ['error', none, '个人'], ['error', people, '个人1'], ['ready', none, '个人0']] as const) {
+  for (const [status, held, words] of [['loading', none, '好友'], ['error', none, '好友'], ['error', people, '好友1'], ['ready', none, '好友0']] as const) {
     await renderWithAppProviders(harness, <Sections people={held as never} />, { contacts: { contactsStatus: status } })
     expect(said(), `${status}, ${held.length} held`).toBe(words)
   }

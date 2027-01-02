@@ -1055,7 +1055,7 @@ describe('MainLayout', () => {
     expect(pages.filter((page) => !page.hasAttribute('inert')).map((page) => page.dataset.mobileTabPage)).toEqual(['chats'])
     expect(harness.container.querySelector('[data-testid="mock-phone-partners"]'), 'a neighbour page is mounted so a drag can reveal it').toBeTruthy()
     expect(buttons[0].textContent).toContain('消息')
-    expect(buttons[1].textContent).toContain('伙伴')
+    expect(buttons[1].textContent).toContain('通讯录')
     expect(buttons[2].textContent).toContain('我的')
     expect(personal).toEqual(['chats', 'contacts', 'settings'])
   })
