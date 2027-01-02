@@ -6,7 +6,6 @@
  * changes no read or write: each was a `let` in ChatRoot's closure, rewritten as `frame.<name>`. Solid signals and
  * accessors (`anchor()`, `state()`, `visible()`) are not here.
  */
-import type { ChatState } from '@session-chat/state/chat-state';
 import type { LayoutSnapshot } from '@session-chat/state/geometry';
 
 export type FrameState = {
@@ -54,11 +53,6 @@ export type FrameState = {
    * Initialised to 0 so the first write-phase call (no prior scroll) is settled.
    */
   lastUserScrollAt: number;
-  /**
-   * The activity the reader just folded while its content-height tween runs: projectAnchor holds the reader's row
-   * still through it. Cleared by setAnchor, by a user scroll and by projectAnchor once the lane has closed.
-   */
-  activityCollapse: { model: ChatState; id: string; itemId: string } | null;
   reachStartFired: boolean;
   /**
    * @@@reach-start-rearm (#2403) — a page shorter than the viewport cannot scroll, so "scrolled away" never re-arms

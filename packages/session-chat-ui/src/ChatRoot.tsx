@@ -2,7 +2,7 @@
 import { toolRunId } from '@session-chat/state/flatten';
 import type { CommittedGroups } from './state/committed-groups';
 import { retainedActivityRows, trailingActivity } from './state/agent-activity';
-import { activityLanes, joinedActivityLanes, type ActivityLane } from './state/activity-lanes';
+import { activityLanes, joinedActivityLanes } from './state/activity-lanes';
 import { latestViewerInput, resetActivityOnInput } from './state/activity-boundary';
 /**
  * ChatRoot — the Solid component that implements the chat transcript renderer.
@@ -583,7 +583,6 @@ export function ChatRoot(props: ChatRootProps) {
     smoothScrolling: false,
     smoothScrollTarget: undefined,
     lastUserScrollAt: 0,
-    activityCollapse: null,
     reachStartFired: false,
     reachStartRows: '',
     lastActiveUserVisible: undefined,
@@ -832,9 +831,7 @@ export function ChatRoot(props: ChatRootProps) {
         at = previous.units.length - 1;
         while (at >= 0 && !build.indexById.has(previous.units[at]!.itemId)) at--;
       }
-      // A collapse in flight projects its shrinking geometry and the viewport together (see applyAboveCompensation).
-      const collapsing = frame.activityCollapse?.model === build.state && m.kind === 'anchor' && frame.activityCollapse.itemId === m.itemId;
-      rebuiltUnder = at >= 0 && !collapsing ? { itemId: previous.units[at]!.itemId, top: virt.top(at) } : null;
+      rebuiltUnder = at >= 0 ? { itemId: previous.units[at]!.itemId, top: virt.top(at) } : null;
     }
     if (previous) snapshotInto(previous.state, previous.units);
     virt.setCount(0, () => 0);
@@ -877,13 +874,6 @@ export function ChatRoot(props: ChatRootProps) {
 
   const committedActivityLanes = createMemo(() => { return activityLanes(committedUnits()); });
   const activityLaneRanges = createMemo(() => joinedActivityLanes(committedActivityLanes(), activeUnits(), committedUnits().length));
-  /** What folding an exchange takes away: its rows, ❌ the ones pinned on screen (a reply's outputs). */
-  const foldedHeight = (lane: ActivityLane) => {
-    let height = 0;
-    for (let index = lane.index + 1; index < lane.end; index++) if (!units().at(index)?.activityPinned) height += virt.size(index);
-    return height;
-  };
-
   const [hoveredUtterance, setHoveredUtterance] = createSignal<string>();
   const utteranceAt = (target: EventTarget | null) => target instanceof Element && outerEl?.contains(target)
     ? target.closest<HTMLElement>('[data-conversation-utterance]')?.dataset.conversationUtterance : undefined;
@@ -920,8 +910,6 @@ export function ChatRoot(props: ChatRootProps) {
     }
     return null;
   });
-
-  const userTopGap = UNIT_REGISTRY.message.margin?.top ?? 8;
 
   // ── Write-phase-owned geometry output signals ─────────────────────────────
   // The ONLY write target for the visible-row set. Written exclusively by
@@ -1260,7 +1248,6 @@ export function ChatRoot(props: ChatRootProps) {
 
   // Persist intent to ChatState and update the local signal atomically.
   const setAnchor = (m: ScrollMode) => {
-    frame.activityCollapse = null;
     setAnchorSignal(m);
     state().scroll.set(m);
   };
@@ -1321,12 +1308,6 @@ export function ChatRoot(props: ChatRootProps) {
       if (i >= 0) {
         const rowTop = virt.top(i) + padTop();
         const offset = m.offset;
-        if (frame.activityCollapse) {
-          // The reader's row holds still through the content-height tween, including offscreen children.
-          const collapse = frame.activityCollapse, lane = activityLaneRanges().find(lane => lane.id === collapse.id);
-          if (!(collapse.model === state() && collapse.itemId === m.itemId && m.edge === 'top' && lane)
-            || foldedHeight(lane) < 0.5) frame.activityCollapse = null;
-        }
         const target =
           m.edge === 'top' ? rowTop + offset : rowTop + virt.size(i) - viewHeight() + padBottom() + offset;
         const next = Math.max(0, Math.min(target, maxScrollTop()));
@@ -1356,7 +1337,6 @@ export function ChatRoot(props: ChatRootProps) {
     get scheduler() { return scheduler; },
     get scrollEl() { return scrollEl; },
     anchor,
-    state,
     unitIndexOf,
     writeScrollTop,
   });
@@ -1473,7 +1453,6 @@ export function ChatRoot(props: ChatRootProps) {
     frame.expectedScrollTop = top;
     // Absorb a late animation step after a model swap (#6578), then re-project the new model's intent.
     if (frame.smoothScrolling) { frame.needsProject = true; return; }
-    frame.activityCollapse = null;
     frame.lastUserScrollAt = performance.now();
     const atBottom = delta > 0 && maxScrollTop() - top <= SCROLL_END_EPSILON_PX;
     if (atBottom) {
@@ -2089,6 +2068,7 @@ export function ChatRoot(props: ChatRootProps) {
 
     const pinDisclosureRow = (itemId: string, index: number) => {
       if (index < 0 || !scrollEl) return;
+      if (frame.smoothScrolling) abortSmoothScroll();
       const offset = scrollEl.scrollTop - (virt.top(index) + padTop());
       setAnchor({ kind: 'anchor', itemId, edge: 'top', offset });
     };
@@ -2158,25 +2138,6 @@ export function ChatRoot(props: ChatRootProps) {
       // Readers in history keep what they clicked. Pin the row through its height tween. Namespaced toggle IDs can supply a different row anchor.
       const anchorId = collapseTarget.dataset.collapseAnchor ?? id;
       const idx = unitIndexOf(anchorId);
-      const activity = activityLaneRanges().find(lane => lane.index === idx);
-      if (activity && viewState().isCollapsed(id)) {
-        const next = units().at(activity.end);
-        if (scrollEl) {
-          const height = foldedHeight(activity);
-          const following = next ? scrollEl.scrollTop - virt.top(activity.end) - padTop() : null;
-          // Keep a visible conclusion in place. When it is off screen, pin the header the reader clicked.
-          const headerOffset = scrollEl.scrollTop - virt.top(activity.index) - padTop();
-          const [itemId, offset] = following !== null && -following >= userTopGap && -following < viewHeight() - padBottom()
-            ? [next!.itemId, following]
-            : [units().at(activity.index)?.itemId ?? id, headerOffset];
-          abortSmoothScroll();
-          setAnchor({ kind: 'anchor', itemId, edge: 'top', offset });
-          if (height > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) frame.activityCollapse = { model: state(), id, itemId };
-        }
-        else setAnchor({ kind: 'anchor', itemId: id, edge: 'top', offset: -userTopGap });
-        viewState().toggleCollapsed(id);
-        return;
-      }
       pinDisclosureRow(anchorId, idx);
       viewState().toggleCollapsed(id);
     };
