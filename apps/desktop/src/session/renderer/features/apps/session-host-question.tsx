@@ -10,17 +10,21 @@ const AGENT_QUESTION = ['agent-question'] as const;
 /**
  * An agent's question (`session_ask_user`) on its own session page — the card its private chat shows, answered through the
  * same `respond` on the machine the session runs on; whoever answers first (here, the chat, the phone) settles it. Above a
- * chat-UI session's composer, under a terminal session's terminal. A discussion receipt remains after the wait ends.
+ * chat-UI session's composer, where a discussion receipt remains after the wait ends; over a terminal session's terminal, only while the
+ * agent waits (`pendingOnly`).
  */
 export function SessionHostQuestion({
   sessionId,
   settlements,
+  pendingOnly = false,
 }: {
   sessionId: string | null;
   /** What the page's own feed already holds of this session's asks; absent = follow the timeline here. */
   settlements?: Readonly<Record<string, Settlement>> | null;
+  /** Only while the agent waits: a card over a terminal leaves with the wait, its receipt staying in the chat. */
+  pendingOnly?: boolean;
 }) {
-  const ask = useSessionHostAsk(sessionId, AGENT_QUESTION, true, settlements);
+  const ask = useSessionHostAsk(sessionId, AGENT_QUESTION, !pendingOnly, settlements);
   const onDiscuss = useCallback(async () => {
     if (!sessionId || !ask) throw new Error('No question is asked here');
     const result = await rpcOn(machineRegistry.machineOf(sessionId)).sessionTimeline.sessionRespond({ conversationId: sessionId, itemId: ask.itemId, kind: 'question', discuss: true, by: 'desktop' });

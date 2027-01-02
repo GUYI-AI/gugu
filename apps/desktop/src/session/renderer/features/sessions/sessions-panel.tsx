@@ -187,7 +187,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
       data-session-chat-surface="terminal"
       data-session-chat-session-id={activeSessionStoreId ?? undefined}
     >
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <div
           ref={containerRef}
           tabIndex={-1}
@@ -316,23 +316,25 @@ export const SessionsPanel = observer(function SessionsPanel() {
             </PaneSizingContextProvider>
           )}
         </div>
-      </div>
-      {/* ⚠️ ContextBar 此前在 missing 态被整条摘掉。既然终端不再被替换，它也要留着 ——
-          否则会话照常画出来了，却连切模型 / 改权限 / 重来的入口都没有。 */}
-      {/* The band sits in the measured wrapper: the terminal gives up its rows while the ask is out. */}
-      {(
-        <div ref={contextBarWrapperRef}>
-          {activePtySession?.status === 'ready' && activePtySession.pty && activePtySession.hasOutput
-            ? startupFailureView
-            : null}
+        {/* An ask floats over the terminal's foot: its coming and going never resizes the terminal under the TUI. */}
+        <div className="absolute inset-x-0 bottom-0 z-10 max-h-full overflow-y-auto pb-1 empty:hidden">
           {hostBand ? (
             <div className="px-2 pt-1" data-testid="session-terminal-host-ask">
               <ApprovalCard request={hostBand.request} onResolve={hostBand.resolve} />
             </div>
           ) : null}
-          {account && device && <TerminalDraft id={draftId(device)} />}
-          <SessionHostQuestion sessionId={beingCreated ? null : activeSessionStoreId} />
+          <SessionHostQuestion sessionId={beingCreated ? null : activeSessionStoreId} pendingOnly />
           <SessionPasswordRequest sessionId={activeSessionStoreId} session={activeSession} />
+        </div>
+      </div>
+      {/* ⚠️ ContextBar 此前在 missing 态被整条摘掉。既然终端不再被替换，它也要留着 ——
+          否则会话照常画出来了，却连切模型 / 改权限 / 重来的入口都没有。 */}
+      {(
+        <div ref={contextBarWrapperRef}>
+          {activePtySession?.status === 'ready' && activePtySession.pty && activePtySession.hasOutput
+            ? startupFailureView
+            : null}
+          {account && device && <TerminalDraft id={draftId(device)} />}
           <ContextBar
             sessionId={activeSessionId(pane)}
             hideTrigger={hideContextBarTrigger}
