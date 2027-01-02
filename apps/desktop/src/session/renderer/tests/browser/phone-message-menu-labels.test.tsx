@@ -49,20 +49,22 @@ it.each([[376, 1.25], [376, 1], [320, 1.25]])('at %ipx with the system font at %
   const cells = [...list.querySelectorAll<HTMLElement>('[role="menuitem"]')]
   expect(cells.map(cell => cell.dataset.testid), 'seven cells and 更多').toEqual(
     ['reply', 'copy', 'quoteToComposer', 'selectText', 'openLinkSystem', 'copyLink', 'forward', 'more'].map(key => `message-action-${key}`))
-  const cut = [...list.querySelectorAll<HTMLElement>('.gg-menu-item-label')]
+  const cut = () => [...list.querySelectorAll<HTMLElement>('.gg-menu-item-label')]
     .filter(label => label.scrollWidth > label.clientWidth || label.scrollHeight > label.clientHeight).map(label => label.textContent)
-  expect(cut, 'labels cut short').toEqual([])
+  expect(cut(), 'labels cut short').toEqual([])
   const box = list.getBoundingClientRect()
   expect(new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().top))).size, 'two rows').toBe(2)
   expect(box.left, 'on screen').toBeGreaterThanOrEqual(8)
   expect(box.right, 'on screen').toBeLessThanOrEqual(width - 8)
 
-  // 更多 swaps the cells for the rest of the table, in its order; the menu stays open.
+  // More uses the same cells for the remaining actions, in table order.
   cells.at(-1)!.click()
   await until('more rows', () => !!list.querySelector('[data-testid="message-action-more-back"]'))
   expect([...list.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(row => row.dataset.testid)).toEqual(
     ['more-back', 'openTopic', 'download', 'saveSticker', 'showInFolder', 'editMessage', 'forkTask', 'select', 'delete'].map(key => `message-action-${key}`))
-  // Android Back is that list's back row: the cells again, the menu still open.
+  expect(list.querySelectorAll('.gg-phone-menu-cell')).toHaveLength(9)
+  expect(cut(), 'labels cut short in More').toEqual([])
+  // Android Back returns to the first grid with the menu still open.
   expect(await pressSystemBack()).toBe(true)
   await until('the cells again', () => !!list.querySelector('[data-testid="message-action-more"]'))
 })
