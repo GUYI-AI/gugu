@@ -47,7 +47,7 @@ function newTaskHasFolder(picked: Place | undefined, defaultPlace: FolderPlace |
  * Where a new task starts, in a group or not: the desktop's place (`useAgentPlaces`, owner 12-06: one component) — the
  * folder decides the computer; one whose computer does not take work now reads dimmed and cannot be picked. Outside a group
  * this phone is one more row (no folder; the desktop has no such row), offered before it runs agents too: the send turns that
- * on, and goes once it is ready. A first-screen card's pick is in the draft (`draftKey`). Until the place is read nothing is chosen
+ * on, and goes once it is ready. An example's pick is in the draft (`draftKey`). Until the place is read nothing is chosen
  * (`waiting`): the trigger holds the unknown slot, ❌ a computer guessed and replaced a moment later. `unavailable` says there is
  * nothing to start in.
  */
@@ -163,7 +163,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
 
 const isPhoneOff = (place: Place | null | undefined) => !!place && isPhone(place) && !place.phone.machine
 
-/** The phone a first-screen card picked for the draft it filled. */
+/** The phone an example picked for the draft it filled. */
 function cardPick(draftKey: string | null) {
   const deviceId = draftKey && composerDrafts.forKey(draftKey).folderSelection?.deviceId
   return deviceId ? phoneKey(deviceId) : null

@@ -745,47 +745,6 @@ describe('NewSessionPage', () => {
   });
 
 
-  // #2569 a first-screen card's words: pressing the card was pressing send.
-  it('sends a handed-over draft once, as soon as the box can; not again, and not after the person edits it', async () => {
-    const key = 'handoff-test';
-    const draft = composerDrafts.forKey(key);
-    const handoff = { sendWhenReady: true };
-    try {
-      draft.setPrompt('周六下雨怎么办');
-      draft.setHandoff(handoff);
-      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: key }))));
-      expect(mocks.handleCreateSession).toHaveBeenCalledOnce();
-      expect(draft.handoff).toMatchObject({ sendWhenReady: false });
-      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: key, placeholder: 'again' }))));
-      expect(mocks.handleCreateSession).toHaveBeenCalledOnce();
-
-      draft.setHandoff({ ...handoff, sendWhenReady: true });
-      draft.setPrompt('周日下雨怎么办');
-      expect(draft.handoff?.sendWhenReady, 'the person took it over').toBe(false);
-    } finally { composerDrafts.discard(key); }
-  });
-
-  it('a first-screen card whose words cannot be sent stops waiting and leaves them in the box', async () => {
-    const key = 'stuck-card-test';
-    const draft = composerDrafts.forKey(key);
-    const show = () => act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: key }))));
-    try {
-      draft.setPrompt('chart this file');
-      draft.setHandoff({ sendWhenReady: true, words: 'chart this file' });
-      mocks.modelKnown = false;
-      mocks.providerError = 'not available';
-      await show();
-      expect(draft.handoff?.sendWhenReady, 'still being read').toBe(true);
-      mocks.modelKnown = true;
-      await show();
-      expect(draft.handoff?.sendWhenReady).toBe(false);
-      expect(draft.prompt).toBe('chart this file');
-      mocks.providerError = null;
-      await show();
-      expect(mocks.handleCreateSession, 'not sent later by itself').not.toHaveBeenCalled();
-    } finally { composerDrafts.discard(key); mocks.modelKnown = true; mocks.providerError = null; }
-  });
-
   it.each([true, false])('requires a first turn only for a terminal (folder selected: %s)', async selected => {
     const askFolder = vi.fn(async () => false);
     const show = () => act(async () => root.render(localized(React.createElement(NewSessionComposer, {

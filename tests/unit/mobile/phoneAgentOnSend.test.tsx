@@ -53,10 +53,10 @@ const made = vi.fn()
 const draw = () => h.render(createNode(CreateSessionPage, { onCreated: made }))
 const part = <T extends HTMLElement = HTMLElement>(id: string) => document.querySelector<T>(`[data-testid="${id}"]`)
 const send = () => h.container.querySelector<HTMLButtonElement>(`button[aria-label="${translateSessionMessage('composer.sendMessage')}"]`)!
-/** As a first-screen card leaves it. */
+/** As an example on the phone leaves it. */
 const card = () => {
   const draft = composerDrafts.forKey(KEY)
-  draft.setHandoff({ sendWhenReady: false, words: '做一个主页' })
+  draft.setHandoff({ words: '做一个主页' })
   draft.setPrompt('做一个主页')
   draft.setFolderSelection({ deviceId: PHONE, folder: null })
 }

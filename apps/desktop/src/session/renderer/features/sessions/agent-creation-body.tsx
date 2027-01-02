@@ -46,13 +46,7 @@ export function CreationSetting({ field, missing, children }: { field: keyof typ
 const FOLDER_STARTERS = ['groupAgent.explainFolder', 'groupAgent.writeProgress', 'groupAgent.summarizeFile'] as const;
 const GENERAL_STARTERS = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'] as const;
 
-/**
- * A page's own row under the box, about what the box can do; 'pending': not known yet, its place is kept empty.
- * `hidden`: the box holds the person's own words or files (a pressed card's words in it do not count).
- */
-export type CreationIntro = { body: ReactNode; hidden?: boolean } | 'pending';
-
-/** Only the starter row follows draft edits. Identity and a page's row under the box own their own visibility. */
+/** Only the starter row follows draft edits. Identity owns its own visibility. */
 const CreationHero = observer(function CreationHero({ title, draftKey, prompts, hasFolder, onFill }: {
   title?: string;
   draftKey: string;
@@ -79,7 +73,7 @@ const CreationHero = observer(function CreationHero({ title, draftKey, prompts, 
 
 /** A single creation surface. The phone carries the title in its back bar; each runtime supplies its pickers and editor. */
 export function AgentCreationBody({
-  identity, title, draftKey, hasFolder, prompts, intro, notice, controls, children, testId,
+  identity, title, draftKey, hasFolder, prompts, notice, controls, children, testId,
 }: {
   identity?: ReactNode;
   title?: string;
@@ -90,7 +84,6 @@ export function AgentCreationBody({
    */
   hasFolder?: boolean;
   prompts?: readonly string[];
-  intro?: CreationIntro;
   notice?: ReactNode;
   controls: ReactNode;
   children?: ReactNode;
@@ -105,7 +98,7 @@ export function AgentCreationBody({
   }
   const editorClass = creationEditorClass(centered, phone);
   return (
-    <section data-testid={testId} className={cn('flex min-h-0 min-w-0 flex-1 flex-col', centered && 'creation-desktop justify-center gap-8 pt-2', phone && 'gg-aw-thread-host gg-aw-create-host')}>
+    <section data-testid={testId} className={cn('flex min-h-0 min-w-0 flex-1 flex-col', centered && 'creation-desktop justify-center gap-8 pt-2 pb-[84px]', phone && 'gg-aw-thread-host gg-aw-create-host')}>
       {phone ? (
         <div className="creation-phone-scroll">
           <div className="flex flex-col items-center text-center" data-testid="agent-watch-create-hero">
@@ -116,7 +109,7 @@ export function AgentCreationBody({
       ) : (
         <div className={cn('flex min-h-0 items-center justify-center overflow-y-auto px-4', !centered && 'flex-1')}>
           <div className={cn('my-auto flex max-w-full flex-col items-center gap-2 text-center', centered && 'w-full')}>
-            {centered && title && <h1 className="sr-only">{title}</h1>}
+            {title && identity && <h1 className="sr-only">{title}</h1>}
             {identity ?? <Illustration name="new-task" className="mb-0.5" />}
             {!centered && <CreationHero title={title} draftKey={draftKey} prompts={prompts} hasFolder={hasFolder} onFill={fill} />}
           </div>
@@ -131,22 +124,9 @@ export function AgentCreationBody({
             </div>
           ) : !phone && <div className={sessionComposerChipRowClassName}>{controls}</div>}
           {children && <div className={editorClass}>{children}</div>}
-          {intro && <CreationIntroRow intro={intro} />}
         </div>
       </div>
     </section>
-  );
-}
-
-/** Keeps its height while not known or hidden, so the form above does not move. */
-function CreationIntroRow({ intro }: { intro: CreationIntro }) {
-  const own = intro === 'pending' ? undefined : intro;
-  const hidden = !own || own.hidden;
-  return (
-    <div data-slot="creation-intro" aria-hidden={hidden || undefined}
-      className={cn('mt-2 flex min-h-[var(--control-h-sm)] justify-center', hidden && 'invisible')}>
-      {own?.body}
-    </div>
   );
 }
 

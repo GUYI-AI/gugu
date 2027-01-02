@@ -20,7 +20,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { useCreationIdentity } from './creation-identity';
 import { NewSessionComposer } from './new-session-composer';
 import { composerDrafts } from './composer-drafts';
-import { AgentCreationBody, CreationRoleSetting, CreationSetting, type CreationIntro } from './agent-creation-body';
+import { AgentCreationBody, CreationRoleSetting, CreationSetting } from './agent-creation-body';
 import { ComposerTray } from './composer-tray';
 import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolderPlace } from './composer-device-folder-pickers';
 import { machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
@@ -67,7 +67,7 @@ function useAddedComputerPick(ids: readonly (string | null)[], usable: (id: stri
  * can be used (on `initialDeviceId` when a computer was asked for). With none, nothing is asked until send is pressed
  * (design review 12-10): then the same folder menu, including when the list is empty (askFolder).
  */
-function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, initialDeviceId, onAskFolder }: { onAskFolder?: () => void; memoryKey: string; draftKey: string; chatId: string | null; required?: boolean; initialDeviceId?: string }) {
+function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, initialDeviceId }: { memoryKey: string; draftKey: string; chatId: string | null; required?: boolean; initialDeviceId?: string }) {
   const { translate, locale } = useSessionMessages();
   // In the draft, not here: a send that fails comes back to a remounted box, which keeps the folder picked like the words.
   const draft = composerDrafts.forKey(draftKey);
@@ -152,7 +152,6 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
     answer(false);
     asking.current = resolve;
     setMenuOpen(true);
-    onAskFolder?.();
   });
 
   const removal = useGroupFolderRemoval(required ? chatId : null, mounts, folder => {
@@ -265,10 +264,8 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   title,
   lastUsedLabel,
   initialDeviceId,
-  onAskFolder,
   onCreated,
   composer,
-  intro,
   testId,
 }: {
   /** Where the last device and folder are remembered (group: its chat id). */
@@ -280,15 +277,11 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   lastUsedLabel: string;
   /** A computer asked for before the block opened: the default folder is one on it. */
   initialDeviceId?: string;
-  /** A send with no folder has just opened the folder menu. */
-  onAskFolder?: () => void;
   onCreated?: (result: CreatedSession) => void;
   composer?: ComposerExtras;
-  /** The first screen's row under the box, unless an expert is picked. */
-  intro?: CreationIntro;
   testId: string;
 }) {
-  const place = useAgentFolderChoice({ memoryKey, draftKey, chatId, initialDeviceId, required: Boolean(chatId), onAskFolder });
+  const place = useAgentFolderChoice({ memoryKey, draftKey, chatId, initialDeviceId, required: Boolean(chatId) });
   const identity = useCreationIdentity();
   const [accessHost, setAccessHost] = useState<HTMLDivElement | null>(null);
   const [selectorHost, setSelectorHost] = useState<HTMLDivElement | null>(null);
@@ -309,8 +302,6 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   return (
     <AgentCreationBody identity={composer?.tourTask ? undefined : identity.editor} testId={testId} title={title} draftKey={draftKey}
       hasFolder={place.hasFolder} prompts={carried.expert?.quickPrompts}
-      intro={carried.expert ? undefined : intro}
-     
       // On the line of the words in the box below, as the chips are (sessionComposerChipRowClassName).
       notice={<>
         <AgentCapacity limit={limit} refusal={shownRefusal} onArchived={() => {

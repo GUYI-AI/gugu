@@ -54,29 +54,6 @@ it('draws the folder starters once a folder is known, never the general ones bef
   expect(frames.some((frame) => frame.some((label) => GENERAL.includes(label)))).toBe(false);
 });
 
-it('puts a page\'s own row after the box, and keeps its place while unknown or hidden', async () => {
-  const slot = () => host.querySelector('[data-slot="creation-intro"]');
-  const show = async (intro?: Parameters<typeof AgentCreationBody>[0]['intro']) => act(async () => root.render(
-    <AgentCreationBody title="t" identity={<span>Name</span>} draftKey="kept-cards" intro={intro} controls={<b data-testid="settings" />} testId="create">
-      <textarea />
-    </AgentCreationBody>
-  ));
-  composerDrafts.set('kept-cards', 'Turn sales.csv into a chart');
-  await show({ hidden: false, body: <i data-testid="card" /> });
-  const box = host.querySelector('textarea')!;
-  expect(box.compareDocumentPosition(slot()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(slot()!.querySelector('[data-testid="card"]')).not.toBeNull();
-  expect(slot()!.classList).not.toContain('invisible');
-  expect(host.querySelector('h1')!.textContent).toBe('t');
-  await show({ hidden: true, body: <i data-testid="card" /> });
-  expect(slot()!.classList).toContain('invisible');
-  expect(slot()!.getAttribute('aria-hidden')).toBe('true');
-  await show('pending');
-  expect(slot()!.classList).toContain('invisible');
-  await show(undefined);
-  expect(slot()).toBeNull();
-});
-
 it('draws the general starters only when there is definitely no folder', async () => {
   await render(undefined);
   await render(false);

@@ -1,8 +1,6 @@
 /* Scroll the full form on shorter desktops instead of clipping the identity. */
 .creation-desktop { overflow-y: auto; justify-content: safe center; }
 .creation-desktop > div { flex-shrink: 0; }
-/* The optical lift under the form, which gives way when the form needs the room. The margin takes back the flex gap. */
-.creation-desktop::after { content: ''; flex: 0 1 84px; margin-top: -32px; }
 .creation-desktop .agent-creation-settings { max-width: 480px; }
 .creation-desktop .agent-creation-editor { max-width: 570px; margin-inline: auto; }
 .agent-creation-settings {
