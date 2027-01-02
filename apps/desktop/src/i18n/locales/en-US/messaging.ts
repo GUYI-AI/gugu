@@ -763,7 +763,6 @@ export default {
       "neverPolled": "Not connected yet",
       "reset": "Regenerate key",
       "inGroup": "Group",
-      "receives": "Receives",
       "listenPassive": "Only @-mentions and replies",
       "listenActive": "Every new message in the group",
       "sectionSwitch": "Availability",

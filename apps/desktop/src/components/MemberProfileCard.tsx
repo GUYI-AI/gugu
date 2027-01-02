@@ -192,8 +192,7 @@ type MemberProfileCardProps = {
   aliasControls?: MemberProfileAliasControls
   fill?: boolean
   /**
-   * gugu-dev#2745 This member is a group bot: 「机器人」 by its name, the product it comes from instead of a device, 收到什么 instead of
-   * the listen mode; no model, folders, session, whisper or share.
+   * gugu-dev#2745 This member is a group bot: 「机器人」 by its name, the product it comes from instead of a device; no model, folders, session, whisper or share.
    */
   bot?: GroupBot | null
   /** Its creator's 「设置」 (the bot's settings, the ones the market and contacts open). */
@@ -452,15 +451,15 @@ function profileDataFields(
 }
 
 function profileListenMode(
-  { member, editControls, bot }: MemberProfileCardProps,
+  { member, editControls }: MemberProfileCardProps,
   { showListenMode, rosterUnknown, listenMode, canEditListenMode, editBusy, showEdits }: ProfilePermissions,
   listenHeading: string, t: ProfileTranslate,
 ) {
   return showListenMode ? (
     <div className={profileListenClass}>
       <div className="flex h-8 items-center gap-3">
-        <div className={profileListenLabelClass}>{bot ? t('group.bots.receives', { ns: 'messaging' }) : listenHeading}</div>
-        <div className={profileListenSegmentClass} role="group" aria-label={bot ? t('group.bots.receives', { ns: 'messaging' }) : listenHeading}>
+        <div className={profileListenLabelClass}>{listenHeading}</div>
+        <div className={profileListenSegmentClass} role="group" aria-label={listenHeading}>
           {rosterUnknown ? <Unknown /> : LISTEN_MODES.map((mode) => (
             <Hint key={mode} label={t(`group.memberList.listen.${mode}Hint`, { ns: 'messaging' })} side="top">
               <button
@@ -471,8 +470,7 @@ function profileListenMode(
                 style={{ cursor: canEditListenMode ? 'pointer' : 'default' }}
                 onClick={canEditListenMode ? () => { void editControls?.onChangeListenMode?.(mode) } : undefined}
               >
-                {bot ? t(mode === 'passive' ? 'group.bots.listenPassive' : 'group.bots.listenActive', { ns: 'messaging' })
-                  : mode === 'passive' ? t('profile.listenModes.passive') : t('profile.listenModes.proactive')}
+                {mode === 'passive' ? t('profile.listenModes.passive') : t('profile.listenModes.proactive')}
               </button>
             </Hint>
           ))}

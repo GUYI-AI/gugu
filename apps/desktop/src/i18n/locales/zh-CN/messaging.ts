@@ -760,7 +760,6 @@ export default {
       "neverPolled": "还没连上",
       "reset": "重新生成密钥",
       "inGroup": "所在的群",
-      "receives": "收到什么",
       "listenPassive": "只收 @ 和回复",
       "listenActive": "本群所有新消息",
       "sectionSwitch": "使用状态",
