@@ -1,8 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { giveOwnClaudeHome } from '../../../../apps/desktop/electron/account-process/claude-home'
+
+vi.mock('node:fs', async original => {
+  const fs = await original<typeof import('node:fs')>()
+  return { ...fs, readdirSync: vi.fn(fs.readdirSync) }
+})
 
 let root: string, machine: string
 beforeEach(() => { root = mkdtempSync(path.join(tmpdir(), 'claude-home-')); machine = path.join(root, 'machine') })
@@ -32,6 +37,16 @@ it('records the first account to start where none owns the machine root', () => 
   expect(start('ann')).toBeUndefined()
   expect(JSON.parse(readFileSync(record(), 'utf8'))).toEqual({ account: 'ann' })
   expect(start('bob')).toBe(path.join(root, 'bob'))
+})
+
+it('gives the machine root to one of two accounts that both found it empty', () => {
+  mkdirSync(path.dirname(record()), { recursive: true })
+  let bob: string | undefined = 'not started'
+  // Bob starts after Ann has found the root empty and before Ann records an owner.
+  vi.mocked(readdirSync).mockImplementationOnce(() => { bob = start('bob'); return [] })
+  expect(start('ann')).toBe(path.join(root, 'ann'))
+  expect(bob).toBeUndefined()
+  expect(JSON.parse(readFileSync(record(), 'utf8'))).toEqual({ account: 'bob' })
 })
 
 it('gives nobody an older root whose owner was not recorded, and leaves it as it is', () => {

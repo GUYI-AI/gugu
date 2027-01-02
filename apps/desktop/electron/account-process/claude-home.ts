@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { agentHomeSegments, AGENT_HOMES_DIRNAME } from '@gugu/session-core/agents/plugins'
 
@@ -36,14 +36,29 @@ export function giveOwnClaudeHome(env: NodeJS.ProcessEnv, accountId: string, pla
  */
 function claudeRootOwner(shared: string, accountId: string): string {
   const file = path.join(shared, 'live-account.json')
-  if (existsSync(file)) {
-    const kept = readRecord(file)
-    return kept.account || kept.lastAccount || ''
+  if (!existsSync(file)) {
+    if (existsSync(shared) && readdirSync(shared).some(name => name !== path.basename(file))) return ''
+    claimRecord(shared, file, accountId)
   }
-  if (existsSync(shared) && readdirSync(shared).length > 0) return ''
+  const kept = readRecord(file)
+  return kept.account || kept.lastAccount || ''
+}
+
+/**
+ * Account processes start side by side, so the record is made only where there is none, and whole: written beside the
+ * root, which stays untouched until then, and linked into place. Whoever comes second reads what the first one wrote.
+ */
+function claimRecord(shared: string, file: string, accountId: string): void {
   mkdirSync(shared, { recursive: true, mode: 0o700 })
-  writeFileSync(file, JSON.stringify({ account: accountId }), { mode: 0o600 })
-  return accountId
+  const candidate = `${shared}.${accountId}.claim`
+  writeFileSync(candidate, JSON.stringify({ account: accountId }), { mode: 0o600 })
+  try {
+    linkSync(candidate, file)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  } finally {
+    unlinkSync(candidate)
+  }
 }
 
 function readRecord(file: string): { account?: string, lastAccount?: string } {
