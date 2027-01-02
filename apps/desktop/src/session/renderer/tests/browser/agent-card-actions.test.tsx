@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { act } from 'react'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
+import { AVATAR_PX } from '@/components/Avatar'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
@@ -110,14 +111,22 @@ for (const mobile of [false, true]) {
   })
 }
 
+function expectPreviewAvatar(id: string) {
+  const face = preview()!.querySelector<HTMLElement>('.mp-hd [data-agent]')!
+  expect([face.offsetWidth, face.offsetHeight]).toEqual([AVATAR_PX.md, AVATAR_PX.md])
+  expect(pill(id).querySelector<HTMLElement>('[data-agent]')!.offsetWidth).toBe(AVATAR_PX.xs)
+}
+
 it('desktop running preview has no action row: its top line opens the session, and the pill itself is the @', async () => {
   await mount(false)
   await showPreview('swift')
+  expectPreviewAvatar('swift')
   await page.screenshot({ animations: 'disabled', path: '__screenshots__/agent-card/desktop-preview.png' })
   expect(mentionTile() ?? sessionTile()).toBeNull()
   await userEvent.click(preview()!.querySelector('[data-preview-open]')!)
   expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'swift', session: { projectId: 'p1', sessionId: 'session-swift' } }))
   await showPreview('tern')
+  expectPreviewAvatar('tern')
   expect(mentionTile() ?? sessionTile()).toBeNull()
   expect(preview()!.querySelector('[data-preview-open]')).toBeNull()
   await userEvent.keyboard('{Escape}')

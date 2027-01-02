@@ -243,7 +243,7 @@ export function MessagePreviewCard({
   const now = previewNow(preview, t)
 
   const head = <>
-    <Avatar name={displayName} avatarUrl={token.avatarUrl} seed={token.avatarSeed} size="xs" isAgent />
+    <Avatar name={displayName} avatarUrl={token.avatarUrl} seed={token.avatarSeed} size="md" isAgent />
     <div className="mp-hd-col">
       <span className="mp-name">{displayName}</span>
       <span className="mp-mono mp-meta">{meta}</span>
