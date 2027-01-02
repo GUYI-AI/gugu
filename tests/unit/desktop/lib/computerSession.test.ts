@@ -129,6 +129,28 @@ describe('the js tool’s session', () => {
     expect(use.mock.calls.find(([tool]) => tool === 'get_window_state')?.[1]).toMatchObject({ pid: 44, window_id: 3 })
   })
 
+  it('sends a single click train and a single key chord to the selected window', async () => {
+    const use = vi.fn<ComputerUse>(async tool => ({ content: [], structuredContent: tool === 'get_window_state'
+      ? { snapshot_id: 's00000007' } : { windows: [{ window_id: 3, pid: 44, title: 'Draft', layer: 0, is_on_screen: true }] } }))
+    const { js } = session(undefined, use)
+    const result = await js(`var app = await cua.getApp({ windowId: 3 })
+      await app.getAXState()
+      await app.click(4, { clickCount: 2 })
+      await app.click([24, 70], { mouseButton: 'right' })
+      await app.click([40, 97], { mouseButton: 'middle', key: 'Control+Shift' })
+      await app.pressKey(null, 'Control+Shift+P')
+      await app.pressKey(null, 'Escape')`)
+    expect(result.error).toBeUndefined()
+    expect(use.mock.calls.filter(([name]) => name !== 'get_window_state' && name !== 'list_windows')
+      .map(([name, args]) => [name, args])).toEqual([
+      ['click', { element_token: 's00000007:4', count: 2 }],
+      ['click', { pid: 44, window_id: 3, x: 24, y: 70, button: 'right' }],
+      ['click', { pid: 44, window_id: 3, x: 40, y: 97, button: 'middle', modifier: ['ctrl', 'shift'] }],
+      ['press_key', { pid: 44, window_id: 3, key: 'p', modifiers: ['ctrl', 'shift'] }],
+      ['press_key', { pid: 44, window_id: 3, key: 'escape' }],
+    ])
+  })
+
   it('works this computer’s software with the same words, numbered by its last read', async () => {
     const use = vi.fn<ComputerUse>(async tool => ({ content: [{ type: 'text', text: tool }], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's7' }
       : { windows: [{ window_id: 3, pid: 44, app_name: 'Notes', title: 'Shopping', layer: 0, is_on_screen: true }, { window_id: 9, pid: 44, title: 'A menu', layer: 101 }] } }))
@@ -138,7 +160,7 @@ describe('the js tool’s session', () => {
     await js('await notes.getAXState(); await notes.click(5); await notes.pressKey(null, "Meta+Enter"); await notes.typeText(6, "tea"); await notes.getAXState()')
     expect(use.mock.calls.slice(1).filter(([tool]) => tool !== 'list_windows').map(([tool, args]) => [tool, args])).toEqual([
       ['launch_app', { name: 'Notes' }], ['get_window_state', { pid: 44, window_id: 3, include_screenshot: false }],
-      ['click', { element_token: 's7:5' }], ['hotkey', { pid: 44, window_id: 3, keys: ['cmd', 'return'] }], ['type_text', { element_token: 's7:6', text: 'tea' }],
+      ['click', { element_token: 's7:5' }], ['press_key', { pid: 44, window_id: 3, key: 'return', modifiers: ['cmd'] }], ['type_text', { element_token: 's7:6', text: 'tea' }],
       ['get_window_state', { pid: 44, window_id: 3, include_screenshot: false, since: 'latest' }],
     ])
     expect((await js('await notes.goto("https://example.com")')).error).toMatch(/Only a web page/)
@@ -255,11 +277,11 @@ describe('the js tool’s session', () => {
     const sent = () => use.mock.calls.filter(([tool]) => tool !== 'list_windows' && tool !== 'launch_app').map(([tool, args]) => [tool, args.window_id])
     const keys = 'await app.pressKey(null, "Escape"); await app.typeText(null, "te"); await app.pressKey(null, "Meta+A")'
     await js(`var app = await cua.getApp("Notes"); ${keys}`)
-    expect(sent()).toEqual([['press_key', 3], ['type_text', 3], ['hotkey', 3]])
+    expect(sent()).toEqual([['press_key', 3], ['type_text', 3], ['press_key', 3]])
     layer = 8
     use.mockClear()
     await js(keys)
-    expect(sent()).toEqual([['press_key', 9], ['type_text', 9], ['hotkey', 9]])
+    expect(sent()).toEqual([['press_key', 9], ['type_text', 9], ['press_key', 9]])
   })
 
   it('works a sheet in front of the window, sends a file panel nothing by point, and leaves another window alone', async () => {

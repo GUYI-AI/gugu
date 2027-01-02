@@ -12,7 +12,6 @@ interface Window { window_id: number; pid: number; app_name?: string; title?: st
 /** The driver's refusal of a point an app's own list or menu is drawn over: it names that window and the point on the screen. */
 interface Covered { code?: string; covering_window?: number; covering_bounds?: Bounds; screen_point?: [number, number] }
 
-const BUTTONS = { left: 'click', right: 'right_click', middle: 'click' } as const
 const modifier = (name: string) => ({ control: 'ctrl', meta: 'cmd', command: 'cmd', super: 'cmd', option: 'alt' })[name] ?? name
 const keyName = (name: string) => ({ enter: 'return', esc: 'escape' })[name] ?? name.replace(/^arrow/, '')
 
@@ -199,7 +198,7 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
     const run = async (tool: string, args: Record<string, unknown>) => {
       let result = await use(tool, args, signal)
       // A press that opens a menu does not return while the menu is up, and is reported as failed though it worked.
-      if (result.isError && tool.endsWith('click') && /AXUIElementPerformAction/.test(textOf(result))) {
+      if (result.isError && tool === 'click' && /AXUIElementPerformAction/.test(textOf(result))) {
         const now = await current(signal)
         // Something new over the window. One that only closed leaves the window itself, and then the press did fail.
         if (now !== seen && now !== target.window_id) return 'The click opened a menu or popup of the app. Read it with getAXState().'
@@ -220,8 +219,10 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
         if (!image) throw new Error('The window gave no picture')
         return words ? { image: image.data, words } : image.data
       }
-      case 'click': return run(action.count === 2 && action.button === 'left' ? 'double_click' : BUTTONS[action.button], { ...await at(action.at),
-        ...(action.button === 'middle' ? { button: 'middle' } : {}), ...(action.keys ? { modifier: key(`${action.keys}+x`).slice(0, -1) } : {}) })
+      case 'click': return run('click', { ...await at(action.at),
+        ...(action.button !== 'left' ? { button: action.button } : {}),
+        ...(action.count > 1 ? { count: action.count } : {}),
+        ...(action.keys ? { modifier: action.keys.toLowerCase().split('+').map(part => modifier(part.trim())) } : {}) })
       case 'drag': {
         if (typeof action.from === 'number' || typeof action.to === 'number') throw new Error('In this computer’s software drag between two [x, y] of the picture')
         return run('drag', { ...await shown(), from_x: action.from[0], from_y: action.from[1], to_x: action.to[0], to_y: action.to[1] })
@@ -231,7 +232,7 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
       case 'type': return run('type_text', { ...await on(action.index), text: action.text })
       case 'key': {
         const keys = key(action.key)
-        return keys.length > 1 ? run('hotkey', { ...await on(action.index), keys }) : run('press_key', { ...await on(action.index), key: keys[0] })
+        return run('press_key', { ...await on(action.index), key: keys.at(-1)!, ...(keys.length > 1 ? { modifiers: keys.slice(0, -1) } : {}) })
       }
       default: throw new Error('Only a web page or an App’s page can do this')
     }
