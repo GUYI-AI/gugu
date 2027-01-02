@@ -8,6 +8,8 @@ import { pluginSubscription } from './pluginSubscription'
 // several as a list with the total. The renderer has already resolved names and faces from the identity directory —
 // nothing here, or in a push payload, looks anyone up.
 const native = registerPlugin<{
+  plain(options: { accountId: string; title: string; body: string; channelId: string }): Promise<{ displayed: boolean }>
+  waits(options: { accountId: string; lines: string[]; alert: boolean; channelId: string }): Promise<void>
   show(options: {
     channelId: string
     body: string
@@ -25,6 +27,12 @@ const native = registerPlugin<{
   listed(options: { accountId: string; channelId: string; conversations: CardListed[]; labels: HostCatalog['chatCard'] }): Promise<void>
   addListener(event: 'opened', listener: (data: Record<string, unknown>) => void): Promise<{ remove: () => Promise<void> }>
 }>('GuguChatNotifications')
+
+export const showPlainCard = async (accountId: string, title: string, body: string, channelId: string) =>
+  ({ success: true, ...await native.plain({ accountId, title, body, channelId }) })
+
+export const updateWaits = (accountId: string, lines: string[], alert: boolean, channelId: string) =>
+  native.waits({ accountId, lines, alert, channelId })
 
 export const conversationNotificationsAvailable = () =>
   Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('GuguChatNotifications')
@@ -67,6 +75,7 @@ export function subscribeConversationNotificationTaps(listener: (tap: Notificati
   if (!conversationNotificationsAvailable()) return () => undefined
   return pluginSubscription((live) => native.addListener('opened', (data) => {
     if (!live()) return
+    if (data.inbox === true) return listener({ chatId: null, inbox: true })
     const { chatId, messageId } = data
     if (typeof chatId !== 'string' || chatId.length === 0) return
     listener({ chatId, ...(typeof messageId === 'string' && messageId.length > 0 ? { messageId } : {}) })

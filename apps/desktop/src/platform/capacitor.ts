@@ -5,7 +5,7 @@ import { nativeAndroidAccountClosure } from './androidAccountClosure'
 import { nativeAndroidAccountClosureV2 } from './androidAccountClosureV2'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
 import { localNotificationTap, schedulePhoneNotification } from './phoneNotificationOutlet'
-import { conversationNotificationsAvailable, listConversationNotifications, readConversationNotifications, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
+import { showPlainCard, updateWaits, conversationNotificationsAvailable, listConversationNotifications, readConversationNotifications, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
 import { pluginSubscription } from './pluginSubscription'
 import { registerPlugin, type PermissionState } from '@capacitor/core'
 import { nativeTextSelection } from './nativeTextSelection'
@@ -242,6 +242,14 @@ export const capacitorPlatform: AppPlatform = {
       return App.addListener('appStateChange', (state) => { if (live()) listener(state.isActive) })
     })
   },
+  ...(conversationNotificationsAvailable() ? {
+    async updateWaitCard(accountId: string, lines: string[], alert: boolean, silent: boolean) {
+      if (alert && androidPushConfirmed() && suppressAndroidLocalPushNotification(true, (await App.getState()).isActive, null, 'task_attention')) return
+      if (lines.length && await checkSystemPermission('notifications') !== 'granted') return
+      const quiet = lines.length ? await ensureNotificationChannels() : ''
+      await updateWaits(accountId, lines, alert, silent ? quiet : ALERT_CHANNEL_ID)
+    },
+  } : {}),
   async showNotification(payload) {
     if (androidPushConfirmed() && suppressAndroidLocalPushNotification(true, (await App.getState()).isActive, payload.chatId, payload.kind)) {
       return { success: false, displayed: false, error: 'APP_NOT_ACTIVE' }
@@ -252,6 +260,9 @@ export const capacitorPlatform: AppPlatform = {
       return { success: false, displayed: false, error: 'NOTIFICATIONS_NOT_GRANTED' }
     }
     const quietChannelId = await ensureNotificationChannels()
+    if (payload.plainCardAccount && conversationNotificationsAvailable()) {
+      return showPlainCard(payload.plainCardAccount, payload.title, payload.body ?? '', payload.silent ? quietChannelId : ALERT_CHANNEL_ID)
+    }
     // #3416 A chat message that says who spoke is drawn by the native conversation presenter.
     if (payload.presentation && conversationNotificationsAvailable()) {
       return showConversationNotification(payload, payload.presentation, payload.silent ? quietChannelId : ALERT_CHANNEL_ID, hostCatalog(resolvedLocale()).chatCard)

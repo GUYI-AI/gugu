@@ -21,6 +21,51 @@ import org.json.JSONException;
 public final class GuguChatNotificationsPlugin extends Plugin {
     @Override public void load() { opened(getActivity().getIntent()); }
 
+    @PluginMethod public void plain(PluginCall call) {
+        String account = call.getString("accountId", "");
+        String channel = call.getString("channelId", "");
+        if (account.isEmpty() || channel.isEmpty()) {
+            call.reject("Missing notification account or channel");
+            return;
+        }
+        String title = call.getString("title", "");
+        String body = call.getString("body", "");
+        String tag = ChatConversationNotification.cardTag(account);
+        try {
+            android.app.Notification card = new androidx.core.app.NotificationCompat.Builder(getContext(), channel)
+                .setSmallIcon(R.drawable.ic_stat_gugu).setContentTitle(title).setContentText(body).build();
+            List<CharSequence> lines = new ArrayList<>();
+            lines.add(title + " · " + body);
+            GuguOngoingNotification.messages(getContext(), tag, card, title, lines, true, true);
+            androidx.core.app.NotificationManagerCompat.from(getContext()).cancel(tag, 0);
+            call.resolve(new JSObject().put("displayed", true));
+        } catch (SecurityException denied) {
+            call.resolve(new JSObject().put("displayed", false));
+        }
+    }
+
+    @PluginMethod public void waits(PluginCall call) {
+        String account = call.getString("accountId", "");
+        String channel = call.getString("channelId", "");
+        JSArray rows = call.getArray("lines", new JSArray());
+        List<String> lines = new ArrayList<>();
+        for (int i = 0; i < rows.length(); i++) {
+            String line = rows.optString(i, "");
+            if (!line.isEmpty()) lines.add(line);
+        }
+        if (account.isEmpty() || (!lines.isEmpty() && channel.isEmpty())) {
+            call.reject("Missing notification account or channel");
+            return;
+        }
+        try {
+            GuguOngoingNotification.waiting(getContext(), ChatConversationNotification.cardTag(account),
+                lines, channel, call.getBoolean("alert", false));
+            call.resolve();
+        } catch (SecurityException denied) {
+            call.reject("Notifications unavailable", denied);
+        }
+    }
+
     @PluginMethod public void show(PluginCall call) {
         ChatConversationNotification notification;
         ChatInbox.Labels labels;
@@ -107,6 +152,11 @@ public final class GuguChatNotificationsPlugin extends Plugin {
     }
 
     private void opened(Intent intent) {
+        if (intent != null && GuguOngoingNotification.OPEN_INBOX.equals(intent.getAction())) {
+            intent.setAction(Intent.ACTION_MAIN);
+            notifyListeners("opened", new JSObject().put("inbox", true), true);
+            return;
+        }
         if (intent == null || !ChatConversationNotifications.ACTION_OPEN.equals(intent.getAction())) return;
         String chatId = intent.getStringExtra(ChatConversationNotifications.EXTRA_CHAT_ID);
         String accountId = intent.getStringExtra(ChatConversationNotifications.EXTRA_ACCOUNT_ID);

@@ -6,6 +6,8 @@ import type { SessionpageSessionSummary } from '@gugu/session-core/session-recor
 import { createNode, createReactHarness } from '../../support/testHarness'
 
 const mocks = vi.hoisted(() => ({
+  unified: false,
+  waits: vi.fn(),
   toast: vi.fn(),
   showNotification: vi.fn(),
   systemPermissions: ['notifications'] as string[],
@@ -19,8 +21,10 @@ const mocks = vi.hoisted(() => ({
 
 // 提醒不该再碰提示条 —— 这个 mock 在这里是**探针**:它被调用一次就说明第二个通道又长回来了。
 vi.mock('@/components/toastContext', () => ({ useToast: () => ({ toast: mocks.toast }) }))
+vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }))
 vi.mock('@/platform', () => ({
   platform: {
+    get updateWaitCard() { return mocks.unified ? mocks.waits : undefined },
     get systemPermissions() { return mocks.systemPermissions },
     capabilities: { get backgroundWatch() { return mocks.backgroundWatch } },
     setBackgroundWatch: (watch: object | null) => mocks.setBackgroundWatch(watch),
@@ -90,6 +94,8 @@ let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
   writeDevicePreferences({ chatSound: true })
+  mocks.unified = false
+  mocks.waits.mockReset()
   mocks.toast.mockReset()
   mocks.showNotification.mockReset().mockResolvedValue({ success: true, displayed: true })
   mocks.systemPermissions = ['notifications']
@@ -128,6 +134,24 @@ async function mountAndAsk(focus: { deviceId: string; sessionId: string } | null
  * 这组断言钉的就是「只有一个通道」:提示条被调用一次就算回潮。
  */
 describe('agent watch alert delivery', () => {
+  it('updates one Android card per batch and silently removes resolved waits', async () => {
+    mocks.unified = true
+    const second = (state: string) => ({ ...session(state), conversationId: 'other', title: 'Editor' })
+    mocks.baseline.push(second('working'))
+    await mount()
+    const pending = [session('needs_approval'), second('needs_approval')]
+    await act(async () => { mocks.onList?.({ sessions: pending }) })
+    expect(mocks.waits).toHaveBeenCalledTimes(1)
+    expect(mocks.waits).toHaveBeenCalledWith('owner', [expect.any(String), expect.stringContaining('Editor')], true, false)
+    await act(async () => { mocks.onList?.({ sessions: [...pending] }) })
+    expect(mocks.waits).toHaveBeenCalledTimes(1)
+    await act(async () => { mocks.onList?.({ sessions: [session('idle'), second('needs_approval')] }) })
+    expect(mocks.waits).toHaveBeenLastCalledWith('owner', [expect.stringContaining('Editor')], false, false)
+    await act(async () => { mocks.onList?.({ sessions: [] }) })
+    expect(mocks.waits).toHaveBeenLastCalledWith('owner', [], false, false)
+    expect(mocks.showNotification).not.toHaveBeenCalled()
+  })
+
   for (const state of ['visible', 'hidden'] as const) {
     it(`posts a system banner and nothing else while the page is ${state}`, async () => {
       setVisibility(state)

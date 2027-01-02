@@ -367,9 +367,10 @@ function useShellLinkRoutes({
 }
 
 function useShellNotificationsAndGroupCreation({
-  mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry,
+  selectTab, mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry,
   readChats, t,
 }: {
+  selectTab: (tab: SidebarTab) => void
   mobile: boolean
   openChatBlock: OpenChatBlock
   setActiveChatId: ShellChatStore['setActiveChatId']
@@ -393,6 +394,8 @@ function useShellNotificationsAndGroupCreation({
     askReveal(chatId, messageId, viewportKey)
     window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId } }))
   }, [enterChat, focusComposerForUserEntry, openChatBlock, setActiveChatId])
+  const inboxRef = useRef(selectTab)
+  inboxRef.current = selectTab
   const openNotificationRef = useRef(openNotification)
   openNotificationRef.current = openNotification
   useEffect(() => {
@@ -401,7 +404,7 @@ function useShellNotificationsAndGroupCreation({
     return () => window.removeEventListener(UI_EVENTS.notificationClicked, handler)
   }, [openNotification])
   // Keep the first native listener alive: the plugin delivers the retained cold-start tap only once.
-  useEffect(() => platform.subscribeNotificationClicks?.(({ chatId, messageId }) => openNotificationRef.current(chatId, messageId)), [])
+  useEffect(() => platform.subscribeNotificationClicks?.(({ chatId, messageId, inbox }) => inbox ? inboxRef.current('chats') : openNotificationRef.current(chatId, messageId)), [])
 
 
   // On phones the visible group handles the creation event in its own sheet.
@@ -1515,7 +1518,7 @@ function InnerLayout({
     }
   }, [mobile, activeTab])
 
-  useShellNotificationsAndGroupCreation({ mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, readChats, t })
+  useShellNotificationsAndGroupCreation({ selectTab, mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, readChats, t })
   useEffect(() => bindShellAppEvents({
     activeChatIdRef, focusComposerForUserEntry, openOwnedAgent, openChatTarget,
     readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper, t, toast, ownerId: () => user.id,
