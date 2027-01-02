@@ -59,3 +59,16 @@ it('a person the question could not be asked about is not added along with the c
   await expect(confirmInvite('group', ['a', 'unreached'], 'add')).rejects.toThrow('Failed to fetch')
   expect(shownInviteQuestion()).toBeNull()
 })
+
+it.each([
+  [{ answer: 'allow' }, true, { confirmed: false }],
+  [{ ...ask, othersAgents: true }, true, { confirmed: true }],
+  [{ answer: 'allow' }, false, null],
+] as const)('a dropped agent gets one named confirmation, with the policy warning only when required (%o)', async (policy, agreed, expected) => {
+  admin.checkInvitePolicy.mockResolvedValue(policy)
+  const go = confirmInvite('group', ['a'], 'add', 'Alice')
+  await vi.waitFor(() => expect(shownInviteQuestion()).toMatchObject({ ...policy, groupName: 'Trip', droppedAgent: 'Alice' }))
+  shownInviteQuestion()!.settle(agreed)
+  await expect(go).resolves.toEqual(expected)
+  expect(shownInviteQuestion()).toBeNull()
+})

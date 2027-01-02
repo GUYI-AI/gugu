@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { useBrand } from './lib/brand-react'
 import { LoginPage } from './pages/LoginPage'
+import { PhoneOpening } from './mobile/opening/PhoneOpening'
 import { authCallbacks, startAuthCallbackRouting } from './lib/authCallbacks'
 import { ReferralLinkPrompt } from './components/referralPreview/ReferralLinkPrompt'
 import { watchReferralLinks } from './lib/referral'
@@ -206,6 +207,7 @@ function AppScreens() {
             <ContentContextMenuHost />
             <ReferralLinkPrompt />
             <LoginPage />
+            {platform.kind === 'capacitor' && <PhoneOpening />}
           </ToastProvider>
         </Tooltip.Provider>
       </ThemeProvider>
