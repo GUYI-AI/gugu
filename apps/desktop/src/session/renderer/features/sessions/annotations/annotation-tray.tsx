@@ -88,7 +88,7 @@ export const AnnotationTray = observer(function AnnotationTray({ conversation, o
 });
 
 
-export const AnnotationList = observer(function AnnotationList({ draft, snapshot }: {
+const AnnotationList = observer(function AnnotationList({ draft, snapshot }: {
   draft: SessionAnnotations; snapshot?: string | null;
 }) {
   const { translate } = useSessionMessages();

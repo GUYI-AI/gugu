@@ -1,6 +1,5 @@
 export const enUSAnnotationMessages = {
   'annotations.done': 'Done',
-  'annotations.all': 'View all comments',
   'annotations.count_one': '{count} comment',
   'annotations.count_other': '{count} comments',
   'annotations.comment': 'Comment',
@@ -62,7 +61,6 @@ export const enUSAnnotationMessages = {
 
 export const zhCNAnnotationMessages: Record<keyof typeof enUSAnnotationMessages, string> = {
   'annotations.done': '完成',
-  'annotations.all': '查看全部评论',
   'annotations.count_one': '{count} 条评论',
   'annotations.count_other': '{count} 条评论',
   'annotations.comment': '评论',

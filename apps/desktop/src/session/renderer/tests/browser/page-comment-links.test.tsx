@@ -119,6 +119,7 @@ it.each(['HTML', 'browser', 'inner scroll'])('links each %s comment to its captu
   const open = async () => {
     await act(async () => { await userEvent.click(root.querySelector('[data-page-comment-menu]')!); });
     await until('the dropdown offers Send comments first', () => document.querySelector('[data-browser-annotation-controls] button')?.hasAttribute('data-send-comments') === true);
+    expect(document.querySelectorAll('[data-browser-annotation-controls] button')).toHaveLength(3);
   };
   await open();
   await act(async () => { await userEvent.keyboard('{Escape}'); });
