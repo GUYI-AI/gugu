@@ -1,3 +1,5 @@
+import { svgPixelSize } from '../../shared/imagePixelSize'
+
 /**
  * An image's preview in the headless server, drawn by libvips through sharp: upright (EXIF orientation applied), 560 px
  * wide at most, PNG for a PNG (it may be transparent), JPEG otherwise. libvips decodes on its own threads, so the sending
@@ -20,11 +22,14 @@ export async function nodeImagePreview(original: Blob, contentType: string): Pro
  */
 export async function nodeScaleImage(
   bytes: Uint8Array,
-  _contentType: string,
+  contentType: string,
   { fit, max, type, quality = 0.8 }: { fit: 'width' | 'edge'; max: number; type: 'image/webp' | 'image/jpeg'; quality?: number },
 ): Promise<{ bytes: Uint8Array; type: string; width: number; height: number }> {
   const { default: sharp } = await import('sharp')
-  const image = sharp(bytes).rotate().resize(fit === 'width' ? { width: max, withoutEnlargement: true } : { width: max, height: max, fit: 'inside', withoutEnlargement: true })
+  // An SVG is vector: drawn at the size asked for, not the few px its markup may state (72 is libvips' own density).
+  const stated = contentType === 'image/svg+xml' ? svgPixelSize(bytes) : null
+  const density = stated ? Math.min(100_000, Math.max(1, 72 * max / Math.max(stated.width, stated.height))) : undefined
+  const image = sharp(bytes, density ? { density } : undefined).rotate().resize(fit === 'width' ? { width: max, withoutEnlargement: true } : { width: max, height: max, fit: 'inside', withoutEnlargement: true })
   const encoded = type === 'image/webp' ? image.webp({ quality: Math.round(quality * 100) }) : image.jpeg({ quality: Math.round(quality * 100) })
   const { data, info } = await encoded.toBuffer({ resolveWithObject: true })
   return { bytes: new Uint8Array(data), type, width: info.width, height: info.height }

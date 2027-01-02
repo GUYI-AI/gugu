@@ -1,6 +1,6 @@
 import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
-import { nodeImagePreview } from '../../../../packages/core/src/local/files/nodeImagePreview'
+import { nodeImagePreview, nodeScaleImage } from '../../../../packages/core/src/local/files/nodeImagePreview'
 // @ts-expect-error -- phone runtime module is untyped native ESM.
 import { phoneImagePreview } from '../../../../apps/mobile/runtime/image-preview.mjs'
 
@@ -39,4 +39,10 @@ describe.each([
   it('rejects bytes it cannot decode', async () => {
     await expect(draw(new Blob([new Uint8Array([1, 2, 3])]), 'image/heic')).rejects.toThrow()
   })
+})
+
+it('the server draws an SVG at the size asked for, however small its markup says it is', async () => {
+  const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 12"><rect width="24" height="12" fill="#c33"/></svg>')
+  const scaled = await nodeScaleImage(svg, 'image/svg+xml', { fit: 'edge', max: 256, type: 'image/webp' })
+  expect([scaled.width, scaled.height]).toEqual([256, 128])
 })
