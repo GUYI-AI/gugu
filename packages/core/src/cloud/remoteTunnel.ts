@@ -35,7 +35,7 @@ const RELAY_TOKEN = /^[A-Za-z0-9._~-]{1,128}$/
 
 /**
  * `frp://<令牌>@<主机>:<端口>`(frp 自己的 TCP 端口)或 `frp+wss://<令牌>@<主机>[:<端口>]`(nginx 后面,端口缺省 443)
- * → RelayEndpoint。一库一中转(与一库一网关同一条规矩):构建时按库烘进去,开发时可由环境变量 GUGU_RELAY_URL 覆盖。
+ * → RelayEndpoint。一库一中转(与一库一网关同一条规矩):由后端声明(server-info)或构建时写进包里,开发时可由环境变量 GUGU_RELAY_URL 覆盖。
  * 看不懂 = null(❌ 猜一个默认中转)。纯函数。
  */
 export function parseRelayUrl(value: string | null | undefined): RelayEndpoint | null {
