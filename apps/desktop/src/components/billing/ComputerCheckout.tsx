@@ -13,9 +13,11 @@ export function ComputerCheckout({ planId, onPaid, onDone }: { planId: string; o
   const { t } = useTranslation('purchase')
   const words = usePlanWords()
   const reading = useMyCloudComputer()
-  if (refreshFailure(reading)) return <ReadFailed kind="page" message={t('pricesFailed')} onRetry={retryOf(reading) ?? (() => {})} />
   const billing = valueOf(reading)
-  if (!billing) return <Unknown className="h-40 w-full" />
+  // A failed reread keeps the checkout: replacing it would drop the order its code is waiting on.
+  if (!billing) return refreshFailure(reading)
+    ? <ReadFailed kind="page" message={t('pricesFailed')} onRetry={retryOf(reading) ?? (() => {})} />
+    : <Unknown className="h-40 w-full" />
   const offer = billing.onSale.find(one => one.planId === planId)
   return (
     <Checkout onDone={onDone} onPaid={() => {
