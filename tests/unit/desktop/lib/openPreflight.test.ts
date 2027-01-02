@@ -11,9 +11,9 @@ const returns = (state: 'visible' | 'hidden') => { page.visibilityState = state;
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('document', page); page.visibilityState = 'visible'; rpc.mockReset().mockResolvedValue(refused) })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
-it('asks open_chat with nothing at once, and on a return to the front only after the WebView has forgotten the preflight', async () => {
+it('asks open_chat for no chat at once, and on a return to the front only after the WebView has forgotten the preflight', async () => {
   const stop = keepOpenPreflighted()
-  expect(rpc.mock.calls).toEqual([['open_chat', {}]])
+  expect(rpc.mock.calls).toEqual([['open_chat', { p_chat_id: '' }]])
   await vi.advanceTimersByTimeAsync(0)
   vi.advanceTimersByTime(60 * 60 * 1000)
   returns('hidden'); returns('visible')

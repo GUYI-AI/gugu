@@ -119,15 +119,15 @@ export async function confirmRejoinedView(viewerId: string, chatId: string, sign
 const PREFLIGHT_KEPT_MS = 2 * 60 * 60 * 1000
 
 /** @@@open-preflight - The app's pages are another origin than the API, so the first open_chat of a process waits a
- * whole extra round trip for its preflight. Ask once with no arguments at sign-in, and again on a return to the front
- * after the WebView has forgotten it: the API refuses that from its function list, before the database, and the request
- * a tap sends then goes straight out. Only an answer counts: with none (status 0) the next return asks again. */
+ * whole extra round trip for its preflight. Ask once for a chat that is none at sign-in, and again on a return to the
+ * front after the WebView has forgotten it: the database refuses that at the membership check, and the request a tap
+ * sends then goes straight out. Only an answer counts: with none (status 0) the next return asks again. */
 export function keepOpenPreflighted(): () => void {
   let answered = 0, asking = false
   const ask = () => {
     if (asking || document.visibilityState === 'hidden' || Date.now() - answered < PREFLIGHT_KEPT_MS) return
     asking = true
-    void chatDb.rpc('open_chat', {}).then(({ status }) => { asking = false; if (status) answered = Date.now() })
+    void chatDb.rpc('open_chat', { p_chat_id: '' }).then(({ status }) => { asking = false; if (status) answered = Date.now() })
   }
   ask()
   document.addEventListener('visibilitychange', ask)
