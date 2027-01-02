@@ -8,7 +8,6 @@ const snapshotOf = (body: object) => createCloudComputerClient({
 
 describe('cloud computer wake step', () => {
   it('follows what the manager says', async () => {
-    expect(cloudWakeStep(null)).toBe('machine')
     expect(cloudWakeStep(await snapshotOf({ state: 'asleep' }))).toBe('machine')
     expect(cloudWakeStep(await snapshotOf({ state: 'waking' }))).toBe('machine')
     expect(cloudWakeStep(await snapshotOf({ state: 'waking', wakeStep: 'service' }))).toBe('service')

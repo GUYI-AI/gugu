@@ -8,12 +8,13 @@ import '@/i18n/registerCloudComputersCatalog'
 export function CloudWakeSteps({ deviceId }: { deviceId: string }) {
   const { t } = useTranslation('cloudComputers')
   const snapshot = cloudSnapshotOf(useCloudComputer())
-  const at = CLOUD_WAKE_STEPS.indexOf(cloudWakeStep(snapshot?.deviceId === deviceId ? snapshot : null))
+  // 还没读到这台的管家状态:没有依据说走到哪一步,只给提示。
+  const at = snapshot?.deviceId === deviceId ? CLOUD_WAKE_STEPS.indexOf(cloudWakeStep(snapshot)) : null
   return (
     <div className="flex flex-col items-center gap-3 px-4 py-2" data-testid="cloud-wake-steps">
-      <StepList steps={CLOUD_WAKE_STEPS.map((id, index) => ({
+      {at !== null && <StepList steps={CLOUD_WAKE_STEPS.map((id, index) => ({
         id, label: t(`wake.${id}`), status: index < at ? 'done' : index === at ? 'running' : 'pending',
-      }))} />
+      }))} />}
       <p className="m-0 text-center text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('wake.tip')}</p>
     </div>
   )
