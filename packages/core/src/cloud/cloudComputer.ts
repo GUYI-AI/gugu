@@ -340,7 +340,7 @@ export function cloudComputerPresence(
  * 发命令 / 开会话之前:这台是不是一台要先叫醒的云电脑。睡着、正在醒都要先调 /wake(正在醒时再调一次无害),
  * 然后照常发出去 —— 命令进队列等它醒来领,管家也会因为这条待领的命令叫醒它。
  */
-function cloudComputerNeedsWake(presence: CloudComputerPresence | null): boolean {
+export function cloudComputerNeedsWake(presence: CloudComputerPresence | null): boolean {
   return presence === 'asleep' || presence === 'waking'
 }
 

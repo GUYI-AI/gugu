@@ -12,7 +12,7 @@ import { connectionStateOf } from '@/components/connection/connectionState'
 import { CloudWakeAction } from '@/components/session-watch/CloudWakeAction'
 import { useCloudComputerWake } from '@/hooks/useWakeCloudComputer'
 import { wakeCreditPrompt } from '@/lib/billing/creditExhaustion'
-import { cloudComputerRetryHelps, deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
+import { cloudComputerNeedsWake, cloudComputerRetryHelps, deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
 import { Check, ChevronRight, Cloud, Folder, Monitor, Search, Smartphone } from '@/lib/icons'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { CreateMachine } from '../../components/session-watch/create-target'
@@ -22,7 +22,7 @@ import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
 import { folderCollisionParent, folderName, isPhone, placeKey, type FolderPlace, type Place } from './phone-task-place'
 
 /** A sleeping cloud computer: browsing it wakes it first, as on the desktop. */
-const sleeps = (device: CreateMachine['device']) => device.cloud_computer === 'asleep' || device.cloud_computer === 'waking'
+const sleeps = (device: CreateMachine['device']) => cloudComputerNeedsWake(device.cloud_computer ?? null)
 const canBrowse = (row: CreateMachine) => deviceAcceptsWork(row.device)
 /** Its folders can be listed without waking anything: what the menu opens on by itself. */
 const awake = (row: CreateMachine) => row.device.is_online && !sleeps(row.device)
@@ -45,6 +45,11 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
   const [step, setStep] = useState<'folders' | 'computers' | 'browse'>(offered.length || !first ? 'folders' : 'browse')
   const [computerId, setComputerId] = useState((chosenOn ?? usedLast ?? first)?.device.device_id)
   const computer = computers.find(row => row.device.device_id === computerId)
+  // A refused wake clears the device's cloud state, so which computer is the cloud one is remembered. The wake belongs to
+  // the open menu: once per opening, however often the folders are swapped for the waiting and back.
+  const [cloudId, setCloudId] = useState<string>()
+  if (computer?.device.cloud_computer && computer.device.device_id !== cloudId) setCloudId(computer.device.device_id)
+  const wake = useCloudComputerWake(step === 'browse' && computer && computer.device.device_id === cloudId ? computer.device : null)
   const [search, setSearch] = useState('')
   const [error, setError] = useState<string | null>(null)
   const picking = useRef(false)
@@ -92,7 +97,7 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     return <PhoneComposerSheet {...sheet} title={translateSessionMessage('groupAgent.chooseFolder')} className="gg-phone-place-sheet gg-phone-place-browse" onBack={offered.length ? () => go('folders') : undefined}>
       {computers.length + cloudRows.length > 1 && <PlaceRow id={deviceId} testId="phone-task-computer" icon={<Monitor />} name={machineLabel(computer.device)} drill off={false} onClick={() => go('computers')} />}
       {/* A computer gone offline while its folders are open is said so, with when it was last seen; back online, they are listed again. */}
-      {sleeps(computer.device) ? <WakingFolders key={deviceId} device={computer.device} name={machineLabel(computer.device)} />
+      {wake.issue || sleeps(computer.device) ? <WakingFolders device={computer.device} name={machineLabel(computer.device)} wake={wake} />
         : computer.device.is_online
         ? <RemoteFolderPicker compact deviceId={deviceId} initialPath={!offered.length && computer === usedLast ? last?.path : undefined} onSelect={path => { void select(deviceId, path) }} />
         : <div className="gg-phone-composer-sheet-status" data-testid="phone-task-folder-offline">
@@ -113,9 +118,10 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
 }
 
 /** Where a sleeping cloud computer's folders will be: it is woken, and they are listed once it is back. */
-function WakingFolders({ device, name }: { device: CreateMachine['device']; name: string }) {
+function WakingFolders({ device, name, wake: { issue, dropped, retry } }: {
+  device: CreateMachine['device']; name: string; wake: ReturnType<typeof useCloudComputerWake>
+}) {
   const { t } = useTranslation('common')
-  const { issue, dropped, retry } = useCloudComputerWake(device)
   const stopped = !!issue || dropped
   const credit = wakeCreditPrompt(issue?.kind, false)
   return <div className="gg-phone-composer-sheet-status" data-testid="phone-task-folder-waking">
