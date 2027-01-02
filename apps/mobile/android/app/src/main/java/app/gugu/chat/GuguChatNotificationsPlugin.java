@@ -159,8 +159,8 @@ public final class GuguChatNotificationsPlugin extends Plugin {
     }
 
     /** Sign-out: everything this device holds for the account. Called with the push revocation, in the same order. */
-    static void clear(Context context, String accountId) {
-        ChatConversationNotifications.clear(context, accountId);
+    static void clear(Context context, String accountId, boolean keepWaitOwner) {
+        ChatConversationNotifications.clear(context, accountId, keepWaitOwner);
     }
 
     private void opened(Intent intent) {

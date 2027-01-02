@@ -17,7 +17,7 @@ type TokenBinding = PushBinding & { token: string }
 const native = registerPlugin<{
   status(input: OwnerRequest): Promise<PushBinding>
   register(input: OwnerRequest): Promise<TokenBinding>
-  revoke(input: OwnerRequest & { localOnly: boolean }): Promise<void>
+  revoke(input: OwnerRequest & { localOnly: boolean; keepWaitOwner: boolean }): Promise<void>
   addListener(event: 'tokenChanged' | 'opened', listener: (data: Record<string, unknown>) => void): Promise<{ remove(): Promise<void> }>
 }>('GuguAndroidPush')
 const available = () => Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('GuguAndroidPush')
@@ -102,7 +102,9 @@ const runtime = new AndroidPushSync({
         || data.evidence === 'session_absent' && data.fence_id === null)) throw new Error('Android push cleanup was not confirmed')
     localStorage.removeItem(receiptKey(scope, endpoint))
   },
-  revokeNative: (scope, keepToken) => native.revoke({ ...nativeInput(scope), localOnly: keepToken || !hasCapability('mobile_push') }),
+  revokeNative: (scope, reason) => native.revoke({
+    ...nativeInput(scope), localOnly: reason === 'switch' || !hasCapability('mobile_push'), keepWaitOwner: reason === 'disabled',
+  }),
   authority: setAndroidPushConfirmed,
 })
 

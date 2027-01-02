@@ -74,8 +74,12 @@ final class GuguOngoingNotification {
         redraw(context, alert, true);
     }
 
+    static synchronized void clearAccount(Context context, String tag, boolean keepWaitOwner) {
+        waitOwner.clear(tag, keepWaitOwner);
+        remove(context, tag, true);
+    }
+
     static synchronized void remove(Context context, String tag, boolean all) {
-        if (all) waitOwner.revoke(tag);
         if (!tag.equals(ownerTag)) return;
         if (chat == null && (!all || waits.isEmpty())) return;
         chat = null;

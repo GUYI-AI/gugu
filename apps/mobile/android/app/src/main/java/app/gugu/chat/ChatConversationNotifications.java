@@ -150,8 +150,8 @@ final class ChatConversationNotifications {
     }
 
     /** Removes what this device holds for one account: its card, what the card counted, and its conversation shortcuts. */
-    static synchronized void clear(Context context, String accountId) {
-        GuguOngoingNotification.remove(context, ChatConversationNotification.cardTag(accountId), true);
+    static synchronized void clear(Context context, String accountId, boolean keepWaitOwner) {
+        GuguOngoingNotification.clearAccount(context, ChatConversationNotification.cardTag(accountId), keepWaitOwner);
         NotificationManagerCompat.from(context).cancel(ChatConversationNotification.cardTag(accountId), NOTIFICATION_ID);
         String owner = ChatConversationNotification.ownerKey(accountId);
         context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().remove(owner).apply();

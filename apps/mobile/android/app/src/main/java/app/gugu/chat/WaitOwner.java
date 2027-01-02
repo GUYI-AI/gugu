@@ -16,7 +16,7 @@ final class WaitOwner {
         return true;
     }
 
-    void revoke(String tag) {
-        if (tag.equals(owner)) owner = scope = null;
+    void clear(String tag, boolean keepWaitOwner) {
+        if (!keepWaitOwner && tag.equals(owner)) owner = scope = null;
     }
 }

@@ -9,8 +9,8 @@ interface AndroidPushDeps {
   save(scope: PushScope, binding: PushBinding & { token: string }, prefs: PushPreferences): Promise<PushReceipt>
   revoke(scope: PushScope, binding: PushBinding, receipt: PushReceipt): Promise<boolean>
   close(scope: PushScope, binding: PushBinding): Promise<void>
-  /** `keepToken`: only this account's notifications go; the device keeps its push token for the next one. */
-  revokeNative(scope: PushScope, keepToken?: boolean): Promise<void>
+  /** Disabling notifications leaves the login live. Switching accounts keeps the device token only. */
+  revokeNative(scope: PushScope, reason: 'disabled' | 'logout' | 'switch'): Promise<void>
   authority(confirmed: boolean): void
 }
 const samePushScope = (a: PushScope | null, b: PushScope | null): boolean =>
@@ -45,7 +45,7 @@ export class AndroidPushSync {
           if (!await this.deps.revoke(scope, this.receipt.binding, this.receipt.value)) throw new Error('Push revocation was not confirmed')
           this.receipt = null
         }
-        if (status.provider) await this.deps.revokeNative(scope)
+        if (status.provider) await this.deps.revokeNative(scope, 'disabled')
         return
       }
       const binding = await this.deps.register(scope)
@@ -64,7 +64,7 @@ export class AndroidPushSync {
       const binding = await this.deps.status(scope)
       // Durable close covers cold starts and lost registration acknowledgements.
       await this.deps.close(scope, binding)
-      await this.deps.revokeNative(scope)
+      await this.deps.revokeNative(scope, 'logout')
       this.receipt = null
     })
     this.tail = run
@@ -78,7 +78,7 @@ export class AndroidPushSync {
       const binding = await this.deps.status(scope)
       const held = this.receipt && samePushScope(scope, this.receipt.scope)
         ? this.receipt : { binding, value: this.deps.restore?.(scope, binding) }
-      await this.deps.revokeNative(scope, true)
+      await this.deps.revokeNative(scope, 'switch')
       if (held.value && !await this.deps.revoke(scope, held.binding, held.value)) throw new Error('Push revocation was not confirmed')
       this.receipt = null
     })
