@@ -646,14 +646,14 @@ it('cancels a draft after closing while the host is still creating it', async ()
   control.createHold = creation.promise;
   root.render(<ModelsFixture />);
   await userEvent.click(page.getByTestId('coding-plan-add'));
-  await signInWith('claude');
+  await signInWith('antigravity');
   await until('the create request reaches the host', () => !!control.created);
   await userEvent.keyboard('{Escape}');
   await expect.element(page.getByTestId('custom-model-dialog')).not.toBeInTheDocument();
   creation.resolve();
   await until('the late draft was removed', () => control.removed.includes('attempt-1'));
   expect(control.starts).toEqual([]);
-  expect(control.connectionsByProvider.claude).toEqual([]);
+  expect(control.connectionsByProvider.antigravity).toEqual([]);
 });
 
 it('cancels and retries in place without listing an unfinished Antigravity connection', async () => {
@@ -984,7 +984,7 @@ it('Models shows no switch or current label for a provider with one subscription
 });
 
 
-it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { provider, expired: false }]))('native $provider keeps a visible state and leads to adding an account with expired=$expired', async ({ provider, expired }) => {
+it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { provider, expired: false }]))('native $provider keeps a visible state and leads to signing in with expired=$expired', async ({ provider, expired }) => {
   control.codex = true;
   control.signedOut = expired;
   control.expired = expired;
@@ -996,7 +996,7 @@ it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { 
   await until('the native row displays its actual state', () => row()?.textContent?.includes(expired ? 'Sign-in expired' : 'from terminal') === true);
   // Signed in through the CLI, the group's sign-in adds another account; signed out, it is still the first sign-in.
   await until('the add button reads the CLI login', () => host.querySelector('[data-testid="coding-plan-add"]')?.textContent === (expired ? 'Sign in' : 'Add another account'));
-  // The CLI's own login is signed in from its terminal (the host refuses it): no re-login, and a terminal login has no Remove.
+  // Codex's terminal login is signed in from its terminal (the host refuses it); neither row has Remove here.
   await userEvent.click(row()!.querySelector<HTMLElement>('[data-testid="model-more-native"]')!);
   await until('the row menu is open', () => !!document.querySelector('[role="menu"]'));
   expect(document.querySelector('[role="menu"] [data-testid="model-sign-in-native"]')).toBeNull();
@@ -1005,6 +1005,10 @@ it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { 
   const signIn = row()!.querySelector<HTMLElement>('[data-testid="model-sign-in-native"]');
   if (!expired) {
     expect(signIn).toBeNull();
+  } else if (provider === 'claude') {
+    // A Gugu account has one Claude sign-in: the row signs in to that one again.
+    await userEvent.click(signIn!);
+    await until('the sign-in opens', () => modalStore.activeModalId === 'agentSignInModal');
   } else {
     // Expired: the row's one button adds an account (the same sign-in the group's button starts).
     expect(signIn?.textContent).toBe('Sign in');

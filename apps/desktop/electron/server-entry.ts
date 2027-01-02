@@ -316,6 +316,8 @@ async function runDesktopAccount(): Promise<void> {
   onAccountDevice((deviceId) => reportDeviceToWindow(deviceId, report))
   onAccountErrorSummary((summary, area) => reportErrorSummaryToWindow(summary, area, report))
   applyAccountEnv(input.account, process.env, input.directory, input.directory)
+  const { giveOwnClaudeHome } = await import('./account-process/claude-home')
+  giveOwnClaudeHome(process.env, input.account)
   if (grant) await redeemDesktopGrant(grant, input.account, input.directory)
   await reportRegisteredDevice(input.account)
   await runAccount(input.account, input.directory, input.directory)
@@ -541,6 +543,7 @@ async function runCommand(command: string | undefined, args: string[]): Promise<
   // As in window-entry.ts: only the window gives it, to its account's process.
   if (command !== 'desktop-account') {
     delete process.env.GUGU_MACHINE_HOME
+    delete process.env.GUGU_CLAUDE_HOME
     delete process.env.GUGU_TOOLS_HOME
   }
   if (['start', 'run-account', 'login', 'managed-host', 'logout', 'unregister', 'revoke-login', 'resume', 'match-version'].includes(command ?? '')

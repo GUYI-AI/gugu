@@ -12,6 +12,7 @@
 process.env.GUGU_DEVICE_KIND = 'desktop'
 // As in window-entry.ts: never the one of whatever started this process.
 delete process.env.GUGU_MACHINE_HOME
+delete process.env.GUGU_CLAUDE_HOME
 delete process.env.GUGU_TOOLS_HOME
 
 // 用 stderr 不用 log:log 是在开机途中动态 import 的,挂在它上面会让整个启动窗口没有保护。

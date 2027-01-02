@@ -11,7 +11,7 @@ import { ProviderAccountRegistry } from '@main/core/provider-accounts/provider-a
 import { applyMigrations, bundledMigrations } from '@main/db/initialize';
 import { releaseNativeCodexAuthSources } from './codex-native-auth-source';
 
-const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, home: '', codexRoot: '', claudeRoot: '', lockedDraft: '', working: false }));
+const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, home: '', codexRoot: '', lockedDraft: '', working: false }));
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
   return { ...fs, rm: (path: Parameters<typeof fs.rm>[0], options?: Parameters<typeof fs.rm>[1]) =>
@@ -42,11 +42,6 @@ vi.mock('@main/core/pty/tmux-session-name', () => ({ listTmuxSessionNames: async
 vi.mock('@main/core/sessions/session-process', () => ({ sessionsAliveInTmux: (names: Set<string>) => names }));
 vi.mock('electron', () => ({ app: { getPath: () => state.home } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
-// Claude 凭据一律走文件:❌ 让测试读写跑测试那台机器的登录钥匙串。
-vi.mock('./claude-credential-store', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./claude-credential-store')>();
-  return { ...actual, createClaudeCredentialStore: () => actual.createClaudeCredentialStore({ platform: 'linux' }) };
-});
 const {
   codexTerminalSignedIn,
   assertHarnessConnectionSelectable,
@@ -77,7 +72,6 @@ beforeEach(async () => {
   // 「用户自己的配置根」一律指到临时目录:❌ 让测试读写跑测试那台机器上真实的 ~/.codex / ~/.claude。
   vi.stubEnv('GUGU_HOME', join(state.home, 'gugu'));
   state.codexRoot = join(state.home, 'gugu', 'agent-homes', 'codex', '.codex');
-  state.claudeRoot = join(state.home, 'gugu', 'agent-homes', 'claude', '.claude');
   vi.stubEnv('CODEX_HOME', join(state.home, 'terminal', '.codex'));
   vi.stubEnv('CLAUDE_CONFIG_DIR', join(state.home, 'terminal', '.claude'));
   await resetFixture(false);
@@ -723,67 +717,6 @@ it('checks the selected account before stopping sessions and ignores another acc
   await expect(assertHarnessConnectionSelectable('codex', work.id)).rejects.toThrow('no saved sign-in');
   // 只是预检:用户根原样。
   expect(await readFile(join(state.codexRoot, 'auth.json'), 'utf8')).toBe(chatgptAuth('original'));
-
-  await writeClaudeSignIn(state.claudeRoot, 'u-original', claudeCredential('original', 100));
-  const empty = await createHarnessConnection({ providerId: 'claude', kind: 'account' });
-  await expect(assertHarnessConnectionSelectable('claude', empty.id)).rejects.toThrow('no saved sign-in');
-  await writeClaudeSignIn(claudeVault(empty.id), 'u-work', claudeCredential('work', 200));
-  await assertHarnessConnectionSelectable('claude', empty.id);
-  await assertHarnessConnectionSelectable('claude', 'native');
-});
-
-const claudeVault = (id: string) => join(state.home, 'harness-connections', 'claude', id === 'native' ? 'managed-native' : id, '.claude');
-const claudeCredential = (access: string, expiresAt: number, extra: Record<string, unknown> = {}) =>
-  JSON.stringify({ claudeAiOauth: { accessToken: access, refreshToken: `r-${access}`, expiresAt }, ...extra });
-const accessAt = async (root: string) =>
-  (JSON.parse(await readFile(join(root, '.credentials.json'), 'utf8')) as { claudeAiOauth: { accessToken: string } }).claudeAiOauth.accessToken;
-const accountAt = async (root: string) =>
-  (JSON.parse(await readFile(join(root, '.claude.json'), 'utf8')) as { oauthAccount: { accountUuid: string } }).oauthAccount.accountUuid;
-
-async function writeClaudeSignIn(root: string, uuid: string, credential: string, config: Record<string, unknown> = {}): Promise<void> {
-  await mkdir(root, { recursive: true });
-  await writeFile(join(root, '.credentials.json'), credential);
-  await writeFile(join(root, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: uuid }, hasCompletedOnboarding: true, ...config }));
-}
-
-it('switches Claude by moving the sign-in through the managed root and runs every session there on the default', async () => {
-  await writeClaudeSignIn(state.claudeRoot, 'u-original', claudeCredential('original', 100, { mcpOAuth: { docs: 'kept' } }), {
-    projects: { '/repo': { allowedTools: ['Bash'] } },
-  });
-  const work = await createHarnessConnection({ providerId: 'claude', kind: 'account', name: 'Work' });
-  await writeClaudeSignIn(claudeVault(work.id), 'u-work', claudeCredential('work', 200));
-  // 不在用户根里的账号:按连接问登录态时读它的保管目录。
-  expect(await resolveHarnessConnection('claude', { connectionId: work.id })).toMatchObject({
-    credentialHome: join(state.home, 'harness-connections', 'claude', work.id),
-    configRootEnv: { CLAUDE_CONFIG_DIR: claudeVault(work.id) },
-  });
-  state.fixture!.sqlite.exec(`INSERT INTO sessions (id, project_id, provider, runtime, config)
-    VALUES ('pinned', 'project', 'claude', 'acp', '{"version":"1","type":"acp","subscriptionConnectionId":"native"}');`);
-
-  await selectHarnessConnection('claude', work.id);
-  expect(await accessAt(state.claudeRoot)).toBe('work');
-  expect(JSON.parse(await readFile(join(state.claudeRoot, '.credentials.json'), 'utf8'))).toMatchObject({ mcpOAuth: { docs: 'kept' } });
-  expect(await accountAt(state.claudeRoot)).toBe('u-work');
-  expect(JSON.parse(await readFile(join(state.claudeRoot, '.claude.json'), 'utf8'))).toMatchObject({ projects: { '/repo': { allowedTools: ['Bash'] } } });
-  expect(await accessAt(claudeVault('native'))).toBe('original');
-  for (const sessionId of ['pinned', undefined]) {
-    const context = await resolveHarnessConnection('claude', sessionId ? { sessionId } : {});
-    expect(context.connectionId).toBe(work.id);
-    expect(context.configRootEnv).toBeUndefined();
-    expect(context.credentialHome).toBeUndefined();
-    expect(context.unsetEnv).toContain('ANTHROPIC_API_KEY');
-  }
-  expect(await sessionHarnessConnectionId('pinned')).toBe(work.id);
-  expect((await resolveHarnessConnection('claude', { connectionId: work.id })).configRootEnv).toBeUndefined();
-
-  // CLI 在用户根里轮换了 token:换走时这份新的要回到 Work 手里。
-  await writeFile(join(state.claudeRoot, '.credentials.json'), claudeCredential('work-rotated', 300));
-  await selectHarnessConnection('claude', 'native');
-  expect(await accessAt(state.claudeRoot)).toBe('original');
-  expect(await accountAt(state.claudeRoot)).toBe('u-original');
-  expect(await accessAt(claudeVault(work.id))).toBe('work-rotated');
-  expect(await sessionHarnessConnectionId('pinned')).toBe('native');
-  expect(await sessionHarnessConnectionId('deleted')).toBeUndefined();
 });
 
 /** First run's answer, as the import record keeps it. */
@@ -808,22 +741,28 @@ it('leaves the terminal Codex sign-in alone when first run chose a separate one'
   expect(await readFile(join(terminal, 'auth.json'), 'utf8')).toBe(chatgptAuth('terminal'));
 });
 
-it('refuses a Claude account with no saved sign-in and never falls back when a connection is missing', async () => {
-  await writeClaudeSignIn(state.claudeRoot, 'u-original', claudeCredential('original', 100));
-  const empty = await createHarnessConnection({ providerId: 'claude', kind: 'account' });
-  await expect(selectHarnessConnection('claude', empty.id)).rejects.toThrow('no saved sign-in');
-  expect(await accessAt(state.claudeRoot)).toBe('original');
-  expect((await listHarnessConnections('claude')).find((row) => row.current)?.id).toBe('native');
-  expect((await resolveHarnessConnection('codex')).connectionId).toBe('native');
-  await expect(resolveHarnessConnection('claude', { connectionId: 'missing' })).rejects.toThrow('unavailable');
+it('has one Claude sign-in per Gugu account, and what is added is that one', async () => {
+  expect(await createHarnessConnection({ providerId: 'claude', kind: 'account', name: 'Work' })).toMatchObject({ id: 'native' });
+  await createHarnessConnection({ providerId: 'claude', kind: 'account', name: 'Home' });
+  expect(await listHarnessConnections('claude')).toMatchObject([{ id: 'native', kind: 'account', current: true }]);
+  const context = await resolveHarnessConnection('claude', { connectionId: 'native' });
+  expect(context.unsetEnv).toContain('ANTHROPIC_API_KEY');
+  expect(context.configRootEnv).toBeUndefined();
+  await expect(selectHarnessConnection('claude', 'added-before')).rejects.toThrow('no longer exists');
 });
 
-it('a Claude connection config root is where its old sessions ran (now its vault); native and Codex have none', async () => {
-  const connection = await createHarnessConnection({ providerId: 'claude', kind: 'account' });
-  const asked = await resolveHarnessConnection('claude', { connectionId: connection.id });
-  expect(connectionConfigRoot('claude', connection.id)).toBe(asked.configRootEnv?.CLAUDE_CONFIG_DIR);
+it('an account an earlier build had several Claude accounts in keeps the one sign-in, and their old records readable', async () => {
+  await state.fixture!.registry.upsertAccount({ providerId: 'harness:claude', accountId: 'work', meta: { harnessConnection: { kind: 'account' } } });
+  await state.fixture!.registry.setDefaultAccount('harness:claude', 'work');
+  state.fixture!.sqlite.exec(`INSERT INTO sessions (id, project_id, provider, runtime, config)
+    VALUES ('pinned', 'project', 'claude', 'acp', '{"version":"1","type":"acp","subscriptionConnectionId":"work"}');`);
+  const rows = await listHarnessConnections('claude');
+  expect(rows).toMatchObject([{ id: 'native', kind: 'account', current: true }]);
+  expect(await sessionHarnessConnectionId('pinned')).toBe('native');
+  // Where the sessions of an added connection ran before the single directory; the terminal's and Codex's have none.
+  expect(connectionConfigRoot('claude', 'work')).toBe(join(state.home, 'harness-connections', 'claude', 'work', '.claude'));
   expect(connectionConfigRoot('claude', 'native')).toBeNull();
-  expect(connectionConfigRoot('codex', connection.id)).toBeNull();
+  expect(connectionConfigRoot('codex', 'work')).toBeNull();
 });
 
 it('a default Claude API connection from an earlier release becomes a custom model, and Claude sessions still start on native', async () => {

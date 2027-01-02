@@ -99,8 +99,15 @@ function accountSignInLabel(status: ConnectionAuth | undefined) {
     ? 'subscriptions.connections.signIn' : 'subscriptions.connections.signInAgain'
 }
 
-function useSignInTargets({ agent, machine, host, form, native, cliSignIn }:
-  Pick<Listed, 'form' | 'native' | 'cliSignIn'> & { agent: OfferedAgent; machine: string | null; host: ReturnType<typeof useLibraryHost> }) {
+/** A Gugu account has one Claude sign-in: once it has one, nothing adds another (the host refuses too). */
+function hasClaudeSignIn(agentId: string, listed: Listed['listed'], native: Listed['native']): boolean {
+  if (agentId !== 'claude') return false
+  const status = native.state === 'value' ? native.value.status : undefined
+  return !!listed?.length && status?.kind === 'authenticated' && status.credentialKind !== 'api-key'
+}
+
+function useSignInTargets({ agent, machine, host, form, native, cliSignIn, listed }:
+  Pick<Listed, 'form' | 'native' | 'cliSignIn' | 'listed'> & { agent: OfferedAgent; machine: string | null; host: ReturnType<typeof useLibraryHost> }) {
   const method = resolveSignInMethod(agent.capabilities)
   // 账号连接(多个账号、各自登录)只有 Claude / Codex;其余家的账号就是它 CLI 自己那份登录(`cliSignIn`)。
   const canSignIn = !!form?.accounts && method?.kind === 'cli-login' && (!machine || !!method.headlessArgs)
@@ -118,8 +125,9 @@ function useSignInTargets({ agent, machine, host, form, native, cliSignIn }:
     (native.state === 'value' ? native.value.status.kind : undefined) !== 'authenticated'
   const accountMethod: AccountMethod = canSignIn ? 'connection' : cliAccount ? 'cli' : null
   const vendorKeyMethod = form?.vendorKey === true
-  const canAdd = accountMethod !== null || vendorKeyMethod
-  return { method, canSignIn, cli, accountMethod, vendorKeyMethod, canAdd }
+  const signedInToClaude = hasClaudeSignIn(agent.id, listed, native)
+  const canAdd = !signedInToClaude && (accountMethod !== null || vendorKeyMethod)
+  return { method, canSignIn, cli, accountMethod, vendorKeyMethod, canAdd, signedInToClaude }
 }
 
 function switchFeedback(action: { error: unknown; isPending: boolean; variables?: { kind: string; stopBusySessions?: true } },
@@ -208,8 +216,8 @@ export function SubscriptionConnections({
     if (next && empty) setAdding(true)
     else setOpen(next, details)
   }
-  const { method, canSignIn, cli, accountMethod, vendorKeyMethod, canAdd } = useSignInTargets({
-    agent, machine, host, form, native, cliSignIn,
+  const { method, canSignIn, cli, accountMethod, vendorKeyMethod, canAdd, signedInToClaude } = useSignInTargets({
+    agent, machine, host, form, native, cliSignIn, listed,
   })
   const refresh = () => {
     refreshTag(SUBSCRIPTIONS, machine, agent.id)
@@ -263,6 +271,8 @@ export function SubscriptionConnections({
       await refreshTag(SUBSCRIPTIONS, machine, agent.id);
     },
   });
+  // `native` is the terminal's own login, signed in there; Claude's is the one a Gugu account signs in to here.
+  const signsInHere = (connectionId: string) => connectionId !== 'native' || agent.id === 'claude'
   // 没有连接可管的家只有它 CLI 自己那一份:列着的就是正在用的,选它没有可切的。
   const select = (id: string) => {
     if (form) action.mutate({ kind: 'select', id })
@@ -355,7 +365,7 @@ export function SubscriptionConnections({
   const signIn = (connectionId: string, fresh = false, adoptWhenSignedIn = false) => {
     if (!method || !canSignIn) return
     // The CLI's own login belongs to its terminal (the host refuses to sign it in here): signing in means adding an account.
-    if (connectionId === 'native') {
+    if (!signsInHere(connectionId)) {
       setOpen(false)
       setAdding(true)
       return
@@ -392,7 +402,8 @@ export function SubscriptionConnections({
           if (result.success) await client.refreshAuthStatus({ providerId: agent.id, connectionId })
           refresh()
         }).catch(error => rendererLogger('settings/subscriptions').warn({ error, providerId: agent.id }, 'Codex sign-in cleanup failed'))
-      } : fresh ? () => void dropIfUnsigned(connectionId) : () => action.mutate({ kind: 'refresh', id: connectionId })
+      // Claude's one sign-in is not a row made for this attempt: nothing to drop, and removing it would sign it out.
+      } : fresh && agent.id !== 'claude' ? () => void dropIfUnsigned(connectionId) : () => action.mutate({ kind: 'refresh', id: connectionId })
     })
   }
   /** 「添加连接 → 账号」在只能登 CLI 自己那一份的家:就是从前那颗「登录」做的事,同一个登录窗口。 */
@@ -443,7 +454,7 @@ export function SubscriptionConnections({
   const current = listed?.find((c) => c.current)
   const currentDetails = useConnectionDetails(machine, agent.id, current?.id)
   const currentStatus = currentDetails.state === 'value' ? currentDetails.value.status : undefined
-  const currentSignIn = canSignIn && current && current.id !== 'native' && canSignInAccount(currentStatus) && (
+  const currentSignIn = canSignIn && current && signsInHere(current.id) && canSignInAccount(currentStatus) && (
     <Button
       size="xs"
       variant="outline"
@@ -462,7 +473,7 @@ export function SubscriptionConnections({
         agent={agent}
         machine={machine}
         busy={action.isPending}
-        onSignIn={canSignIn && connection.id !== 'native' ? () => signIn(connection.id) : undefined}
+        onSignIn={canSignIn && signsInHere(connection.id) ? () => signIn(connection.id) : undefined}
         onRemove={removable(connection) ? () => remove(connection) : undefined}
       />
     ))
@@ -534,7 +545,9 @@ export function SubscriptionConnections({
   const modelReadError = connectionsError || nativeError
   const renderRows = () => modelRows ? <SubscriptionModelRows notice={switchLine ?? undefined} agent={agent} machine={machine} connections={planRows} busy={action.isPending || rename.isPending}
         onSignIn={id => signIn(id)} onRemove={remove} removable={removable} onSelect={select} onRename={(id, name) => rename.mutateAsync({ id, name })}
-        onRetry={refresh} error={modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount ? (
+        onRetry={refresh} error={modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount && signedInToClaude && !modelAccount.started ? (
+          <p className="gg-plan-auth-hint" role="status">{translate('subscriptions.connections.claudeOnlyOne')}</p>
+        ) : modelAccount ? (
           <ModelPlanSignIn agent={agent} remote={signInRemote(machine, host)} methodId={canSignIn ? method?.id : undefined}
             queue={modelAccount.queue} onClose={modelAccount.onClose} started={modelAccount.started} onBack={modelAccount.onBack}
             prepare={async () => {
@@ -563,7 +576,7 @@ export function SubscriptionConnections({
                 cancel: async (started: boolean) => {
                   try {
                     await stop()
-                    if (agent.id === 'codex') return
+                    if (agent.id === 'codex' || agent.id === 'claude') return
                     if (started) await dropIfNeverSignedIn(client, target)
                     else {
                       const result = await client.removeConnection(target)
@@ -681,7 +694,7 @@ function ConnectionOption({
   const canSignIn = !!onSignIn && canSignInAccount(status)
   const signInLabel = translate(accountSignInLabel(status))
   const name =
-    connection.kind === 'native' ? translate('subscriptions.connections.existing') : connection.name
+    connection.kind === 'native' ? translate('subscriptions.connections.existing') : connection.name || agent.name
   const description = (() => {
     const plan = details?.plan
     return status?.kind === 'authenticated' && status.account
