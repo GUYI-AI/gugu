@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatItem, TranscriptTurn } from '@session-chat/model';
-import { planConversationSegments } from './conversation-segments';
+import { continuedSteps, joinContinuedTurns, planConversationSegments } from './conversation-segments';
 
 const say = (id: string, at: number) => ({ kind: 'message', seq: at, id, role: 'user', text: id, at }) as ChatItem;
 const run = (id: string, at: number, completedAt?: number, name = 'Bash') => ({
@@ -112,4 +112,25 @@ describe('a turn that ends with nothing after the message', () => {
 it('drops a line that every one of its steps left', () => {
   expect(lines([say('ask', 0), run('slow', 1, 60), run('slower', 2, 65), say('steer', 10)], false, 70))
     .toEqual(['ask', 'steer', ['slow', 'slower']]);
+});
+
+it('indexes only folded continuation rows and reads each process line once', () => {
+  const origin: TranscriptTurn = { id: 'original', seq: 0, initiator: 'user', startedAt: 0, items: [] };
+  const turns = Array.from({ length: 100 }, (_, i): TranscriptTurn => {
+    const id = 'wake:' + i;
+    return { id, seq: i + 1, initiator: 'agent', startedAt: i + 1, items: [
+      { kind: 'compaction', id: id + ':start', compactionId: id, seq: 0, summary: '', status: 'completed', startedAt: 0 },
+      ...['first', 'second'].map(key => ({ kind: 'execute-tool-call' as const, id: id + ':' + key, toolCallId: key,
+        seq: key === 'first' ? 1 : 2, title: '', status: 'done' as const, held: true as const })),
+    ] };
+  });
+  const joined = joinContinuedTurns([origin, ...turns]);
+  expect(joined).toHaveLength(1);
+  const read = continuedSteps(joined[0]!)!;
+  expect(read(turns.map(turn => turn.items[0]!))).toBeUndefined();
+  expect(read([turns[0]!.items[2]!])).toEqual(['wake:0:second']);
+  let visits = 0;
+  const items = turns.flatMap(turn => turn.items.map(item => ({ ...item, get id() { visits++; return item.id; } })));
+  expect(read(items)).toEqual(turns.map(turn => turn.id + ':first'));
+  expect(visits).toBeLessThanOrEqual(items.length);
 });

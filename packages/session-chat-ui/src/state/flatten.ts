@@ -366,6 +366,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
 
     function emitConversation() {
       type ConversationSegment = Extract<ReturnType<typeof planConversationSegments>[number], { kind: 'segment' }>;
+      const heldSteps = continuedSteps(turn);
       const blocks = planConversationSegments(turn, live);
       let inputActivity: AgentActivityEvent | undefined;
       for (const block of blocks) {
@@ -471,7 +472,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
             // in two and stay open between the halves.
             out.push({ id, itemId: id, groupId: id, groupRole: 'solo', gapBefore, ...(paragraph ? { rvParagraph: paragraph } : {}),
               kind: 'conversation-process-steps', data: { id, live: block.live, units },
-              children: units, heldSteps: continuedSteps(turn, block.items), conversationProcessOwner: conversationOwner, conversationUtterance: conversationOwner,
+              children: units, heldSteps: heldSteps?.(block.items), conversationProcessOwner: conversationOwner, conversationUtterance: conversationOwner,
               ...(units[0].activityEvent ? { activityEvent: units[0].activityEvent } : {}) });
             lastKind = 'conversation-process-steps';
           }
