@@ -22,9 +22,9 @@ function fixture() {
       await prepareAndroidApplicationIcons(root, manifest, res)
       return readFileSync(manifest, 'utf8')
     },
-    async image(id: string, alpha = 1) {
+    async image(id: string, channels: 3 | 4 = 3, alpha = 1) {
       mkdirSync(images, { recursive: true })
-      await sharp({ create: { width: 1024, height: 1024, channels: 4, background: { r: 31, g: 41, b: 51, alpha } } })
+      await sharp({ create: { width: 1024, height: 1024, channels, background: { r: 31, g: 41, b: 51, alpha } } })
         .png().toFile(path.join(images, id + '.png'))
     },
     close: () => rmSync(root, { recursive: true, force: true }),
@@ -82,7 +82,10 @@ test('only validated packaged ids can become launcher components', async () => {
     }
     await assert.rejects(f.generate('alpha', 'alpha'), /Invalid or duplicate/)
     await assert.rejects(f.generate('absent'), /absent/)
-    await f.image('translucent', 0.5)
-    await assert.rejects(f.generate('translucent'), /opaque/)
+    // An alpha channel is refused even when every pixel is opaque, as on desktop.
+    for (const [id, alpha] of [['translucent', 0.5], ['solid', 1]] as const) {
+      await f.image(id, 4, alpha)
+      await assert.rejects(f.generate(id), /without an alpha channel/)
+    }
   } finally { f.close() }
 })
