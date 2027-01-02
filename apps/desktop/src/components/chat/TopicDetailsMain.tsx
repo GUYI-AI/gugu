@@ -124,8 +124,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
       <PhoneTopicMemberPreview ids={memberIds} viewerId={currentUserId} identities={identitiesById} />
     </div>
     <PhoneChatToolRows chatId={chat.id} />
-    {chat.status === 'active' && source?.kind === 'group' && source.status === 'active' &&
-      <SettingsNavRow title={t('chatList.createAgent')} testId="topic-create-agent" onClick={() => requestGroupAgentCreation(source.id)} />}
+    <TopicCreateAgentRow chat={chat} source={source} />
   </PhoneChatDetails>
   return (
     <DetailsPage testId="topic-details">
@@ -136,6 +135,12 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
       {exit}
     </DetailsPage>
   )
+}
+
+function TopicCreateAgentRow({ chat, source }: { chat: ChatItem; source?: ChatItem }) {
+  const { t } = useTranslation('messaging')
+  if (chat.status !== 'active' || source?.kind !== 'group' || source.status !== 'active') return null
+  return <SettingsNavRow title={t('chatList.createAgent')} testId="topic-create-agent" onClick={() => requestGroupAgentCreation(source.id)} />
 }
 
 function PhoneTopicMemberPreview({ ids, viewerId, identities }: {

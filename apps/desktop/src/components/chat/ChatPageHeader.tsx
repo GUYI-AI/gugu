@@ -45,7 +45,7 @@ export function ChatPageHeader({ chat, name, avatar, isAgent, source, sourceName
   const topic = mobile && chat.kind === 'topic'
   const back = mobile && onBack ? <PhoneBackButton conversationId={chat.id} label={topic ? t('common.back') : t('chatArea.backToList')} onBack={onBack} /> : null
   return <PaneHeader
-    {...marks} {...(topic ? drag : null)} data-phone-topic-header={topic ? '' : undefined} divider data-phone-header-row={mobile ? '' : undefined} mobile={mobile} centered={mobile}
+    {...marks} {...(topic ? drag : null)} data-phone-topic-header={topic ? '' : undefined} divider={!mobile} data-phone-header-row={mobile ? '' : undefined} mobile={mobile} centered={mobile}
     style={{
       background: mobile ? 'transparent' : 'var(--bg)',
       // agent 单聊:小鸟比头栏高几像素,允许它探出头栏(见 tokens.css .gg-agent-header)。

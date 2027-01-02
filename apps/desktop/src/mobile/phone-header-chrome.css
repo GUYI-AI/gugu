@@ -105,9 +105,7 @@
 .gg-scrollable-chat-title[data-after] { --title-right: 14px; }
 .gg-scrollable-chat-title:dir(rtl) { mask-image: linear-gradient(to left, transparent, black var(--title-left, 0px), black calc(100% - var(--title-right, 0px)), transparent); }
 
-/* A bare chevron inside the same 44px touch target. */
-[data-phone-shell] .gg-pane-header[data-mobile] [data-conversation-back]::before { display: none; }
-[data-conversation-back] > svg { transform: scale(1.6); stroke-linecap: butt; }
+[data-phone-shell] .gg-aw > .gg-pane-header[data-mobile][data-phone-detail-header] { border-bottom: 0; }
 
 /* Keep the session status inside the solid header when it needs a second line. */
 [data-phone-shell] .gg-pane-header[data-mobile][data-phone-header-row="session"][data-phone-detail-header]:has(.gg-pane-heading-subtitle) {

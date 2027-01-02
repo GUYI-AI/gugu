@@ -87,13 +87,13 @@ it.each([
     expect(edge.backgroundImage).toContain('linear-gradient');
     expect(edge.pointerEvents).toBe('none');
     expect(parseFloat(edge.width)).toBe(innerWidth);
-    expect(parseFloat(edge.top)).toBe(-CHAT_COMPOSER_EDGE_FADE_PX);
-    expect(parseFloat(edge.height)).toBe(CHAT_COMPOSER_EDGE_FADE_PX);
+    expect(parseFloat(edge.top)).toBe(-12);
+    expect(parseFloat(edge.height)).toBe(36);
     const backing = getComputedStyle(card, '::before');
     expect(backing.backgroundImage).toBe('none');
     expect(backing.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
     expect(Number.parseFloat(backing.width)).toBe(innerWidth);
-    expect(Number.parseFloat(backing.marginTop)).toBe(0);
+    expect(Number.parseFloat(backing.top)).toBe(24);
     return;
   }
   expect(getComputedStyle(layer, '::before').content).toBe('none');

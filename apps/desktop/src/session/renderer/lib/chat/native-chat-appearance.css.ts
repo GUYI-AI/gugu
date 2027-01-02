@@ -94,7 +94,7 @@ globalStyle(`${desktopComposerColumn} > [data-composer-band]::before`, {
 });
 
 // The input card clips its contents, so the composer backs the card and the keys below it.
-// Stop the transcript at the top edge of the input card.
+// Match the navigation fade: start above the card and finish inside its glass.
 const phoneComposer = `${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"]:not([data-phone-expanded])`;
 globalStyle(`${phoneComposer}[data-phone-chat-draft]`, { position: 'relative' });
 globalStyle(`${phoneComposer}::before`, {
@@ -104,17 +104,17 @@ globalStyle(`${phoneComposer}::before`, {
   left: '50%',
   width: '100vw',
   height: '100vh',
-  top: 0,
+  top: 'calc(var(--phone-dock-fade, 36px) - var(--phone-dock-rise, 12px))',
   transform: 'translateX(-50%)',
   background: 'var(--chat-bg)',
   pointerEvents: 'none',
 });
 
-// Keep the solid phone backing and its hit area intact. Only the fading edge extends into the transcript.
-const phoneEdge = { ...composerEdgeFade, height: CHAT_COMPOSER_EDGE_FADE_PX };
+
+const phoneEdge = { ...composerEdgeFade, height: 'var(--phone-dock-fade, 36px)' };
 globalStyle(`${phoneComposer}::after`, {
   ...phoneEdge,
-  bottom: '100%',
+  top: 'calc(-1 * var(--phone-dock-rise, 12px))',
   left: '50%',
   right: 'auto',
   width: '100vw',
@@ -123,6 +123,6 @@ globalStyle(`${phoneComposer}::after`, {
 });
 globalStyle('[data-phone-chat-surface] .gg-phone-chat-dock:not([data-phone-composer-flow])::after', {
   ...phoneEdge,
-  bottom: 'calc(100% - var(--phone-cover-top))',
+  top: 'calc(var(--phone-cover-top) - var(--phone-dock-rise, 12px))',
   background: 'linear-gradient(to bottom, transparent, var(--bg))',
 });

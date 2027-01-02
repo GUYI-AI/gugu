@@ -280,15 +280,14 @@ it.each(['light', 'dark'] as const)('keeps the phone conversation identity and a
   for (const action of actions) {
     const hit = action.getBoundingClientRect()
     const glyph = action.querySelector('svg')!.getBoundingClientRect()
-    const size = action === actions[0] ? 32 : 20
+    const size = 20
     expect([hit.width, hit.height, glyph.width, glyph.height]).toEqual([44, 44, size, size])
     expect(hit.y + hit.height / 2 - header.getBoundingClientRect().y).toBe(26)
     const face = getComputedStyle(action, "::before")
-    if (action === actions[0]) expect(face.display).toBe("none")
-    else expect([face.top, face.right, face.bottom, face.left]).toEqual(["4px", "4px", "4px", "4px"])
+    expect([face.top, face.right, face.bottom, face.left]).toEqual(["4px", "4px", "4px", "4px"])
     expect(hit.right <= bounds.left || hit.left >= bounds.right).toBe(true)
   }
-  expect(parseFloat(getComputedStyle(header).borderBottomWidth)).toBeGreaterThan(0)
+  expect(parseFloat(getComputedStyle(header).borderBottomWidth)).toBe(0)
   expect(getComputedStyle(header, '::after').content).toBe('none')
   for (const key of ['phone-room-topics', 'phone-room-agents']) {
     await page.getByTestId(key).click()
@@ -323,7 +322,7 @@ it.each(['group', 'dm'] as const)('keeps the %s back arrow fixed with unread els
   const back = page.getByRole('button', { name: 'Back to chats, 7 unread elsewhere' })
   await expect.element(back).toBeVisible()
   expect(back.element().querySelector('.gg-phone-back-count')).toBeNull()
-  expect(getComputedStyle(back.element(), '::before').display).toBe('none')
+  expect(getComputedStyle(back.element(), '::before').boxShadow).not.toBe('none')
   expect(backArrow(back.element())).toBe(arrowAlone)
 })
 

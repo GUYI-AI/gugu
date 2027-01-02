@@ -136,12 +136,13 @@ it.each(['dark', 'light'] as const)('%s: the phone composer floats over messages
   await until('the phone composer has mounted', () => !!host?.querySelector('[data-slot="composer"][data-mobile] [contenteditable]'))
   const dock = host.querySelector<HTMLElement>('[data-chat-bottom-dock]')!
   const input = host.querySelector<HTMLElement>('[data-slot="composer-input"]')!
-  // F38: the solid rounded card paints its own backing.
+  // F38: the glass card sits over the dock fade.
   const bar = host.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
   const band = getComputedStyle(bar)
-  expect(alphaOf(band.backgroundColor), 'the input is backed').toBe(1)
+  expect(alphaOf(band.backgroundColor)).toBeCloseTo(0.8)
+  expect(band.backdropFilter).toContain('blur(20px)')
   expect(bar.getBoundingClientRect().top, 'the backing starts at the input, not at the rows above it').toBe(input.getBoundingClientRect().top)
-  expect(bar.getBoundingClientRect().bottom, 'the opaque backing covers the input').toBeGreaterThanOrEqual(input.getBoundingClientRect().bottom)
+  expect(bar.getBoundingClientRect().bottom, 'the glass covers the input').toBeGreaterThanOrEqual(input.getBoundingClientRect().bottom)
   expect(alphaOf(getComputedStyle(dock.lastElementChild!, '::before').backgroundColor), 'the dock row itself is not backed').toBe(0)
   const list = host.querySelector<HTMLElement>('[data-test-messages]')!
   expect(getComputedStyle(dock).position, 'the phone dock floats like desktop').toBe('absolute')
@@ -149,7 +150,13 @@ it.each(['dark', 'light'] as const)('%s: the phone composer floats over messages
   expect(list.getBoundingClientRect().bottom, 'messages run under the floating dock').toBe(host.getBoundingClientRect().bottom)
   await page.getByTestId('chat-composer').fill('Typed text stays readable')
   const editor = host.querySelector<HTMLElement>('[contenteditable]')!
-  expect(contrast(rgbOf(getComputedStyle(editor).color), rgbOf(band.backgroundColor)), 'the typed text reads on the input').toBeGreaterThanOrEqual(4.5)
+  const pixel = document.createElement('canvas').getContext('2d')!
+  for (const paint of [getComputedStyle(host).backgroundColor, band.backgroundColor]) {
+    pixel.fillStyle = paint
+    pixel.fillRect(0, 0, 1, 1)
+  }
+  const surface = Array.from(pixel.getImageData(0, 0, 1, 1).data, n => n / 255)
+  expect(contrast(rgbOf(getComputedStyle(editor).color), surface), 'the typed text reads on the input').toBeGreaterThanOrEqual(4.5)
   list.scrollTop = list.scrollHeight
   await page.screenshot({ path: `phone-composer-backing-${theme}.png` })
 })
@@ -181,12 +188,13 @@ it.each(['dark', 'light'] as const)('%s: the shared agent composer keeps phone g
     const bar = row.querySelector('[data-slot="composer-bar"]')!
     const input = row.querySelector('[data-slot="composer-input"]')!.getBoundingClientRect()
     const backing = bar.getBoundingClientRect()
-    expect(alphaOf(getComputedStyle(bar).backgroundColor), 'the shared slot backs its input').toBe(1)
+    expect(alphaOf(getComputedStyle(bar).backgroundColor)).toBeCloseTo(0.8)
+    expect(getComputedStyle(bar).backdropFilter).toContain('blur(20px)')
     expect(backing.left).toBeLessThanOrEqual(input.left)
     expect(backing.right).toBeGreaterThanOrEqual(input.right)
     expect(backing.top).toBeLessThanOrEqual(input.top)
     expect(backing.bottom).toBeGreaterThanOrEqual(input.bottom)
-    expect(alphaOf(getComputedStyle(row.querySelector('[data-slot="composer"]')!).backgroundColor), 'the composer is backed').toBe(1)
+    expect(alphaOf(getComputedStyle(row.querySelector('[data-slot="composer"]')!).backgroundColor), 'the glass can sample the rows behind it').toBe(0)
     expect(getComputedStyle(row, '::before').content, 'the rows above the input stay see-through').toBe('none')
     expect(row.getBoundingClientRect().height).toBeGreaterThan(0)
     expect(getComputedStyle(layer, '::after').content).toBe('none')

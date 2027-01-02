@@ -63,7 +63,7 @@
   --icon-lg: 24px;
   height: 48px;
   gap: 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0;
   -webkit-font-smoothing: auto;
 }
 [data-phone-shell] .gg-scroll-top-fade { mask-image: none; animation: none; }
