@@ -69,19 +69,20 @@ it.each([[376, 1.25], [376, 1], [320, 1.25]])('at %ipx with the system font at %
   await until('the cells again', () => !!list.querySelector('[data-testid="message-action-more"]'))
 })
 
-// Review 12-12: a landscape phone (568×320) with 更多 opened put its last rows 47px below the screen. The list now stops
-// where the screen does and scrolls inside, and the bubble keeps its minimum preview.
-it('on a landscape phone the opened 更多 stays on screen and scrolls to its last row', async () => {
+const item = (key: string) => ({ key, icon: Reply, label: key, onSelect: noop, ...(key === 'delete' ? { danger: true } : {}) })
+
+// At 568 × 320 a three-row grid can fit exactly. Use one row or four, independent of font wrapping and strip load time.
+it.each([3, 12])('keeps the landscape preview and last More action reachable with %i actions', async count => {
   await page.viewport(568, 320)
   setLocalePreference('en-US')
   document.documentElement.setAttribute('data-phone-root', '')
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   const bubble = createRef<HTMLDivElement>()
+  const more = [...Array.from({ length: count - 1 }, (_, i) => item(`item-${i}`)), item('delete')]
   await renderWithAppProviders(harness, <>
-    {/* A long message: the screen has room only for the bubble's minimum preview. */}
     <div ref={bubble} style={{ position: 'fixed', left: 8, top: 40, width: 200, height: 200 }}>Long.</div>
-    <EveryAction bubble={bubble} reactions />
+    <PhoneMessageMenu open bubble={bubble} touchY={80} mine={false} top={[item('reply')]} more={more} reactionsDisabled={false} onReact={noop} onClose={noop} />
   </>)
   await until('menu laid out', () => document.querySelector<HTMLElement>('[data-testid="message-action-menu"]')?.style.visibility === '')
   const list = document.querySelector<HTMLElement>('[data-testid="message-action-menu"]')!
@@ -89,15 +90,21 @@ it('on a landscape phone the opened 更多 stays on screen and scrolls to its la
   await until('more rows', () => !!list.querySelector('[data-testid="message-action-delete"]'))
   await until('settled', () => list.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished'))
   await until('laid out again', () => list.getBoundingClientRect().bottom <= 320 - 8 + 0.5)
-  expect(list.scrollHeight, 'more rows than fit: it scrolls').toBeGreaterThan(list.clientHeight)
   const last = list.querySelector<HTMLElement>('[data-testid="message-action-delete"]')!
-  last.scrollIntoView({ block: 'nearest' })
+  if (count === 12) {
+    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight)
+    last.scrollIntoView({ block: 'nearest' })
+    expect(list.scrollTop).toBeGreaterThan(0)
+  } else {
+    expect(list.scrollHeight).toBe(list.clientHeight)
+  }
   const row = last.getBoundingClientRect()
+  expect(row.bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom + 0.5)
   expect(row.bottom, 'last row reachable on screen').toBeLessThanOrEqual(320 - 8 + 0.5)
   expect(row.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top - 0.5)
   const preview = document.querySelector<HTMLElement>('.gg-phone-menu-preview')!
   // offsetHeight is the unscaled box (the lift scales it 1.035): the 48px minimum itself, not a scaled look-alike.
-  expect(preview.offsetHeight, 'clipped to the minimum preview').toBeLessThan(200)
+  if (count === 12) expect(preview.offsetHeight, 'clipped to the minimum preview').toBe(48)
   expect(preview.offsetHeight, 'the bubble keeps its 48px minimum preview').toBeGreaterThanOrEqual(48)
   expect(preview.getBoundingClientRect().top).toBeGreaterThanOrEqual(0)
 })
@@ -113,7 +120,6 @@ it.each([
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   const bubble = createRef<HTMLDivElement>()
-  const item = (key: string) => ({ key, icon: Reply, label: key, onSelect: noop, ...(key === 'delete' ? { danger: true } : {}) })
   await renderWithAppProviders(harness, <>
     <div ref={bubble} style={{ position: 'fixed', left: 8, top: 60, width: 200, height: 40 }}>Short.</div>
     <PhoneMessageMenu open bubble={bubble} touchY={80} mine={false} top={top.map(item)} more={more.map(item)} reactionsDisabled onReact={noop} onClose={noop} />
