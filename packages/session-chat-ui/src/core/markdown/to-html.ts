@@ -40,6 +40,7 @@ import { toHast, type State } from 'mdast-util-to-hast';
 import { unified, type PluggableList } from 'unified';
 import { fenceClosed, HTML_RENDER_LANGUAGE, HTML_RENDER_MAX_BYTES, readHtmlRenderDeclaredHeight } from '../html-render/page';
 import type { Block, BlockId, HtmlBlock } from './document';
+import { FIGURES, type FigureKind } from './figure-kinds';
 import type { MdastMention } from './mdast-mention';
 
 /**
@@ -460,11 +461,10 @@ function dressPre(pre: Element, body: { figures: readonly FigureKind[]; frontmat
   return codeFigure({ ...pre, properties }, lang, line);
 }
 
-export type FigureKind = 'mermaid' | 'svg' | 'html-render';
+export type { FigureKind };
 type Figure = { kind: FigureKind; source: string };
 type Drawn = Figure | { kind: 'pictures'; source: string };
 const picturesOf = (node: Element): Drawn | null => { const files = pictureFiles(node); return files && { kind: 'pictures', source: files.join('\n') }; };
-const FIGURES: readonly FigureKind[] = ['mermaid', 'svg', HTML_RENDER_LANGUAGE];
 const FIGURE_CLASS: Record<FigureKind, string> = { mermaid: 'gg-md-mermaid', svg: 'gg-md-svg-box', 'html-render': 'gg-md-html-render' };
 
 /** The figure a code block is the source of (its fence names one); a page too large to frame is the code it is. */

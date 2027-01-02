@@ -3,6 +3,7 @@ import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
 import { hookSpeakerOfNotice } from '@gugu/session-core/acp';
 import { toolCallName } from '@gugu/session-core/acp/client';
 import { isQuestionOrPlanToolName } from '@gugu/session-core/session-record/question-tools';
+import { drawsFigure } from '@session-chat/core/markdown/figure-kinds';
 import { processHookNotice } from '@session-chat/lib/hook-notice';
 import type { ChatItem, ChatMessage, TranscriptItem, TranscriptTurn } from '@session-chat/model';
 import { turnProcessId } from './turn-fold';
@@ -263,6 +264,18 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     startedAt = at;
     boundary = id;
   };
+  // How far each line has been looked through for a drawing: lines only grow at their end while the turn is read, so
+  // every item is looked at once, whichever way it joined (a step, a Stop hook, an empty reply moved back).
+  const looked = new WeakMap<ConversationSegment, number>();
+  const holdsDrawing = (line: ConversationSegment) => {
+    let next = looked.get(line) ?? 0;
+    for (; next < line.items.length; next++) {
+      const part = line.items[next]!;
+      if (conversationSpoken(part) && drawsFigure(part.text)) break;
+    }
+    looked.set(line, next);
+    return next < line.items.length;
+  };
   const finishStop = (continueAt?: number, split = false) => {
     if (!pendingStop) return;
     const { owner, items } = pendingStop;
@@ -310,6 +323,8 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
       || (item.kind === 'compaction' && !continuesConversationSegment(item));
     if (pendingStop && !activity && !boundaryItem) { pendingStop.items.push(item); continue; }
     finishStop(at, activity);
+    // Work after a drawing starts a new line, so the drawing stays this one's reply instead of folding into it.
+    if (activity && segment && holdsDrawing(segment)) close(at, item.id);
     if (item.kind === 'message' && item.role === 'user') {
       // Later completion updates to an earlier tool cannot extend the sealed process clock.
       if (segment && at !== undefined) segment.endedAt = at;
