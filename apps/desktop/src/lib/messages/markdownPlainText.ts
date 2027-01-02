@@ -1,5 +1,6 @@
 import { i18n } from '@/i18n'
-import { fencedLineMask, nameFigures } from '@gugu/core/shared/markdownFences'
+import { nameFigures } from '@gugu/core/shared/markdownFigures'
+import { fencedLineMask } from '@gugu/core/shared/markdownFences'
 import { linkPillReferences, type LinkPillReference } from '@gugu/session-shared/markdown/dialect'
 
 export type PreviewLinkName = (link: LinkPillReference) => string
