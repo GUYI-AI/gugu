@@ -5,9 +5,11 @@ import { type ProjectionHostPacket, type ProjectionViewerPacket } from '@shared/
 import { browserPageActionCaption, browserPageAskWords } from '@shared/browser-page-feedback';
 import { installProjectionPresentation } from '../../../app-runtime/projection-presentation-view';
 import { mountProjection } from '../../../app-runtime/projection-view';
+import { colorOf, solid, videoSource } from './video-source';
 
 let close: (() => Promise<void>) | undefined;
-afterEach(async () => { await close?.(); close = undefined; vi.restoreAllMocks(); document.body.replaceChildren(); });
+const sources: Array<ReturnType<typeof videoSource>> = [];
+afterEach(async () => { await close?.(); close = undefined; for (const source of sources.splice(0)) source.close(); vi.restoreAllMocks(); document.body.replaceChildren(); });
 async function setup(interactive = true, touch: 'page' | 'screen' | undefined = undefined, decorations = false, locale = 'en-US', more: Partial<Parameters<typeof mountProjection>[3]> = {}) {
   let hear: (watchId: string, packet: ProjectionHostPacket) => void = () => {};
   let watchId = '';
@@ -22,6 +24,7 @@ async function setup(interactive = true, touch: 'page' | 'screen' | undefined = 
       watch: async args => { watchId = args.watchId; watches++; }, unwatch: async () => {},
       send: async args => {
         packets.push(args.packet);
+        video.heard(args.packet);
         if (args.packet.type === 'input') await inputGate;
         if (rejectInput && args.packet.type === 'input' && (rejectInput === true || args.packet.input.kind === rejectInput)) throw new Error('Native input unavailable');
         if (refuseInput && args.packet.type === 'input') return { status: 'rejected' as const, reason: 'Geometry changed' };
@@ -36,19 +39,20 @@ async function setup(interactive = true, touch: 'page' | 'screen' | undefined = 
   const painted: Array<{ sequence: number; width: number; height: number } | null> = [];
   const view = await mountProjection(host, root, 'source', { interactive, touch, ...more, ...(decorations ? { decorations: (page, phase) => browserPageActionCaption(locale, page, phase) } : {}), state: state => states.push(state), painted: frame => painted.push(frame) });
   close = view.close;
-  const canvas = document.createElement('canvas');
-  canvas.width = 640; canvas.height = 480;
-  canvas.getContext('2d')!.fillRect(0, 0, 640, 480);
   const emit = (packet: ProjectionHostPacket) => hear(watchId, packet);
+  const video = videoSource(emit);
+  sources.push(video);
   let nextGeneration = 0;
+  let sequence = 0;
+  /** A new connection, and its first picture on screen. */
   const paint = async () => {
     const generation = String.fromCharCode(97 + nextGeneration++);
-    const acks = packets.filter(packet => packet.type === 'ack').length;
-    emit({ type: 'state', generation, state: 'connecting' });
-    emit({ type: 'frame', generation, frame: { sequence: 1, width: 640, height: 480, mime: 'image/png', data: canvas.toDataURL().split(',')[1]! } });
-    await vi.waitFor(() => expect(packets.filter(packet => packet.type === 'ack')).toHaveLength(acks + 1));
+    const live = states.filter(state => state === 'live').length;
+    await video.connect(generation);
+    await video.draw({ sequence: ++sequence, width: 640, height: 480, mime: 'image/png', data: solid('black') });
+    await vi.waitFor(() => expect(states.filter(state => state === 'live')).toHaveLength(live + 1));
   };
-  return { root, packets, states, painted, emit, paint, view, watches: () => watches,
+  return { root, packets, states, painted, emit, paint, view, video, watches: () => watches,
     holdInputs: () => { const gate = Promise.withResolvers<void>(); inputGate = gate.promise; return gate.resolve; },
     refuseInput: (value: boolean) => { refuseInput = value; }, rejectInput: (value: boolean | 'text' = true) => { rejectInput = value; }, input: root.querySelector('textarea')! };
 }
@@ -117,12 +121,10 @@ describe('shared projection surface in Chromium', () => {
     } finally { view.close(); }
   });
   it('keeps the same picture/input nodes while displaying only matched, passive App feedback', async () => {
-    const s = await setup(false, undefined, true), image = s.root.querySelector('img'), input = s.input;
-    const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
+    const s = await setup(false, undefined, true), image = s.root.querySelector('video'), input = s.input;
     const target = { id: 'window-7', revision: 1 };
-    s.emit({ type: 'state', generation: 'a', sourceId: 'canonical-source', state: 'connecting' });
-    s.emit({ type: 'frame', generation: 'a', frame: { sequence: 1, width: 640, height: 480, target,
-      mime: 'image/png', data: canvas.toDataURL().split(',')[1]! } });
+    await s.video.connect('a', 'canonical-source');
+    await s.video.draw({ sequence: 1, width: 640, height: 480, target, mime: 'image/png', data: solid('black') });
     const value = { frame: { sequence: 1, width: 640, height: 480, target }, targetLabel: 'Owned Editor',
       cursor: { x: 320, y: 240 }, action: { id: 'call-1', label: '正在点击', phase: 'running' as const } };
     s.emit({ type: 'presentation', sourceId: 'canonical-source', generation: 'a', revision: 1, presentation: value });
@@ -130,7 +132,7 @@ describe('shared projection surface in Chromium', () => {
     const layer = s.root.querySelector('[data-projection-presentation]') as HTMLElement;
     expect(getComputedStyle(layer).pointerEvents).toBe('none');
     expect(s.root.querySelector('[data-projection-action]')?.textContent).toBe('正在点击');
-    expect(s.root.querySelector('img')).toBe(image); expect(s.root.querySelector('textarea')).toBe(input);
+    expect(s.root.querySelector('video')).toBe(image); expect(s.root.querySelector('textarea')).toBe(input);
     expect(s.watches()).toBe(1);
     s.emit({ type: 'presentation', sourceId: 'canonical-source', generation: 'a', revision: 2,
       presentation: { ...value, frame: { ...value.frame, target: { id: 'another-window', revision: 1 } } } });
@@ -142,10 +144,9 @@ describe('shared projection surface in Chromium', () => {
   });
   it.each([['en-US', 'Clicking'], ['zh-CN', '正在点击']])('writes a page action in the viewer\'s language (%s)', async (locale, caption) => {
     const s = await setup(false, undefined, true, locale);
-    const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
     const target = { id: 'page-1', revision: 1 }, frame = { sequence: 1, width: 640, height: 480, target };
-    s.emit({ type: 'state', generation: 'a', sourceId: 'source', state: 'connecting' });
-    s.emit({ type: 'frame', generation: 'a', frame: { ...frame, mime: 'image/png', data: canvas.toDataURL().split(',')[1]! } });
+    await s.video.connect('a', 'source');
+    await s.video.draw({ ...frame, mime: 'image/png', data: solid('black') });
     s.emit({ type: 'presentation', sourceId: 'source', generation: 'a', revision: 1,
       presentation: { frame, action: { id: 'call-1', phase: 'running', page: 'click' } } });
     const shown = () => s.root.querySelector('[data-projection-action]')?.textContent;
@@ -189,7 +190,7 @@ describe('shared projection surface in Chromium', () => {
     const s = await setup(true, 'page'); await s.paint();
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: Array<{ x: number; y: number; id: number }>) => cdp().send('Input.dispatchTouchEvent', { type, touchPoints });
     const sent = () => s.packets.flatMap(packet => packet.type === 'input' ? [packet.input] : []);
-    const image = s.root.querySelector('img')!;
+    const image = s.root.querySelector('video')!;
     // A swipe up over the picture (400 wide, 640 page pixels across) scrolls the page down, pressing nothing.
     await touch('touchStart', [{ x: 200, y: 250, id: 1 }]);
     await touch('touchMove', [{ x: 200, y: 200, id: 1 }]);
@@ -257,7 +258,7 @@ describe('shared projection surface in Chromium', () => {
     const s = await setup(true, undefined, false, 'en-US', { shortcut: event => event.key === 'F5' ? own : null });
     await s.paint();
     const sent = () => s.packets.flatMap(packet => packet.type === 'input' ? [packet.input] : []);
-    const at = page.elementLocator(s.root.querySelector('img')!);
+    const at = page.elementLocator(s.root.querySelector('video')!);
     await userEvent.dblClick(at);
     await vi.waitFor(() => expect(sent().filter(input => input.kind === 'pointer' && input.action === 'up')).toHaveLength(2));
     expect(sent().flatMap(input => input.kind === 'pointer' && input.action !== 'move' ? [input.clicks ?? 1] : [])).toEqual([1, 1, 2, 2]);
@@ -270,32 +271,22 @@ describe('shared projection surface in Chromium', () => {
     expect(written).toHaveBeenCalledExactlyOnceWith('taken');
     expect(s.root.querySelector('[data-projection-ask]')).toBeNull();
   });
-  it('asks for the next picture once one is in place, and shows at most one per display frame', async () => {
-    const s = await setup(), image = s.root.querySelector('img')!;
-    const frames: FrameRequestCallback[] = [];
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback));
-    const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
-    const context = canvas.getContext('2d')!;
-    const picture = (color: string) => { context.fillStyle = color; context.fillRect(0, 0, 640, 480); return canvas.toDataURL().split(',')[1]!; };
-    const [first, second] = [picture('red'), picture('blue')];
-    const send = (sequence: number, data: string) => s.emit({ type: 'frame', generation: 'a', frame: { sequence, width: 640, height: 480, mime: 'image/png', data } });
-    const acks = () => s.packets.flatMap(packet => packet.type === 'ack' ? [packet.frame] : []);
-    s.emit({ type: 'state', generation: 'a', state: 'connecting' });
-    send(1, first);
-    // No display frame has passed yet: the next picture can already travel and decode.
-    await vi.waitFor(() => expect(acks()).toEqual([1]));
-    expect(image.src).toContain(first);
-    send(2, second);
-    await new Promise(resolve => setTimeout(resolve, 100));
-    expect(image.src).toContain(first); expect(acks()).toEqual([1]);
-    for (const callback of frames.splice(0)) callback(performance.now());
-    await vi.waitFor(() => expect(acks()).toEqual([1, 2]));
-    expect(image.src).toContain(second);
+  it('plays each new picture and tells its source which one is on screen', async () => {
+    const s = await setup(), video = s.root.querySelector('video')!;
+    await s.video.connect('a');
+    const send = (sequence: number, color: string) => s.video.draw({ sequence, width: 640, height: 480, mime: 'image/png', data: solid(color) });
+    await send(1, 'red');
+    await vi.waitFor(() => { expect(colorOf(video)).toBe('red'); expect(s.video.shown).toContain(1); });
+    await send(2, 'blue');
+    await vi.waitFor(() => { expect(colorOf(video)).toBe('blue'); expect(s.video.shown).toContain(2); });
+    expect(s.video.shown).toEqual([1, 2]);
+    expect(s.painted.flatMap(frame => frame ? [frame.sequence] : [])).toEqual([1, 2]);
   });
   it('keeps a thumbnail read-only, admits enlarged input, then freezes the last picture without receiving new frames', async () => {
     const s = await setup(false); await s.paint();
-    const image = s.root.querySelector('img')!;
-    const before = image.src;
+    const image = s.root.querySelector('video')!;
+    await s.video.draw({ sequence: 2, width: 640, height: 480, mime: 'image/png', data: solid('red') });
+    await vi.waitFor(() => expect(s.painted.at(-1)?.sequence).toBe(2));
     expect(s.input.disabled).toBe(true);
     image.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100 }));
     expect(s.packets.filter(packet => packet.type === 'input')).toEqual([]);
@@ -305,29 +296,30 @@ describe('shared projection surface in Chromium', () => {
     s.input.focus();
     await s.view.freeze();
     expect(s.input.disabled).toBe(false); expect(document.activeElement).toBe(s.input);
-    expect(image.isConnected).toBe(true); expect(image.src).toBe(before);
+    expect(image.isConnected).toBe(true); expect(colorOf(image)).toBe('red');
     const count = s.packets.length;
-    s.emit({ type: 'frame', generation: 'a', frame: { sequence: 2, width: 1, height: 1, mime: 'image/png', data: 'YQ==' } });
+    await s.video.draw({ sequence: 3, width: 640, height: 480, mime: 'image/png', data: solid('blue') });
+    await new Promise(resolve => setTimeout(resolve, 300));
     s.view.setInteractive(true);
     s.input.dispatchEvent(new InputEvent('input', { data: 'late' }));
-    expect(s.packets).toHaveLength(count); expect(image.src).toBe(before);
+    expect(s.packets).toHaveLength(count); expect(colorOf(image)).toBe('red');
     await s.view.close(); expect(image.isConnected).toBe(false);
   });
 
-  it('paints before ACK, maps the real letterboxed image, and sends nothing while not connected', async () => {
+  it('is live once the picture is shown, maps the real letterboxed picture, and sends nothing while not connected', async () => {
     const s = await setup();
     expect(s.packets).toEqual([]);
     await s.paint();
-    expect(s.packets[0]).toMatchObject({ type: 'ack', frame: 1 });
+    await vi.waitFor(() => expect(s.video.shown).toEqual([1]));
     expect(s.painted.at(-1)).toEqual({ sequence: 1, width: 640, height: 480 });
-    await page.elementLocator(s.root.querySelector('img')!).click({ position: { x: 200, y: 200 } });
+    await page.elementLocator(s.root.querySelector('video')!).click({ position: { x: 200, y: 200 } });
     for (const action of ['down', 'up']) {
       const pointer = s.packets.find(p => p.type === 'input' && p.input.kind === 'pointer' && p.input.action === action);
       if (pointer?.type !== 'input' || pointer.input.kind !== 'pointer') throw new Error(`No ${action}`);
       expect(pointer.input.x).toBeCloseTo(0.5, 4);
       expect(pointer.input.y).toBeCloseTo(0.5, 4);
     }
-    await page.elementLocator(s.root.querySelector('img')!).click({ position: { x: 100, y: 100 } });
+    await page.elementLocator(s.root.querySelector('video')!).click({ position: { x: 100, y: 100 } });
     const offCenter = s.packets.findLast(p => p.type === 'input' && p.input.kind === 'pointer' && p.input.action === 'down');
     if (offCenter?.type !== 'input' || offCenter.input.kind !== 'pointer') throw new Error('No off-center click');
     expect(offCenter.input.x).toBeCloseTo(0.25, 4);
@@ -432,7 +424,7 @@ describe('shared projection surface in Chromium', () => {
     const elsewhere = document.createElement('button'); document.body.prepend(elsewhere);
     await arrange(s);
     elsewhere.focus();
-    await page.elementLocator(s.root.querySelector('img')!).click({ position: { x: 200, y: 200 }, force: true });
+    await page.elementLocator(s.root.querySelector('video')!).click({ position: { x: 200, y: 200 }, force: true });
     expect(document.activeElement).toBe(s.input);
     await userEvent.keyboard('a');
     const notice = s.root.querySelector<HTMLElement>('[data-projection-notice]')!;

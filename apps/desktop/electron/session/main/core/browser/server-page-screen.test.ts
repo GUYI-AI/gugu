@@ -4,9 +4,11 @@ import { PassThrough } from 'node:stream';
 import { setImmediate as turn } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
+import { pictures } from '../app-pages/picture-sender.fake';
 import { createServerSessionBrowser, PageTarget, PipeConnection } from './server-session-browser';
 import { connectSessionAppPageScreen } from './session-app-page-screen';
 
+vi.mock('../app-pages/picture-sender-host', async () => ({ pictureSender: (await import('../app-pages/picture-sender.fake')).pictures.sender }));
 vi.mock('@gugu/core/local/state/agentFileBoundary', () => ({ requireAgentFileTreeAccess: async () => {} }));
 
 type Command = { id: number; method: string; params: Record<string, unknown>; sessionId?: string };
@@ -55,10 +57,10 @@ describe('Server page projection over the real pipe adapter', () => {
     const chrome = fakeChrome(hold);
     const page = new PageTarget(chrome.connection, 'projected');
     await page.watch();
-    const frames: Extract<ProjectionHostPacket, { type: 'frame' }>[] = [];
-    const viewer = await connectSessionAppPageScreen('server-projection', async () => page, packet => {
-      if (packet.type === 'frame') frames.push(packet);
-    });
+    const before = pictures.drawn.length;
+    /** What went into the video since this viewer came. */
+    const frames = () => pictures.drawn.slice(before);
+    const viewer = await connectSessionAppPageScreen('server-projection', async () => page, () => {});
     let session = 0;
     const paint = (data: string) => chrome.deliver({ method: 'Page.screencastFrame', sessionId: 'watch-projected',
       params: { data, sessionId: ++session, metadata } });
@@ -66,23 +68,20 @@ describe('Server page projection over the real pipe adapter', () => {
     return { chrome, page, frames, viewer, paint, sent };
   }
 
-  it('publishes each frame Chrome paints and acknowledges it, and an acknowledged picture asks for nothing more', async () => {
+  it('draws each frame Chrome paints into the video and acknowledges it, and a drawn picture asks for nothing more', async () => {
     const f = await projected();
     try {
       await turn();
       expect(f.sent('Page.startScreencast')).toHaveLength(1);
       f.paint('b2xk');
       await turn();
-      expect(f.frames.map(packet => packet.frame)).toEqual([expect.objectContaining({ data: 'b2xk', width: 360, height: 795 })]);
+      expect(f.frames()).toEqual([expect.objectContaining({ data: 'b2xk', width: 360, height: 795 })]);
       expect(f.sent('Page.screencastFrameAck').map(command => command.params)).toEqual([{ sessionId: 1 }]);
-      const first = f.frames[0]!;
-      await f.viewer.receive({ type: 'ack', generation: first.generation, frame: first.frame.sequence });
-      await turn();
       expect(f.sent('Page.startScreencast')).toHaveLength(1);
       expect(f.sent('Page.stopScreencast')).toHaveLength(0);
       f.paint('bmV3');
       await turn();
-      expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk', 'bmV3']);
+      expect(f.frames().map(frame => frame.data)).toEqual(['b2xk', 'bmV3']);
     } finally {
       f.chrome.exit();
       await f.viewer.close();
@@ -96,7 +95,7 @@ describe('Server page projection over the real pipe adapter', () => {
       const large = 'A'.repeat(4 * 400 * 1024);
       f.paint(large);
       await turn();
-      expect(f.frames.map(packet => packet.frame.data)).toEqual([large]);
+      expect(f.frames().map(frame => frame.data)).toEqual([large]);
       expect(f.sent('Page.startScreencast').map(command => command.params?.quality)).toEqual([70]);
     } finally {
       f.chrome.exit();
@@ -104,22 +103,22 @@ describe('Server page projection over the real pipe adapter', () => {
     }
   });
 
-  it('keeps only the newest picture while a viewer has not acknowledged the one it was sent', async () => {
+  it('has two pictures on their way into the video at most, and then the newest', async () => {
     const f = await projected();
+    pictures.held.hold = true;
     try {
       await turn();
-      f.paint('b2xk');
+      for (const data of ['MQ==', 'Mg==', 'Mw==', 'NA==']) f.paint(data);
       await turn();
-      for (const data of ['MQ==', 'Mg==', 'Mw==']) f.paint(data);
+      // Chrome is acknowledged frame by frame and keeps painting; the video is handed nothing more yet.
+      await vi.waitFor(() => expect(f.sent('Page.screencastFrameAck')).toHaveLength(4));
+      expect(f.frames().map(frame => frame.data)).toEqual(['MQ==', 'Mg==']);
+      pictures.held.waiting.splice(0, 1)[0]!();
       await turn();
-      // Chrome is acknowledged frame by frame and keeps painting; the late viewer is sent nothing more yet.
-      expect(f.sent('Page.screencastFrameAck')).toHaveLength(4);
-      expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk']);
-      const first = f.frames[0]!;
-      await f.viewer.receive({ type: 'ack', generation: first.generation, frame: first.frame.sequence });
-      await turn();
-      expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk', 'Mw==']);
+      expect(f.frames().map(frame => frame.data)).toEqual(['MQ==', 'Mg==', 'NA==']);
     } finally {
+      pictures.held.hold = false;
+      for (const done of pictures.held.waiting.splice(0)) done();
       f.chrome.exit();
       await f.viewer.close();
     }
@@ -137,8 +136,6 @@ describe('Server page projection over the real pipe adapter', () => {
       await turn();
       f.paint('b2xk');
       await turn();
-      const first = f.frames[0]!;
-      await f.viewer.receive({ type: 'ack', generation: first.generation, frame: first.frame.sequence });
       holdStop = true;
       f.chrome.deliver({ method: 'Page.frameNavigated', sessionId: 'watch-projected', params: {
         frame: { id: 'main', loaderId: 'second', url: 'https://fixture.test/next' },
@@ -147,13 +144,13 @@ describe('Server page projection over the real pipe adapter', () => {
       expect(heldStop).toBeDefined();
       f.paint('b2xk');
       await turn();
-      expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk']);
+      expect(f.frames().map(frame => frame.data)).toEqual(['b2xk']);
       f.chrome.reply(heldStop!);
       await turn();
       expect(f.sent('Page.startScreencast')).toHaveLength(2);
       f.paint('bmV3');
       await turn();
-      expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk', 'bmV3']);
+      expect(f.frames().map(frame => frame.data)).toEqual(['b2xk', 'bmV3']);
     } finally {
       f.chrome.exit();
       await f.viewer.close();
@@ -180,7 +177,7 @@ describe('Server page projection over the real pipe adapter', () => {
       await turn();
       f.paint('bmV3');
       await turn();
-      expect(f.frames.map(packet => packet.frame.data)).toEqual(['bmV3']);
+      expect(f.frames().map(frame => frame.data)).toEqual(['bmV3']);
     } finally {
       f.chrome.exit();
       await f.viewer.close();
@@ -223,7 +220,7 @@ describe('Server page projection over the real pipe adapter', () => {
       await vi.advanceTimersByTimeAsync(2_000);
       f.paint('bmV3');
       await turn();
-      expect(f.frames.map(packet => packet.frame.data)).toEqual(['bmV3']);
+      expect(f.frames().map(frame => frame.data)).toEqual(['bmV3']);
 
       // Closed while a retry is waiting: nothing more is asked.
       stuck = true;

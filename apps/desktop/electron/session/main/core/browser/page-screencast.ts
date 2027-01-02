@@ -17,6 +17,13 @@ export type ScreencastFrame = {
 const SCREENCAST_MAX_SIDE = 1600;
 
 /**
+ * At most 30 pictures a second: Chrome captures the next once one is acknowledged, so acknowledgements go out no closer
+ * than this. Every picture is captured, carried and encoded again for its viewers; at a page's full rate that took about
+ * five cores of a headless server.
+ */
+const SCREENCAST_FRAME_MS = 1000 / 30;
+
+/**
  * What Chrome answers a screencast request while a navigation is handing the tab from one page to the next
  * (`PageHandler::AssureTopLevelActiveFrame`); it takes the same request a moment later.
  */
@@ -43,6 +50,8 @@ export class PageScreencast {
   private stopping: Promise<unknown> = Promise.resolve();
   private offFeedback = () => {};
   private retry: ReturnType<typeof setTimeout> | undefined;
+  /** When the latest acknowledgement goes out. */
+  private acknowledged = 0;
 
   /** `zoom`: how large the page is shown. A frame tells the view's size; the page has that many CSS pixels over it. */
   constructor(private readonly send: CaptureCommand, private readonly feedback: BrowserPageFeedback,
@@ -64,7 +73,7 @@ export class PageScreencast {
       void Promise.resolve().then(() => { if (live()) void this.start(publish); });
     });
     this.receive = frame => {
-      void this.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {});
+      this.acknowledge(frame.sessionId);
       if (!live()) return;
       const zoom = this.zoom();
       const width = Math.round(frame.metadata.deviceWidth / zoom), height = Math.round(frame.metadata.deviceHeight / zoom);
@@ -90,6 +99,14 @@ export class PageScreencast {
       this.receive = undefined;
       this.failed(error);
     }
+  }
+
+  private acknowledge(sessionId: number): void {
+    const now = performance.now();
+    this.acknowledged = Math.max(now, this.acknowledged + SCREENCAST_FRAME_MS);
+    const ack = () => { void this.send('Page.screencastFrameAck', { sessionId }).catch(() => {}); };
+    if (this.acknowledged === now) ack();
+    else setTimeout(ack, this.acknowledged - now);
   }
 
   /** A `Page.screencastFrame` from the page's session. */

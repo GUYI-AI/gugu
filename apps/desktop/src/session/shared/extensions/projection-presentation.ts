@@ -72,7 +72,8 @@ export class ProjectionPresentationState {
   private generation = '';
   private revision = 0;
   private picture: ProjectionPicture | null = null;
-  private presentation: ProjectionPresentation | null = null;
+  /** Decorations of the picture shown and of those still on their way: the video runs behind what is said beside it. */
+  private waiting: ProjectionPresentation[] = [];
   private applied: ProjectionPresentation | null = null;
 
   constructor(private readonly sourceId: string, private readonly changed: (value: ProjectionPresentation | null) => void) {}
@@ -80,7 +81,8 @@ export class ProjectionPresentationState {
   connect(generation: string): void {
     this.generation = generation;
     this.revision = 0;
-    this.picture = this.presentation = this.applied = null;
+    this.picture = this.applied = null;
+    this.waiting = [];
     this.changed(null);
   }
 
@@ -89,7 +91,15 @@ export class ProjectionPresentationState {
       || !positive(packet.revision) || packet.revision <= this.revision) return;
     const admitted = projectionPresentation(packet.presentation);
     this.revision = packet.revision;
-    this.presentation = admitted;
+    // A cleared one is said at once, of every picture there is.
+    if (!admitted) { this.waiting = []; this.applied = null; }
+    else {
+      // What is said last about a picture replaces what was said of it, or of a later one, before.
+      this.waiting = this.waiting.filter(value => value.frame.sequence < admitted.frame.sequence);
+      if (this.applied && this.applied.frame.sequence >= admitted.frame.sequence) this.applied = null;
+      this.waiting.push(admitted);
+      if (this.waiting.length > 64) this.waiting.shift();
+    }
     this.apply();
   }
 
@@ -101,12 +111,14 @@ export class ProjectionPresentationState {
   close(): void { this.connect(''); }
 
   private apply(): void {
-    const { picture, presentation, applied } = this;
-    if (picture && presentation && sameProjectionPicture(picture, presentation.frame)) this.applied = presentation;
-    // A watched source sends its next picture as soon as one is shown, and that picture's decoration can arrive before
-    // the picture is painted: the painted picture keeps its own decoration until then.
-    else if (!(picture && presentation && applied && presentation.frame.sequence > picture.sequence
-      && sameProjectionPicture(picture, applied.frame))) this.applied = null;
+    const { picture } = this;
+    if (!picture) this.applied = null;
+    else {
+      const own = this.waiting.findLast(value => sameProjectionPicture(picture, value.frame));
+      if (own) this.applied = own;
+      else if (this.applied && !sameProjectionPicture(picture, this.applied.frame)) this.applied = null;
+      this.waiting = this.waiting.filter(value => value.frame.sequence >= picture.sequence);
+    }
     this.changed(this.applied);
   }
 }

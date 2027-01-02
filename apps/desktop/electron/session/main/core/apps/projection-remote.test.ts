@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageState } from '@shared/browser-session-app-page';
 import { AppProjections, type ProjectionSource } from '../app-pages/projection-resources';
+import { pictures } from '../app-pages/picture-sender.fake';
 import { revokeAppProgramAccess } from '../sessions/app-session-calls';
-import { createProjectionRemoteHost, PROJECTION_REMOTE_VIEWERS, REALTIME_FRAME_CHARS, type ProjectionRemoteSources } from '../app-pages/projection-remote-host';
+import { createProjectionRemoteHost, PROJECTION_REMOTE_VIEWERS, type ProjectionRemoteSources } from '../app-pages/projection-remote-host';
 import { projectionRemoteEvent, setProjectionRemoteCaller, watchRemoteProjection } from '../app-pages/projection-remote-viewer';
 
 const owner = { extensionId: 'browser-use', sessionId: 'task-on-d22' };
@@ -16,7 +17,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
  */
 function twoComputers(overrides: Partial<ProjectionSource> = {}, admit?: (input: Parameters<ProjectionRemoteSources['connect']>[0]) => void,
   page?: ProjectionRemoteSources['page']) {
-  const resources = new AppProjections(() => {});
+  const resources = new AppProjections(() => {}, pictures.sender);
   const source: ProjectionSource = { input: vi.fn(async () => {}), disconnect: vi.fn(async () => {}), refresh: vi.fn(), close: vi.fn(), ...overrides };
   const resource = resources.open(owner, source);
   const host = createProjectionRemoteHost({
@@ -56,21 +57,14 @@ afterEach(() => {
 });
 
 describe('an App projection watched from another computer (#1607 node 5)', () => {
-  it('falls back only from an older host refusing the opt-in, retaining its original pixel watch', async () => {
+  it('asks for video, and tells of a computer too old to send it', async () => {
     const calls: unknown[] = [];
     setProjectionRemoteCaller({ call: async (_device, type, payload) => {
-      if (type !== 'appProjection.watch') return { result: {} } as never;
-      calls.push(payload);
-      return (payload as { presentation?: unknown }).presentation === 1
-        ? { error: { code: 'invalid_payload', message: 'Unknown option' } } as never : { result: { watching: true } } as never;
+      calls.push([type, payload]);
+      return { error: { code: 'invalid_payload', message: 'Unknown option' } } as never;
     } });
-    const viewer = await watchRemoteProjection('device-d22', { app: 'browser-use', version: '0.4.0', session: 'task', source: 'source', presentation: 1 }, () => {});
-    expect(calls).toHaveLength(2);
-    expect(calls[0]).toHaveProperty('presentation', 1); expect(calls[1]).not.toHaveProperty('presentation'); viewer.close();
-    const refused = vi.fn(async () => ({ error: { code: 'not_granted', message: 'Denied' } } as never));
-    setProjectionRemoteCaller({ call: refused });
-    await expect(watchRemoteProjection('device-d22', { app: 'browser-use', version: '0.4.0', session: 'task', source: 'source', presentation: 1 }, () => {})).rejects.toMatchObject({ code: 'not_granted' });
-    expect(refused).toHaveBeenCalledOnce();
+    await expect(watchRemoteProjection('device-d22', { session: 'task', page: true }, () => {})).rejects.toMatchObject({ code: 'update_required' });
+    expect(calls).toEqual([['appProjection.watch', expect.objectContaining({ video: 1 })]]);
   });
   it("a task page's toolbar there: its state comes back with the watch and as it changes; its controls reach the page", async () => {
     const control = vi.fn(async () => {});
@@ -108,23 +102,26 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
     viewer.close();
   });
 
-  it('pictures come back one at a time; acknowledged input reaches the source on that machine', async () => {
+  it('the video takes each picture there; its connection is made and input reaches the source through the watch', async () => {
     const c = twoComputers();
     const packets: ProjectionHostPacket[] = [];
+    const before = pictures.drawn.length;
     const viewer = await watch(packets, c.resource.id);
-    c.publish(1);
-    c.publish(2);
     await tick();
     const generation = packets[0]!.type === 'state' ? packets[0]!.generation : '';
-    // One picture in flight: the second waits for the first to be shown.
-    expect(packets.filter(p => p.type === 'frame').map(p => p.type === 'frame' && p.frame.sequence)).toEqual([1]);
-    expect(c.source.refresh).toHaveBeenCalledTimes(1);
-    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    expect(packets.filter(p => p.type === 'peer')).toEqual([{ type: 'peer', generation, offer: 'offer' }]);
+    await viewer.receive({ type: 'peer', generation, answer: 'mine' });
+    expect(pictures.viewers.get(generation)!.answers).toEqual(['mine']);
+    c.publish(1);
     await tick();
-    expect(packets.filter(p => p.type === 'frame').map(p => p.type === 'frame' && p.frame.sequence)).toEqual([1, 2]);
-    // Each shown picture asks for the next: a watched picture keeps coming even when the window does not change.
-    expect(c.source.refresh).toHaveBeenCalledTimes(2);
-    await viewer.receive({ type: 'ack', generation, frame: 2 });
+    c.publish(2);
+    await tick();
+    expect(pictures.drawn.slice(before).map(frame => frame.sequence)).toEqual([1, 2]);
+    // Once for the viewer that connected, then for each picture it says it showed: a watched picture keeps coming.
+    expect(c.source.refresh).toHaveBeenCalledTimes(1);
+    pictures.viewers.get(generation)!.on({ shown: 1 });
+    pictures.viewers.get(generation)!.on({ shown: 2 });
+    expect(c.source.refresh).toHaveBeenCalledTimes(3);
     await viewer.receive({ type: 'input', generation, frame: 2, sequence: 1, input: { kind: 'pointer', action: 'down', x: 0.5, y: 0.25, button: 'left' } });
     expect(c.source.input).toHaveBeenCalledWith({ kind: 'pointer', action: 'down', x: 0.5, y: 0.25, button: 'left' }, expect.objectContaining({ frame: expect.objectContaining({ sequence: 2 }) }));
     viewer.close();
@@ -141,7 +138,7 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
     c.publish(1);
     await tick();
     const generation = packets[0]!.type === 'state' ? packets[0]!.generation : '';
-    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    await tick();
     const failed = await viewer.receive({ type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'text', text: 'hi' } }).catch(error => error);
     expect(failed).toMatchObject({ message: 'The page went away', uncertain: false, outcome: { status: 'rejected', reason: 'The page went away' } });
   });
@@ -169,22 +166,6 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
     for (let index = 0; index < PROJECTION_REMOTE_VIEWERS; index++) viewers.push(await watch([], c.resource.id));
     await expect(watch([], c.resource.id)).rejects.toMatchObject({ code: 'busy' });
     for (const viewer of viewers) viewer.close();
-  });
-
-  it('a picture too large for the broadcast ends the watch there, saying why, instead of never arriving', async () => {
-    const c = twoComputers();
-    const packets: ProjectionHostPacket[] = [];
-    await watch(packets, c.resource.id);
-    // Just over the limit, in whole base64 quads.
-    const data = 'A'.repeat((Math.floor(REALTIME_FRAME_CHARS / 4) + 1) * 4);
-    c.resource.publish({ sequence: 1, width: 1280, height: 720, mime: 'image/png', data });
-    await tick();
-    expect(packets.filter(p => p.type === 'frame')).toEqual([]);
-    expect(packets.at(-1)).toMatchObject({ type: 'state', state: 'closed',
-      reason: `This picture (${Math.round(data.length / 1024)} KB) is too large to show on another device` });
-    expect(c.pushed.some(event => JSON.stringify(event).length > REALTIME_FRAME_CHARS)).toBe(false);
-    expect(c.host.size()).toBe(0);
-    expect(c.source.disconnect).toHaveBeenCalled();
   });
 
   it("a task page's watch stays through an ended picture, and hears of the next one", async () => {

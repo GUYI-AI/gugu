@@ -1,7 +1,7 @@
 import { projectionTarget, type ProjectionTarget, type ProjectionPresentationPacket } from './projection-presentation';
 import type { ProjectionAsk } from './projection-ask';
 
-/** The preview feed of still frames, for a page on this computer or another, and shared input semantics. */
+/** A watched picture, on this computer or another: still frames from its source, video to its viewers, shared input semantics. */
 const PROJECTION_TEXT_LENGTH = 64 * 1024;
 export const PROJECTION_NOT_SENT = 'Input was not sent. Refresh the view and try again.';
 export const PROJECTION_UNCONFIRMED = 'Input may have been applied. Check the target before trying again.';
@@ -33,9 +33,17 @@ export type ProjectionInput =
 export const isProjectionRelease = (input: ProjectionInput): boolean =>
   (input.kind === 'key' || input.kind === 'pointer') && input.action === 'up';
 
+/** An ICE candidate as a peer connection writes it. */
+export type ProjectionCandidate = { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null };
+
+/** What the video's data channel says of each picture: which source frame is drawn on it (@@@picture-video). */
+export type ProjectionPictureName = { rtp: number } & Pick<ProjectionFrame, 'sequence' | 'width' | 'height' | 'target'>;
+
 /** Pointer coordinates are normalized in the frame's input space, independent of view size and pixel density. */
 export type ProjectionViewerPacket =
-  | { type: 'ack'; generation: string; frame: number }
+  /** The viewer's side of the video connection: its answer, and its candidates as it finds them. */
+  | { type: 'peer'; generation: string; answer: string }
+  | { type: 'peer'; generation: string; candidate: ProjectionCandidate }
   | { type: 'input'; generation: string; frame: number; sequence: number; input: ProjectionInput }
   /** The viewer's person started composing text: it takes the source now, and the composed text goes in only while it still has it. */
   | { type: 'compose'; generation: string }
@@ -45,8 +53,11 @@ export type ProjectionViewerPacket =
   | { type: 'answer'; generation: string; id: string; choice: string };
 
 export type ProjectionHostPacket =
-  | { type: 'state'; generation: string; state: 'connecting' | 'live' | 'closed'; reason?: string; sourceId?: string }
-  | { type: 'frame'; generation: string; frame: ProjectionFrame }
+  /** `connecting` opens a connection; the viewer is live once it shows a named picture. */
+  | { type: 'state'; generation: string; state: 'connecting' | 'closed'; reason?: string; sourceId?: string }
+  /** The source's side of the video connection. */
+  | { type: 'peer'; generation: string; offer: string }
+  | { type: 'peer'; generation: string; candidate: ProjectionCandidate }
   | ProjectionPresentationPacket
   /** What the page asks of this viewer now; `null` once it asks nothing. */
   | { type: 'ask'; generation: string; ask: ProjectionAsk | null };
@@ -85,6 +96,18 @@ export function projectionFrame(raw: unknown): ProjectionFrame {
   // Snapshot the scalar fields: a producer retaining its object cannot change an admitted frame.
   return { sequence: value.sequence, width: value.width, height: value.height, mime: value.mime as ProjectionFrame['mime'], data: value.data,
     ...(value.target === undefined ? {} : { target: projectionTarget(value.target) }) };
+}
+
+export function projectionCandidate(raw: unknown): ProjectionCandidate {
+  const value = record(raw);
+  const { candidate, sdpMid, sdpMLineIndex } = value;
+  if (typeof candidate !== 'string' || candidate.length > 2048
+    || sdpMid !== undefined && sdpMid !== null && (typeof sdpMid !== 'string' || sdpMid.length > 64)
+    || sdpMLineIndex !== undefined && sdpMLineIndex !== null && !(Number.isInteger(sdpMLineIndex) && (sdpMLineIndex as number) >= 0)) {
+    throw new Error('Invalid projection candidate');
+  }
+  return { candidate, ...(sdpMid === undefined ? {} : { sdpMid: sdpMid as string | null }),
+    ...(sdpMLineIndex === undefined ? {} : { sdpMLineIndex: sdpMLineIndex as number | null }) };
 }
 
 export function projectionInput(raw: unknown): ProjectionInput {
@@ -129,11 +152,19 @@ export function projectionInput(raw: unknown): ProjectionInput {
   throw new Error('Invalid projection input');
 }
 
+/** The viewer's side of the signalling: its answer to the offer, or one of its candidates. */
+function viewerPeerPacket(value: Record<string, unknown>, generation: string): ProjectionViewerPacket {
+  if (value.candidate !== undefined) return { type: 'peer', generation, candidate: projectionCandidate(value.candidate) };
+  if (typeof value.answer !== 'string' || !value.answer || value.answer.length > 64 * 1024) throw new Error('Invalid projection viewer packet');
+  return { type: 'peer', generation, answer: value.answer };
+}
+
 export function projectionViewerPacket(raw: unknown): ProjectionViewerPacket {
   const value = record(raw);
   if (typeof value.generation !== 'string' || !value.generation || value.generation.length > 128) {
     throw new Error('Invalid projection viewer packet');
   }
+  if (value.type === 'peer') return viewerPeerPacket(value, value.generation);
   if (value.type === 'release' || value.type === 'compose') return { type: value.type, generation: value.generation };
   if (value.type === 'answer') {
     const { id, choice } = value;
@@ -143,7 +174,6 @@ export function projectionViewerPacket(raw: unknown): ProjectionViewerPacket {
   if (typeof value.frame !== 'number' || !Number.isSafeInteger(value.frame) || value.frame < 1) {
     throw new Error('Invalid projection viewer packet');
   }
-  if (value.type === 'ack') return { type: value.type, generation: value.generation, frame: value.frame };
   if (value.type === 'input' && typeof value.sequence === 'number' && Number.isSafeInteger(value.sequence) && value.sequence > 0) {
     return { type: value.type, generation: value.generation, frame: value.frame, sequence: value.sequence, input: projectionInput(value.input) };
   }

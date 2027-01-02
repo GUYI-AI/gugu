@@ -30,9 +30,11 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   const surface = document.createElement('div');
   surface.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;touch-action:none';
   // A session on another computer is watched the same way: its machine sends the pictures (projection-remote-host.ts).
-  const image = document.createElement('img');
-  image.alt = '';
-  image.draggable = false;
+  const image = document.createElement('video');
+  image.muted = true;
+  image.autoplay = true;
+  image.playsInline = true;
+  image.disablePictureInPicture = true;
   image.style.cssText = 'display:block;width:100%;height:100%;object-fit:contain;user-select:none';
   /**
    * @@@picture-keeps-keyboard - A focus proxy lets the platform IME commit text normally, with no second input form. It is
@@ -71,13 +73,6 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   let button: 'left' | 'middle' | 'right' = 'left';
   let client: Awaited<ReturnType<typeof projectionClient>> | undefined;
   let recoveryAttempts = 0;
-  /**
-   * @@@picture-pace - One picture per display frame. A picture is acknowledged when it is put in place, so the next one
-   * travels and decodes while this one is being displayed; it then waits here for that display frame. Waiting two display
-   * frames before each acknowledgement left the screen on every third frame at best (~22 pictures/s from a page painting
-   * at ~50). A window that is not displayed gets no display frames, so it stops asking for pictures.
-   */
-  let displayFrame: Promise<void> = Promise.resolve();
   const lifetime = new AbortController();
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   const tellOnPicture = (words: string | null) => {
@@ -95,8 +90,8 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     pressed: () => pressed,
     copyPicture: () => {
       const canvas = document.createElement('canvas');
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
+      canvas.width = image.videoWidth;
+      canvas.height = image.videoHeight;
       canvas.getContext('2d')!.drawImage(image, 0, 0);
       const png = new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('No picture')), 'image/png'));
       void navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).catch(options.error);
@@ -279,15 +274,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
       frame = next; if (next) recoveryAttempts = 0; options.painted?.(next);
     };
     client = await projectionClient(host, id, {
-      paint: async (next, current) => {
-        const decoded = new Image();
-        decoded.src = `data:${next.mime};base64,${next.data}`;
-        await decoded.decode();
-        await displayFrame;
-        if (!current()) return;
-        image.src = decoded.src;
-        displayFrame = new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-      },
+      video: image,
       painted,
       presentation: value => presentation?.update(value),
       ask: value => asks.show(value),

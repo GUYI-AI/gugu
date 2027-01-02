@@ -25,14 +25,14 @@ export function phoneSessionBrowserHost(deviceId: string, sessionId: string, pag
   const rejoin = (handler: (watchId: string, packet: ProjectionHostPacket) => void) => {
     const current = watch;
     if (!current) return;
-    void ask(PROJECTION_REMOTE_RPC.watch, { watch: current, session: sessionId, page: true }).catch(error => {
+    void ask(PROJECTION_REMOTE_RPC.watch, { watch: current, session: sessionId, page: true, video: 1 }).catch(error => {
       rendererLogger('mobile/task-browser').warn({ error }, 'Could not reconnect the task browser');
       if (watch === current) handler(current, { type: 'state', generation, state: 'closed', reason: translateSessionMessage('browser.sessionUnavailable') });
     });
   };
   const host: ProjectionHost = {
     projection: {
-      watch: async ({ watchId }) => { watch = watchId; await ask(PROJECTION_REMOTE_RPC.watch, { watch: watchId, session: sessionId, page: true }); },
+      watch: async ({ watchId }) => { watch = watchId; await ask(PROJECTION_REMOTE_RPC.watch, { watch: watchId, session: sessionId, page: true, video: 1 }); },
       unwatch: async ({ watchId }) => { if (watch === watchId) watch = null; await ask(PROJECTION_REMOTE_RPC.unwatch, { watch: watchId }); },
       send: async ({ watchId, packet }) => {
         const { outcome, failure } = remoteProjectionInputOutcome(await ask(PROJECTION_REMOTE_RPC.send, { watch: watchId, packet }));

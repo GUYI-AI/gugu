@@ -1,5 +1,6 @@
 /** What this window answers its own account's process, but for the two the host makes itself (ssh-machines-host.ts). */
 import { answerAppIconCall } from '@main/core/apps/app-icon'
+import { pictureSenderAnswer } from '@main/core/app-pages/picture-sender-window'
 import { rendererAnswers } from '@main/core/apps/app-bridge-relay'
 import { answerAppSurfaceRequest, answerAppWindow, answerPageLink } from '@main/core/apps/app-link-answers'
 import { answerAppLink } from '@main/core/apps/app-link-events'
@@ -29,4 +30,5 @@ export const windowAnswers: Omit<WindowAnswers, 'deviceActions' | 'pagePicture'>
   markPicture: { answer: answerMarkPicture, gone: null },
   resourceReadings: { answer: answerResourceReadings, gone: stopResourceReadings },
   password: { answer: answerPasswordWindowCall, gone: passwordAccountProcessLost },
+  pictureSender: pictureSenderAnswer,
 }

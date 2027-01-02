@@ -4,7 +4,10 @@ import { type ProjectionHostPacket, type ProjectionInput } from '@shared/extensi
 import { PROJECTION_COPY_LENGTH } from '@shared/extensions/projection-ask';
 import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
 import type { SessionAppPageScreenFrame, SessionAppPageScreenTarget } from './server-session-browser';
+import { pictures } from '../app-pages/picture-sender.fake';
 import { connectSessionAppPageScreen, releaseHeld, sessionAppPageInput, type HeldInput } from './session-app-page-screen';
+
+vi.mock('../app-pages/picture-sender-host', async () => ({ pictureSender: (await import('../app-pages/picture-sender.fake')).pictures.sender }));
 
 const frame = { width: 1280, height: 720 };
 const held = (): HeldInput => ({ buttons: new Set(), keys: new Set() });
@@ -82,10 +85,9 @@ describe('a task page watched from another computer', () => {
     paint();
     await tick();
     const generation = (packets[0] as { generation: string }).generation;
-    expect(packets.filter(p => p.type === 'frame').map(p => p.type === 'frame' && p.frame)).toEqual([
-      { sequence: 1, width: 1280, height: 720, mime: 'image/jpeg', data: 'aGVsbG8=' }]);
-    await viewer.receive({ type: 'ack', generation, frame: 1 });
-    // Chrome sends the next frame when the page paints: an acknowledged picture asks for no new capture.
+    expect(pictures.drawn).toEqual([expect.objectContaining({ sequence: 1, width: 1280, height: 720, mime: 'image/jpeg', data: 'aGVsbG8=' })]);
+    await tick();
+    // Chrome sends the next frame when the page paints: a drawn picture asks for no new capture.
     expect(page.startScreen).toHaveBeenCalledOnce();
     await viewer.receive({ type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } });
     expect(page.input).toHaveBeenCalledWith('Input.dispatchMouseEvent', expect.objectContaining({ type: 'mousePressed', x: 640, y: 360 }));
@@ -96,20 +98,20 @@ describe('a task page watched from another computer', () => {
     expect(page.stopScreen).toHaveBeenCalled();
   });
 
-  it('takes an ACK for the connection this one replaced as nothing to do, and still waits for its own', async () => {
-    const { page, paint } = fakePage();
+  it('takes a video message for the connection this one replaced as nothing to do', async () => {
+    const { page } = fakePage();
     const packets: ProjectionHostPacket[] = [];
     const viewer = await connectSessionAppPageScreen('task-screen-replaced', async () => page, packet => packets.push(packet));
-    paint();
     await tick();
     const generation = (packets[0] as { generation: string }).generation;
-    await viewer.receive({ type: 'ack', generation: 'the-replaced-one', frame: 1 });
-    paint('d29ybGQ=');
-    await tick();
-    expect(packets.filter(packet => packet.type === 'frame')).toHaveLength(1);
-    await viewer.receive({ type: 'ack', generation, frame: 1 });
-    expect(packets.filter(packet => packet.type === 'frame')).toHaveLength(2);
+    expect(packets.filter(packet => packet.type === 'peer')).toEqual([{ type: 'peer', generation, offer: 'offer' }]);
+    await viewer.receive({ type: 'peer', generation: 'the-replaced-one', answer: 'late' });
+    expect(pictures.viewers.get(generation)!.answers).toEqual([]);
+    await viewer.receive({ type: 'peer', generation, answer: 'mine' });
+    expect(pictures.viewers.get(generation)!.answers).toEqual(['mine']);
     viewer.close();
+    await tick();
+    expect(pictures.viewers.has(generation)).toBe(false);
   });
 
   it('hands each input to Chrome before the one before it is answered, in order, on an older picture too', async () => {
@@ -121,10 +123,10 @@ describe('a task page watched from another computer', () => {
     paint();
     await tick();
     const generation = (packets[0] as { generation: string }).generation;
-    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    await tick();
     paint();
     await tick();
-    await viewer.receive({ type: 'ack', generation, frame: 2 });
+    await tick();
     // Typed while picture 1 was shown; picture 2 is shown by the time they arrive.
     for (let sequence = 1; sequence <= 100; sequence++) {
       // Closing the viewer at the end ends the ones Chrome never answered.
@@ -147,8 +149,8 @@ describe('a task page watched from another computer', () => {
     await tick();
     expect(second.page.startScreen).not.toHaveBeenCalled();
     const [a, b] = packets.map(list => (list[0] as { generation: string }).generation);
-    await one.receive({ type: 'ack', generation: a!, frame: 1 });
-    await two.receive({ type: 'ack', generation: b!, frame: 1 });
+    await tick();
+    await tick();
     const input = { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } as const;
     await one.receive({ type: 'input', generation: a!, frame: 1, sequence: 1, input });
     const sent = () => first.page.input.mock.calls.length;
@@ -181,8 +183,8 @@ describe('a task page watched from another computer', () => {
     first.paint();
     await tick();
     const [a, b] = packets.map(list => (list[0] as { generation: string }).generation);
-    await one.receive({ type: 'ack', generation: a!, frame: 1 });
-    await two.receive({ type: 'ack', generation: b!, frame: 1 });
+    await tick();
+    await tick();
     const composed = (text: string) => ({ kind: 'text', text, source: 'ime' }) as const;
     await one.receive({ type: 'compose', generation: a! });
     await two.receive({ type: 'input', generation: b!, frame: 1, sequence: 1, input: { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } });
@@ -254,7 +256,7 @@ describe('a task page watched from another computer', () => {
       paint();
       await tick();
       const generation = (packets[0] as { generation: string }).generation;
-      await first.receive({ type: 'ack', generation, frame: 1 });
+      await tick();
       first.receive({ type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } }).catch(() => {});
       first.receive({ type: 'input', generation, frame: 1, sequence: 2, input: { kind: 'key', action: 'down', key: 'Shift' } }).catch(() => {});
       await tick();
@@ -268,7 +270,7 @@ describe('a task page watched from another computer', () => {
       expect(page.stopScreen).toHaveBeenCalledOnce();
       paint();
       await tick();
-      for (const list of again) expect(list.filter(packet => packet.type === 'frame')).toHaveLength(1);
+      for (const list of again) expect(list.filter(packet => packet.type === 'peer')).toHaveLength(1);
       for (const viewer of viewers) viewer.close();
       await tick();
       expect(page.stopScreen).toHaveBeenCalledTimes(2);
@@ -281,7 +283,7 @@ describe('a task page watched from another computer', () => {
     paint();
     await tick();
     const generation = (packets[0] as { generation: string }).generation;
-    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    await tick();
     let sequence = 0;
     const press = (key: string) => viewer.receive({ type: 'input', generation, frame: 1, sequence: ++sequence, input: { kind: 'key', action: 'down', key, modifiers: ['control'] } });
     let taken: (text: string) => void = () => {};
@@ -309,7 +311,7 @@ describe('a task page watched from another computer', () => {
     paint('d29ybGQ=');
     await tick();
     const its = (others[0] as { generation: string }).generation;
-    await other.receive({ type: 'ack', generation: its, frame: 2 });
+    await tick();
     page.inFocus.mockImplementationOnce(() => new Promise<string>(resolve => { taken = resolve; }));
     const mine = press('c');
     await tick();
@@ -330,7 +332,7 @@ describe('a task page watched from another computer', () => {
     paint();
     await tick();
     const generation = (packets[0] as { generation: string }).generation;
-    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    await tick();
     let sequence = 0;
     const press = (key: string, ...modifiers: Array<'control' | 'meta' | 'shift' | 'alt'>) =>
       viewer.receive({ type: 'input', generation, frame: 1, sequence: ++sequence, input: { kind: 'key', action: 'down', key, modifiers } });
@@ -358,7 +360,7 @@ describe('a task page watched from another computer', () => {
     paint();
     await tick();
     const generation = (packets[0] as { generation: string }).generation;
-    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    await tick();
     let taken: (text: string) => void = () => {};
     page.inFocus.mockImplementationOnce(() => new Promise<string>(resolve => { taken = resolve; }));
     viewer.receive({ type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'key', action: 'down', key: 'c', modifiers: ['control'] } }).catch(() => {});
@@ -385,7 +387,7 @@ describe('a task page watched from another computer', () => {
     await vi.waitFor(() => expect(current!.page.startScreen).toHaveBeenCalledOnce());
     current.paint();
     await tick();
-    expect(packets.at(-1)).toMatchObject({ type: 'frame' });
+    expect(pictures.drawn.at(-1)).toMatchObject({ width: 1280, height: 720 });
     expect(states).toHaveLength(1);
     expect(current.page.control).toHaveBeenCalledWith({ action: 'resize', width: 390, height: 700, scale: 2 });
     viewer.close();
@@ -406,7 +408,7 @@ describe('a task page watched from another computer', () => {
     lent.paint();
     await tick();
     const generation = (packets[0] as { generation: string }).generation;
-    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    await tick();
     current = null;
     liveWindowSourcesChanged('task-given-back');
     await vi.waitFor(() => expect(lent.page.stopScreen).toHaveBeenCalledOnce());
@@ -437,7 +439,7 @@ describe('a task page watched from another computer', () => {
     first.paint();
     await tick();
     const old = (packets[0] as { generation: string }).generation;
-    await viewer.receive({ type: 'ack', generation: old, frame: 1 });
+    await tick();
     await viewer.receive({ type: 'input', generation: old, frame: 1, sequence: 1, input: { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } });
     await viewer.control({ action: 'resize', width: 390, height: 700, scale: 2 });
     current = second;
@@ -468,7 +470,7 @@ describe('a task page watched from another computer', () => {
     await vi.waitFor(() => expect(third.page.startScreen).toHaveBeenCalledOnce());
     third.paint();
     await tick();
-    expect(packets.at(-1)).toMatchObject({ type: 'frame' });
+    expect(pictures.drawn.at(-1)).toMatchObject({ width: 1280, height: 720 });
     viewer.close();
     await tick();
     expect(third.page.stopScreen).toHaveBeenCalledOnce();

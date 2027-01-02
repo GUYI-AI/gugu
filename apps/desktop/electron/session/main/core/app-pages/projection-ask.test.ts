@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import { AppProjections, type ProjectionSource } from './projection-resources';
+import { fakePictureSender } from './picture-sender.fake';
 
 const owner = { extensionId: 'browser-use', sessionId: 'task-asked' };
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const confirm = { id: 'q1', kind: 'confirm', message: 'Go on?', site: 'example.com' };
 
 function watched() {
-  const resources = new AppProjections(() => {});
+  const resources = new AppProjections(() => {}, fakePictureSender().sender);
   const source = { input: vi.fn(async () => {}), disconnect: vi.fn(async () => {}), answer: vi.fn(), refresh: vi.fn(), close: vi.fn() } satisfies ProjectionSource;
   const resource = resources.open(owner, source);
   let sequence = 0;
@@ -16,8 +17,8 @@ function watched() {
     const connection = resources.connect(owner, resource.id, { transport: 'device', presentation, send: packet => packets.push(packet), onClose: () => () => {} });
     resource.publish({ sequence: ++sequence, width: 640, height: 480, mime: 'image/png', data: 'aGVsbG8=' });
     const generation = packets.find(packet => packet.type === 'state')!.generation;
-    const shown = packets.find(packet => packet.type === 'frame')!.frame.sequence;
-    await connection.receive({ type: 'ack', generation, frame: shown });
+    const shown = sequence;
+    await tick();
     let sent = 0;
     return {
       ...connection,

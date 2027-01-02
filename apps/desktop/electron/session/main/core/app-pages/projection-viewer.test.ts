@@ -2,68 +2,102 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import { ProjectionPresentationState, type ProjectionPresentation } from '@shared/extensions/projection-presentation';
 import { AppProjections, type ProjectionSource } from './projection-resources';
+import { fakePictureSender } from './picture-sender.fake';
 
 const owner = { extensionId: 'browser-use', sessionId: 'task-animated' };
 const target = { id: 'page', revision: 1 };
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-/** A page that paints faster than its viewer shows: one picture is on its way, the newest one waits. */
+/** A page watched over video, which runs behind what is said beside it. */
 async function watched() {
-  const resources = new AppProjections(() => {});
+  const video = fakePictureSender();
+  const resources = new AppProjections(() => {}, video.sender);
   const source = { input: vi.fn(async () => {}), disconnect: vi.fn(async () => {}), refresh: vi.fn(), close: vi.fn() } satisfies ProjectionSource;
   const resource = resources.open(owner, source);
   const packets: ProjectionHostPacket[] = [];
   const connection = resources.connect(owner, resource.id, { transport: 'device', presentation: true, send: packet => packets.push(packet), onClose: () => () => {} });
-  // The viewer's side, as projection-client runs it.
+  await tick();
+  const generation = (packets[0] as { generation: string }).generation;
   let drawn: ProjectionPresentation | null = null, read = 0;
   const state = new ProjectionPresentationState(resource.id, value => { drawn = value; });
-  const arrived = () => packets.slice(read, read = packets.length);
-  let generation = '';
-  /** What arrived since: decorations are applied, a picture is shown and acknowledged. */
-  const show = async () => {
-    for (const packet of arrived()) {
-      if (packet.type === 'state' && packet.state === 'connecting') { generation = packet.generation; state.connect(generation); }
-      if (packet.type === 'presentation') state.receive(packet);
-      if (packet.type === 'frame') {
-        state.painted({ sequence: packet.frame.sequence, width: packet.frame.width, height: packet.frame.height, target: packet.frame.target });
-        await connection.receive({ type: 'ack', generation, frame: packet.frame.sequence });
-      }
-    }
-  };
+  state.connect(generation);
+  /** What was said beside the video since. */
+  const hear = () => { for (const packet of packets.slice(read, read = packets.length)) if (packet.type === 'presentation') state.receive(packet); };
+  /** The video now shows this frame. */
+  const shows = (sequence: number) => state.painted({ sequence, width: 640, height: 480, target });
   let sequence = 0;
-  const paint = () => {
+  const paint = async () => {
     const number = ++sequence;
     resource.publish({ sequence: number, width: 640, height: 480, mime: 'image/jpeg', data: 'aGVsbG8=', target });
     resource.present({ frame: { sequence: number, width: 640, height: 480, target }, cursor: { x: number, y: 1 } });
+    await tick();
   };
-  return { resource, paint, show, packets, drawn: () => drawn };
+  return { resource, connection, generation, video, paint, hear, shows, drawn: () => drawn };
 }
 
-describe('the decoration of pictures that wait their turn', () => {
-  it('stays on the picture shown while the page paints faster than it is watched', async () => {
+describe('the decoration of a watched picture', () => {
+  it('waits for its own picture while the video runs behind, and stays until a later one shows', async () => {
     const s = await watched();
-    const seen: unknown[] = [];
-    s.paint();
-    for (let round = 0; round < 4; round++) {
-      // Two more are painted before the viewer has shown the one on its way: the older of them is never sent.
-      s.paint();
-      s.paint();
-      await s.show();
-      seen.push(s.drawn()?.cursor?.x);
-    }
-    expect(seen).toEqual([1, 3, 5, 7]);
-    const sent = s.packets.flatMap(packet => packet.type === 'presentation' ? [packet.presentation!.frame.sequence] : []);
-    expect(sent).toEqual([1, 3, 5, 7, 9]);
+    for (let n = 0; n < 5; n++) await s.paint();
+    s.hear();
+    const seen = [1, 2, 4].map(sequence => { s.shows(sequence); return s.drawn()?.cursor?.x; });
+    expect(seen).toEqual([1, 2, 4]);
+    // The next picture has no decoration yet: none of an older one is drawn on it.
+    s.shows(6);
+    expect(s.drawn()).toBeNull();
   });
 
-  it('is cleared at once, and the one that was waiting is not brought back', async () => {
+  it('is cleared at once, and one that was waiting is not brought back', async () => {
     const s = await watched();
-    s.paint();
-    s.paint();
+    await s.paint();
+    await s.paint();
     s.resource.present(null);
-    await s.show();
-    await s.show();
+    s.hear();
+    s.shows(1);
+    s.shows(2);
     expect(s.drawn()).toBeNull();
-    expect(s.packets.flatMap(packet => packet.type === 'presentation' ? [packet.presentation && packet.presentation.frame.sequence] : []))
-      .toEqual([1, null]);
+  });
+});
+
+describe('the pictures of a watched source', () => {
+  it('input may name a picture once it has been drawn into the video, not before', async () => {
+    const s = await watched();
+    s.video.held.hold = true;
+    await s.paint();
+    const press = (sequence: number) => s.connection.receive({ type: 'input', generation: s.generation, frame: 1, sequence,
+      input: { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } });
+    await expect(press(1)).rejects.toThrow('Stale projection input');
+    s.video.held.waiting.splice(0)[0]!();
+    await tick();
+    await press(2);
+  });
+
+  it('ends the video with its last viewer, so that the next one never sees an old picture', async () => {
+    const s = await watched();
+    const end = vi.spyOn(s.video.sender, 'end');
+    s.connection.close();
+    await tick();
+    expect(end).toHaveBeenCalledOnce();
+    await s.paint();
+    expect(s.video.drawn).toEqual([]);
+  });
+});
+
+describe('a viewer\'s connection', () => {
+  it('is offered before any candidate of it, which a viewer could not use yet', async () => {
+    const video = fakePictureSender();
+    const join = video.sender.join;
+    video.sender.join = async (source, viewer, iceServers, on) => {
+      await tick();
+      on({ candidate: { candidate: 'early' } });
+      return join(source, viewer, iceServers, on);
+    };
+    const resources = new AppProjections(() => {}, video.sender);
+    const resource = resources.open(owner, { input: async () => {}, disconnect: async () => {}, refresh: () => {}, close: () => {} });
+    const packets: ProjectionHostPacket[] = [];
+    resources.connect(owner, resource.id, { transport: 'device', send: packet => packets.push(packet), onClose: () => () => {} });
+    await tick();
+    await tick();
+    expect(packets.slice(1)).toEqual([expect.objectContaining({ offer: 'offer' }), expect.objectContaining({ candidate: { candidate: 'early' } })]);
   });
 });

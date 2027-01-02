@@ -21,6 +21,7 @@ import type { WindowReadings, WindowReadingsAsk } from '@main/core/resource-moni
 import type { DeviceActionAsk } from '../device-actions/window-actions'
 import type { MarkedByWindow, MarkRequest, ScaledByWindow, ScaleRequest } from '../imagePreview'
 import type { PagePictureAsk } from '../page-picture-window'
+import type { PictureSenderAsk } from '@main/core/app-pages/picture-sender-window'
 
 export type WindowCapabilities = {
   /** Something a link or a notice opens: an App, a chat's file, a session. */
@@ -59,6 +60,8 @@ export type WindowCapabilities = {
   resourceReadings: { ask: WindowReadingsAsk; answer: WindowReadings | null }
   /** A page drawn in a hidden window, as a picture. */
   pagePicture: { ask: PagePictureAsk; answer: unknown }
+  /** The hidden page that sends this account's watched pictures as video (@@@picture-video). */
+  pictureSender: { ask: PictureSenderAsk; answer: unknown }
 }
 export type WindowCapability = keyof WindowCapabilities
 

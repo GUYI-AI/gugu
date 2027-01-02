@@ -65,21 +65,16 @@ export async function watchRemoteProjection(
   let closed = false;
   // Registered before asking: the first picture can arrive before the answer.
   watches.set(watch, { deviceId, deliver: (packet) => { if (!closed) deliver(packet); }, state: (next) => { if (!closed) state?.(next); } });
-  try {
-    try { await ask(deviceId, PROJECTION_REMOTE_RPC.watch, { watch, ...input }, 30_000); }
-    catch (error) {
-      // API54 hosts reject the unknown opt-in before opening a watch. Keep their original pixel contract.
-      if (input.presentation !== 1 || (error as { code?: string }).code !== 'invalid_payload') throw error;
-      const { presentation: _presentation, ...legacy } = input;
-      await ask(deviceId, PROJECTION_REMOTE_RPC.watch, { watch, ...legacy }, 30_000);
-    }
-  } catch (error) {
+  try { await ask(deviceId, PROJECTION_REMOTE_RPC.watch, { watch, ...input, video: 1 }, 30_000); }
+  catch (error) {
     watches.delete(watch);
+    // A computer on an older Gugu does not know the option: it has no video to send.
+    if ((error as { code?: string }).code === 'invalid_payload') throw coded('update_required', 'Update Gugu on that computer to watch');
     throw error;
   }
   // A task page is watched by its task, which that computer still knows; an App's projection there is gone for good.
   if ('page' in input) watches.get(watch)!.again = () => {
-    void ask(deviceId, PROJECTION_REMOTE_RPC.watch, { watch, ...input }, 30_000)
+    void ask(deviceId, PROJECTION_REMOTE_RPC.watch, { watch, ...input, video: 1 }, 30_000)
       .catch((error: unknown) => log.warn('A task page watch was not taken up again', { error: String(error) }));
   };
   return {

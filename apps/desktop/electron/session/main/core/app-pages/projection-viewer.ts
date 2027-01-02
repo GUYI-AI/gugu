@@ -1,6 +1,7 @@
 import type { ProjectionFrame, ProjectionHostPacket, ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
 import type { ProjectionPresentation } from '@shared/extensions/projection-presentation';
 import type { ProjectionAsk } from '@shared/extensions/projection-ask';
+import type { PictureSender, PictureViewerLink } from './picture-sender';
 
 /** A host-owned connection. App arguments must never choose its scope or transport. */
 export interface ProjectionConnection {
@@ -14,17 +15,16 @@ export interface ProjectionConnection {
   onClose(close: () => void): () => void;
 }
 
-/** What one viewer is sent: one outstanding picture and its newest replacement. */
+/** One viewer of a source: its video connection, and which picture its input may name. */
 export class ProjectionViewer {
   readonly abort = new AbortController();
-  private sent: ProjectionFrame | null = null;
-  private pending: ProjectionFrame | null = null;
+  /** The latest frames drawn into its video, and the newest one it is known to have shown. */
+  private readonly drawn = new Map<number, ProjectionFrame>();
   private visible: ProjectionFrame | null = null;
-  /** The decoration of the picture still waiting here: it goes out after that picture, never ahead of it. */
-  private decoration: Extract<ProjectionHostPacket, { type: 'presentation' }> | null = null;
   private inputSequence = 0;
   private turn = 0;
   private off: () => void = () => {};
+  private link: Promise<PictureViewerLink | null> = Promise.resolve(null);
 
   constructor(readonly generation: string, private readonly baseline: number, readonly connection: ProjectionConnection,
     private readonly gone: (viewer: ProjectionViewer) => void) {
@@ -32,6 +32,40 @@ export class ProjectionViewer {
     const off = connection.onClose(() => this.close('Connection closed'));
     if (this.abort.signal.aborted) off();
     else this.off = off;
+  }
+
+  /** Open this viewer's connection to the source's video. */
+  join(sender: PictureSender, source: string, shown: () => void): void {
+    if (this.abort.signal.aborted) return;
+    const generation = this.generation;
+    this.link = sender.join(source, generation, [], event => {
+      // After the offer it belongs to: a browser can find a candidate before the offer is handed back.
+      if ('candidate' in event) void this.link.then(link => { if (link) this.post({ type: 'peer', generation, candidate: event.candidate as { candidate: string } }); });
+      else if ('shown' in event) {
+        if (this.abort.signal.aborted) return;
+        const seen = this.drawn.get(event.shown);
+        if (seen && seen.sequence > (this.visible?.sequence ?? 0)) this.visible = seen;
+        shown();
+      }
+      else this.close('The picture connection failed');
+    }).then(link => {
+      if (this.abort.signal.aborted) { link.leave(); return null; }
+      this.post({ type: 'peer', generation, offer: link.offer });
+      return link;
+    }).catch((error: unknown) => {
+      this.close(error instanceof Error ? error.message : String(error));
+      return null;
+    });
+  }
+
+  async peer(packet: Extract<ProjectionViewerPacket, { type: 'peer' }>): Promise<void> {
+    this.abort.signal.throwIfAborted();
+    // Sent to the connection this one replaced under the same watch, and still on its way.
+    if (packet.generation !== this.generation) return;
+    const link = await this.link;
+    if (!link || this.abort.signal.aborted) return;
+    if ('answer' in packet) await link.answer(packet.answer);
+    else await link.ice(packet.candidate);
   }
 
   /** This viewer's name to its source while it drives: a new one each time it lets go, as after a new connection. */
@@ -58,44 +92,20 @@ export class ProjectionViewer {
     catch { this.close('Connection closed'); }
   }
 
+  /** This frame is on its way to the viewer: input may name it. */
   publish(frame: ProjectionFrame): void {
     if (this.abort.signal.aborted || frame.sequence <= this.baseline) return;
-    if (this.sent) { this.pending = frame; return; }
-    this.sent = frame;
-    this.post({ type: 'frame', generation: this.generation, frame });
-    const held = this.decoration;
-    this.decoration = null;
-    // One for a picture that was replaced before its turn goes with it.
-    if (held?.presentation?.frame.sequence === frame.sequence) this.post(held);
+    this.drawn.set(frame.sequence, frame);
+    if (this.drawn.size > 64) this.drawn.delete(this.drawn.keys().next().value!);
   }
 
-  /**
-   * The viewer keeps a picture's decoration only until one for a later picture arrives: told of pictures it is never
-   * sent, it would show none. A cleared one (`null`) is said at once.
-   */
   present(sourceId: string, revision: number, presentation: ProjectionPresentation | null): void {
     if (!this.connection.presentation) return;
-    const packet = { type: 'presentation' as const, sourceId, generation: this.generation, revision, presentation };
-    const waits = !!presentation && presentation.frame.sequence === this.pending?.sequence;
-    this.decoration = waits ? packet : null;
-    if (!waits) this.post(packet);
+    this.post({ type: 'presentation', sourceId, generation: this.generation, revision, presentation });
   }
 
   ask(ask: ProjectionAsk | null): void {
     if (this.connection.presentation) this.post({ type: 'ask', generation: this.generation, ask });
-  }
-
-  ack(packet: Extract<ProjectionViewerPacket, { type: 'ack' }>): void {
-    this.abort.signal.throwIfAborted();
-    // Sent to the connection this one replaced under the same watch, and still on its way: nothing is left to acknowledge.
-    if (packet.generation !== this.generation) return;
-    if (packet.frame !== this.sent?.sequence) throw new Error('Stale projection frame');
-    this.visible = this.sent;
-    this.sent = null;
-    this.post({ type: 'state', generation: this.generation, state: 'live' });
-    const pending = this.pending;
-    this.pending = null;
-    if (pending) this.publish(pending);
   }
 
   /**
@@ -104,17 +114,22 @@ export class ProjectionViewer {
    */
   admit(packet: Extract<ProjectionViewerPacket, { type: 'input' }>): ProjectionFrame {
     this.abort.signal.throwIfAborted();
-    if (packet.generation !== this.generation || !this.visible || packet.frame > this.visible.sequence) throw new Error('Stale projection input');
+    // The newest picture known to be before the person: the one the input names, unless a later one was shown already.
+    const seen = this.visible && this.visible.sequence >= packet.frame ? this.visible : this.drawn.get(packet.frame);
+    if (packet.generation !== this.generation || !seen) throw new Error('Stale projection input');
     if (packet.sequence <= this.inputSequence) throw new Error('Stale projection input');
     this.inputSequence = packet.sequence;
-    return this.visible;
+    this.visible = seen;
+    return seen;
   }
 
   close(reason: string): void {
     if (this.abort.signal.aborted) return;
     this.abort.abort(new Error(reason));
     this.off();
-    this.sent = this.pending = this.visible = null;
+    this.visible = null;
+    this.drawn.clear();
+    void this.link.then(link => link?.leave(), () => {});
     this.gone(this);
     try { this.connection.send({ type: 'state', generation: this.generation, state: 'closed', reason }); }
     catch { /* A lost connection has no recipient for its final state. */ }

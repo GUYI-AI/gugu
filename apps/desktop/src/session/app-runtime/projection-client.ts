@@ -1,13 +1,16 @@
-import { projectionInput, PROJECTION_UNCONFIRMED, type ProjectionFrame, type ProjectionHostPacket, type ProjectionInput, type ProjectionInputOutcome, type ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
+import { projectionInput, PROJECTION_UNCONFIRMED, type ProjectionPictureName, type ProjectionFrame, type ProjectionHostPacket, type ProjectionInput, type ProjectionInputOutcome, type ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
 import type { ProjectionHost } from './projection-source';
 import { projectionAsk, type ProjectionAsk } from '@shared/extensions/projection-ask';
 import { ProjectionPresentationState, type ProjectionPresentation, type ProjectionPicture } from '@shared/extensions/projection-presentation';
 
 export class ProjectionInputNotSent extends Error {}
+/** Fired on the watched video as its connection is about to end, with the last picture still on it. */
+export const PROJECTION_HOLD = 'projectionhold';
 
-/** Renderers ACK once a picture is decoded and in place, not after receiving bytes. Input goes out at once, in order. */
+/** A picture is the one shown once the video shows it and the source has said which frame it is. Input goes out at once, in order. */
 export async function projectionClient(host: ProjectionHost, id: string, options: {
-  paint(frame: ProjectionFrame, current: () => boolean): Promise<void>;
+  /** Where the watched picture plays. */
+  video: HTMLVideoElement;
   state?(state: 'connecting' | 'live' | 'closed', reason?: string): void;
   error?(error: unknown): void;
   painted?(frame: Pick<ProjectionFrame, 'sequence' | 'width' | 'height'> | null): void;
@@ -24,8 +27,14 @@ export async function projectionClient(host: ProjectionHost, id: string, options
   let ready = false;
   /** Input was sent since the connection or the last release: the source may count this viewer as its driver. */
   let driving = false;
-  let painting = Promise.resolve();
-  let paintEpoch = 0;
+  const video = options.video;
+  let peer: RTCPeerConnection | null = null;
+  /** The source's signalling, applied in the order it came. */
+  let signalling: Promise<unknown> = Promise.resolve();
+  /** Which source frame each picture of the video is, and the picture on screen. */
+  const names = new Map<number, ProjectionPictureName>();
+  let onScreen: number | null = null;
+  let channel: RTCDataChannel | null = null;
   let resetting: Promise<void> | null = null;
   let presentation = new ProjectionPresentationState(id, value => options.presentation?.(value));
   const shown = (frame: ProjectionPicture | null) => { presentation.painted(frame); options.painted?.(frame); };
@@ -39,16 +48,67 @@ export async function projectionClient(host: ProjectionHost, id: string, options
     catch { return { status: 'unknown', reason: PROJECTION_UNCONFIRMED }; }
   };
   /** A packet that carries no input. The phone and remote live-picture transports answer a refusal instead of throwing it. */
-  const deliver = async (packet: Extract<ProjectionViewerPacket, { type: 'ack' | 'answer' | 'compose' | 'release' }>) => {
+  const deliver = async (packet: Extract<ProjectionViewerPacket, { type: 'peer' | 'answer' | 'compose' | 'release' }>) => {
     const outcome = await bridge.send({ watchId, packet });
     if (outcome && outcome.status !== 'applied') throw new Error(outcome.reason);
   };
   const state = (value: 'connecting' | 'live' | 'closed', reason?: string) => {
     ready = value === 'live';
-    if (!ready) { paintEpoch++; shown(null); driving = false; }
+    if (!ready) { shown(null); driving = false; }
     // A connection that was replaced takes its question with it.
     if (value !== 'live') options.ask?.(null);
     options.state?.(value, reason);
+  };
+  /** The picture on screen has a name: it is the one the person sees and acts on. */
+  const show = () => {
+    const name = onScreen === null ? undefined : names.get(onScreen);
+    if (closed || !generation || !name || name.sequence === painted) return;
+    painted = name.sequence;
+    shown({ sequence: painted, width: name.width, height: name.height, ...(name.target ? { target: name.target } : {}) });
+    if (!ready) state('live');
+    // The source captures its next picture at this viewer's pace.
+    if (channel?.readyState === 'open') channel.send(String(painted));
+  };
+  let watching = video.requestVideoFrameCallback(function next(_now, metadata) {
+    onScreen = metadata.rtpTimestamp === undefined ? null : metadata.rtpTimestamp >>> 0;
+    show();
+    watching = video.requestVideoFrameCallback(next);
+  });
+  /**
+   * The last picture stays on the video; nothing more arrives. Paused first: closing the connection ends the track, which
+   * blanks a video still playing it. Whoever plays the same stream elsewhere is told to pause at the same moment.
+   */
+  const hangUp = () => {
+    if (peer) { video.pause(); video.dispatchEvent(new Event(PROJECTION_HOLD)); }
+    peer?.close(); peer = null; channel = null; names.clear(); onScreen = null;
+  };
+  const connect = async (of: string, offer: string) => {
+    hangUp();
+    const connection = peer = new RTCPeerConnection();
+    const current = () => !closed && peer === connection && generation === of;
+    const failed = (error: unknown) => { if (current()) { ready = false; shown(null); options.error?.(error); } };
+    connection.ontrack = event => {
+      if (!current()) return;
+      video.srcObject = new MediaStream([event.track]);
+      void video.play().catch(failed);
+    };
+    connection.ondatachannel = event => {
+      channel = event.channel;
+      event.channel.onmessage = message => {
+        if (!current()) return;
+        const name = JSON.parse(message.data as string) as ProjectionPictureName;
+        names.set(name.rtp, name);
+        if (names.size > 256) names.delete(names.keys().next().value!);
+        show();
+      };
+    };
+    connection.onicecandidate = event => {
+      if (event.candidate && current()) void deliver({ type: 'peer', generation: of, candidate: event.candidate.toJSON() as { candidate: string } }).catch(failed);
+    };
+    connection.onconnectionstatechange = () => { if (connection.connectionState === 'failed') failed(new Error('The picture connection failed')); };
+    await connection.setRemoteDescription({ type: 'offer', sdp: offer });
+    await connection.setLocalDescription(await connection.createAnswer());
+    if (current()) await deliver({ type: 'peer', generation: of, answer: connection.localDescription!.sdp });
   };
   const receive = async (packet: ProjectionHostPacket) => {
     if (closed) return;
@@ -63,11 +123,13 @@ export async function projectionClient(host: ProjectionHost, id: string, options
         presentation = new ProjectionPresentationState(packet.sourceId ?? id, value => options.presentation?.(value));
         presentation.connect(generation);
         painted = sequence = 0;
+        hangUp();
         state('connecting');
       } else if (packet.generation === generation && packet.state === 'closed') {
         generation = '';
         presentation.close();
         painted = 0;
+        hangUp();
         state('closed', packet.reason);
       }
       return;
@@ -76,51 +138,32 @@ export async function projectionClient(host: ProjectionHost, id: string, options
       if (packet.generation === generation) options.ask?.(packet.ask && projectionAsk(packet.ask));
       return;
     }
-    if (packet.generation !== generation || packet.frame.sequence <= painted) return;
-    const current = () => !closed && packet.generation === generation && packet.frame.sequence > painted;
-    let epoch = 0;
-    const work = painting.then(async () => {
-      if (!current()) return false;
-      epoch = ++paintEpoch;
-      ready = false;
-      // Serial painting prevents an older decode from replacing a newer picture. The picture on screen stays the shown
-      // one until this one replaces it: a watched source sends the next picture as soon as one is shown.
-      await options.paint(packet.frame, current);
-      if (!current()) return false;
-      painted = packet.frame.sequence;
-      shown({ sequence: painted, width: packet.frame.width, height: packet.frame.height,
-        ...(packet.frame.target ? { target: packet.frame.target } : {}) });
-      return true;
-    });
-    // An ACK may stall independently of decoding the next generation's picture.
-    painting = work.then(() => {}, () => {});
-    try {
-      if (!await work) return;
-      // @@@live-on-ack-sent - The view is live once this picture is shown and its ACK is on its way: input sent from now
-      // follows it. Not on the ACK's answer: the next picture, sent because of this ACK, often arrives first, and over a
-      // slow link that happens every time, leaving the view "connecting" with input disabled.
-      const answered = deliver({ type: 'ack', generation: packet.generation, frame: packet.frame.sequence });
-      if (!closed && packet.generation === generation) state('live');
-      await answered;
-    } catch (error) {
-      if (closed || packet.generation !== generation || paintEpoch !== epoch) return;
+    if (packet.generation !== generation) return;
+    const of = packet.generation;
+    signalling = signalling.then(async () => {
+      if (closed || generation !== of) return;
+      if ('offer' in packet) await connect(of, packet.offer);
+      else await peer?.addIceCandidate(packet.candidate);
+    }).catch((error: unknown) => {
+      if (closed || generation !== of) return;
       ready = false;
       shown(null);
       options.error?.(error);
-    }
+    });
   };
   const off = host.onProjection!((watch, packet) => {
     if (watch === watchId) void receive(packet);
   });
   state('connecting');
   try { await bridge.watch({ id, watchId, presentation: 1 }); }
-  catch (error) { closed = true; off(); state('closed'); throw error; }
+  catch (error) { closed = true; off(); video.cancelVideoFrameCallback(watching); state('closed'); throw error; }
   function reset() {
       if (closed) return Promise.reject(new Error('Projection is closed'));
       if (resetting) return resetting;
       generation = '';
       presentation.close();
       painted = sequence = 0;
+      hangUp();
       state('connecting');
       resetting = bridge.watch({ id, watchId, presentation: 1 }).catch((error: unknown) => {
         state('closed', error instanceof Error ? error.message : String(error));
@@ -131,7 +174,7 @@ export async function projectionClient(host: ProjectionHost, id: string, options
   return Object.freeze({
     reset,
     input(raw: ProjectionInput, sent?: () => void) {
-      // The painted picture is what the person acts on; its ACK went out before this input.
+      // The picture on screen is what the person acts on.
       if (closed || !generation || !painted) return Promise.reject(new ProjectionInputNotSent('Projection is not ready for input'));
       let input: ProjectionInput;
       try { input = projectionInput(raw); }
@@ -163,6 +206,8 @@ export async function projectionClient(host: ProjectionHost, id: string, options
       presentation.close();
       ready = false;
       off();
+      video.cancelVideoFrameCallback(watching);
+      hangUp();
       try { await bridge.unwatch({ watchId }); }
       finally { state('closed'); }
     },

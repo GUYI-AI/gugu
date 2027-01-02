@@ -5,6 +5,7 @@ import type { BridgeCaller } from './app-bridge';
 import { revokeAppProgramAccess } from '../sessions/app-session-calls';
 
 // Expected failure cases must not open the production file-log transport in Node.
+vi.mock('../app-pages/picture-sender-host', async () => ({ pictureSender: (await import('../app-pages/picture-sender.fake')).pictures.sender }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 const appApi = vi.hoisted(() => ({ version: 58 }));
 vi.mock('./apps-root', () => ({ appsService: () => ({ get: () => ({ manifest: { version: '1.2.3', apiVersion: appApi.version } }), isEnabled: () => true, hasCapability: () => true }) }));
@@ -73,11 +74,11 @@ describe('App program → dedicated host resource → bound App page', () => {
     page(11, 'task-b', event => otherEvents.push(event));
     await bridge.call(viewer, 'projectionWatch', { id: publisher.id, watchId: 'v' });
     await turn();
-    const packet = events.find(e => e.type === 'projection' && e.packet.type === 'frame');
+    const packet = events.find(e => e.type === 'projection' && e.packet.type === 'state');
     expect(packet?.type).toBe('projection');
-    if (packet?.type !== 'projection' || packet.packet.type !== 'frame') throw new Error('No frame');
+    if (packet?.type !== 'projection') throw new Error('No connection');
     const generation = packet.packet.generation;
-    await bridge.call(viewer, 'projectionSend', { watchId: 'v', packet: { type: 'ack', generation, frame: 1 } });
+    await turn();
     await bridge.call(viewer, 'projectionSend', { watchId: 'v', packet: { type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'text', text: '中文粘贴' } } });
     expect(input).toHaveBeenCalledExactlyOnceWith({ kind: 'text', text: '中文粘贴' }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(otherEvents).toEqual([]);
@@ -144,7 +145,7 @@ describe('App program → dedicated host resource → bound App page', () => {
     try {
       await bridge.call(page(11, 'remote-task'), 'projectionWatch', { id: 'source-there', watchId: 'w' });
       expect(asked).toEqual([{ deviceId: 'remote', type: 'appProjection.watch',
-        payload: { watch: expect.any(String), app: expect.any(String), version: '1.2.3', session: 'remote-task', source: 'source-there' } }]);
+        payload: { watch: expect.any(String), app: expect.any(String), version: '1.2.3', session: 'remote-task', source: 'source-there', video: 1 } }]);
     } finally { setProjectionRemoteCaller(null); }
   });
 
@@ -188,16 +189,15 @@ describe('App program → dedicated host resource → bound App page', () => {
     await bridge.call(a, 'projectionWatch', { id: publisher.id, watchId: 'a' });
     await bridge.call(b, 'projectionWatch', { id: publisher.id, watchId: 'b' });
     await publisher.publish(frame);
-    const generations = events.filter(e => e.type === 'projection' && e.packet.type === 'frame');
-    const send = (caller: BridgeCaller, watchId: string, index: number, type: 'ack' | 'input') => {
+    const generations = events.filter(e => e.type === 'projection' && e.packet.type === 'state');
+    const send = (caller: BridgeCaller, watchId: string, index: number) => {
       const event = generations[index]!;
       if (event.type !== 'projection') throw new Error('No projection');
-      return bridge.call(caller, 'projectionSend', { watchId, packet: { type, generation: event.packet.generation, frame: 1, sequence: 1, input: { kind: 'text', text: 'a' } } });
+      return bridge.call(caller, 'projectionSend', { watchId, packet: { type: 'input', generation: event.packet.generation, frame: 1, sequence: 1, input: { kind: 'text', text: 'a' } } });
     };
-    await send(a, 'a', 0, 'ack');
-    await send(b, 'b', 1, 'ack');
-    const first = send(a, 'a', 0, 'input');
-    const second = send(b, 'b', 1, 'input');
+    await turn();
+    const first = send(a, 'a', 0);
+    const second = send(b, 'b', 1);
     await turn();
     bridge.closePage(a.pageId);
     await expect(first).resolves.toMatchObject({ status: 'unknown', reason: 'Input may have been applied. Check the target before trying again.' });
@@ -217,7 +217,7 @@ describe('App program → dedicated host resource → bound App page', () => {
     await bridge.call(viewer, 'projectionWatch', { id: source.id, watchId: 'scope' });
     await source.publish(frame);
     const generation = (events[0] as Extract<ExtensionHostEvent, { type: 'projection' }>).packet.generation;
-    await bridge.call(viewer, 'projectionSend', { watchId: 'scope', packet: { type: 'ack', generation, frame: 1 } });
+    await turn();
     viewer.binding!.workspace = 'session:task-b';
     await expect(bridge.call(viewer, 'projectionSend', { watchId: 'scope', packet: { type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'text', text: 'must not reach task-a' } } })).rejects.toThrow(/page changed/);
     expect(input).not.toHaveBeenCalled(); await source.close();
@@ -240,7 +240,7 @@ describe('App program → dedicated host resource → bound App page', () => {
     const events: ExtensionHostEvent[] = []; const viewer = page(92, 'task-a', event => events.push(event));
     await bridge.call(viewer, 'projectionWatch', { id: source.id, watchId: 'long' }); await source.publish(frame);
     const generation = (events[0] as Extract<ExtensionHostEvent, { type: 'projection' }>).packet.generation;
-    await bridge.call(viewer, 'projectionSend', { watchId: 'long', packet: { type: 'ack', generation, frame: 1 } });
+    await turn();
     vi.useFakeTimers();
     const sending = bridge.call(viewer, 'projectionSend', { watchId: 'long', packet: { type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'text', text: 'long input' } } });
     await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
@@ -259,7 +259,7 @@ describe('App program → dedicated host resource → bound App page', () => {
     await bridge.call(viewer, 'projectionWatch', { id: source.id, watchId: 'target' });
     targets.set(await source.publish(frame), target);
     const generation = (events[0] as Extract<ExtensionHostEvent, { type: 'projection' }>).packet.generation;
-    await bridge.call(viewer, 'projectionSend', { watchId: 'target', packet: { type: 'ack', generation, frame: 1 } });
+    await turn();
     await expect(bridge.call(viewer, 'projectionSend', { watchId: 'target', packet: { type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'text', text: 'valid in tab-a' } } })).resolves.toMatchObject({ status: 'applied' });
     target = 'tab-b'; targets.set(await source.publish(frame), target);
     for (const [index, input] of [{ kind: 'text', text: 'private' }, { kind: 'key', action: 'down', key: 'Enter' }].entries()) {

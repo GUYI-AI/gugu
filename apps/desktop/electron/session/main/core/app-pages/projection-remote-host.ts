@@ -10,9 +10,9 @@ import { log } from '@main/lib/logger';
  * The App's page is on the computer the person looks at; its program and the projection it publishes are on the machine
  * the session is on ("页面跟着人，程序跟着数据"). The person's computer asks this machine over the device connection both
  * already share (Gugu cloud or SSH; the trust boundary is the account, as for `agentSession.app_call`): watch a projection,
- * send it the viewer's packets (frame acknowledgements and input), stop watching. Pictures come back as events to that
- * asker only. The projection's own one-picture-in-flight acknowledgement paces them: a slow link lowers the frame rate,
- * it never builds a backlog. Nothing here knows what the picture shows or how the App made it.
+ * send it the viewer's packets (its side of the video connection, and input), stop watching. The picture itself is video
+ * between the two computers (@@@picture-video); what comes back here as events to that asker only is its signalling and
+ * what is drawn beside it. Nothing here knows what the picture shows or how the App made it.
  */
 import { PROJECTION_REMOTE_RPC, PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE } from '@shared/extensions/projection-remote-rpc';
 /** Viewers held for other computers at once (each is one page watching one projection). */
@@ -22,6 +22,9 @@ export const PROJECTION_REMOTE_VIEWERS = 32;
 export type ProjectionRemoteAppWatch = { app: string; version: string; session: string; source: string; presentation?: 1 };
 export type ProjectionRemotePacketEvent = { type: typeof PROJECTION_REMOTE_PACKET; watch: string; packet: ProjectionHostPacket };
 export type ProjectionRemotePageStateEvent = { type: typeof PROJECTION_REMOTE_PAGE_STATE; watch: string; state: SessionAppPageState };
+
+/** A viewer takes the picture as video (@@@picture-video): one that cannot is on an older Gugu and is told so. */
+const OUTDATED_VIEWER = 'Update Gugu on this device to watch';
 
 type Viewer = { receive(packet: unknown): Promise<void>; control?(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(reason?: string): void };
 export interface ProjectionRemoteSources {
@@ -33,13 +36,6 @@ export interface ProjectionRemoteSources {
   page(session: string, send: (packet: ProjectionHostPacket) => void, state: (state: SessionAppPageState) => void, presentation?: boolean): Promise<Viewer>;
 }
 
-/**
- * Realtime's `max_payload_size_in_kb` (3000 on the production tenant, `_realtime.tenants`): a larger broadcast is accepted
- * (`send` answers ok) and never delivered, so the watcher would wait for that picture forever. Realtime measures the whole
- * message, envelope included, and whether its kB is 1000 or 1024 bytes is not documented: count 1000, less 64 KB for the
- * envelope. Base64 is ASCII, so the frame's data length is its size there.
- */
-export const REALTIME_FRAME_CHARS = 3000 * 1000 - 64 * 1024;
 const ID = /^[A-Za-z0-9_-]{8,128}$/;
 const text = (value: unknown, max = 256): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 const refuse = (code: string, message: string) => ({ error: { code, message } });
@@ -95,14 +91,15 @@ export function createProjectionRemoteHost(sources: ProjectionRemoteSources) {
     },
 
     [PROJECTION_REMOTE_RPC.watch]: async (payload, ctx: DeviceRpcHandlerContext) => {
-      const body = (payload ?? {}) as Partial<Record<'watch' | 'session' | 'page' | keyof ProjectionRemoteAppWatch, unknown>>;
+      const body = (payload ?? {}) as Partial<Record<'watch' | 'session' | 'page' | 'video' | keyof ProjectionRemoteAppWatch, unknown>>;
       const page = body.page === true;
-      const keys = page ? ['watch', 'session', 'page', 'presentation'] : ['watch', 'app', 'version', 'session', 'source', 'presentation'];
+      const keys = page ? ['watch', 'session', 'page', 'presentation', 'video'] : ['watch', 'app', 'version', 'session', 'source', 'presentation', 'video'];
       if (Object.keys(body).some(key => !keys.includes(key)) || body.presentation !== undefined && body.presentation !== 1
         || !text(body.watch) || !ID.test(body.watch) || !text(body.session)
         || !page && (!text(body.app) || !text(body.version, 64) || !text(body.source))) {
         return refuse('invalid_payload', 'watch and session are required, with page, or with app, version and source');
       }
+      if (body.video !== 1) return refuse('update_required', OUTDATED_VIEWER);
       const watch = body.watch;
       const session = body.session;
       end(watch);
@@ -111,12 +108,7 @@ export function createProjectionRemoteHost(sources: ProjectionRemoteSources) {
       try {
         const send = (packet: ProjectionHostPacket) => {
           const event = { type: PROJECTION_REMOTE_PACKET, watch, packet } satisfies ProjectionRemotePacketEvent;
-          if (packet.type === 'frame' && packet.frame.data.length > REALTIME_FRAME_CHARS) {
-            log.warn('[projection-remote] frame over the broadcast limit', { chars: packet.frame.data.length });
-            end(watch, `This picture (${Math.round(packet.frame.data.length / 1024)} KB) is too large to show on another device`);
-            return;
-          }
-          // A picture that cannot be pushed ends this viewer; the page reconnects instead of waiting for an ACK that never comes.
+          // A packet that cannot be pushed ends this viewer; the page reconnects instead of waiting for one that never comes.
           void Promise.resolve(ctx.publishEvent(event))
             .catch((error: unknown) => { log.warn('[projection-remote] push failed', { error: String(error) }); end(watch); });
           // A task page's watch goes on: it hears again when the task has a page (@@@follows-the-task).

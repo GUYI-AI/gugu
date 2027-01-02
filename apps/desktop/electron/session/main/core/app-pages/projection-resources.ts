@@ -7,6 +7,8 @@ import {
 } from '@shared/extensions/projection-protocol';
 import { openAppProgramAccess } from '../sessions/app-session-calls';
 import { ProjectionViewer, type ProjectionConnection } from './projection-viewer';
+import type { PictureSender } from './picture-sender';
+import { pictureSender } from './picture-sender-host';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { projectionAsk, type ProjectionAsk } from '@shared/extensions/projection-ask';
 import { log } from '@main/lib/logger';
@@ -23,8 +25,8 @@ export interface ProjectionSource {
   /** What the person chose to what `ask` asked them; `null`: nobody there will, and the source deals with it here. */
   answer?(id: string, choice: string | null): void | Promise<void>;
   /**
-   * Capture again: a viewer has just connected, or has shown its last picture and is waiting for the next. Never resend a
-   * retained old picture. Viewers acknowledge one picture at a time, so this pace is theirs; the source may defer, not drop.
+   * Capture again: a viewer has just connected, or has shown a picture and is waiting for the next. Never resend a
+   * retained old picture. Viewers say what they showed, so this pace is theirs; the source may defer, not drop.
    */
   refresh(): void;
   /** Tear down capture/input immediately; called once, including App-wide revocation. */
@@ -47,6 +49,9 @@ type Resource = {
   presentationRevision: number;
   geometry: { width: number; height: number } | null;
   viewers: Set<ProjectionViewer>;
+  /** Pictures being drawn into the video, and the newest one waiting for its turn. */
+  drawing: number;
+  waiting: ProjectionFrame | null;
   queue: Promise<void>;
   queued: number;
   disconnected: Set<string>;
@@ -67,7 +72,30 @@ const same = (a: ProjectionPrincipal, b: ProjectionPrincipal) => a.extensionId =
 export class AppProjections {
   private readonly resources = new Map<string, Resource>();
 
-  constructor(private readonly authorize: (principal: ProjectionPrincipal) => void) {}
+  constructor(private readonly authorize: (principal: ProjectionPrincipal) => void,
+    private readonly pictures: PictureSender = pictureSender) {}
+
+  /**
+   * Draw the source's frames into its video, two on their way at most: a page that is slow to take them gets the newest,
+   * never a backlog.
+   */
+  private draw(id: string, resource: Resource, frame: ProjectionFrame): void {
+    if (!resource.viewers.size) return;
+    if (resource.drawing >= 2) { resource.waiting = frame; return; }
+    resource.drawing += 1;
+    void this.pictures.draw(id, frame).then(() => {
+      resource.drawing -= 1;
+      if (resource.controller.signal.aborted) return;
+      for (const viewer of resource.viewers) viewer.publish(frame);
+      const waiting = resource.waiting;
+      resource.waiting = null;
+      if (waiting) this.draw(id, resource, waiting);
+    }).catch((error: unknown) => {
+      resource.drawing -= 1;
+      log.warn('A picture could not be drawn into the video', { error: String(error) });
+      for (const viewer of [...resource.viewers]) viewer.close('The picture could not be sent');
+    });
+  }
 
   open(principal: ProjectionPrincipal, source: ProjectionSource, parent?: AbortSignal): {
     id: string; publish(frame: unknown): void; present(value: unknown): void; close(): Promise<void>; isClosing(): boolean;
@@ -83,7 +111,7 @@ export class AppProjections {
     const resource: Resource = {
       principal: { ...principal }, source, controller, release: access.release, off: () => {},
       driver: null, actor: null, asked: null, sequence: 0, picture: null, presentationRevision: 0,
-      geometry: null, viewers: new Set(), queue: Promise.resolve(), queued: 0, disconnected: new Set(),
+      geometry: null, viewers: new Set(), drawing: 0, waiting: null, queue: Promise.resolve(), queued: 0, disconnected: new Set(),
     };
     const abort = () => { void this.close(id, resource).catch(() => undefined); };
     access.signal.addEventListener('abort', abort, { once: true });
@@ -107,7 +135,7 @@ export class AppProjections {
         const changed = resource.geometry?.width !== frame.width || resource.geometry?.height !== frame.height;
         resource.geometry = { width: frame.width, height: frame.height };
         if (changed) liveWindowSourcesChanged(resource.principal.sessionId);
-        for (const viewer of resource.viewers) viewer.publish(frame);
+        this.draw(id, resource, frame);
       },
       present: (raw) => {
         this.authorize(resource.principal);
@@ -204,6 +232,8 @@ export class AppProjections {
     };
     const viewer = new ProjectionViewer(randomUUID(), resource.sequence, { ...connection, sourceId: id }, (gone) => {
       resource.viewers.delete(gone);
+      // With nobody watching the video holds no picture: the next viewer never sees an old one.
+      if (!resource.viewers.size) { resource.waiting = null; this.pictures.end(id); }
       if (resource.actor === gone) {
         resource.actor = null;
         if (resource.asked) answer(resource.asked.id, null);
@@ -212,6 +242,8 @@ export class AppProjections {
     });
     if (!viewer.abort.signal.aborted) {
       resource.viewers.add(viewer);
+      // Someone is still looking: a picture that stops changing goes stale, and its source refuses input on it.
+      viewer.join(this.pictures, id, () => { if (!resource.controller.signal.aborted) resource.source.refresh(); });
     }
     try { resource.source.refresh(); }
     catch { viewer.close('Capture failed'); throw new Error('Projection capture failed'); }
@@ -220,12 +252,7 @@ export class AppProjections {
         this.authorize(principal);
         resource.controller.signal.throwIfAborted();
         const packet = projectionViewerPacket(raw);
-        if (packet.type === 'ack') {
-          viewer.ack(packet);
-          // Someone is still looking: a picture that stops changing goes stale, and its source refuses input on it.
-          resource.source.refresh();
-          return;
-        }
+        if (packet.type === 'peer') return viewer.peer(packet);
         if (packet.type === 'release') return release(viewer.letGo(packet.generation));
         if (packet.type === 'answer') {
           viewer.named(packet.generation);

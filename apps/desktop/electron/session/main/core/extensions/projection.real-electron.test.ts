@@ -27,12 +27,15 @@ describe.skipIf(!electron)('shared local projection with real Electron', () => {
       './projection-session': 'export async function projectionSessionProject(){return "fixture-project"}',
       './app-programs-elsewhere': 'export function knownSessionMachine(){return undefined}',
       '../session-extension-services': 'export const log={warn(){}}; export const sessionEvents={on(){}}; export const projectEvents={on(){}}',
+      // A desktop's own sender: the hidden window, without the choice a server or an account process makes.
+      './picture-sender-host': "import {createPictureSender} from './picture-sender'; import {hiddenPictureSenderPage} from './picture-sender-window'; export const pictureSender=createPictureSender(hiddenPictureSenderPage)",
     };
+    const appPages = path.join(repo, 'apps/desktop/electron/session/main/core/app-pages');
     await build({ entryPoints: [path.join(support, 'projection-electron.ts')], outfile: path.join(temporary, 'main.cjs'),
       bundle: true, platform: 'node', format: 'cjs', external: ['electron'], plugins: [shared, {
         name: 'fixture-grants', setup(builder) {
           builder.onResolve({ filter: /.*/ }, ({ path: imported }) => stubs[imported] ? { path: imported, namespace: 'fixture' } : undefined);
-          builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path: imported }) => ({ contents: stubs[imported] }));
+          builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path: imported }) => ({ contents: stubs[imported], resolveDir: appPages }));
         },
       }] });
     fs.writeFileSync(path.join(temporary, 'viewer.html'), '<body style="margin:0"><div id="projection" style="width:100vw;height:100vh"></div><script src="viewer.js"></script>');

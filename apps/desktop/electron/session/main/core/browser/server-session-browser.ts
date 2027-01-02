@@ -579,6 +579,8 @@ export interface ServerSessionBrowser {
   pageFor(sessionId: string, url: string | undefined, signal: AbortSignal): Promise<PageTarget>;
   /** The task's page if it has one already; watching never opens one. */
   existingPage(sessionId: string): Promise<PageTarget | null>;
+  /** A page of this browser for gugu's own script (the picture sender): no task's, and nothing else's. */
+  blankPage(): Promise<{ run(expression: string): Promise<unknown>; close(): void }>;
   /** The task ended: close its page. */
   closeSession(sessionId: string): Promise<void>;
   /** A password login in a private context (server-private-login.ts); on success the task's page opens the site. */
@@ -689,6 +691,20 @@ export function createServerSessionBrowser(options: {
     async existingPage(sessionId) {
       const target = await pages.get(sessionId)?.catch(() => null);
       return target && !target.isDestroyed() ? target : null;
+    },
+    async blankPage() {
+      const { connection } = await browser();
+      const { targetId } = await connection.send('Target.createTarget', { url: 'about:blank', newWindow: true }) as { targetId: string };
+      const { sessionId } = await connection.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId: string };
+      return {
+        async run(expression) {
+          const reply = await connection.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId) as
+            { result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string }; text?: string } };
+          if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text ?? 'The page script failed');
+          return reply.result?.value;
+        },
+        close: () => { void connection.send('Target.closeTarget', { targetId }).catch(() => {}); },
+      };
     },
     async closeSession(sessionId) {
       const page = pages.get(sessionId);

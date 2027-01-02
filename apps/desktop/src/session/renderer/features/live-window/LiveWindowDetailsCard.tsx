@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef } from 'react';
 import { observer } from 'mobx-react-lite';
 import { Maximize2 } from '@/lib/icons';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
@@ -11,6 +11,7 @@ import { useLiveWindowLabels } from './desktop-labels';
 import type { LiveWindowConversation } from './conversation';
 import { DetailsGroupTitle } from '@/components/details/DetailsParts';
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
+import { PROJECTION_HOLD } from '@/session/app-runtime/projection-client';
 
 /**
  * 第 16 版 #43「它的电脑」:详情开头的一张小卡片 —— 缩略图 + 一行状态,只在 agent 真用到浏览器 / 电脑时出现
@@ -53,23 +54,35 @@ const BoundCard = observer(function BoundCard({ projectId, sessionId, agentId }:
 });
 
 /**
- * The source's real picture, as the chat's small live window shows it (img55): the projection paints each frame into one
- * <img> inside the conversation's picture element; this reads that <img>'s current frame — ❌ moving the element (the
- * small window would go blank) or opening a second projection of the same source.
+ * The source's real picture, as the chat's small live window shows it (img55): the projection plays it in one <video>
+ * inside the conversation's picture element; this plays that video's stream again — ❌ moving the element (the small
+ * window would go blank) or opening a second projection of the same source.
  */
 function LiveFrameMirror({ conversation, sourceId }: { conversation: LiveWindowConversation; sourceId: string }) {
-  const [frame, setFrame] = useState<string | null>(null);
+  const mirror = useRef<HTMLVideoElement>(null);
   const picture = conversation.picture(sourceId);
   useEffect(() => {
     if (!picture) return;
     const read = () => {
-      const images = picture.querySelectorAll('img');
-      setFrame(images[images.length - 1]?.getAttribute('src') || null);
+      const source = picture.querySelector('video')?.srcObject ?? null;
+      if (mirror.current && mirror.current.srcObject !== source) {
+        mirror.current.srcObject = source;
+        void mirror.current.play().catch(() => {});
+      }
     };
     read();
+    // The projection is about to end its connection: this copy keeps the last picture too.
+    const hold = () => mirror.current?.pause();
+    // A media element's events do not bubble: they are caught on the way down.
+    picture.addEventListener(PROJECTION_HOLD, hold, true);
+    picture.addEventListener('loadstart', read, true);
     const observer = new MutationObserver(read);
-    observer.observe(picture, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
-    return () => observer.disconnect();
+    observer.observe(picture, { subtree: true, childList: true });
+    return () => {
+      picture.removeEventListener(PROJECTION_HOLD, hold, true);
+      picture.removeEventListener('loadstart', read, true);
+      observer.disconnect();
+    };
   }, [picture]);
-  return frame ? <img alt="" draggable={false} src={frame} className="block h-full w-full object-cover object-top" /> : null;
+  return picture ? <video ref={mirror} autoPlay muted playsInline className="block h-full w-full object-cover object-top" /> : null;
 }
