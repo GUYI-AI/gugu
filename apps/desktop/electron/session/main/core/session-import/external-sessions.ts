@@ -1,8 +1,11 @@
-import type { sessions } from '@main/db/schema';
+import { sql } from 'drizzle-orm';
+import { sessions } from '@main/db/schema';
 import {
   LOCAL_SESSION_ENGINE_PROVIDER,
   type LocalSessionEngine,
 } from '@shared/core/session-import/session-import';
+
+export const nativeRecordId = sql<string | null>`json_extract(${sessions.config}, '$.nativeRecord.providerSessionId')`;
 
 type Binding = Pick<typeof sessions.$inferSelect, 'id' | 'provider' | 'providerSessionId'> & { nativeId: string | null };
 

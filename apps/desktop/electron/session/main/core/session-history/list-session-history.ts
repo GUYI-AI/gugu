@@ -5,7 +5,7 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
 import { agentIdsBySession } from '@main/core/sessionpage/sessionpage-session-agent';
-import { externalSessionFilter } from '../session-import/external-sessions';
+import { externalSessionFilter, nativeRecordId } from '../session-import/external-sessions';
 import { boundCodexOriginals } from '@main/core/session-import/codex-import-identity';
 import { log } from '@main/lib/logger';
 import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
@@ -90,7 +90,7 @@ function readSessionIndex(includeLocal: boolean) {
       parentSessionId: sessions.parentSessionId,
       provider: sessions.provider,
       providerSessionId: sessions.providerSessionId,
-      nativeId: includeLocal ? sql<string | null>`json_extract(${sessions.config}, '$.nativeRecord.providerSessionId')` : sql<null>`null`,
+      nativeId: includeLocal ? nativeRecordId : sql<null>`null`,
       archivedAt: sessions.archivedAt,
     })
     .from(sessions);
