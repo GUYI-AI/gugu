@@ -20,7 +20,7 @@ import '@/mobile/phone-look.css'
 
 // The real New agent page and folder tree at phone widths; only devices, mounts, the remembered folder and the host answer.
 type Last = { deviceId: string; path: string } | undefined
-const fixture = vi.hoisted(() => ({ unmount: vi.fn(), owner: '', devices: [] as unknown[], mounts: [] as unknown[], last: undefined as unknown, listed: [] as string[] }))
+const fixture = vi.hoisted(() => ({ unmount: vi.fn(), owner: '', devices: [] as unknown[], mounts: [] as unknown[], last: undefined as unknown, listed: [] as string[], wake: vi.fn(async () => {}), snapshot: null as { deviceId: string; state: string } | null }))
 vi.mock('@/lib/groups/inviteConfirm', async original => ({ ...await original<object>(), confirmNewAgent: async () => ({ confirmed: false }) }))
 vi.mock('@/platform', async original => {
   const { platform } = await original<typeof import('@/platform')>()
@@ -29,7 +29,7 @@ vi.mock('@/platform', async original => {
 vi.mock('@/store/auth', async original => ({ ...await original<object>(), useAuth: () => ({ user: { id: fixture.owner } }) }))
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: fixture.devices, phones: [] }) }))
 vi.mock('@/components/session-watch/useMachineLabel', () => ({ useMachineLabel: () => ({ label: (device: { label: string }) => device.label, isHome: () => false }) }))
-vi.mock('@/hooks/useWakeCloudComputer', () => ({ useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }) }))
+vi.mock('@/lib/cloudComputer', async original => ({ ...await original<object>(), wakeCloudComputer: fixture.wake, readCloudSnapshotNow: async () => fixture.snapshot }))
 vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
   SessionpageRpcError: class extends Error { constructor(readonly code: string, message?: string) { super(message) } },
   machineRpc: () => ({ projects: {} }),
@@ -52,7 +52,7 @@ const EIGHT = ['build-host-east-1', 'build-host-east-2', 'desk-left', 'desk-righ
 const folder = (deviceId: string, path: string, n = 0) => ({ chatId: 'task', deviceId, path, createdAt: `2026-12-01T00:00:${String(n).padStart(2, '0')}Z` })
 
 let root: Root | null = null, host: HTMLDivElement | null = null, sequence = 0, redraw = () => {}
-beforeEach(() => { fixture.owner = `folder-menu-${++sequence}`; fixture.last = undefined; fixture.mounts = []; fixture.listed = [] })
+beforeEach(() => { fixture.owner = `folder-menu-${++sequence}`; fixture.last = undefined; fixture.mounts = []; fixture.listed = []; fixture.snapshot = null; fixture.wake.mockReset().mockResolvedValue(undefined) })
 afterEach(() => { root?.unmount(); host?.remove(); root = null; host = null; document.documentElement.style.removeProperty('--text-scale') })
 
 const part = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
@@ -124,6 +124,97 @@ it('with one computer there is no computer to change: its folders, and no line f
   await until('folders', () => treeRows().length === 8)
   expect(rows('phone-task-computer')).toHaveLength(0)
   expect(sheet().querySelector('h2')?.textContent).toBe('Choose a folder')
+})
+
+it('offers a sleeping cloud computer, wakes it only when its folders are asked for, and lists them once it is back', async () => {
+  const cloud = { ...computer('cloud', false), cloud_computer: 'asleep' }
+  await open([cloud])
+  await openMenu()
+  await until('it is waking', () => !!part('phone-task-folder-waking'))
+  expect(fixture.wake).toHaveBeenCalledTimes(1)
+  expect(fixture.listed).toEqual([])
+  fixture.devices = [{ ...computer('cloud'), cloud_computer: 'awake' }]
+  redraw()
+  await until('its folders', () => treeRows().length === 8)
+})
+
+it('opens on a computer that is awake, and wakes a sleeping one only when picked', async () => {
+  await open([{ ...computer('cloud', false), cloud_computer: 'asleep' }, computer('mini')], { last: { deviceId: 'cloud', path: '/home/me' } })
+  await openMenu()
+  await until('folders of the one awake', () => treeRows().length === 8)
+  expect(fixture.listed).toEqual(['mini ~'])
+  expect(part('phone-task-folder-waking')).toBeNull()
+  await page.getByTestId('phone-task-computer').click()
+  await page.getByTestId('phone-task-browse-folder').filter({ hasText: 'cloud' }).click()
+  await until('it is waking', () => !!part('phone-task-folder-waking'))
+})
+
+it('does not wake again a computer that falls asleep while its folders are open', async () => {
+  await open([{ ...computer('cloud'), cloud_computer: 'awake' }])
+  await openMenu()
+  await until('its folders', () => treeRows().length === 8)
+  fixture.devices = [{ ...computer('cloud', false), cloud_computer: 'asleep' }]
+  redraw()
+  await until('it is said to be asleep', () => !!part('agent-watch-cloud-computer-retry'))
+  expect(fixture.wake).not.toHaveBeenCalled()
+  await page.getByTestId('agent-watch-cloud-computer-retry').click()
+  expect(fixture.wake).toHaveBeenCalledTimes(1)
+})
+
+it('keeps the reason of a refused wake after the device stops reading as asleep', async () => {
+  const { CloudComputerWakeError } = await import('@gugu/core/cloud/cloudComputer')
+  fixture.wake.mockRejectedValue(new CloudComputerWakeError('failed', 'Cloud host failed', 'computer_lost'))
+  await open([{ ...computer('cloud', false), cloud_computer: 'asleep' }])
+  await openMenu()
+  const said = () => part('phone-task-folder-waking')?.textContent ?? ''
+  await until('the failure', () => !!part('phone-task-folder-waking') && !part('cloud-wake-steps'))
+  const reason = said()
+  fixture.devices = [computer('cloud', false)]
+  redraw()
+  await until('drawn again', () => !!part('phone-task-folder-missing'))
+  expect(said()).toBe(reason)
+  expect(fixture.wake).toHaveBeenCalledTimes(1)
+})
+
+it('lists the folders once a computer whose wake timed out is back, without waking it again', async () => {
+  const { CloudComputerWakeError } = await import('@gugu/core/cloud/cloudComputer')
+  fixture.wake.mockRejectedValue(new CloudComputerWakeError('timeout', 'Cloud computer did not wake'))
+  await open([{ ...computer('cloud', false), cloud_computer: 'asleep' }])
+  await openMenu()
+  await until('the failure', () => !!part('phone-task-folder-waking') && !part('cloud-wake-steps'))
+  expect(fixture.listed).toEqual([])
+  fixture.devices = [{ ...computer('cloud'), cloud_computer: 'awake' }]
+  redraw()
+  await until('its folders', () => treeRows().length === 8)
+  expect(part('phone-task-folder-waking')).toBeNull()
+  expect(fixture.wake).toHaveBeenCalledTimes(1)
+})
+
+it('keeps the folders when the wake times out after the computer is already back', async () => {
+  const { CloudComputerWakeError } = await import('@gugu/core/cloud/cloudComputer')
+  let timeOut = () => {}
+  fixture.wake.mockImplementation(() => new Promise((_, reject) => { timeOut = () => reject(new CloudComputerWakeError('timeout', 'Cloud computer did not wake')) }))
+  await open([{ ...computer('cloud', false), cloud_computer: 'asleep' }])
+  await openMenu()
+  await until('it is waking', () => !!part('phone-task-folder-waking'))
+  fixture.devices = [{ ...computer('cloud'), cloud_computer: 'awake' }]
+  redraw()
+  await until('its folders', () => treeRows().length === 8)
+  timeOut()
+  await new Promise(resolve => setTimeout(resolve, 100))
+  expect(treeRows()).toHaveLength(8)
+  expect(part('phone-task-folder-waking')).toBeNull()
+  expect([fixture.wake.mock.calls.length, fixture.listed.length]).toEqual([1, 1])
+})
+
+it('says why a wake failed when the computer only looked awake', async () => {
+  const { CloudComputerWakeError } = await import('@gugu/core/cloud/cloudComputer')
+  fixture.wake.mockRejectedValue(new CloudComputerWakeError('timeout', 'Cloud computer did not wake'))
+  fixture.snapshot = { deviceId: 'cloud', state: 'asleep' }
+  await open([{ ...computer('cloud'), cloud_computer: 'awake' }])
+  await openMenu()
+  await until('the failure', () => !!part('phone-task-folder-waking') && !part('cloud-wake-steps'))
+  expect(fixture.wake).toHaveBeenCalledTimes(1)
 })
 
 it('with no computer online the menu does not open and the page says why', async () => {
