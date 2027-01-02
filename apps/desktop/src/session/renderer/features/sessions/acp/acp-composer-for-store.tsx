@@ -58,7 +58,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
 import type { AcpMcpStatus } from '@gugu/session-core/acp';
 import { machineRegistry } from '@renderer/lib/machine-routing';
-import { useWakeCloudOnInput } from '@renderer/features/remote-hosts/use-wake-cloud-once';
+import { wakeCloudOnEdit } from '@renderer/features/remote-hosts/use-wake-cloud-once';
 import { isEmbedVisible } from '@renderer/lib/portal-container';
 import { platformModelIdFromRuntimeOption, platformOptionId } from '@/session/shared/platform-model-id';
 import { openComposerImage } from '@/lib/imageViewer';
@@ -185,8 +185,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   const scheduleMachine = machineRegistry.machineOf(store.projectId);
   const schedules = useSessionSchedules(scheduleMachine, store.sessionId);
   const { fileInputRef, attachments, attachmentsRef, setAttachments, fileSelection, fileUploads } = useComposerAttachments(store, translate);
-  // #7199 a sleeping cloud computer wakes when you start typing to it, here as in the new-task box.
-  useWakeCloudOnInput(scheduleMachine ?? null, `${attachments.length}:${store.draftText}`);
+  // #7199 a sleeping cloud computer wakes when you type or attach here. A restored draft is nobody typing.
+  const wakeOnEdit = () => wakeCloudOnEdit(scheduleMachine);
   const annotationDraft = sessionAnnotations.forSession(store.sessionId);
   /** 发送时附件还没传完:在等(发送键禁用、输入框上方一句话);有一件没成:不发,说一句。 */
   const [inputFailure, setInputFailure] = useState<SessionInputNotice | null>(null);
@@ -1126,7 +1126,7 @@ export const ComposerForStore = observer(function ComposerForStore({
 
   return createPortal(
     <>
-      <input ref={fileInputRef} type="file" multiple hidden onChange={handleFileInputChange} />
+      <input ref={fileInputRef} type="file" multiple hidden onChange={(event) => { wakeOnEdit(); handleFileInputChange(event); }} />
       {/* 换一个「活着换不了」的模型时那道确认 —— 与 MCP 开关那条车道共用同一个组件与同一份措辞
           (#5160 / #5157):代价那三句里最容易被漏掉的是「正在跑的那一轮会被打断」。 */}
       <SessionReloadConfirm
@@ -1215,7 +1215,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         workingPlaceholder={firstMessageHint}
         onSubmit={(value, source) => submitCommandOrPrompt(value, false, source === 'client-command-menu')}
         editorOptions={{ clearOnSubmit: false }}
-        onInputChange={(text) => store.setDraftText(text)}
+        onInputChange={(text) => { if (text !== store.draftText) wakeOnEdit(); store.setDraftText(text); }}
         onSubmitWhileWorking={(value, chord) => submitCommandOrPrompt(value, chord === 'enter')}
         onStop={store.canStopFromComposer ? handleStop : undefined}
         permissionRequest={permissionRequest}
@@ -1312,9 +1312,11 @@ export const ComposerForStore = observer(function ComposerForStore({
         inlineImages
         onAttach={handleAttach}
         onImageFilesDropped={(files, source) => {
+          wakeOnEdit();
           attachFiles(files, source).catch((error: unknown) => log.error('Failed to attach dropped files', { error }));
         }}
         onFilesDropped={(files) => {
+          wakeOnEdit();
           attachFiles(files).catch((error: unknown) => log.error('Failed to attach dropped files', { error }));
         }}
         onDirectoriesDropped={attachDirectories}

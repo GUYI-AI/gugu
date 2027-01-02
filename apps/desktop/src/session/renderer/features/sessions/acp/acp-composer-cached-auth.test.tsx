@@ -151,15 +151,18 @@ it('shows the session host’s Codex subscription when the viewing computer has 
   }
 });
 
-it('wakes a sleeping cloud computer when you start typing in an open conversation', async () => {
+it('wakes a sleeping cloud computer when you type, not when a saved draft is put back', async () => {
   const host = 'asleep-host';
   const state = vi.spyOn(remoteHostsStore, 'connectionState').mockReturnValue('asleep');
   const wake = vi.spyOn(remoteHostsStore, 'wakeCloudComputer').mockResolvedValue(true);
   machineRegistry.register(host, ['auth-hint-own', 'auth-hint-project']);
   try {
     await checkComposer('claude', async () => {
+      await act(async () => store!.setDraftText('saved'));
+      const props = active.observeComposer.mock.lastCall![0] as { onInputChange: (text: string) => void };
+      await act(async () => props.onInputChange('saved'));
       expect(wake).not.toHaveBeenCalled();
-      await act(async () => store!.setDraftText('h'));
+      await act(async () => props.onInputChange('saved!'));
       expect(wake).toHaveBeenCalledExactlyOnceWith(host);
     });
   } finally {

@@ -34,6 +34,8 @@ vi.mock('../../../../apps/desktop/src/mobile/local-agent/phoneHostRpc', () => ({
 } }))
 // This computer's own session list sync is another subject; these cases read only what the outbox sends.
 vi.mock('../../../../apps/desktop/src/hooks/useLocalSessionDirectory', () => ({ useLocalSessionDirectory: () => undefined }))
+const wakeCloud = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('../../../../apps/desktop/src/lib/cloudComputer', async original => ({ ...await original<object>(), wakeCloudComputer: wakeCloud }))
 // The host also registers the App-notice kind; its cloud client is another subject.
 vi.mock('../../../../apps/desktop/src/session/renderer/localization/locale-store', async original => ({ ...await original<object>(), translateSessionMessage: (key: string) => key === 'composer.attachmentHostUpdateRequired' ? 'Update the task host to send attachments' : key === 'composer.annotationHostUpdateRequired' ? 'Update the task host to send comments' : 'Waiting for host; sends automatically' }))
 let harness: ReturnType<typeof createReactHarness>
@@ -170,6 +172,17 @@ describe('native input shell lifecycle', () => {
     await act(async () => { await kick() })
     expect(scope.send).toHaveBeenCalledTimes(1)
     expect(rows()).toMatchObject([{ id: inputId, text: 'keep this text for me' }])
+  })
+
+  it('wakes a sleeping cloud computer when something is sent to it', async () => {
+    signIn('asleep-cloud')
+    scope.devices = [{ device_id: 'host-a', is_online: false, capabilities: {}, cloud_computer: 'asleep' } as never]
+    await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
+    await act(async () => {
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'voice-task', text: 'spoken, not typed', queued: false })
+      await vi.waitFor(() => expect(wakeCloud).toHaveBeenCalled())
+    })
+    expect(scope.send).not.toHaveBeenCalled()
   })
 
   it('names attached files in the sender queue instead of printing their link syntax', async () => {

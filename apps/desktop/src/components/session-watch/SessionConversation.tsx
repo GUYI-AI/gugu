@@ -37,7 +37,6 @@ import { SessionTranscriptView } from '@/components/assistant-ui/session-transcr
 import { AgentConversationComposer } from '@renderer/lib/chat/agent-conversation-view'
 import { useDraftAttachmentPreview } from '../chat/useDraftAttachmentPreview'
 import { useComposerFileUploads } from '@renderer/features/sessions/acp/use-composer-file-uploads'
-import { useOnEdit } from '@renderer/features/remote-hosts/use-wake-cloud-once'
 import { registerPastedScreenshot } from '@/lib/pastedScreenshot'
 import { sendsCompressed } from '@/lib/files/compressImage'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
@@ -190,7 +189,6 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const annotationItems = useObserver(() => annotationDraft.items)
   const attachmentState = useSessionAttachmentState(deviceId, sessionId)
   const { attachments, setAttachments } = attachmentState
-  useOnEdit(`${attachments.length}:${draftText}`, onDraftEdit)
   useApplySessionDraft(editor, draft, onDraftApplied, draftText, setDraftText)
   const options = useConversationOptions(sessionRuntime === 'pty' ? null : { deviceId, sessionId, local, phoneHost, reachable: hostReachable }, harness ? engineLabel(harness) : agentName, mobile)
   const slash = useConversationSlash(mobile, phoneHost, sessionRuntime,
@@ -202,7 +200,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const receiveEditor = useReceiveSessionEditor(editor, draftText, quotes.composer.queuedPromptEdit)
   const { uploads, draftPreview } = useSessionAttachmentUploads({ agentUserId, deviceId, sessionId,
     draftKey, shown: visibility.shown, mobile }, editor, inFlight, setAttachments)
-  const { addFiles, changeAttachments } = sessionAttachmentActions(attachmentState, uploads, mobile)
+  const { addFiles, changeAttachments } = sessionAttachmentActions(attachmentState, uploads, mobile, onDraftEdit)
   const phoneTray = useSessionPhoneTray({ mobile, enabled: mobile && visibility.shown && !stopping && !quotes.composer.queuedPromptEdit,
     shown: visibility.shown, session: JSON.stringify([deviceId, sessionId]), editor, fileInput: input, addFiles,
     draft: { files: attachments.flatMap(item => uploads.draftFile(item.id) ?? []), remove: file => changeAttachments(attachments.filter(item => uploads.draftFile(item.id) !== file)) } })
@@ -241,7 +239,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     { approval, mobile, life, backgroundError, queue, input, addFiles, quotes, options,
       workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
       receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview,
-      phoneTray },
+      phoneTray, onDraftEdit },
   )
   return <SessionUiTheme theme={theme}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
     <div ref={visibility.ref} className="relative flex min-h-0 flex-1 flex-col"><SessionTranscriptView uri={sessionId} turns={turns} activeTurnId={timelineUnavailable ? null : timeline.runtime?.activeTurnId} pendingPrompt={pendingPrompt ?? startupPrompt ?? goingFirstPrompt} pendingMessages={pendingMessages} mobile commands={commands} backgroundTasks={background} condition={startFailure.condition}
@@ -354,9 +352,10 @@ function useSessionAttachmentUploads(
 }
 
 function sessionAttachmentActions({ attachmentsRef, fileSelection, setAttachments }: AttachmentState,
-  uploads: SessionUploads, mobile: boolean,
+  uploads: SessionUploads, mobile: boolean, onDraftEdit: () => void,
 ) {
   const addFiles = (files: File[], source?: 'paste' | 'drop') => {
+    onDraftEdit()
     const shrinks = (file: File) => sendsCompressed('agent', source) && file.type.startsWith('image/')
     for (const { id, file } of fileSelection.choose(files, shrinks)) {
       if (sendsCompressed('agent', source)) registerPastedScreenshot(file)
@@ -710,7 +709,8 @@ function renderSessionComposer(
     | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop' | 'agentName'> & { opensFiles: OpenedFiles },
   { approval, mobile, life, backgroundError, queue, input, addFiles, quotes, options,
     workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
-    receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, phoneTray }: {
+    receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, phoneTray, onDraftEdit }: {
+    onDraftEdit: () => void
     approval: ReturnType<typeof useSettlementApproval>
     mobile: boolean
     life: ReturnType<typeof useSessionLifeView>
@@ -757,7 +757,7 @@ function renderSessionComposer(
       takeover={approval?.run ? <PasswordRequestDock key={approval.run.requestId} request={approval.run} onRefuse={() => approval.resolve(PASSWORD_ASK_REJECT)} /> : undefined}
       editorOptions={{ clearOnSubmit: false, enterBehavior: 'newline', onCommandMenuOpenChange: slash.onOpenChange, inputRef: phoneTray.inputRef }}
       queuedPromptEdit={quotes.composer.queuedPromptEdit} onChangeQueuedPromptEdit={quotes.composer.changeQueuedPromptEdit} onFinishQueuedPromptEdit={quotes.composer.finishQueuedPromptEdit} renderQueuedPromptText={quotes.composer.renderQueuedPromptText}
-      onInputChange={composerDraft.setText} onSubmit={submit} onSubmitWhileWorking={submit}
+      onInputChange={text => { if (text !== composerDraft.text) onDraftEdit(); composerDraft.setText(text) }} onSubmit={submit} onSubmitWhileWorking={submit}
       attachmentExtra={sessionComposerAnnotationTray(sessionId, annotationItems.length,
         { submit, editor, composerDraft, stopping, quotes, inFlight, uploads, setAttachments })}
       attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')} onAttachmentsChange={changeAttachments} onViewAttachment={draftPreview.open}

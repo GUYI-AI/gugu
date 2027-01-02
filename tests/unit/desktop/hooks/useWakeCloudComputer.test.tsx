@@ -46,3 +46,20 @@ it('offers no retry for a cloud computer the provider reclaimed', async () => {
     expect(page.container.querySelector('button')).toBeNull()
   } finally { page.cleanup() }
 })
+
+function TypingPage({ known }: { known: boolean }) {
+  const { wakeOnEdit } = useCloudComputerWake({ device_id: 'host', ...(known && { cloud_computer: 'asleep' }) })
+  return <button type="button" onClick={wakeOnEdit}>type</button>
+}
+
+it('wakes a computer that fell asleep with the page open once the person types', async () => {
+  wake.mockReset().mockResolvedValue(undefined)
+  const page = createReactHarness()
+  try {
+    await page.render(<TypingPage known={false} />)
+    await page.render(<TypingPage known />)
+    expect(wake).not.toHaveBeenCalled()
+    await act(async () => { page.container.querySelector('button')!.click() })
+    expect(wake).toHaveBeenCalledTimes(1)
+  } finally { page.cleanup() }
+})

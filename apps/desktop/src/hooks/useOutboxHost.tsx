@@ -21,6 +21,8 @@ import { readOutboxKind } from '@/lib/outbox/kinds/read'
 import { nativeInputFailureNotice, runNativeInputAction } from '@/lib/nativeInputFailureNotice'
 import { sessionInputFailureText } from '@/lib/pendingSessionInput'
 import { linkedPictureSizes } from '@/components/markdown/pictureBox'
+import { wakeCloudComputer } from '@/lib/cloudComputer'
+import { rendererLogger } from '@/lib/log'
 
 function wireRequest(input: SessionInput) {
   const extras = (['attachments', 'annotations'] as const)
@@ -32,6 +34,12 @@ function wireRequest(input: SessionInput) {
   const pictureSizes = linkedPictureSizes(input.text)
   return { conversationId: input.sessionId, text: input.text, ...(legacyFiles?.length ? { files: legacyFiles } : {}), ...Object.fromEntries(extras),
     ...(pictureSizes ? { pictureSizes } : {}), ...(input.steerIfBusy ? { steerIfBusy: true as const } : {}) }
+}
+
+/** Something was sent to a sleeping cloud computer (typed, spoken or a saved draft): wake it. The message goes once it is back. */
+function wakeForSend(device: Device) {
+  if (device.cloud_computer !== 'asleep') return
+  void wakeCloudComputer().catch((error: unknown) => rendererLogger('session-input').warn({ error }, 'wake for a waiting message failed'))
 }
 
 /** The signed-in account's outbox owns delivery of inputs, read positions and App notices even for unmounted conversations. */
@@ -98,7 +106,10 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           const { deviceId, sessionId, id } = input
           const device = hosts.current.find(row => row.device_id === deviceId)
           const remoteId = !deviceId || device?.is_current_device ? null : deviceId
-          if (remoteId && device && !device.is_online) throw new SessionInputFailureError({ code: 'host-offline' })
+          if (remoteId && device && !device.is_online) {
+            wakeForSend(device)
+            throw new SessionInputFailureError({ code: 'host-offline' })
+          }
           const phone = device && isPhoneDevice(device)
           if (remoteId && !phone) {
             if (!nativeInputVersion(remoteId, sessionId)) throw new SessionInputFailureError({ code: 'host-not-ready' })
