@@ -8,6 +8,7 @@ import { Dialog, DialogOverlay, DialogPortal } from '@renderer/lib/ui/dialog';
 import { DialogSurface } from '@/components/ui/Dialog';
 import { useBackLayer } from '@/components/ui/sheetStack';
 import { cn } from '@renderer/utils/utils';
+import { useModalGeometry } from './use-modal-geometry';
 import { modalStore } from './modal-store';
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
 import { DIALOG_SCROLL_BODY, MODAL_POPUP_CLASS, MODAL_POSITION_CLASSES, MODAL_SIZE_CLASSES } from './modal-chrome';
@@ -95,6 +96,7 @@ export const ModalRenderer = observer(function ModalRenderer() {
   };
 
   const popupRef = useRef<HTMLDivElement>(null);
+  const { frame, cursor, start, move, end } = useModalGeometry(popupRef, lastRequestRef.current, !!displayEntry?.movableAndResizable);
 
   // Restore focus to the element captured by modalStore.setModal when the modal closes.
   useEffect(
@@ -133,6 +135,12 @@ export const ModalRenderer = observer(function ModalRenderer() {
           finalFocus={false}
           initialFocus={initialFocus}
           data-slot="dialog-content"
+          style={frame ? { ...frame, translate: 'none', maxHeight: `calc(100dvh - ${frame.top + 8}px)`, maxWidth: frame.width === undefined ? undefined : 'none' } : undefined}
+          onPointerDown={start}
+          onPointerMove={move}
+          onPointerUp={end}
+          onPointerCancel={end}
+          onLostPointerCapture={end}
           onKeyDownCapture={(e) => {
             if ((e.metaKey || e.ctrlKey || e.altKey) && e.key === 'Enter') {
               e.preventDefault();
@@ -145,8 +153,10 @@ export const ModalRenderer = observer(function ModalRenderer() {
           }}
           className={cn(
             MODAL_POPUP_CLASS,
-            DIALOG_SCROLL_BODY,
             MODAL_POSITION_CLASSES[displayEntry?.position ?? 'center'],
+            displayEntry?.movableAndResizable ? 'transition-none max-h-[calc(85dvh-1rem)]' : DIALOG_SCROLL_BODY,
+            cursor === 'grabbing' && 'cursor-grabbing [&_*]:cursor-grabbing!',
+            cursor === 'nwse-resize' && 'cursor-nwse-resize [&_*]:cursor-nwse-resize!',
             MODAL_SIZE_CLASSES[displayEntry?.size ?? 'md']
           )}
         >

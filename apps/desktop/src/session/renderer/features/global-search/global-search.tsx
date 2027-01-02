@@ -29,6 +29,10 @@ import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { pickSections } from '@/lib/pick/pickSections'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { useNamedItems, type FoundItem } from '../command-palette/palette-chats'
+import { commandRegistry } from '@renderer/lib/commands/registry'
+import { usePaletteTasks } from '../command-palette/go-to'
+import { retryOf } from '@/lib/replica'
+import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line'
 import { isImeComposing } from '@/lib/ime'
 import { AVATAR_PX } from '@/components/Avatar'
 
@@ -103,19 +107,22 @@ function openHit(hit: SearchHit, words = '', beside = false): void {
   window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked))
 }
 
-function useMatchingNames({ query, unresolved, scopes }: ReturnType<typeof useGlobalSearch>) {
-  const enabled = query && !unresolved && (!scopes.length ||
-    (scopes.length === 1 && scopes[0].kind === 'in' && scopes[0].contentOnly === true))
-  const named = useNamedItems(!!enabled)
-  const matches = enabled ? pickSections([
-    { id: 'chats', items: named.conversations.filter(chat => !chat.sameAs), show: NAMED_LIMIT },
-    { id: 'people', items: named.people, show: NAMED_LIMIT },
+function useMatchingNames({ query, unresolved, scopes }: SearchView, desktop: boolean) {
+  const enabled = !unresolved && !scopes.length
+  const named = useNamedItems(!!query && enabled)
+  const titles = usePaletteTasks(query, desktop && enabled)
+  const tasks = desktop && enabled && !titles.stale ? titles.tasks : []
+  const groups = named.conversations.filter(chat => !chat.sameAs)
+  const matches = enabled && (query || desktop) ? pickSections<FoundItem>([
+    { id: 'tasks', items: tasks, recalled: true, show: NAMED_LIMIT },
+    { id: 'chats', items: query ? groups : [], show: NAMED_LIMIT },
+    { id: 'people', items: query ? named.people : [], show: NAMED_LIMIT },
   ], query).flatMap(section => section.rows.map(row => row.item)) : []
   // Fetch missing identities before filtering by tab, even if their avatar is not mounted.
   const identities = readIdentityDirectoryBridge()?.getSnapshot()
   const unknown = matches.flatMap(row => row.sameAs && !identities?.[row.sameAs] ? [row.sameAs] : []).join()
   useEffect(() => { if (unknown) readIdentityDirectoryBridge()?.ensure(unknown.split(',')) }, [unknown])
-  return matches
+  return { matches, titles, loadingTitles: desktop && enabled && !titles.failed && (!titles.sessions || titles.stale) }
 }
 
 /** No words: the filters alone ran on the server and found nothing. */
@@ -210,7 +217,9 @@ function listClassName({ hasQuery, picking, phone, stale }: { hasQuery: boolean;
 }
 
 /** Search chats and local sessions. Opening a result yields focus to it instead of returning focus to the opener. */
-export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
+export function GlobalSearch({ sessions, phone = false, desktop = false, currentGroupId, onClose, onOpen }: {
+  desktop?: boolean
+  currentGroupId?: string
   sessions: boolean
   /** The host is the phone shell: this panel does not ask by itself (ui-visual-spec §2). */
   phone?: boolean
@@ -251,7 +260,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
     ...(view.scopes.some(chip => chip.kind === 'in' || chip.kind === 'in-task') ? [] : [{ kind: 'scope' as const, group }]),
     ...group.hits.map(hit => ({ kind: 'hit' as const, hit })),
   ])
-  const allNames = useMatchingNames(view)
+  const { matches: allNames, titles, loadingTitles } = useMatchingNames(view, desktop)
   const names = allNames.filter(row => inFacet(facet, row.agent ? 'task' : 'message', false))
   const resultIds = [...names.map(row => row.id), ...ordered.map(hit => hit.id)]
   const selected = resultIds.find(id => id === selectedId) ?? resultIds[0]
@@ -268,6 +277,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
   }
   const hasQuery = !picking && (!!text.trim() || chips.some((chip) => chip.kind === 'from' || chip.kind === 'type'))
   const inputRef = useRef<HTMLInputElement>(null)
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [dateNote, setDateNote] = useState<string | null>(null)
 
   useRevealSelected(list, selected)
@@ -278,7 +288,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
     onOpen(); openHit(hit, view.query, beside)
   }
   const openName = (row: FoundItem, beside = false) => {
-    rememberSearch(recentScope, view.query)
+    if (view.query) rememberSearch(recentScope, view.query)
     onOpen()
     row.open(beside)
   }
@@ -312,6 +322,10 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
   const setChips = (next: SearchChip[]) => updateSearchSession({ chips: next, selectedId: null })
   const countLabel = (count: number) => (view.capped && count >= SEARCH_LIMIT ? CAPPED_COUNT_LABEL : String(count))
 
+  const changeText = (value: string) => {
+    if (desktop && !chips.length && !text && value === '>' && commandRegistry.dispatch('app.commandPalette')) return
+    updateSearchSession({ text: prefix + value, selectedId: null })
+  }
   const handleScopeKey = (event: Pick<KeyboardEvent, 'key' | 'preventDefault'>) => {
     if (!picking || !candidates.length || !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return false
     event.preventDefault()
@@ -335,7 +349,8 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
           }) : <div className="px-3 py-6 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: tokenChip ? token.partial : `${token.key}:${token.partial}` })}</div>}
         </div>
       )}
-      {view.error && <div role="alert" className="px-3 py-3 text-sm text-[var(--em-foreground-destructive)]">{messageForUser(view.error)}</div>}
+      {view.error && <ReadFailedLine className="px-3 py-2" message={messageForUser(view.error)} onRetry={view.retry} />}
+      {desktop && titles.failed && <ReadFailedLine className="px-3 py-2" message={translate('palette.searchFailed')} onRetry={retryOf(titles.reading)} />}
       {sessionIndex?.state === 'preparing' && <div role="status" className="px-3 py-3 text-sm text-foreground/50">{sessionIndex.total
         ? translate('globalSearch.indexingTasksProgress', { percent: Math.floor(100 * (sessionIndex.done ?? 0) / sessionIndex.total) })
         : translate('globalSearch.indexingTasks')}</div>}
@@ -346,7 +361,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
     if (hasQuery || picking) return null
     const recent = recentSearches(recentScope)
     return <>
-      <div className="gg-global-search-types -mx-2 flex flex-wrap gap-2 border-t border-foreground/[0.08] px-4 py-3" data-testid="global-search-quick">
+      {(!desktop || filtersOpen) && <div className="gg-global-search-types -mx-2 flex flex-wrap gap-2 border-t border-foreground/[0.08] px-4 py-3" data-testid="global-search-quick">
         {quick.filter((item) => !item.scoped || inChat).map((item) => (
           <span key={item.key} className="relative flex">
             <button type="button" data-quick={item.key} onClick={(event) => item.run(event.currentTarget)}
@@ -357,7 +372,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
               onChange={(event) => { setDateNote(null); jumpToDay(event.currentTarget.value).catch((error: unknown) => setDateNote(messageForUser(error))) }} />}
           </span>
         ))}
-      </div>
+      </div>}
       {dateNote && <div role="status" className="px-3 pt-2 text-sm text-foreground/50">{dateNote}</div>}
       {recent.length > 0 && (
         <div className="gg-global-search-recent pb-2" data-testid="global-search-recent">
@@ -384,13 +399,13 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
       {hasQuery && view.unresolved && <div className="px-3 py-8 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: view.unresolved })}</div>}
       {showNames && (
         <div data-testid="global-search-names">
-          <SectionLabel>{translate('globalSearch.names')}</SectionLabel>
+          <SectionLabel>{translate(view.query ? 'globalSearch.names' : 'palette.recentTasks')}</SectionLabel>
           {names.map((row) => <ResultRow key={row.id} id={row.id} testId="global-search-name" face={row.face(avatarSize)} title={<Highlighted text={row.name} query={view.query} />} accessory={row.badge}
             selected={selected === row.id} onSelect={() => { if (selected !== row.id) updateSearchSession({ selectedId: row.id }) }} onOpen={(beside) => openName(row, beside)} />)}
         </div>
       )}
-      {hasResultsQuery && view.hits === null && <PendingResults awaitsCloud={view.awaitsCloud} />}
-      {hasResultsQuery && !view.loading && view.hits !== null && resultIds.length === 0 && (
+      {hasResultsQuery && (view.hits === null || (loadingTitles && resultIds.length === 0)) && <PendingResults awaitsCloud={view.awaitsCloud} />}
+      {hasResultsQuery && !view.loading && !loadingTitles && !titles.failed && view.hits !== null && resultIds.length === 0 && (
         <NothingFound query={view.query} scopes={view.scopes} narrowed={facet !== 'all' || chips.length > 0} />
       )}
       {showNames && ordered.length > 0 && inChat && <SectionLabel>{translate('globalSearch.content')}</SectionLabel>}
@@ -399,7 +414,8 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
   // No line when the other conversations have nothing (❌ "0 more").
   const elsewhere = (() => hasQuery && chips.some(chip => chip.kind === 'in') && view.elsewhere?.count ? view.elsewhere : null)()
   return (
-    <div className={`${PANEL_CLASS} ${FINDER_COLUMNS}`} data-testid="global-search" data-global-search-scope={searchPanelScope(inChat)}>
+    <div className={cn(PANEL_CLASS, FINDER_COLUMNS, desktop && 'min-h-0 flex-1 max-h-none overflow-hidden!')} data-testid="global-search" data-global-search-scope={searchPanelScope(inChat)}>
+      {desktop && <div data-modal-drag="" data-testid="global-search-drag" aria-hidden="true" className="window-no-drag-region h-3 shrink-0 cursor-grab touch-none active:cursor-grabbing" />}
       <SearchFieldRow cancel={<button type="button" data-search-close="" onClick={onClose} className="-mr-2 min-h-11 shrink-0 px-2 text-[length:var(--font-title)] text-foreground sm:hidden">{translate('globalSearch.cancel')}</button>}>
         {chips.map((chip, index) => (
           <span key={`${chip.kind}:${index}`} className="flex h-6 min-w-0 max-w-40 items-center gap-1 rounded-md bg-foreground/[0.06] pl-2 pr-1 text-xs text-foreground/75">
@@ -413,8 +429,8 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
           placeholder={translate(placeholderKey)}
           className={FIELD_INPUT_CLASS}
           onCompositionStart={(event) => setComposition(event.currentTarget.value)}
-          onCompositionEnd={(event) => { setComposition(null); updateSearchSession({ text: prefix + event.currentTarget.value, selectedId: null }) }}
-          onChange={(event) => { if (composition === null) updateSearchSession({ text: prefix + event.target.value, selectedId: null }); else setComposition(event.target.value) }}
+          onCompositionEnd={(event) => { setComposition(null); changeText(event.currentTarget.value) }}
+          onChange={(event) => { if (composition === null) changeText(event.target.value); else setComposition(event.target.value) }}
           onKeyDown={(event) => {
             if (composition !== null || isImeComposing(event)) return
             if (handleScopeKey(event)) return
@@ -430,6 +446,20 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
             else if (event.key === 'Backspace' && tokenChip && !tokenChip.partial) { event.preventDefault(); updateSearchSession({ text: '', selectedId: null }) }
             else if (event.key === 'Backspace' && !event.currentTarget.value && chips.length) { event.preventDefault(); setChips(chips.slice(0, -1)) }
           }} />
+        {currentGroupId && !picking && !view.scopes.some(chip => chip.kind === 'in' || chip.kind === 'in-task') && (
+          <button type="button" data-testid="global-search-current-group" title={chatName(currentGroupId)}
+            className="shrink-0 rounded-lg bg-foreground/5 px-2 py-1 text-sm text-foreground/75 hover:bg-foreground/10"
+            onClick={() => { setChips([...chips, { kind: 'in', chatId: currentGroupId }]); inputRef.current?.focus() }}>
+            {translate('globalSearch.currentGroup')}
+          </button>
+        )}
+        {desktop && !hasQuery && !picking && (
+          <button type="button" aria-expanded={filtersOpen} data-testid="global-search-filter-toggle"
+            className="h-8 shrink-0 rounded-lg px-2 text-sm text-foreground/70 hover:bg-foreground/5 aria-expanded:bg-foreground/10"
+            onClick={() => setFiltersOpen(!filtersOpen)}>
+            {translate('globalSearch.filters')}
+          </button>
+        )}
       </SearchFieldRow>
 
       {hasQuery && (
@@ -468,7 +498,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
 
       {/* The previous words' results while these words' are on their way: kept in place and dimmed after 150 ms (.gg-stale, the unknown slot's rule), ❌ emptied per keystroke. */}
       <div ref={setList} data-growing-list="" data-stale={view.stale || undefined} aria-busy={view.stale || undefined}
-        className={listClassName({ hasQuery, picking, phone, stale: view.stale })} role="listbox" aria-label={translate('globalSearch.results')}>
+        className={cn(listClassName({ hasQuery, picking, phone, stale: view.stale }), desktop && 'min-h-0')} role="listbox" aria-label={translate('globalSearch.results')}>
         {searchStatus()}
         {searchLanding()}
         {searchResults()}
@@ -513,6 +543,12 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
           className="flex shrink-0 items-center border-t border-foreground/[0.08] px-4 py-2 text-left text-[length:var(--font-body)] text-foreground/60 hover:text-foreground">
           {translate('globalSearch.elsewhere', { count: elsewhere.capped ? `${elsewhere.count}+` : String(elsewhere.count) })}
         </button>
+      )}
+      {desktop && (
+        <div data-modal-resize="" data-testid="global-search-resize" aria-hidden="true"
+          className="window-no-drag-region group ml-auto flex h-3 w-6 shrink-0 cursor-nwse-resize touch-none items-end justify-end pr-1.5 pb-1">
+          <span className="size-2 rounded-br-sm border-r border-b border-foreground/35 group-hover:border-foreground/70" />
+        </div>
       )}
     </div>
   )

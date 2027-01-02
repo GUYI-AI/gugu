@@ -73,7 +73,7 @@ it.each(['hover', 'focus'])('shows the search shortcut on %s in the narrow sideb
   mount()
   const search = page.getByTestId('sidebar-search-trigger')
   const tooltip = () => document.querySelector<HTMLElement>('[data-slot="tooltip-popup"]')
-  await expect.element(search).toHaveAccessibleName(/^(?:Search agents|搜索智能体)$/)
+  await expect.element(search).toHaveAccessibleName(/^(?:Search|搜索)$/)
   expect(tooltip()).toBeNull()
   if (interaction === 'hover') {
     await search.hover()
@@ -83,5 +83,5 @@ it.each(['hover', 'focus'])('shows the search shortcut on %s in the narrow sideb
   }
   await until('search tooltip mounted', () => tooltip() !== null)
   await expect.element(tooltip()!).toBeVisible()
-  expect(tooltip()!.textContent).toMatch(/^(?:Search agents|搜索智能体) \((?:⇧⌘F|Ctrl\+Shift\+F)\)$/)
+  expect(tooltip()!.textContent).toMatch(/^(?:Search|搜索) \((?:⌘K|Ctrl\+K)\)$/)
 })

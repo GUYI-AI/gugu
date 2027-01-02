@@ -422,7 +422,7 @@ describe('global search panel', () => {
     let answer!: (value: { data: typeof rows; error: null }) => void
     remote.messages.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
     await render('回滚')
-    expect(host.querySelector('[data-testid="global-search-pending"]')).not.toBeNull()
+    expect(options().map(option => option.textContent)).toEqual([expect.stringContaining('已经把回滚开关打开了')])
     expect(host.textContent).not.toContain('globalSearch.emptyFor')
     expect(host.querySelector('[role=tablist] [data-unknown]')).not.toBeNull()
     await act(async () => answer({ data: rows, error: null }))
@@ -834,15 +834,30 @@ describe('names in global search', () => {
     expect(person?.getAttribute('aria-selected')).toBe('true')
   })
 
-  it('finds a topic outside the sidebar message scope and opens it from the input', async () => {
+  it('only narrows to the current group on request and keeps the words and focus', async () => {
+    await act(async () => root.render(<QueryClientProvider client={replicaClient}>
+      <GlobalSearch sessions desktop currentGroupId={GROUP} onClose={() => {}} onOpen={() => {}} /><SessionProbe />
+    </QueryClientProvider>))
+    expect(host.querySelector('[data-testid=global-search-quick]')).toBeNull()
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid=global-search-filter-toggle]')!.click())
+    expect(host.querySelector('[data-testid=global-search-quick]')).not.toBeNull()
+    await act(async () => updateSearchSession({ text: '设计' }))
+    await settle()
+    expect(sessionSnapshot()?.chips).toEqual([])
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid=global-search-current-group]')!.click())
+    expect(sessionSnapshot()).toMatchObject({ text: '设计', chips: [{ kind: 'in', chatId: GROUP }] })
+    expect(document.activeElement).toBe(host.querySelector('[data-testid=global-search-input]'))
+    expect(host.querySelector('[data-testid=global-search-current-group]')).toBeNull()
+  })
+
+  it('finds a topic across groups by default and opens it from the input', async () => {
     publishChatSummaries([
       { id: GROUP, kind: 'group', first_unread: null, calls: 0, name: '当前群' },
       { id: OTHER, kind: 'topic', first_unread: null, calls: 0, name: '设计定稿' },
     ])
-    resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP, contentOnly: true }] })
     await render('设计')
     expect(nameRows().map(rowTitle)).toEqual(['设计定稿'])
-    expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: GROUP, contentOnly: true }])
+    expect(sessionSnapshot()?.chips).toEqual([])
     const input = host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
     await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
     expect(remote.opened).toEqual([conversationLink(OTHER)])
