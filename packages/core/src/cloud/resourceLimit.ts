@@ -3,7 +3,8 @@
  * uploads can also keep only a string. Match the resource, two quantities and a plain action.
  * Never forward arbitrary provider text, a URL, DETAIL, SQL or a list of device identifiers.
  */
-const SUBJECT = /^(?:团队)?(?:数字员工|智能体|我是群主的群|好友|群成员|群内数字员工|群内智能体|群机器人|接入设备|远程隧道接入|(?:你的|本群|部门)?文件存储|本月下载|单个文件|群人数)/
+const FILE_SUBJECT = '(?:你的|本群|部门)?文件存储|本月下载|单个文件'
+const SUBJECT = new RegExp(String.raw`^(?:团队)?(?:数字员工|智能体|我是群主的群|好友|群成员|群内数字员工|群内智能体|群机器人|接入设备|远程隧道接入|`+FILE_SUBJECT+String.raw`|群人数)`)
 const AMOUNT = String.raw`\d+(?:\.\d+)?(?:[ \u00a0]?(?:[KMGT]?B|个|台|人))?`
 const COUNTS = new RegExp(`^(?:已到上限（${AMOUNT} ?/ ?${AMOUNT}）|(?:已用|大小为|设置为)? ?${AMOUNT}，上限 ?${AMOUNT})。`)
 const ACTION = /^(?:[\p{Script=Han} ，、。（）」「→；]|SSH|UTC|Pro|\d{1,2}(?=[ 月日:])|:)+。$/u
@@ -30,6 +31,13 @@ function localDownloadTime(line: string): string | null {
     month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).format(instant)
   return line.replace(match[0], local)
+}
+
+const ABOUT_FILES = new RegExp(`^(?:团队)?(?:文件 |${FILE_SUBJECT})`)
+
+/** Whether an accepted sentence is about a file or its transfer. */
+export function isFileLimit(line: string): boolean {
+  return ABOUT_FILES.test(line)
 }
 
 export function resourceLimitMessage(error: unknown): string | null {
