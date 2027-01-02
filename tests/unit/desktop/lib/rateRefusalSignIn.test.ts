@@ -6,14 +6,14 @@ import { syncAgentSessionArchival } from '../../../../packages/core/src/cloud/se
 import { authBoundedFetch } from '../../../../apps/desktop/src/lib/account/authBoundedFetch'
 import { abortAuthSessionBoundary, keepAuthSessionBoundary, resetAuthSessionBoundary } from '../../../../apps/desktop/src/lib/authSessionLoss'
 
-// The configured backend, whatever the environment of the run says.
-vi.mock('../../../../packages/core/src/cloud/ownServer', () => ({ ownServer: () => ({ url: 'https://backend.invalid', anonKey: 'anon' }) }))
 
 beforeEach(() => {
+  // The configured backend, whatever the environment of the run says.
+  vi.stubEnv('GUGU_OWN_SERVER', JSON.stringify({ url: 'https://backend.invalid', anonKey: 'anon' }))
   vi.useFakeTimers()
   resetAuthSessionBoundary()
 })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs() })
 
 function refusing() {
   const send = vi.fn(async () => Response.json(
