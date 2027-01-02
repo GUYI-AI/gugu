@@ -49,7 +49,7 @@ export type FigureHost = {
   setPageHeight(source: string, width: number, height: number): void;
   /** A link clicked inside a page. */
   openLink(url: string): void;
-  /** Where words a page offers go, as the reader, once they confirm them; without it a page cannot reply. */
+  /** Where words a page offers on the reader's click go; without it a page cannot reply. */
   reply?: PageReply;
   /** A retained transcript can leave the screen without unmounting its rows. */
   watchShown?(changed: (shown: boolean) => void): () => void;
@@ -67,8 +67,11 @@ export type FigureHost = {
 };
 
 /** `label` says over the offered words that they will go out as the reader's own. */
-/** `ready`: whether the host can send right now, where that can change; without it, always. */
-export type PageReply = { label: string; send: string; cancel: string; ready?(): boolean; submit(text: string): void };
+/** Sends words a page offered, as the reader's own. */
+export type PageReply = (text: string) => void;
+
+/** A click stays a live user activation for this long: a page gets one message out of it, however often it asks. */
+const REPLY_QUIET_MS = 5000;
 
 /** One page's address: `address` registers this version of the page and says where to load it; `release` ends it. */
 export type ServedPage = { address(page: string): Promise<string>; release(): void };
@@ -212,6 +215,7 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
       (error: unknown) => console.error('[chat-ui] an html-render page could not be served', error),
     );
   };
+  let replied = -REPLY_QUIET_MS;
   const onMessage = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow) return;
     callbacks.gesture(event.data);
@@ -225,7 +229,10 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
     const url = readHtmlRenderLinkRequest(event.data, frame);
     if (url) callbacks.openLink(url);
     const reply = readHtmlRenderReplyRequest(event.data, frame);
-    if (reply) callbacks.reply(reply);
+    if (reply && performance.now() - replied >= REPLY_QUIET_MS) {
+      replied = performance.now();
+      callbacks.reply(reply);
+    }
   };
   load();
   parent.append(frame);
@@ -304,51 +311,16 @@ function pageExpansion(wrapper: HTMLElement, host: FigureHost, frame: () => HTML
   return { expand, leave, view, open: () => wrapper.hasAttribute('popover') };
 }
 
-/** Asks the reader, over the page and outside its frame, before its words go out under their name. */
-function replyConfirmation(wrapper: HTMLElement, host: FigureHost) {
-  let bar: HTMLElement | undefined;
-  let watch: ReturnType<typeof setInterval> | undefined;
-  const dismiss = () => { clearInterval(watch); bar?.remove(); bar = undefined; };
-  const offer = (text: string) => {
-    const reply = host.reply;
-    if (!reply) return;
-    dismiss();
-    const words = make('div', 'gg-md-page-reply__words');
-    words.textContent = text;
-    const label = make('span', 'gg-md-page-reply__label');
-    label.textContent = reply.label;
-    words.prepend(label);
-    const button = (name: string, className: string, act: () => void) => {
-      const made = make('button', className, { type: 'button' });
-      made.textContent = name;
-      made.addEventListener('click', (event) => { event.stopPropagation(); act(); });
-      return made;
-    };
-    const ready = () => reply.ready?.() ?? true;
-    // While the host cannot send, the words stay on offer and Send waits, as the composer's own button does.
-    const send = button(reply.send, 'gg-md-page-reply__send', () => { if (ready()) { dismiss(); reply.submit(text); } });
-    const show = () => { send.disabled = !ready(); };
-    show();
-    // The host says when asked, not when it changes: asked while the offer is up.
-    if (reply.ready) watch = setInterval(show, 200);
-    bar = make('div', 'gg-md-page-reply', { role: 'group' });
-    bar.append(words, button(reply.cancel, 'gg-md-page-reply__cancel', dismiss), send);
-    wrapper.append(bar);
-  };
-  return { offer, dismiss };
-}
-
 function drawPage(box: HTMLElement, host: FigureHost): () => void {
   const source = sourceOf(box);
   const declared = declaredOf(box);
   const opening = () => htmlRenderOpeningHeight(host.pageHeight(source, box.clientWidth), declared);
   const wrapper = make('div', 'gg-md-page-dialog');
-  const confirmation = replyConfirmation(wrapper, host);
   let page: ReturnType<typeof mountPage> | null = null;
   let interacted = false;
   let visible = false;
   let near = false;
-  const unload = () => { confirmation.dismiss(); page?.unmount(); page = null; };
+  const unload = () => { page?.unmount(); page = null; };
   const restoreHeight = () => {
     if (!near && !interacted) unload();
     if (page) page.frame.height = box.dataset.height!;
@@ -386,7 +358,7 @@ function drawPage(box: HTMLElement, host: FigureHost): () => void {
         },
         escape: () => popup?.leave(true),
         openLink: (url) => { popup?.leave(true); host.openLink(url); },
-        reply: (text) => { focus(); confirmation.offer(text); },
+        reply: (text) => host.reply?.(text),
       });
     }
   }, { rootMargin: HTML_RENDER_NEAR_MARGIN });

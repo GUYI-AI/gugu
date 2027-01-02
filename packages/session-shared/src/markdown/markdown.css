@@ -349,18 +349,6 @@
   color: inherit; opacity: 0.6;
 }
 .gg-md-page-close:hover { opacity: 1; }
-/* Over the page's lower edge, so the row keeps the height it was measured at. */
-.gg-md-page-dialog { position: relative; }
-.gg-md-page-reply {
-  position: absolute; inset: auto 4px 4px; max-height: calc(100% - 8px); box-sizing: border-box; display: flex; align-items: flex-end; gap: 8px;
-  padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in oklab, currentColor 16%, transparent);
-  color: var(--text-primary, CanvasText); background: var(--bg, Canvas); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16); font-size: 13px; line-height: 18px;
-}
-.gg-md-page-reply__words { flex: 1; min-width: 0; align-self: stretch; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.gg-md-page-reply__label { display: block; color: var(--md-faint); }
-.gg-md-page-reply > button { flex: none; border: 0; border-radius: 6px; padding: 5px 12px; font: inherit; cursor: pointer; color: inherit; background: color-mix(in oklab, currentColor 8%, transparent); }
-.gg-md-page-reply > .gg-md-page-reply__send { font-weight: 600; background: color-mix(in oklab, currentColor 18%, transparent); }
-.gg-md-page-reply > button:disabled { opacity: 0.45; cursor: default; }
 @media (pointer: coarse) {
   .gg-md .gg-md-html-render__expand {
     position: relative; inset: auto; width: max-content; margin-block-start: 4px; margin-inline-start: auto; opacity: 1;

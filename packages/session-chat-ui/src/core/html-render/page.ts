@@ -49,7 +49,7 @@ const HTML_RENDER_CSP = "default-src data: blob: https: 'unsafe-inline' 'unsafe-
 const OPEN_LINK_METHOD = 'ui/open-link'
 const SIZE_CHANGED_METHOD = 'ui/notifications/size-changed'
 const MESSAGE_METHOD = 'ui/message'
-/** A longer reply is not offered: the reader confirms the words they see. */
+/** A longer reply is not sent: a button answers in a few words, not with a document. */
 export const HTML_RENDER_REPLY_MAX = 4000
 const CONTROL_METHOD = 'gugu/html-render-control'
 const GESTURE_METHOD = 'gugu/html-render-gesture'
@@ -145,7 +145,7 @@ export function readHtmlRenderLinkRequest(data: unknown, frame: HTMLIFrameElemen
   return typeof url === 'string' && /^(https?|gugu(-[a-z0-9-]+)?):\/\//i.test(url) ? url : undefined
 }
 
-/** The words a page asks to send as the reader (`ui/message`, MCP Apps), under the same condition as a link. */
+/** The words a page sends as the reader (`ui/message`, MCP Apps), under the same condition as a link. */
 export function readHtmlRenderReplyRequest(data: unknown, frame: HTMLIFrameElement): string | undefined {
   const params = requestFromReader(data, frame, MESSAGE_METHOD)
   const content = params?.content as { type?: unknown; text?: unknown } | undefined

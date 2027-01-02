@@ -117,8 +117,6 @@ import { useFindBar, type FindBackend } from '@renderer/lib/ui/use-find-bar';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import type { InterruptedBy } from '@shared/core/sessions/sessions';
 import { ComposerForStore } from './acp-composer-for-store';
-import { composerCanSubmit } from './composer-can-submit';
-import { sendAdmission } from './send-admission';
 import { declaredMessageKey } from '@renderer/localization/declared-message-key';
 
 // ── AcpChatPanel ──────────────────────────────────────────────────────────────
@@ -684,14 +682,13 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       conversationAgentUserId: () => conversationAgentUserId,
       // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
       conversationClock: () => hostNow(store ? machineRegistry.machineOf(store.runtimeSessionId) : null),
+      // A page's button sends as the composer does; a send that fails leaves its words in the composer.
+      onPageReply: (text) => void store?.submitPrompt(text).catch(() => store.setDraftText([store.draftText, text].filter(Boolean).join('\n'))),
       readConversationFile: readSessionFile,
       onOpenSender: openMessageSender,
       classifyLink: classifyFileLink,
       // A link on the agent's page is asked on this page: a folder file opens beside it, whatever chats exist.
       onOpenLink: (href) => followConversationLink(href, page),
-      // submitPrompt toasts a failure; the page stays to be used again.
-      canPageReply: () => !!store && composerCanSubmit({ ...sendAdmission(store), hasDraft: true, membershipLocked: membershipLock?.modelName !== undefined }),
-      onPageReply: (text) => void store?.submitPrompt(text).catch(() => undefined),
       conversationPage: () => page,
       onOpenWebLink: (href, click) => openWebLink(href, click) || refuseUnopenableLink(href),
       onUnopenableLink: () => refuseLink(null),

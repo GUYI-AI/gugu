@@ -23,7 +23,7 @@ import { keepComposerDraft, takeComposerDraft } from './keep-composer-draft';
 import { useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
 import { appendToDraft } from '@/store/chatContext';
 import { registerNativeComposer } from '@/lib/nativeComposerHandoff';
-import { sendAdmission } from './send-admission';
+import { canQueueNativeInput } from './queue-native-input';
 import { composerCanSubmit } from './composer-can-submit';
 import { sendComposerInput } from './send-composer-input';
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue';
@@ -1205,7 +1205,8 @@ export const ComposerForStore = observer(function ComposerForStore({
         // Store owns both live sending and pre-session queue admission.
         // 正在用的咕咕模型要会员了(#7056):下一轮之前停下,原因与去路在面板那一行。
         // A failed file holds the message back (send-composer-input.ts): the button says so instead of doing nothing.
-        canSubmit={!attachmentFailed && composerCanSubmit({ ...sendAdmission(store), hasDraft: store.draftText.trim().length > 0 || attachments.length > 0 || annotationDraft.items.length > 0,
+        canSubmit={!attachmentFailed && composerCanSubmit({ promptReady: a.canSubmit, isWorking: a.isWorking, reverting: store.reverting, editingMessage: !!store.messageEdit,
+          queuesOffline: canQueueNativeInput(store), hasDraft: store.draftText.trim().length > 0 || attachments.length > 0 || annotationDraft.items.length > 0,
           membershipLocked: membershipLockedModel !== null })}
         placeholder={firstMessageHint ?? (startupPlaceholderKeyValue ? translate(startupPlaceholderKeyValue) : undefined)}
         workingPlaceholder={firstMessageHint}

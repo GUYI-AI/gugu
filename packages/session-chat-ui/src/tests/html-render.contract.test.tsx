@@ -9,7 +9,7 @@ import { parseMarkdownToBlocks } from '@session-chat/core/markdown/parse';
 import { makeContractCtx } from '@session-chat/tests/contract';
 import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { until } from '../../../../tests/support/awaitCondition';
 
@@ -246,8 +246,8 @@ window.addEventListener('message', forge);
 });
 
 describe('html-render replies', () => {
-  it('sends words a page offers only after the reader confirms them outside the frame', async () => {
-    const source = `<button onclick="gugu.reply('Ship it now')">ship</button><script>window.addEventListener('load', () => gugu.reply('unasked'));</script>`;
+  it('sends the words of a click at once, one message a click, and nothing nobody clicked', async () => {
+    const source = `<button onclick="gugu.reply('Ship it now'); gugu.reply('and again')">ship</button><script>window.addEventListener('load', () => gugu.reply('unasked'));</script>`;
     const block = parseMarkdownToBlocks('t', '```html-render\n' + source + '\n```')[0] as HtmlBlock;
     const ctx = makeContractCtx({ width: 480 });
     const measured = htmlBlockDef.measure(block, ctx);
@@ -270,20 +270,17 @@ describe('html-render replies', () => {
     await until('the page mounts', () => root!.querySelectorAll('iframe').length === 1);
     const frame = page.frameLocator(page.getByTitle('Rendered page'));
     await frame.getByText('ship').click();
-    const offered = () => root!.querySelector('.gg-md-page-reply');
-    await until('the reader is asked', () => offered() !== null);
-    // The words the page posted on load, with nobody acting in it, were never offered.
-    expect(offered()!.textContent).toContain('Ship it now');
-    expect(sent).toEqual([]);
-
-    await page.getByRole('button', { name: 'Cancel' }).click();
-    expect(offered()).toBeNull();
-    expect(sent).toEqual([]);
-
+    await until('the words go', () => sent.length > 0);
+    // Neither the second ask of the same click, nor another click while that activation is live.
     await frame.getByText('ship').click();
-    await until('the reader is asked again', () => offered() !== null);
-    await page.getByRole('button', { name: 'Send' }).click();
+    await new Promise((resolve) => setTimeout(resolve, 200));
     expect(sent).toEqual(['Ship it now']);
-    expect(offered()).toBeNull();
+
+    const now = performance.now.bind(performance);
+    const later = vi.spyOn(performance, 'now').mockImplementation(() => now() + 6000);
+    await frame.getByText('ship').click();
+    await until('a later click sends again', () => sent.length === 2);
+    later.mockRestore();
+    expect(sent).toEqual(['Ship it now', 'Ship it now']);
   });
 });

@@ -21,7 +21,7 @@ const timeline: AgentWatchTimeline = { ...emptyAgentWatchTimeline(), turns: [{ i
   { kind: 'message', role: 'assistant', id: 'answer', seq: 0, text: '```html-render\n<button onclick="gugu.reply(\'Ship it\')">ship</button>\n```' },
 ] }] }
 
-it('sends a page reply through the same gate as the composer: not while stopping, one at a time', async () => {
+it('sends a page button at once, and keeps in the composer what cannot go now or did not arrive', async () => {
   await page.viewport(390, 844)
   let arrive = () => {}
   const onSend = vi.fn((_text: string) => new Promise<void>(resolve => { arrive = resolve }))
@@ -29,35 +29,31 @@ it('sends a page reply through the same gate as the composer: not while stopping
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
   const show = (stopping: boolean) => renderWithAppProviders(harness!, <SessionConversation timeline={timeline} deviceId="device" sessionId="task" agentName="Agent" sessionRuntime="acp"
     respondingItemId={null} onRespond={vi.fn()} onSend={onSend} agentWorking={false} onStop={vi.fn()} stopping={stopping} onLoadOlder={async () => {}} />, { contacts: {} })
-  const send = () => page.getByRole('button', { name: 'Send', exact: true })
-  const waits = () => document.querySelector<HTMLButtonElement>('.gg-md-page-reply__send')?.disabled
-  const press = async () => {
-    await page.frameLocator(page.getByTitle('Rendered page')).getByText('ship').click()
-    await until('the reader is asked', () => !!document.querySelector('.gg-md-page-reply'))
-  }
+  const press = () => page.frameLocator(page.getByTitle('Rendered page')).getByText('ship').click()
+  const composer = () => document.querySelector('[contenteditable="true"]')
 
   await show(true)
-  await until('the page mounts', () => !!document.querySelector('iframe.gg-md-page'))
-  const composer = () => document.querySelector('[contenteditable="true"]')
-  await until('the composer mounts', () => !!composer())
+  await until('the page and composer mount', () => !!document.querySelector('iframe.gg-md-page') && !!composer())
   await act(async () => writeComposer(composer(), 'half written'))
-  // Stopping: the words stay on offer and Send waits.
+  // Stopping: nothing leaves, and the words join the draft.
   await press()
-  expect(waits()).toBe(true)
+  await until('the words wait in the composer', () => readComposer(composer()).includes('Ship it'))
+  expect(readComposer(composer())).toContain('half written')
   expect(onSend).not.toHaveBeenCalled()
 
   await show(false)
-  await until('Send is live again', () => waits() === false)
-  await send().click()
-  expect(onSend).toHaveBeenCalledTimes(1)
-  // One is on its way: the next one waits for it.
+  await act(async () => writeComposer(composer(), 'half written'))
+  const now = performance.now.bind(performance)
+  const later = vi.spyOn(performance, 'now').mockImplementation(() => now() + 6000)
   await press()
-  expect(waits()).toBe(true)
-  await act(async () => arrive())
-  await until('Send is live after it arrives', () => waits() === false)
-  await send().click()
-  expect(onSend.mock.calls.map(call => call[0])).toEqual(['Ship it', 'Ship it'])
-  expect(document.querySelector('.gg-md-page-reply')).toBeNull()
+  await until('it goes', () => onSend.mock.calls.length === 1)
+  expect(onSend.mock.calls[0]![0]).toBe('Ship it')
   await act(async () => arrive())
   expect(readComposer(composer())).toBe('half written')
+
+  later.mockImplementation(() => now() + 12000)
+  onSend.mockRejectedValueOnce(new Error('the host is gone'))
+  await press()
+  await until('a failed send comes back', () => readComposer(composer()).includes('Ship it'))
+  later.mockRestore()
 })
