@@ -11,7 +11,7 @@ type OwnerSupabase<TChannel> = {
   removeChannel: (channel: TChannel) => unknown
 }
 
-type Listener = { event: string; changed: (heard?: { payload: unknown }) => void; failed: (message: string) => void }
+type Listener = { event: string; changed: (heard?: { payload: unknown }) => void; failed: (message: string) => void; lost: () => void }
 type TopicSubscription = { listeners: Set<Listener>; joined: boolean; subscribed: Promise<() => Promise<void>> }
 
 // @@@owner-topic-shared - realtime-js hands every `channel(topic)` the same channel object, and `subscribe` on a channel
@@ -22,11 +22,12 @@ type ClientSubscriptions = { live: Map<string, TopicSubscription>; leaving: Map<
 const subscriptions = new WeakMap<object, ClientSubscriptions>()
 
 /**
- * One broadcast event on one of the owner's private topics, heard by the main process. Broadcasts have no backlog: every
+ * One broadcast event on a private topic of the signed-in account, heard by the main process. Broadcasts have no backlog: every
  * successful subscription (the first and each reconnect) calls `onChanged` too, so what changed while away is read again;
  * so does joining a topic another event already holds. `heard`: the broadcast itself; none for a subscription.
+ * `onLost`: the subscription stopped standing; `onChanged` comes again once it does.
  */
-export async function subscribeDesktopOwnerBroadcast<TChannel>({ supabase, warn, topic, event, said, onChanged }: {
+export async function subscribeDesktopOwnerBroadcast<TChannel>({ supabase, warn, topic, event, said, onChanged, onLost }: {
   supabase: OwnerSupabase<TChannel>
   warn: (message: string) => void
   topic: string
@@ -34,12 +35,14 @@ export async function subscribeDesktopOwnerBroadcast<TChannel>({ supabase, warn,
   /** How its warnings name it. */
   said: string
   onChanged: (heard?: { payload: unknown }) => Promise<void> | void
+  onLost?: () => void
 }): Promise<() => Promise<void>> {
   let active = true
   const changed = (heard?: { payload: unknown }) => {
     if (active) void Promise.resolve(onChanged(heard)).catch(error => warn(`${said} refresh failed: ${String(error)}`))
   }
-  const listener: Listener = { event, changed, failed: message => { if (active) warn(`${said} subscribe failed: ${message}`) } }
+  const listener: Listener = { event, changed, failed: message => { if (active) warn(`${said} subscribe failed: ${message}`) },
+    lost: () => { if (active) onLost?.() } }
   const client: ClientSubscriptions = subscriptions.get(supabase) ?? { live: new Map(), leaving: new Map() }
   subscriptions.set(supabase, client)
   let subscription = client.live.get(topic)
@@ -61,7 +64,10 @@ export async function subscribeDesktopOwnerBroadcast<TChannel>({ supabase, warn,
     }, createChannel(), {
       label: topic,
       createChannel,
-      onUnavailable: () => { created.joined = false },
+      onUnavailable: () => {
+        created.joined = false
+        for (const each of created.listeners) each.lost()
+      },
       onJoined: () => {
         created.joined = true
         for (const each of created.listeners) each.changed()
