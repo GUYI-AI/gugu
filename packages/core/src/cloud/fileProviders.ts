@@ -241,7 +241,7 @@ export function cloudFileProviders(deps: {
    * download's are, so they are kept and found by that sha like any bytes. Text that moved on since is the file moving on.
    */
   const readLiveDocument = async (revision: FileRevision, context: FileContext, destination?: FileSink): Promise<FileBytes> => {
-    const now = await request(context, 'file-download', { ref: context.ref, as: context.actor.actorId, request_id: crypto.randomUUID() }) as Download & { text?: unknown }
+    const now = await request(context, 'file-download', { ref: context.ref, as: context.actor.actorId, request_id: crypto.randomUUID(), ...(context.save ? { save: true } : {}) }) as Download & { text?: unknown }
     requireCurrentRevision(revision, now)
     if (now.source !== 'live-document' || typeof now.text !== 'string') throw new Error('File download commitment changed')
     const bytes = new TextEncoder().encode(now.text)
@@ -260,7 +260,8 @@ export function cloudFileProviders(deps: {
       lease = row
     }
     const sign = async (renew = false, origin = false): Promise<SignedDownload> => {
-      const signed = await download(context, leaseRequest(ref, context, lease, renew, origin))
+      // Said once, by the request for the read's first link: a renewal or a switch of address is the same save.
+      const signed = await download(context, { ...leaseRequest(ref, context, lease, renew, origin), ...(context.save && !lease ? { save: true } : {}) })
       accept(signed.lease); advertised(signed); direct = signed.direct
       return { lease: signed.lease, direct }
     }

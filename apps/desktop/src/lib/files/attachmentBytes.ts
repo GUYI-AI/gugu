@@ -34,7 +34,7 @@ const readerOf = (source: AttachmentSource) => fileReader(source.kind === 'messa
  * come. `lastKnown`: the revision the caller already holds (the resolver's).
  */
 export async function resolveAttachment(source: AttachmentSource, { exactStickerSha, ...options }: {
-  showFirst?: true; progress?: FileProgress; lastKnown?: FileRevision; exactStickerSha?: string
+  showFirst?: true; progress?: FileProgress; save?: true; lastKnown?: FileRevision; exactStickerSha?: string
 } = {}) {
   const ref = attachmentFileRef(source)
   const file = ref ? await resolveFile(ref, readerOf(source), { signal: fileReadSignal(), ...options }) : { status: 'gone' as const, sha256: null }
@@ -170,12 +170,12 @@ type ReadBytes = Exclude<AttachmentBytes, { status: 'unsent' }> | { status: 'fai
 
 /** Thumbnails only display; original blobs are created exclusively from a fully verified file handle. */
 /** `progress`: how far the original's bytes have come, while they are read (the file preview's bar). */
-export async function attachmentBytes(source: AttachmentSource, variant: AttachmentVariant | 'shown' = 'full', onLink?: (link: FileRevision) => void, metadata?: FileMetadata, progress?: FileProgress): Promise<AttachmentBytes> {
-  try { const bytes = await readAttachmentBytes(source, variant, onLink, metadata, progress); return bytes.status === 'failed' ? { status: 'unsent' } : bytes }
+export async function attachmentBytes(source: AttachmentSource, variant: AttachmentVariant | 'shown' = 'full', onLink?: (link: FileRevision) => void, metadata?: FileMetadata, progress?: FileProgress, save?: true): Promise<AttachmentBytes> {
+  try { const bytes = await readAttachmentBytes(source, variant, onLink, metadata, progress, undefined, save); return bytes.status === 'failed' ? { status: 'unsent' } : bytes }
   catch (error) { if (error instanceof MissingFileObjectError) return { status: 'missing' }; throw error }
 }
 
-async function readAttachmentBytes(source: AttachmentSource, variant: AttachmentVariant | 'shown', onLink?: (link: FileRevision) => void, metadata?: FileMetadata, progress?: FileProgress, exactSha?: string): Promise<ReadBytes> {
+async function readAttachmentBytes(source: AttachmentSource, variant: AttachmentVariant | 'shown', onLink?: (link: FileRevision) => void, metadata?: FileMetadata, progress?: FileProgress, exactSha?: string, save?: true): Promise<ReadBytes> {
   if (source.kind === 'session-file') return sessionFileBytes(source)
   if (variant === 'thumb') return readAttachmentThumbnail(source, metadata, onLink)
   // @@@local-first: bytes already known are shown without waiting for the server; only what is not here is authorized and
@@ -195,7 +195,7 @@ async function readAttachmentBytes(source: AttachmentSource, variant: Attachment
     reports.latest = at
     reports.listeners.forEach(listener => listener(...at))
   } : progress
-  const file = await resolveAttachment(source, { exactStickerSha: exactSha, ...(variant === 'shown' ? { showFirst: true as const } : {}), ...(told ? { progress: told } : {}), ...(known ? { lastKnown: known } : {}) })
+  const file = await resolveAttachment(source, { exactStickerSha: exactSha, ...(variant === 'shown' ? { showFirst: true as const } : {}), ...(told ? { progress: told } : {}), ...(save ? { save } : {}), ...(known ? { lastKnown: known } : {}) })
   if (file.status !== 'ready') return file
   return readResolvedBytes(source, file, reports, progress, onLink)
 }
@@ -813,7 +813,7 @@ export async function downloadAttachment(source: AttachmentSource, fileName: str
   if (!await maySaveAttachment(source,fileName)) return
   await saveWithFeedback(sourceKeyOf(source), fileName, async (task) => {
     if (await savedByMain(source, fileName)) return { saved: true, announced: true }
-    const bytes = await attachmentBytes(source, 'full', undefined, undefined, task.progress)
+    const bytes = await attachmentBytes(source, 'full', undefined, undefined, task.progress, true)
     if (bytes.status !== 'ready') throw new Error(bytes.status)
     return task.save(bytes.blob, fileName)
   })
@@ -828,7 +828,7 @@ export async function openAttachmentInSystemApp(source: AttachmentSource, fileNa
   if (!await maySaveAttachment(source,fileName)) return
   if (await savedByMain(source, fileName, folder ? { folder } : {})) return
   await withHandoverNotice(i18n.t('forward.preparingOpen', { ns: 'messaging' }), async (signal, open) => {
-    const file = await open((progress) => resolveAttachment(source, { progress }))
+    const file = await open((progress) => resolveAttachment(source, { progress, save: true }))
     if (file.status !== 'ready') throw new Error(file.status)
     signal.addEventListener('abort', () => void file.dispose(), { once: true })
     if (signal.aborted) await file.dispose()
