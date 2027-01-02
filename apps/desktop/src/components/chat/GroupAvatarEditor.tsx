@@ -88,7 +88,7 @@ function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset
         {error && <p role="alert" className="m-0 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</p>}
         {(first || avatarUrl) && <div className="flex w-full min-w-0 flex-col items-center gap-2">
           {first && <div className="flex max-w-full items-center rounded-full bg-[var(--muted)]">
-            <Button variant="ghost" size="xl" className={`min-w-0 gap-2 rounded-full ps-1 text-[var(--fg)] ${agents.length > 1 ? 'rounded-e-none pe-3' : 'pe-4'}`}
+            <Button variant="ghost" size="xl" className={`min-w-0 gap-2 rounded-full ps-1 text-[var(--fg)] focus-visible:rounded-full ${agents.length > 1 ? 'rounded-e-none pe-3' : 'pe-4'}`}
               data-testid="group-avatar-draw" title={firstName} disabled={busy || sending} onClick={() => void ask(first)}>
               <Avatar name={firstName} avatarUrl={first.avatar} seed={first.id} size={30} />
               <span className="flex min-w-0 items-center gap-1">
@@ -98,7 +98,7 @@ function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset
             </Button>
             {agents.length > 1 && <>
               <span aria-hidden className="h-5 w-px shrink-0 bg-[var(--border-strong)]" />
-              <Button variant="ghost" size="xl" className="shrink-0 rounded-full rounded-s-none ps-2 pe-3" data-testid="group-avatar-other-agent"
+              <Button variant="ghost" size="xl" className="shrink-0 rounded-full rounded-s-none ps-2 pe-3 focus-visible:rounded-full" data-testid="group-avatar-other-agent"
                 aria-label={t('group.settings.avatarEditor.otherAgent')} title={t('group.settings.avatarEditor.otherAgent')}
                 disabled={busy || sending} onClick={() => setPickingAgent(true)}><ChevronDown className="size-4" /></Button>
             </>}
