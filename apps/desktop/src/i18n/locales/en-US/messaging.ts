@@ -879,6 +879,8 @@ export default {
       "allowMemberInviteAria": "Allow regular members to invite contacts",
       "allowMemberInviteDescription": "Regular members can invite their contacts",
       "avatarEditor": {
+        "ask": "Give this group a new avatar based on what we talk about here",
+        "draw": "Let an agent draw one",
         "reset": "Restore default",
         "title": "Edit avatar",
         "upload": "Upload an image"

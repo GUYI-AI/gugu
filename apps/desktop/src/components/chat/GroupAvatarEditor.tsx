@@ -7,6 +7,11 @@ import { useGroupAvatarUpload } from './useGroupAvatarUpload'
 import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
+import { DetailsList, DetailsRow } from '../details/DetailsParts'
+import { GroupAvatarAgentPicker } from './GroupAvatarAgentPicker'
+import { useOwnedAgents } from '@/hooks/useOwnedAgents'
+import { useRosters } from '@/lib/rosterChanges'
+import { Image, Pencil } from '@/lib/icons'
 import '../ui/ask.css'
 
 /** The group card and details expose the same face, permissions, image drop and editor. */
@@ -46,7 +51,7 @@ export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, 
   </>
 }
 
-/** 「修改头像」: a picture of one's own, or back to the default face. The default face itself is not editable. */
+/** 「修改头像」: a picture of one's own, one drawn by one's Agent in this group, or back to the default face. */
 function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset, onClose }: {
   chatId: string
   groupName: string
@@ -60,6 +65,10 @@ function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset
   const mobile = useMobileShell()
   const close = () => { if (!busy) onClose() }
   const fileInput = useRef<HTMLInputElement>(null)
+  const [pickingAgent, setPickingAgent] = useState(false)
+  const members = useRosters([chatId])[chatId]
+  const agents = useOwnedAgents().filter((agent) => members?.includes(agent.id))
+  if (pickingAgent) return <GroupAvatarAgentPicker chatId={chatId} agents={agents} onSent={onClose} onClose={() => setPickingAgent(false)} />
   return (
     <Sheet onClose={close} desktopWidth="400px" mobileFitContent dimNested="soft" testId="group-avatar-editor" ariaLabel={t('group.settings.avatarEditor.title')}>
       {mobile && <PhoneBottomSheetHeader title={t('group.settings.avatarEditor.title')} closeLabel={t('common.close')} onClose={close} disabled={busy} />}
@@ -68,10 +77,15 @@ function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset
         <Avatar variant="group" name={groupName} avatarUrl={avatarUrl} seed={chatId} size={96} />
         <input ref={fileInput} type="file" accept="image/*" hidden
           onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void onFile(file).then(onClose) }} />
-        <div className="flex w-full flex-col gap-2 max-[719px]:gap-3">
-          <Button variant="primary" data-testid="group-avatar-upload" disabled={busy} onClick={() => fileInput.current?.click()}>{t('group.settings.avatarEditor.upload')}</Button>
-          <Button variant="ghost" data-testid="group-avatar-reset" disabled={busy || !avatarUrl} onClick={() => { void onReset().then(onClose) }}>{t('group.settings.avatarEditor.reset')}</Button>
+        <div className="w-full [&>div]:mb-0">
+          <DetailsList>
+            <DetailsRow icon={<Image />} label={t('group.settings.avatarEditor.upload')} chevron disabled={busy}
+              testId="group-avatar-upload" onClick={() => fileInput.current?.click()} />
+            {agents.length > 0 && <DetailsRow icon={<Pencil />} label={t('group.settings.avatarEditor.draw')} chevron disabled={busy}
+              testId="group-avatar-draw" onClick={() => setPickingAgent(true)} />}
+          </DetailsList>
         </div>
+        {avatarUrl && <Button variant="ghost" data-testid="group-avatar-reset" disabled={busy} onClick={() => { void onReset().then(onClose) }}>{t('group.settings.avatarEditor.reset')}</Button>}
       </div>
     </Sheet>
   )

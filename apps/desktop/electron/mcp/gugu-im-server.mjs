@@ -4069,7 +4069,7 @@ export const TOOL_DEFS = [
     schema: z.object({ chat_id: chatIdSchema }), handler: (args, deps) => handleGroup({ ...args, action: 'info' }, deps),
   },
   {
-    name: 'group_avatar_set', writer: true, description: 'Upload and set a group avatar as an admin. Use an absolute image path, at most 5 MB.',
+    name: 'group_avatar_set', writer: true, description: 'Upload and set a group avatar, as an admin or as an Agent in a group your owner manages. Use an absolute image path, at most 5 MB. Asked to make one: base it on what the chat talks about, draw it with generate_image if you have it and it works, else write a square SVG file.',
     schema: z.object({ chat_id: chatIdSchema, file_path: uploadFilePathSchema }), handler: (args, deps) => handleGroup({ ...args, action: 'avatar' }, deps),
   },
   {
