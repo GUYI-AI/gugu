@@ -911,6 +911,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
 
       {showComposer && composerSlot && (
         <ComposerForStore
+          onRevealQuote={sourceMessage.reveal}
           key={store.sessionId}
           store={store}
           editorApiRef={editorApiRef}

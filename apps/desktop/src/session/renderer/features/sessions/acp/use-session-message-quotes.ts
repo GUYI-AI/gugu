@@ -17,7 +17,8 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AcpChatStore } from './acp-chat-store';
 import { sessionMessageQuoteSource } from './session-message-quote';
-import { linkedFileAttachment, restoreSessionQuote, setSessionQuote } from './session-quote-draft';
+import { mountSelectionMarks, quoteAnchor } from './session-selection-marks';
+import { addSessionSelection, linkedFileAttachment, restoreSessionQuote, setSessionQuote } from './session-quote-draft';
 import { sessionForwardPieces } from './session-message-forward';
 import { openForward } from '@/components/chat/forwardToChats';
 import { bindMessageQuoteTouchMenu } from './message-quote-touch-menu';
@@ -139,6 +140,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       pressed = null;
       if (!menu || (menu.kind !== 'selection' && clicked?.closest('input,textarea,[contenteditable]'))) return;
       const selection = menu.kind === 'selection' ? menu.text : undefined, at = menu.kind === 'selection' ? menu.at : null;
+      const anchor = at && !acts.phone ? quoteAnchor(root, itemId, at) : undefined;
       const message = target.message();
       const text = selection ?? message.text;
       const { carried, file, quotedFiles } = messageFiles(message, current.sessionId, clicked, selection);
@@ -174,7 +176,11 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
           ...(source && (selection === undefined || !acts.phone) ? { onQuoteToComposer: usable(() => {
             // The files linked after the words are the quote's files: the card shows them, so their lines go.
             const words = selection ?? (quotedFiles.length && !file ? readFileLinkLines(text).text : text).trim();
-            setSessionQuote(current, { source, text: words, sender: sender ?? '', ...(quotedFiles.length ? { files: quotedFiles } : {}) });
+            const quote = { source, text: words, sender: sender ?? '' };
+            if (anchor) {
+              addSessionSelection(current, { ...quote, anchor });
+              root.ownerDocument.getSelection()?.removeAllRanges();
+            } else setSessionQuote(current, { ...quote, ...(quotedFiles.length ? { files: quotedFiles } : {}) });
             editor.current?.focus('end');
           }) } : {}),
           ...(selection !== undefined && at && !acts.phone ? { onCommentSelection: usable(() => openCommentLine({ kind: 'session', sessionId: current.sessionId }, at,
@@ -193,13 +199,14 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       present();
     };
     // The message's bubble, and the strip of its own files above it.
+    const unmark = store && !actions.phone ? mountSelectionMarks(store, root, menuRoot, itemId) : undefined;
     const roots = target.files ? [menuRoot, target.files] : [menuRoot];
     const menuAt = (event: MouseEvent) => open(event, event.target);
     for (const element of roots) { element.addEventListener('pointerdown', press, true); element.addEventListener('contextmenu', menuAt); }
     const unbindTouch = bindMessageQuoteTouchMenu(menuRoot, root, ({ x, y }, held) => {
       open(new MouseEvent('contextmenu', { clientX: x, clientY: y }), held);
     }, target.files);
-    return () => { for (const element of roots) { element.removeEventListener('pointerdown', press, true); element.removeEventListener('contextmenu', menuAt); } unbindTouch(); };
-  }, [editor]);
+    return () => { for (const element of roots) { element.removeEventListener('pointerdown', press, true); element.removeEventListener('contextmenu', menuAt); } unbindTouch(); unmark?.(); };
+  }, [editor, store, actions.phone]);
   return { onMessageTextMount, restorePrompt };
 }

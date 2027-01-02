@@ -119,8 +119,9 @@ it('quotes a desktop selection without attaching the rest of the message', async
   expect(menu.onCommentSelection).toBeTypeOf('function');
   menu.onQuoteToComposer?.();
 
-  expect(getSessionQuote(current)).toMatchObject({ text: 'Original', sender: 'Person' });
-  expect(getSessionQuote(current)?.files).toBeUndefined();
+  const quote = getSessionQuote(current);
+  expect(quote).toMatchObject({ selections: [{ text: 'Original', sender: 'Person', anchor: { start: 0, raw: 'Original' } }] });
+  expect(quote).not.toHaveProperty('files');
 });
 
 it('discards a menu from the previous task and drops its listeners on unmount', async () => {
@@ -136,7 +137,7 @@ it('discards a menu from the previous task and drops its listeners on unmount', 
   expect(getSessionQuote(second)).toBeNull();
 
   contextMenu().onQuoteToComposer?.();
-  expect(getSessionQuote(second)?.source).toMatchObject({ sessionId: 'second' });
+  expect(getSessionQuote(second)).toMatchObject({ source: { sessionId: 'second' } });
   await act(async () => root.render(null));
   const count = menus.length;
   bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));

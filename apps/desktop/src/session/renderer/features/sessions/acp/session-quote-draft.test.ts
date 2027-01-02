@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readMessageQuote } from '@gugu/core/shared/ui/messageQuote';
-import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt, restoreSessionQuote, sessionQuotes, setSessionQuote, linkedFileAttachment } from './session-quote-draft';
+import { addSessionSelection, consumeSessionQuote, getSessionQuote, quotedSessionPrompt, restoreSessionQuote, sessionQuotes, setSessionQuote, linkedFileAttachment } from './session-quote-draft';
 
 const first = { source: { kind: 'session' as const, sessionId: 'task', itemId: 'first' }, text: 'same words', sender: 'Agent' };
 describe('task quote admission', () => {
@@ -39,4 +39,31 @@ describe('task quote admission', () => {
     expect(restoreSessionQuote(store, prompt)).toBe('what is this?');
     expect(getSessionQuote(store)).toMatchObject({ text: '', files: [{ kind: 'image', fileName: 'shot (1).png', source: { kind: 'item', itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c' } }] });
   });
+});
+
+it('preserves the order and sources of numbered selections, including files quoted as literal text', () => {
+  const owner = {}, restored = {};
+  const second = { ...first, source: { ...first.source, itemId: 'second' }, text: '[notes](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)' };
+  addSessionSelection(owner, first);
+  addSessionSelection(owner, second);
+  const body = '> ordinary quote\n\nwhy?';
+  const sent = quotedSessionPrompt(body, getSessionQuote(owner));
+  expect(sent).toContain('> 1. [Agent](gugu-session://task?message=first)');
+  expect(sent).toContain('> 2. [Agent](gugu-session://task?message=second)');
+  const pending = getSessionQuote(owner);
+  expect(restoreSessionQuote(owner, sent)).toBe(body);
+  expect(getSessionQuote(owner)).toBe(pending);
+  expect(restoreSessionQuote(restored, sent)).toBe(body);
+  expect(getSessionQuote(restored)).toMatchObject({ selections: [first, second] });
+  expect(quotedSessionPrompt(body, getSessionQuote(restored))).toBe(sent);
+});
+
+it('only consumes accepted selections and keeps the newer selection made while sending', () => {
+  const owner = {};
+  addSessionSelection(owner, first);
+  const sent = getSessionQuote(owner);
+  addSessionSelection(owner, { ...first, text: 'late' });
+  consumeSessionQuote(owner, sent);
+  expect(getSessionQuote(owner)).toMatchObject({ selections: [{ text: 'late' }] });
+  expect(quotedSessionPrompt('why?', getSessionQuote(owner))).not.toContain('same words');
 });
