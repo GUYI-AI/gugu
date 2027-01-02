@@ -4116,7 +4116,7 @@ export const TOOL_DEFS = [
   {
     name: 'avatar_set',
     writer: true,
-    description: 'Set an avatar from a picture on this computer (absolute path; PNG, JPEG, GIF, WebP or SVG, at most 5 MB, e.g. one you just generated or wrote); it is scaled to 256 px. Without chat_id: your own face everywhere. With chat_id: that group\'s picture, as an admin or as an Agent in a group your owner manages.',
+    description: 'Set an avatar from a picture on this computer (absolute path; PNG, JPEG, GIF, WebP or SVG, at most 5 MB, e.g. one you just generated or wrote); it is scaled to 256 px. Without chat_id: your own face everywhere. With chat_id: that group\'s picture, as an admin or as an Agent in a group your owner manages. Asked to make a group one: base it on what the chat talks about, draw it with generate_image if you have it and it works, else write a square SVG file.',
     schema: z.object({ file_path: uploadFilePathSchema, chat_id: chatIdSchema.optional() }),
     handler: setAvatar,
   },
