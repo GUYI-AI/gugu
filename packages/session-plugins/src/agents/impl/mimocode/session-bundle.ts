@@ -10,6 +10,7 @@ import {
 import {
   openCodeFamilyModePermissionConfig,
   type OpenCodeFamilyPermissionSpec,
+  denyOpenCodeFamilyTools,
 } from '../../helpers/opencode-family-permission-config';
 import {
   definedEnv,
@@ -256,7 +257,7 @@ function configureMimocodeCompaction(
   bundle: SessionCapabilityBundle,
   config: Record<string, unknown>,
   env: Record<string, string>,
-): boolean {
+): void {
   const modelWindow = bundle.model?.contextWindow;
   const window = contextWindowOverride(bundle.env, modelWindow);
   const threshold = contextCompactionSettings(bundle.env, window ?? modelWindow);
@@ -264,9 +265,8 @@ function configureMimocodeCompaction(
     // MiMo floors working window times the trigger ratio, including one-token boundaries.
     env.MIMOCODE_COMPACTION_TRIGGER_RATIO = String((threshold.tokens + 0.5) / (threshold.tokens + threshold.reserve));
   }
-  if (!window) return false;
+  if (!window) return;
   config.compaction = { ...config.compaction as Record<string, unknown> | undefined, max_context: window };
-  return true;
 }
 
 /**
@@ -368,15 +368,10 @@ export function materializeMimocodeSessionBundle(
   );
 
   const env = definedEnv(bundle.env);
-  // Questions go through session_ask_user; MiMo offers its own `question` tool only outside its ACP client.
-  env.MIMOCODE_CLIENT = 'acp';
-  env.MIMOCODE_ENABLE_QUESTION_TOOL = '0';
-  const changedWindow = configureMimocodeCompaction(bundle, config, env);
-  // 没有会话能力要交付时，保留调用方环境中的原配置文档。
-  const ownsConfig =
-    Boolean(bundle.model) || Boolean(bundle.autonomy)
-    || bundle.mcpServers.length > 0 || Boolean(instructionsPath) || changedWindow;
-  if (ownsConfig) env[MIMOCODE_CONFIG_ENV] = JSON.stringify(config);
+  configureMimocodeCompaction(bundle, config, env);
+  // Questions go through session_ask_user. The config is written for every session so the deny always applies;
+  // it is merged over the caller's own document.
+  env[MIMOCODE_CONFIG_ENV] = JSON.stringify(denyOpenCodeFamilyTools(config, ['question']));
   if (instructionsPath) {
     // ⚠️ 少了这一行，上面那份 `instructions` 一个字都不会进系统提示，而且不报错。
     //    见 units.promptBlocks 的注释：整个加载器关在这个 gate 后面。

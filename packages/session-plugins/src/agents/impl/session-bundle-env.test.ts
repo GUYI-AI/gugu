@@ -250,14 +250,14 @@ describe.each([
     }
     const { permission, agent } = config('acp', 'full-access');
     const noQuestions: Rules = id === 'kilocode' ? { question: 'deny', suggest: 'deny' } : { question: 'deny' };
-    expect(permission).toEqual(id === 'mimocode' ? 'allow' : { '*': 'allow', ...noQuestions });
+    expect(permission).toEqual({ '*': 'allow', ...noQuestions });
     for (const mode of askingModes) {
       expect(agent[mode]!.permission).toEqual({ ...config('acp', 'edit').permission as Rules, [subagentKey]: 'deny' });
     }
   });
 
   it.skipIf(id === 'kilocode')('follows the launch tier in a terminal, where the agent is hidden', () => {
-    expect(config('tui', 'full-access').permission).toEqual(id === 'mimocode' ? 'allow' : { '*': 'allow', question: 'deny' });
+    expect(config('tui', 'full-access').permission).toEqual({ '*': 'allow', question: 'deny' });
     expect(config('tui', 'edit').permission).toMatchObject({ bash: 'ask' });
     for (const tier of ['edit', 'full-access'] as const) {
       const { agent } = config('tui', tier);
