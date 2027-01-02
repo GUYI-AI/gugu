@@ -32,10 +32,11 @@ export const webPlatform: AppPlatform = {
   writeClipboardText: writeBrowserClipboardText,
   saveFile: browserDownload,
   async openRemoteFile(file, _name, leave) {
-    const url = URL.createObjectURL(await fileBlob(file))
+    const blob = await fileBlob(file)
     leave.handingOver?.()
-    const opened = window.open(url, '_blank', 'noopener,noreferrer')
+    const url = URL.createObjectURL(blob)
+    // With `noopener` the browser answers null whether or not it opened: handed to the browser is what counts as opened.
+    window.open(url, '_blank', 'noopener,noreferrer')
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    if (!opened) throw new Error('The browser blocked the external file window')
   },
 }
