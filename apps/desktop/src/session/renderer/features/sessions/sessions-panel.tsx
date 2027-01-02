@@ -323,7 +323,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
               <ApprovalCard request={hostBand.request} onResolve={hostBand.resolve} />
             </div>
           ) : null}
-          <SessionHostQuestion sessionId={beingCreated ? null : activeSessionStoreId} />
+          <SessionHostQuestion sessionId={beingCreated ? null : activeSessionStoreId} pendingOnly />
           <SessionPasswordRequest sessionId={activeSessionStoreId} session={activeSession} />
         </div>
       </div>

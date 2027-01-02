@@ -15,12 +15,15 @@ const AGENT_QUESTION = ['agent-question'] as const;
 export function SessionHostQuestion({
   sessionId,
   settlements,
+  pendingOnly = false,
 }: {
   sessionId: string | null;
   /** What the page's own feed already holds of this session's asks; absent = follow the timeline here. */
   settlements?: Readonly<Record<string, Settlement>> | null;
+  /** Only while the agent waits: a card over a terminal leaves with the wait, its receipt staying in the chat. */
+  pendingOnly?: boolean;
 }) {
-  const ask = useSessionHostAsk(sessionId, AGENT_QUESTION, true, settlements);
+  const ask = useSessionHostAsk(sessionId, AGENT_QUESTION, !pendingOnly, settlements);
   const onDiscuss = useCallback(async () => {
     if (!sessionId || !ask) throw new Error('No question is asked here');
     const result = await rpcOn(machineRegistry.machineOf(sessionId)).sessionTimeline.sessionRespond({ conversationId: sessionId, itemId: ask.itemId, kind: 'question', discuss: true, by: 'desktop' });
