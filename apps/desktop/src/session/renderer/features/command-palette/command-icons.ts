@@ -1,5 +1,5 @@
 import { Archive, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, ChevronDown, ChevronUp, ExternalLink, FileDiff, Files, FolderOpen, FolderPlus, Globe, Library, MessageSquare, MessageSquarePlus, MessageSquareShare, Palette, Pin, RefreshCw, Settings, SquareTerminal, Terminal, TextCursorInput, UserPlus, Users, Zap, Clock, type IconComponent } from '@/lib/icons'
-import { Columns2, GitPullRequest, PanelBottom, PanelRight } from '@/lib/icons'
+import { Activity, Bot, Columns2, Copy, Expand, GitBranch, GitPullRequest, ListChecks, PanelBottom, PanelLeft, PanelRight, Paperclip, PenLine, PhoneChatKeyboard, Search, SquarePlus, SquareX, Undo2, User } from '@/lib/icons'
 
 /**
  * Maps the string iconKey tokens defined in src/shared/commands.ts to their
@@ -40,6 +40,21 @@ const COMMAND_ICONS = {
   users: Users,
   'user-plus': UserPlus,
   clock: Clock,
+  keyboard: PhoneChatKeyboard,
+  copy: Copy,
+  'list-plus': Paperclip,
+  'git-commit': GitBranch,
+  'check-all': ListChecks,
+  bot: Bot,
+  search: Search,
+  'panel-left': PanelLeft,
+  'square-x': SquareX,
+  undo: Undo2,
+  'square-plus': SquarePlus,
+  expand: Expand,
+  pen: PenLine,
+  activity: Activity,
+  user: User,
 } satisfies Record<string, IconComponent>;
 
 export function getCommandIcon(iconKey: string | undefined): IconComponent | undefined {

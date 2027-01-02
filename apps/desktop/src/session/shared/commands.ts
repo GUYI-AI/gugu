@@ -105,6 +105,7 @@ export const COMMANDS = defineCommands({
     category: 'Create',
   },
   'chat.newDirect': {
+    hideFromPalette: true,
     label: 'New Direct Message',
     description: 'Choose a contact to message',
     category: 'Create',
@@ -113,11 +114,13 @@ export const COMMANDS = defineCommands({
     workspaceShortcut: true,
     label: 'Mark All as Read',
     description: 'Mark all conversations as read',
+    iconKey: 'check-all',
     category: 'Navigation',
   },
   'session.switchModel': {
     label: 'Switch Model',
     description: 'Choose a model for the focused composer',
+    iconKey: 'bot',
     category: 'Current Conversation',
     defaultHotkey: 'Mod+Shift+M',
   },
@@ -303,6 +306,7 @@ export const COMMANDS = defineCommands({
     defaultHotkey: 'Mod+Shift+F',
     label: 'Search Messages',
     description: 'Search what was said in every chat and agent',
+    iconKey: 'search',
     category: 'Navigation',
   },
   'app.searchPanel': {
@@ -317,6 +321,7 @@ export const COMMANDS = defineCommands({
     defaultHotkey: 'Mod+Shift+S',
     label: 'Toggle Left Sidebar',
     description: 'Show or hide the left sidebar',
+    iconKey: 'panel-left',
     category: 'View',
   },
   'session.tabNext': {
@@ -339,18 +344,21 @@ export const COMMANDS = defineCommands({
     defaultHotkey: 'Mod+W',
     label: 'Close Tab',
     description: 'Close the active tab',
+    iconKey: 'square-x',
     category: 'Tab Navigation',
   },
   'session.tabReopen': {
     defaultHotkey: 'Mod+Shift+T',
     label: 'Reopen Closed Tab',
     description: 'Reopen the most recently closed tab',
+    iconKey: 'undo',
     category: 'Tab Navigation',
   },
   'session.openAddMenu': {
     defaultHotkey: 'Mod+T',
     label: 'New Tab',
     description: 'Open the + menu of the focused pane',
+    iconKey: 'square-plus',
     category: 'Tab Navigation',
   },
   'app.confirm': {
@@ -364,12 +372,14 @@ export const COMMANDS = defineCommands({
     defaultHotkey: 'Mod+\\',
     label: 'Split Pane',
     description: 'Show the active tab side by side with the last one, or separate the pair',
+    iconKey: 'columns-2',
     category: 'Tab Navigation',
   },
   'session.fullscreenTab': {
     defaultHotkey: 'Mod+Shift+Enter',
     label: 'Full Screen Tab',
     description: 'Let the active tab cover the whole workspace for now, or leave full screen (the layout stays as it is)',
+    iconKey: 'expand',
     category: 'Tab Navigation',
   },
   'session.next': {
@@ -405,6 +415,7 @@ export const COMMANDS = defineCommands({
     label: 'Rename',
     labelKey: 'session.rename',
     description: 'Rename the highlighted agent in place',
+    iconKey: 'pen',
     category: 'Navigation',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
@@ -414,6 +425,7 @@ export const COMMANDS = defineCommands({
     defaultHotkey: (platform) => sessionActionDefault('P', platform),
     label: 'Pin Agent',
     description: 'Pin or unpin the highlighted agent',
+    iconKey: 'pin',
     category: 'Navigation',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
@@ -423,6 +435,7 @@ export const COMMANDS = defineCommands({
     defaultHotkey: (platform) => sessionActionDefault('X', platform),
     label: 'Archive Highlighted Agent',
     description: 'Archive the highlighted agent (press twice to confirm)',
+    iconKey: 'archive',
     category: 'Navigation',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
@@ -440,6 +453,7 @@ export const COMMANDS = defineCommands({
   'chat.rename': {
     label: 'Rename Group',
     description: 'Rename the focused group',
+    iconKey: 'pen',
     category: 'Navigation',
   },
   'app.resourceMonitor': {
@@ -447,29 +461,34 @@ export const COMMANDS = defineCommands({
     label: 'Resource Monitor',
     labelKey: 'palette.resourceMonitor',
     description: 'View application resource usage',
+    iconKey: 'activity',
     category: 'Navigation',
   },
   'chat.nextUnread': {
     label: 'Next Unread Conversation',
     description: 'Open the next unread conversation in the list',
+    iconKey: 'chevron-down',
     category: 'Navigation',
     defaultHotkey: 'Mod+Shift+ArrowDown',
   },
   'chat.previousUnread': {
     label: 'Previous Unread Conversation',
     description: 'Open the previous unread conversation in the list',
+    iconKey: 'chevron-up',
     category: 'Navigation',
     defaultHotkey: 'Mod+Shift+ArrowUp',
   },
   'chat.scrollToTop': {
     label: 'Scroll to Top',
     description: 'Scroll the focused conversation to its first message',
+    iconKey: 'arrow-up-to-line',
     category: 'Current Conversation',
   },
   'chat.scrollToBottom': {
     defaultHotkey: 'Mod+J',
     label: 'Jump to Latest',
     description: 'Scroll the focused conversation to its latest message',
+    iconKey: 'arrow-down-to-line',
     category: 'Current Conversation',
   },
   'app.closeWindow': {
@@ -484,6 +503,7 @@ export const COMMANDS = defineCommands({
   'app.goContacts': {
     label: 'Go to Contacts',
     description: 'Show the contacts tab',
+    iconKey: 'users',
     category: 'Navigation',
     whenSessionPageHidden: 'run',
   },
@@ -554,6 +574,7 @@ export const COMMANDS = defineCommands({
   'account.openMenu': {
     label: 'Open My Menu',
     description: 'Open my menu, with the accounts signed in on this computer',
+    iconKey: 'user',
     category: 'Navigation',
     defaultHotkey: 'Mod+Shift+O',
     whenSessionPageHidden: 'run',
