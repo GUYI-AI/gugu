@@ -61,7 +61,7 @@ function showBot(viewer: { id: string; canManage: boolean }, changes: Partial<Gr
 it('lets managers select delivery without exposing another creator’s key, profile or switch', async () => {
   const setListenMode = vi.fn()
   await showBot({ id: 'manager', canManage: true }, { setListenMode })
-  for (const id of ['integration-edit', 'group-bot-picture', 'group-bot-open-instructions', 'group-bot-reset', 'group-bot-delete']) {
+  for (const id of ['integration-edit', 'agent-details-avatar', 'group-bot-open-instructions', 'group-bot-reset', 'group-bot-delete']) {
     expect(byId(id)).toBeNull()
   }
   expect(switchControl()).toBeNull()

@@ -1,0 +1,40 @@
+import { act } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
+import { BotCreateDialog } from '@/components/chat/BotPages'
+import { Sheet } from '@/components/ui/Sheet'
+import { clickElement, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@/i18n/registerMessagingCatalog'
+import '@/styles/tokens.css'
+import '@renderer/index.css'
+
+let h: ReturnType<typeof createReactHarness>
+afterEach(() => h.cleanup())
+
+const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+
+it('creates with the name, bio and drawn face of the shared creation head', async () => {
+  const create = vi.fn(async () => null)
+  h = createReactHarness()
+  await renderWithAppProviders(h, <BotCreateDialog create={create} error={null} initial={{ name: 'Muse', origin: 'Muse' }}
+    onClose={() => {}} onCreated={() => {}} />)
+  await page.getByTestId('creation-bio').fill('Sums up the news')
+  await clickElement(byId('group-bot-create-submit')!)
+  await until('asked to create', () => create.mock.calls.length === 1)
+  expect(create).toHaveBeenCalledWith({ name: 'Muse', origin: 'Muse', bio: 'Sums up the news', avatar: expect.any(File) })
+})
+
+it('closes on a press beside it when it was opened inside a page modal', async () => {
+  const onClose = vi.fn(), closePage = vi.fn()
+  h = createReactHarness()
+  await page.viewport(1280, 900)
+  await renderWithAppProviders(h, <Sheet onClose={closePage} desktopWidth="1080px" desktopHeight="760px" zIndex="var(--z-settings)">
+    <BotCreateDialog create={vi.fn()} error={null} onClose={onClose} onCreated={() => {}} />
+  </Sheet>)
+  await until('both open', () => !!byId('group-bot-create'))
+  // A pointer press over the page modal's own area, clear of the dialog, on whatever is on top there.
+  await act(async () => { await page.elementLocator(document.body).click({ position: { x: 140, y: 450 } }) })
+  await until('dialog closed', () => onClose.mock.calls.length === 1)
+  expect(closePage).not.toHaveBeenCalled()
+})

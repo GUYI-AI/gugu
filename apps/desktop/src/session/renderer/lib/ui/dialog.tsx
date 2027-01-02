@@ -23,6 +23,9 @@ function DialogPortal(props: React.ComponentProps<typeof CommonDialog.Portal>) {
 function DialogOverlay({ className, ...props }: React.ComponentProps<typeof CommonDialog.Backdrop>) {
   return (
     <CommonDialog.Backdrop
+      // A dialog opened inside another one (New bot over the marketplace) would have none: a press beside it reached the
+      // surface under it and closed nothing. Same as Sheet.
+      forceRender
       style={{ zIndex: useUiPopupZIndex() }}
       data-slot="dialog-overlay"
       className={cn(
