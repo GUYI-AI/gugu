@@ -1,8 +1,7 @@
-.gugu-opening { position: fixed; inset: 0; z-index: var(--z-overlay); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; background: #fff; }
-[data-theme="dark"] .gugu-opening { background: #0a0a0a; }
+/* --bg is what the phone sign-in page underneath shows in both themes, so nothing jumps when it comes through. */
+.gugu-opening { position: fixed; inset: 0; z-index: var(--z-overlay); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; background: var(--bg); }
 .gugu-opening[data-drawn] { background: transparent; }
 .gugu-opening[data-leaving] { pointer-events: none; }
 .gugu-opening > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.gugu-opening-skip { position: absolute; top: max(20px, env(safe-area-inset-top)); right: 12px; height: 44px; padding: 0 12px; border: 0; background: none; font: inherit; font-size: 14px; color: #1a1a1a; transition: opacity var(--transition-normal); }
-[data-theme="dark"] .gugu-opening-skip { color: #e6e6e6; }
+.gugu-opening-skip { position: absolute; top: max(20px, env(safe-area-inset-top)); right: 12px; height: 44px; padding: 0 12px; border: 0; background: none; font: inherit; font-size: 14px; color: var(--fg); transition: opacity var(--transition-normal); }
 .gugu-opening[data-leaving] .gugu-opening-skip { opacity: 0; }

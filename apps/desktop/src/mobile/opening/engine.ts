@@ -11,6 +11,8 @@ export interface OpeningOptions {
   height: number
   dpr: number
   dark: boolean
+  /** The sign-in page's ground, as red, green and blue from 0 to 1. */
+  ground: number[]
   /** Reduced motion: one still frame, then a fade. */
   reduced: boolean
   /** Where the sign-in page's bird sits; the dots of the word end on its outline. */
@@ -397,7 +399,6 @@ export class Opening {
   private flock(time: number, age: number): void {
     const c = this.flockContext, W = this.W, H = this.H, Q = this.Q
     c.clearRect(0, 0, this.flockCanvas.width, this.flockCanvas.height)
-    c.fillStyle = '#000'
     for (const b of this.flyers) {
       const at = (u: number): Point => {
         const e = 1 - Math.pow(1 - u, 1.9), k = 1 - e, sway = k * 26
@@ -446,7 +447,7 @@ export class Opening {
       else if (v.length === 2) gl.uniform2f(at, v[0]!, v[1]!)
       else gl.uniform3f(at, v[0]!, v[1]!, v[2]!)
     }
-    const [x, y, r] = this.ball, ink = dark ? .98 : .039, ground = dark ? .039 : 1
+    const [x, y, r] = this.ball, ink = dark ? .98 : .039
     set('S', this.W, this.H)
     set('T', time)
     set('Q', this.Q)
@@ -454,7 +455,7 @@ export class Opening {
     set('AGE', age)
     set('DPR', this.dpr)
     set('B', x, y - this.Q * this.H * .05, r * (1 + .05 * this.Q))
-    set('BG', ground, ground, ground)
+    set('BG', ...this.options.ground)
     set('INK', ink, ink, ink)
     set('TO', ink, ink, ink)
     const sampler = uniforms.get('F')

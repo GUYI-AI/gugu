@@ -54,10 +54,12 @@ function OpeningLayer({ onEnd }: { onEnd(): void }) {
       if (!alive) return
       const element = host.current!
       const landing = document.querySelector('.gugu-auth-phone-illustration')!.getBoundingClientRect()
+      // Read before the first frame, while the layer still has its own ground.
+      const ground = (getComputedStyle(element).backgroundColor.match(/[\d.]+/g) ?? []).slice(0, 3).map(part => Number(part) / 255)
       const opening = engine.current = new Opening(element, {
         width: element.clientWidth, height: element.clientHeight, dpr: window.devicePixelRatio,
         dark: document.documentElement.getAttribute('data-theme') === 'dark',
-        reduced, landing,
+        reduced, landing, ground,
         onDrawn: () => setDrawn(true),
         onDone: () => { setLeaving(true); later(reduced ? 230 : 30, end) },
         onError: fail,
