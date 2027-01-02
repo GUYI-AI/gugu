@@ -10,7 +10,8 @@ const AGENT_QUESTION = ['agent-question'] as const;
 /**
  * An agent's question (`session_ask_user`) on its own session page — the card its private chat shows, answered through the
  * same `respond` on the machine the session runs on; whoever answers first (here, the chat, the phone) settles it. Above a
- * chat-UI session's composer, under a terminal session's terminal. A discussion receipt remains after the wait ends.
+ * chat-UI session's composer, where a discussion receipt remains after the wait ends; over a terminal session's terminal, only while the
+ * agent waits (`pendingOnly`).
  */
 export function SessionHostQuestion({
   sessionId,
