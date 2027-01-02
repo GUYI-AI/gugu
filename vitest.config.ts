@@ -285,7 +285,7 @@ export default defineConfig({
   plugins: [vanillaExtractPlugin()],
   test: {
     reporters: ['default', new WorkerAttributionReporter()],
-    // `--shard` over the four unit projects splits by measured duration (the file's header); other runs keep vitest's.
+    // `--shard` balances unit and session browser runs separately by duration. Mixed runs keep the default split.
     sequence: { sequencer: DurationSequencer },
     // Direct `vitest`/IDE launches must enforce the same exact Node pin as the package scripts.
     // The setup only validates the process; it never switches toolchains or changes PATH.
