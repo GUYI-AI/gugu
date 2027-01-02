@@ -29,8 +29,9 @@ export function MyBotDialog({ bots, botId, connect = false, onClose }: {
   const [connecting, setConnecting] = useState(connect)
   const bot = bots.bots?.find((entry) => entry.id === botId) ?? null
   const reread = useCallback(() => myBotList.refresh(), [])
+  // As wide as an agent's details, whose rows these are the like of.
   return (
-    <MarketDetailDialog onClose={onClose}>
+    <MarketDetailDialog onClose={onClose} width="min(420px, 100%)">
       <div className="flex max-h-[calc(100dvh-32px)] min-h-0 flex-col">
         {connecting
           ? <BotConnect bot={bot} botId={botId} error={bots.error} reread={reread} head={head} bodyStyle={bodyStyle} />
