@@ -1,7 +1,3 @@
-import { shelfChoices } from '../appSlot/shelfCatalog'
-import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
-import { edition } from '@gugu/edition/renderer'
-import { copyPhoneOffer, installPhoneShelf } from '../appSlot/phoneApps'
 import { useEffect, useRef, useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
@@ -52,12 +48,8 @@ export const MobileAppsSection = observer(function MobileAppsSection({
 }: Props) {
   const { t } = useTranslation('main')
   const { translate, locale } = useSessionMessages()
-  const useShelf = edition.shell.useMarketShelf ?? noShelf
-  const extra = useShelf()
-  const [showShelf, setShowShelf] = useState(false)
   const platform = mode === 'installed' ? 'phone' : 'desktop'
   const catalog = useReplica(phoneMarketCatalog, [platform])
-  const phoneCatalog = useReplica(phoneMarketCatalog, extra && showShelf ? ['phone'] : null)
   const entries = catalog.state === 'value' ? catalog.value.entries : null
   const offered = useOfferedVersions()
   const installedIds = usePhoneMarketInstalledAppIds(mode === 'market' ? devices : NO_DEVICES)
@@ -115,20 +107,7 @@ export const MobileAppsSection = observer(function MobileAppsSection({
     {mode === 'installed' && (store
       ? <AppsSection installed={store} offered={offered} onManage={setManage} />
       : !unreadable ? <AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork> : null)}
-    {mode === 'market' && extra && <div className="px-4 py-2">
-      <SegmentedTabs ariaLabel={translate('apps.tabMarket')} value={showShelf ? 'extra' : 'market'}
-        items={[{value:'market', label: translate('apps.tabMarket')},{value:'extra', label:extra.label}]}
-        onChange={value => { setShowShelf(value === 'extra'); setQuery('') }} />
-    </div>}
-    {mode === 'market' && extra && showShelf ? <extra.Page query={query} installed={store?.manifests.map(({ id, version }) => ({ id, version }))}
-      choices={phoneCatalog.state === 'value' ? phoneMarketRows(phoneCatalog.value.entries, '').flatMap(({manifest}) => shelfChoices(manifest, false)) : undefined}
-      capture={copyPhoneOffer}
-      install={async id => {
-        const outcome = await installPhoneShelf(extra.read, id, false)
-        if (outcome === 'confirmed') await installedApps.refresh(PHONE_HOST)
-        return outcome
-      }}
-    /> : mode === 'market' && <div className="phone-market" data-testid="phone-app-market">
+    {mode === 'market' && <div className="phone-market" data-testid="phone-app-market">
       <PhoneMarketFilters<'all' | MarketCategory> search={t('phoneMarket.searchApps')} query={query} onQueryChange={setQuery}
         choices={categories} category={chip} onCategoryChange={setChip} />
       {rows ? <div>
@@ -191,5 +170,3 @@ function PhoneMarketAppDetail({ item, devices, onClose, fromSettings }: {
     {choosing && <PhoneMarketInstallSheet rows={rows} onClose={() => setChoosing(false)} />}
   </Sheet>
 }
-
-function noShelf() { return null }

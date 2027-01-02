@@ -19,6 +19,13 @@ export interface MainEdition {
   readonly readShelfPackage?: (token: string, listing: string) => Promise<{
     team: string; name: string; app: string; version: string; archive: string; digest: string; preinstall: boolean
   }>
+  /** What this account may take from the market, asked when something new is about to go in. Absent: everything. */
+  readonly marketAccess?: (token: string) => Promise<{
+    /** New items from the market. What is installed already keeps its updates. */
+    readonly install: boolean
+    /** The Apps gugu puts on a new computer by itself. */
+    readonly firstRun: boolean
+  }>
   /** Optional restricted host protocol. Its installation must separately advertise managed_host. */
   readonly managedHost?: { readonly schema: string; readonly memberCapability: string }
   /** Absent: this edition's Agents say nothing about what they are busy with. */

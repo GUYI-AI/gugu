@@ -37,7 +37,10 @@ function ItemTile({ item, selected, managing, onSelect }: {
           {item.icon(36)}
         </span>
         <span className="mk-market-copy">
-          <span className="truncate font-semibold" title={item.name}>{item.name}</span>
+          {item.mark ? <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-semibold" title={item.name}>{item.name}</span>
+            <span className="flex-none rounded border border-border px-1 text-xs text-foreground-muted">{item.mark}</span>
+          </span> : <span className="truncate font-semibold" title={item.name}>{item.name}</span>}
           {!!item.version && <span className="mk-market-sub truncate">
             {item.updateVersion ? `v${item.version} → v${item.updateVersion}` : item.version}
           </span>}

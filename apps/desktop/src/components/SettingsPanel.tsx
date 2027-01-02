@@ -20,6 +20,7 @@ import { usePanelScroll } from '@/hooks/usePanelScroll'
 import { PhoneDeviceActionsPage } from '../mobile/phone-device/PhoneDeviceActionsPage'
 import { SettingsNav } from './settings/SettingsNav'
 import { SessionSettingsSection } from './sessionpage/SessionSettingsSection'
+import { SkinLayerHost } from './sessionpage/skinLayerHost'
 import { PAGE_MODAL_FRAME, Sheet } from './ui/Sheet'
 import { ModalBack, ModalClose } from './ui/ModalClose'
 import { Pane, PaneHeader } from './ui/Pane'
@@ -115,6 +116,7 @@ export function SettingsPanel({
   const [marketInstalled, setMarketInstalled] = useState(false)
   const [detailPage, setDetailPage] = useState<SettingsDetailState>(null)
   const [passwordActions, setPasswordActions] = useState<HTMLDivElement | null>(null)
+  const [layerHost, setLayerHost] = useState<HTMLDivElement | null>(null)
   const navShown = mobile && mobilePane === 'nav'
   const attachBody = usePanelScroll(navShown ? 'nav' : `${activeSection}:${detailPage?.key ?? ''}`)
   const [parentSection, setParentSection] = useState<ActiveSection | null>(null)
@@ -207,8 +209,12 @@ export function SettingsPanel({
             {/* @@@6436 内页排版(桌面与手机的内边距差别也在内)全在 settings/settings.css。 */}
             <div ref={attachBody} className="gg-settings-body window-no-drag-region">
               {mobile ? <PullToRefresh /> : null}
-              <SettingsDetailNavigation.Provider value={setDetailPage}>{renderSection()}</SettingsDetailNavigation.Provider>
+              <SkinLayerHost.Provider value={layerHost}>
+                <SettingsDetailNavigation.Provider value={setDetailPage}>{renderSection()}</SettingsDetailNavigation.Provider>
+              </SkinLayerHost.Provider>
             </div>
+            {/* The body is a query container: popup layers from inside it stand here. */}
+            <div ref={setLayerHost} className="contents" />
           </Pane>
         )}
       </div>

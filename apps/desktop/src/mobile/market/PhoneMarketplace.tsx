@@ -19,6 +19,8 @@ import { useCloudComputersTab } from '@/lib/billing/myCloudComputer'
 import { queryClient } from '@/lib/replica'
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
 import { useDevicesStore } from '@/store/devicesContext'
+import { useMarketShelf } from '@/components/appSlot/marketShelf'
+import { PhoneMarketShelf } from './PhoneMarketShelf'
 import { PhoneMarketAgents, PhoneMarketLocalAgents } from './PhoneMarketAgents'
 import { PhoneMarketConnections } from './PhoneMarketConnections'
 import { PhoneMarketRemoteApps } from './PhoneMarketRemoteApps'
@@ -33,6 +35,7 @@ import './phone-market.css'
 const AREAS = ['agents', 'experts', 'apps', 'connectors', 'skills'] as const
 /** 云电脑是账号的、没有「已安装」那一面,只在市场里多一栏。 */
 type Area = typeof AREAS[number] | 'computer'
+const SHELF_KINDS = { agents: 'agent', experts: 'expert', apps: 'app', connectors: 'connector', skills: 'skill' } as const
 
 interface Props {
   initialArea: Area
@@ -65,23 +68,69 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
   const computersTab = useCloudComputersTab()
   const area = choice === 'computer' && !computersTab ? 'agents' : choice
   const areas: readonly Area[] = computersTab ? [...AREAS, 'computer'] : AREAS
-  const catalogHost = desktopDevices.find(device => device.is_online) ?? desktopDevices[0] ?? null
+  const shelf = useMarketShelf()
+  const [onShelf, setOnShelf] = useState(false)
   return <QueryClientProvider client={queryClient}>
     <div className="phone-market" data-testid="phone-market">
       <MarketAreas areas={areas} area={area} onAreaChange={setArea} showTabs={showMarketTabs}>
-        {area === 'agents' && <PhoneMarketAgents device={catalogHost} targets={desktopDevices} installed={false} />}
-        {area === 'experts' && <PhoneExpertMarket installedOnly={false} onCreateAgent={onCreateAgent} />}
-        {(area === 'apps' || requestedApp) && <MobileAppsSection mode={area === 'apps' ? 'market' : 'detail'} devices={desktopDevices}
-          appDetail={requestedApp?.link} openInstalledDetail={requestedApp?.installed}
-          onHandledAppDetail={onHandledAppDetail} onCloseRequestedDetail={requestedApp ? () => setRequestedApp(undefined) : undefined} />}
-        {area === 'connectors' && <PhoneMarketConnections mode="market" devices={desktopDevices} installedDeviceId={null} />}
-        {area === 'skills' && <PhoneSkillMarket devices={desktopDevices} />}
-        {area === 'computer' && <CloudComputerPane />}
+        <MarketBody area={area} shelf={shelf} onShelf={onShelf} onShelfChange={setOnShelf} devices={desktopDevices} onCreateAgent={onCreateAgent}
+          requestedApp={requestedApp} onHandledAppDetail={onHandledAppDetail} onCloseRequestedApp={() => setRequestedApp(undefined)} />
       </MarketAreas>
     </div>
     {installedOpen && <InstalledMarket initialArea={area === 'computer' ? 'agents' : area} devices={desktopDevices} thisPhone={thisPhone}
       onCreateAgent={onCreateAgent} onClose={onCloseInstalled} />}
   </QueryClientProvider>
+}
+
+/** One market tab: the account's shelf when it is the one chosen, else that tab's public market. */
+function MarketBody({ area, shelf, onShelf, onShelfChange, devices, onCreateAgent, requestedApp, onHandledAppDetail, onCloseRequestedApp }: {
+  area: Area
+  shelf: ReturnType<typeof useMarketShelf>
+  onShelf: boolean
+  onShelfChange(onShelf: boolean): void
+  devices: Device[]
+  onCreateAgent?: () => void
+  requestedApp?: { link: ExtensionAppDetailLink; installed: boolean }
+  onHandledAppDetail?: () => void
+  onCloseRequestedApp(): void
+}) {
+  if (area === 'computer') return <>
+    {requestedApp && <RequestedApps market={false} devices={devices} requestedApp={requestedApp} onHandled={onHandledAppDetail} onClose={onCloseRequestedApp} />}
+    <CloudComputerPane />
+  </>
+  const shelfShown = !!shelf && onShelf
+  const catalogHost = devices.find(device => device.is_online) ?? devices[0] ?? null
+  const appsShown = area === 'apps' && !shelfShown
+  return <>
+    {shelf && <ShelfTabs label={shelf.label} onShelf={onShelf} onChange={onShelfChange} />}
+    {shelfShown && <PhoneMarketShelf key={area} shelf={shelf} tab={SHELF_KINDS[area]} devices={devices} catalogHost={catalogHost} onCreateAgent={onCreateAgent} />}
+    {!shelfShown && area === 'agents' && <PhoneMarketAgents device={catalogHost} targets={devices} installed={false} />}
+    {!shelfShown && area === 'experts' && <PhoneExpertMarket installedOnly={false} onCreateAgent={onCreateAgent} />}
+    {(appsShown || requestedApp) && <RequestedApps market={appsShown} devices={devices} requestedApp={requestedApp} onHandled={onHandledAppDetail} onClose={onCloseRequestedApp} />}
+    {!shelfShown && area === 'connectors' && <PhoneMarketConnections mode="market" devices={devices} installedDeviceId={null} />}
+    {!shelfShown && area === 'skills' && <PhoneSkillMarket devices={devices} />}
+  </>
+}
+
+function ShelfTabs({ label, onShelf, onChange }: { label: string; onShelf: boolean; onChange(onShelf: boolean): void }) {
+  const { t } = useTranslation('main')
+  return <div className="px-4 py-2">
+    <SegmentedTabs ariaLabel={t('settings.nav.apps')} value={onShelf ? 'shelf' : 'market'} onChange={value => onChange(value === 'shelf')}
+      items={[{ value: 'market', label: t('settings.nav.apps') }, { value: 'shelf', label }]} />
+  </div>
+}
+
+/** The Apps market, or only the detail a link asked for. */
+function RequestedApps({ market, devices, requestedApp, onHandled, onClose }: {
+  market: boolean
+  devices: Device[]
+  requestedApp?: { link: ExtensionAppDetailLink; installed: boolean }
+  onHandled?: () => void
+  onClose(): void
+}) {
+  return <MobileAppsSection mode={market ? 'market' : 'detail'} devices={devices}
+    appDetail={requestedApp?.link} openInstalledDetail={requestedApp?.installed}
+    onHandledAppDetail={onHandled} onCloseRequestedDetail={requestedApp ? onClose : undefined} />
 }
 
 function MarketAreas({ areas = AREAS, area, onAreaChange, showTabs = true, children }: {

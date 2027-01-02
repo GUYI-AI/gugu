@@ -31,7 +31,8 @@ import type { AppDisclosureLevel } from '../installed-apps';
 import { AppGivenSlot } from './app-given-slot';
 import { AppLifecycleButton, type AppLifecycle } from './app-lifecycle-button';
 import { AppMoreMenu } from './app-more-menu';
-import { PermissionIcon, formatSize } from './app-product-page';
+import { formatSize } from './app-product-page';
+import { PermissionIcon } from './permission-icon';
 import { AppProductBack } from './app-product-header';
 import { AppVariantList, type AppVariantRow } from './app-variant-list';
 import { VersionHistorySection } from './app-version-history';
@@ -67,6 +68,8 @@ interface AppManagePageProps {
   backLabel: string;
   notice?: InstalledRowNotice;
   origin?: AppOrigin;
+  /** From the extra shelf: its name, in place of how it was installed. */
+  mark?: string;
   variants?: { active: string; variants: readonly AppVariantRow[] };
   revoked?: readonly string[];
   pendingPermissions?: readonly string[];
@@ -119,7 +122,7 @@ export function AppManagePage(props: AppManagePageProps) {
     switching = false, readOnly = false, revoked = [], pendingPermissions = [], docked = false, hiddenTabs = [],
     autoUpdate, variants, onSwitchVariant, resource, onViewInMarket, onInstallVersion, pending, notice, onOpenExternal,
     settingsApi, onOpenTab, onSetTabHidden, agentStatus, given, disclosure, onDisclosureChange,
-    permissionsNote, onTogglePermission, onClearData, origin, onUninstall, onToggleEnabled, onToggleDock,
+    permissionsNote, onTogglePermission, onClearData, origin, mark, onUninstall, onToggleEnabled, onToggleDock,
   } = props;
   const { name } = localizedManifestText(manifest, locale);
   const permissions = declaredPermissions(manifest);
@@ -336,7 +339,7 @@ export function AppManagePage(props: AppManagePageProps) {
       manifest.repository && { label: translate('apps.linkRepository'), href: manifest.repository },
     ].filter((entry): entry is { label: string; href: string } => Boolean(entry));
     return { id: 'source', label: translate('apps.manageSource'), body: <>
-      <Row title={translate(`apps.origin.${origin ?? 'unknown'}`)} note={manifest.author} testId="app-manage-origin">
+      <Row title={mark ?? translate(`apps.origin.${origin ?? 'unknown'}`)} note={manifest.author} testId="app-manage-origin">
         {onViewInMarket ? <Button type="button" variant="outline" size="sm" onClick={onViewInMarket} data-testid="app-manage-market">{translate('apps.viewInMarket')}</Button> : null}
       </Row>
       <Row title={translate('apps.manageTechnical')} note={[manifest.id, translate('apps.manageApi', { version: String(manifest.apiVersion) }), manifest.license && `${translate('apps.infoLicense')} ${manifest.license}`].filter(Boolean).join(metadataSeparator())} testId="app-manage-technical">

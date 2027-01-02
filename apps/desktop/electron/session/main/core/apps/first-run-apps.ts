@@ -62,12 +62,15 @@ function deviceDeps(): FirstRunDeps {
   return {
     record: async () => withoutRetired(readFirstRunRecord(userData)),
     save: async (record) => writeFirstRunRecord(userData, record),
-    offers: async () =>
-      (await (await import('./market-catalog-root')).cloudAppMarket().offers()).map((entry) => ({
+    offers: async () => {
+      // Closed: none is marked, so the set is empty and this computer is done with it.
+      const open = await (await import('./market-access')).firstRunOpen();
+      return (await (await import('./market-catalog-root')).cloudAppMarket().offers()).map((entry) => ({
         manifest: entry.manifest,
         version: entry.version,
-        firstRun: entry.firstRun && !RETIRED.includes(entry.manifest.id),
-      })),
+        firstRun: open && entry.firstRun && !RETIRED.includes(entry.manifest.id),
+      }));
+    },
     // An App whose files landed but whose record did not (the start ended in between) is not whole: put in again.
     here: async () => {
       const service = appsService();

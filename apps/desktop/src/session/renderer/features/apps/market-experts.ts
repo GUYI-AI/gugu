@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { HERE_HOST } from '@/components/appSlot/hereHost';
-import { expertCatalog, expertMatches, localizedCatalog, usedFirst, withMarket, type Expert, type ExpertCatalog } from '@/lib/experts';
+import { useMarketShelf } from '@/components/appSlot/marketShelf';
+import { expertCatalog, expertMatches, isInstalled, localizedCatalog, usedFirst, withMarket, type Expert, type ExpertCatalog } from '@/lib/experts';
 import { replica, useReplica, valueOf, type Reading } from '@/lib/replica';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { marketExpertCopy, type MarketExpert } from '@shared/extensions/market-experts';
@@ -70,12 +71,14 @@ export function useExpertCatalog(): ExpertCatalog | undefined {
 export function useExpertPickerList(query: string) {
   const reading = useExpertMarket();
   const { catalog } = reading;
+  // An account that installs from its own shelf only picks among what it has.
+  const closed = !!useMarketShelf()?.only;
   const { translate } = useSessionMessages();
   const categoryLabel = (category: Expert['category']) => translate(`expert.category.${category}` as 'expert.category.engineering');
   const rows = useMemo(() => {
     if (!catalog) return [];
-    return usedFirst(catalog, catalog.experts.filter((expert) => expertMatches(expert, query, categoryLabel)));
-  }, [catalog, query, translate]);
+    return usedFirst(catalog, catalog.experts.filter((expert) => (!closed || isInstalled(expert)) && expertMatches(expert, query, categoryLabel)));
+  }, [catalog, query, translate, closed]);
   return { ...reading, rows };
 }
 
@@ -84,6 +87,19 @@ async function marketExpertDocument(marketId: string) {
   const market = api();
   if (!market) throw new Error('This device does not read the market');
   return unwrap(await market.marketExpert({ id: marketId }), 'The expert');
+}
+
+/** The market's experts as they are now (the extra shelf's picker). */
+export const offeredExperts = (): Promise<MarketExpert[]> => marketExperts.fetch(HERE_HOST ?? 'web');
+
+/** One expert whole, as `identity.install_market_expert` takes it: the market's, or the account's own. */
+export async function expertFile(id: string, own: boolean): Promise<ReturnType<typeof marketExpertCopy>> {
+  if (!own) return marketExpertCopy(await marketExpertDocument(id));
+  const { identityDb } = await import('@/lib/supabase');
+  const { data, error } = await identityDb.from('experts').select('name,profession,category,description,tags,quick_prompts,summary,avatar,body').eq('id', id).single();
+  if (error) throw error;
+  const { quick_prompts: quickPrompts, summary, avatar, ...expert } = data as Record<string, unknown>;
+  return { ...expert, quickPrompts, ...(summary ? { summary } : {}), ...(avatar ? { avatar } : {}), localized: {}, skills: [] } as unknown as ReturnType<typeof marketExpertCopy>;
 }
 
 /** Installs the market's expert, or replaces the account's copy with the version there now. Every agent carrying it follows. */

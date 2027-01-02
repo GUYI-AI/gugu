@@ -1,5 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, useSyncExternalStore, type ReactNode } from 'react';
+import { edition } from '@gugu/edition/renderer';
 import { AppMenuEvents } from './app/app-menu-events';
 import { AuxWindowHost } from './app/aux-window-host';
 import { SessionCreateEmbedRoot } from './app/session-create-embed-root';
@@ -86,12 +87,20 @@ function ShellData({ children }: { children: ReactNode }) {
   );
 }
 
+function EditionScope({ children }: { children: ReactNode }) {
+  // Read at render: an edition's own pages reach this module while the edition is still loading.
+  const Scope = edition.shell.PageScope ?? Fragment;
+  return <Scope>{children}</Scope>;
+}
+
 export function App() {
   return (
     <AuthProvider>
       <ShellData>
         <QueryClientProvider client={queryClient}>
-          <AppContent />
+          <EditionScope>
+            <AppContent />
+          </EditionScope>
         </QueryClientProvider>
       </ShellData>
     </AuthProvider>
