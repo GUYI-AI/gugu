@@ -9,7 +9,7 @@ import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
 import { GroupAvatarAgentPicker } from './GroupAvatarAgentPicker'
 import { useAskForGroupAvatar, useGroupAvatarDrawers } from './useGroupAvatarDrawers'
-import { ChevronDown, Image } from '@/lib/icons'
+import { ChevronDown, PhoneChatCamera } from '@/lib/icons'
 import '../ui/ask.css'
 
 /** The group card and details expose the same face, permissions, image drop and editor. */
@@ -76,29 +76,36 @@ function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset
         {!mobile && <h3 className="m-0 self-start text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{t('group.settings.avatarEditor.title')}</h3>}
         <input ref={fileInput} type="file" accept="image/*" hidden
           onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void onFile(file).then(onClose) }} />
-        <div className="flex w-full items-center gap-4">
-          <Avatar variant="group" name={groupName} avatarUrl={avatarUrl} seed={chatId} size={96} />
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            {first && <div className="flex">
-              <Button variant="primary" className={`min-w-0 flex-1 ${agents.length > 1 ? 'rounded-r-none' : ''}`} data-testid="group-avatar-draw"
-                title={firstName} disabled={busy || sending} onClick={() => void ask(first)}>
-                <Avatar name={firstName} avatarUrl={first.avatar} seed={first.id} size={18} />
-                <span className="flex min-w-0 items-center gap-1">
-                  <Trans t={t} i18nKey="group.settings.avatarEditor.drawWith" values={{ name: firstName }}
-                    components={{ agent: <span className="truncate" /> }} />
-                </span>
-              </Button>
-              {agents.length > 1 && <Button variant="primary" className="rounded-l-none border-l-[var(--primary-fg)] px-2" data-testid="group-avatar-other-agent"
-                aria-label={t('group.settings.avatarEditor.otherAgent')} title={t('group.settings.avatarEditor.otherAgent')}
-                disabled={busy || sending} onClick={() => setPickingAgent(true)}><ChevronDown className="size-4" /></Button>}
-            </div>}
-            <Button data-testid="group-avatar-upload" disabled={busy} onClick={() => fileInput.current?.click()}>
-              <Image className="size-4" />{t('group.settings.avatarEditor.upload')}
-            </Button>
-          </div>
-        </div>
+        {/* The picture is the upload control: the camera in its corner says so. */}
+        <Button variant="ghost" data-testid="group-avatar-upload" disabled={busy} onClick={() => fileInput.current?.click()}
+          aria-label={t('group.settings.avatarEditor.upload')} title={t('group.settings.avatarEditor.upload')}
+          className="relative h-fit min-h-0 rounded-[var(--radius-avatar)] border-0 p-0 max-[719px]:min-h-0">
+          <Avatar variant="group" name={groupName} avatarUrl={avatarUrl} seed={chatId} size={112} />
+          <span aria-hidden className="absolute -bottom-1 -end-1 grid size-8 place-items-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--muted-fg)]">
+            <PhoneChatCamera size={16} />
+          </span>
+        </Button>
         {error && <p role="alert" className="m-0 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</p>}
-        {avatarUrl && <Button variant="ghost" data-testid="group-avatar-reset" disabled={busy} onClick={() => { void onReset().then(onClose) }}>{t('group.settings.avatarEditor.reset')}</Button>}
+        {(first || avatarUrl) && <div className="flex w-full min-w-0 flex-col items-center gap-2">
+          {first && <div className="flex max-w-full items-center rounded-full bg-[var(--muted)]">
+            <Button variant="ghost" size="xl" className={`min-w-0 gap-2 rounded-full ps-1 text-[var(--fg)] ${agents.length > 1 ? 'rounded-e-none pe-3' : 'pe-4'}`}
+              data-testid="group-avatar-draw" title={firstName} disabled={busy || sending} onClick={() => void ask(first)}>
+              <Avatar name={firstName} avatarUrl={first.avatar} seed={first.id} size={30} />
+              <span className="flex min-w-0 items-center gap-1">
+                <Trans t={t} i18nKey="group.settings.avatarEditor.drawWith" values={{ name: firstName }}
+                  components={{ agent: <span className="truncate" /> }} />
+              </span>
+            </Button>
+            {agents.length > 1 && <>
+              <span aria-hidden className="h-5 w-px shrink-0 bg-[var(--border-strong)]" />
+              <Button variant="ghost" size="xl" className="shrink-0 rounded-full rounded-s-none ps-2 pe-3" data-testid="group-avatar-other-agent"
+                aria-label={t('group.settings.avatarEditor.otherAgent')} title={t('group.settings.avatarEditor.otherAgent')}
+                disabled={busy || sending} onClick={() => setPickingAgent(true)}><ChevronDown className="size-4" /></Button>
+            </>}
+          </div>}
+          {avatarUrl && <Button variant="ghost" size="sm" className="text-[length:var(--font-caption)]" data-testid="group-avatar-reset" disabled={busy}
+            onClick={() => { void onReset().then(onClose) }}>{t('group.settings.avatarEditor.reset')}</Button>}
+        </div>}
       </div>
     </Sheet>
   )
