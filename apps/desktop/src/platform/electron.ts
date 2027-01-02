@@ -1,4 +1,5 @@
 import { nativeDesktopAccountClosureV2 } from './desktopAccountClosureV2'
+import type { Keeping } from '../../shared/keeping'
 import { nativeDesktopAccountClosure } from './desktopAccountClosure'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { normalizeDeviceRow } from '@gugu/core/cloud/devices'
@@ -55,9 +56,11 @@ function unavailable(feature: string): Error {
  * wrote nothing, so every Save did nothing at all (gugu-dev#1623). Cancelled = `saved: false`; a failure throws, for the
  * caller's own error line.
  */
-async function saveThroughMainDialog(blob: Blob, filename: string): Promise<{ saved: boolean }> {
+async function saveThroughMainDialog(blob: Blob, filename: string, leave: Keeping): Promise<{ saved: boolean }> {
   const { rpc } = await import('@renderer/lib/ipc')
-  const result = await rpc.extensions.saveFile({ name: filename, bytes: new Uint8Array(await blob.arrayBuffer()) })
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  leave.handingOver?.()
+  const result = await rpc.extensions.saveFile({ name: filename, bytes })
   if (!result.success) throw new Error(result.error)
   return { saved: result.target !== null }
 }

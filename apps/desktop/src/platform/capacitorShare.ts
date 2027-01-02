@@ -39,6 +39,15 @@ interface GuguSharePlugin {
 
 const plugin = registerPlugin<GuguSharePlugin>('GuguShare')
 
+/** The one step to the system's own screen: what was staged is let go if the file may not be handed over any more. */
+async function handOver<T>(leave: Keeping | undefined, staged: readonly string[], take: () => Promise<T>): Promise<T> {
+  try { leave?.handingOver?.() } catch (error) {
+    for (const id of staged) await sendStage({ op: 'abort', id })
+    throw error
+  }
+  return take()
+}
+
 export async function shareToApps({ signal, ...payload }: ShareToAppsPayload): Promise<void> {
   const files: Array<{ id: string; name: string; mimeType?: string }> = []
   // Disposing a handle stops its download; what was staged by then is let go, and no sheet is shown.
@@ -50,7 +59,7 @@ export async function shareToApps({ signal, ...payload }: ShareToAppsPayload): P
     for (const { file, name, mimeType } of payload.files ?? []) files.push({ id: await stage(file, name), name, mimeType })
     for (const { blob, name } of payload.blobs ?? []) files.push({ id: await stageBlob(blob, name), name, mimeType: blob.type })
     signal?.throwIfAborted()
-    await plugin.share({ text: payload.text, title: payload.title, ...(files.length ? { files } : {}) })
+    await handOver(payload.leave, files.map(({ id }) => id), () => plugin.share({ text: payload.text, title: payload.title, ...(files.length ? { files } : {}) }))
   } catch (error) {
     if (signal?.aborted) for (const { id } of files) await sendStage({ op: 'abort', id })
     throw error
@@ -59,7 +68,10 @@ export async function shareToApps({ signal, ...payload }: ShareToAppsPayload): P
 
 const sendStage = (command: FileStageCommand) => plugin.stage(command.op === 'chunk' ? { ...command, bytes: bytesToBase64(command.bytes) } : command)
 const stage = (file: FileHandle, name: string) => stageFileSource(file, name, sendStage)
-export const openInApps = async (file: FileHandle, name: string): Promise<void> => plugin.open({ id: await stage(file, name), name })
+export const openInApps = async (file: FileHandle, name: string, leave: Keeping): Promise<void> => {
+  const id = await stage(file, name)
+  await handOver(leave, [id], () => plugin.open({ id, name }))
+}
 
 /** A generated Blob in the same bounded native staging a file takes. */
 const stageBlob = (blob: Blob, name: string) => stageStream(blobSource(blob), name)
@@ -84,7 +96,7 @@ export const copyImage = async (png: Blob): Promise<void> => plugin.copyImage({ 
  * `signal` abandons the save for as long as it is staged: what was staged is let go and nothing is written. `handedOver` says
  * that time is over: the native save has it, and the system's own screen is where it is cancelled.
  */
-export async function saveStreamToDevice(source: SaveStream, name: string, _leave: Keeping, signal?: AbortSignal, handedOver?: () => void): Promise<SaveResult> {
+export async function saveStreamToDevice(source: SaveStream, name: string, leave: Keeping, signal?: AbortSignal, handedOver?: () => void): Promise<SaveResult> {
   const albumMessage = hostCatalog(getLocaleSnapshot().resolvedLocale).album.saved
   async function* untilAbandoned() {
     for await (const bytes of source.stream()) { signal?.throwIfAborted(); yield bytes }
@@ -94,8 +106,10 @@ export async function saveStreamToDevice(source: SaveStream, name: string, _leav
     await sendStage({ op: 'abort', id })
     signal.throwIfAborted()
   }
-  handedOver?.()
-  return plugin.save({ id, name, mimeType: source.contentType, albumMessage })
+  return handOver(leave, [id], () => {
+    handedOver?.()
+    return plugin.save({ id, name, mimeType: source.contentType, albumMessage })
+  })
 }
 
 export const saveToDevice = (blob: Blob, name: string, leave: Keeping, signal?: AbortSignal, handedOver?: () => void): Promise<SaveResult> =>

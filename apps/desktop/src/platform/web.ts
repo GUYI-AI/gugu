@@ -1,3 +1,4 @@
+import type { Keeping } from '../../shared/keeping'
 import type { AppPlatform } from './types'
 import { createUnsupportedPlatform } from './unsupported'
 import { fileBlob } from '@gugu/core/shared/fileResolver'
@@ -10,7 +11,8 @@ const base = createUnsupportedPlatform('web', 'web')
  * to the bare file, so the bytes are fetched first and saved through a same-origin object URL: the browser's own download.
  * Web only — the desktop saves through main's save dialog (electron.ts).
  */
-async function browserDownload(blob: Blob, filename: string): Promise<{ saved: boolean }> {
+async function browserDownload(blob: Blob, filename: string, leave: Keeping): Promise<{ saved: boolean }> {
+  leave.handingOver?.()
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -29,8 +31,9 @@ export const webPlatform: AppPlatform = {
   capabilities: { ...base.capabilities, externalFileOpen: true, sessionHost: true, modelSettings: true, clipboard: true, readingZoomMemory: true },
   writeClipboardText: writeBrowserClipboardText,
   saveFile: browserDownload,
-  async openRemoteFile(file) {
+  async openRemoteFile(file, _name, leave) {
     const url = URL.createObjectURL(await fileBlob(file))
+    leave.handingOver?.()
     const opened = window.open(url, '_blank', 'noopener,noreferrer')
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
     if (!opened) throw new Error('The browser blocked the external file window')

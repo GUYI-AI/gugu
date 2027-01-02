@@ -6,7 +6,11 @@ declare const leave: unique symbol
  * that does one takes it, and only `keepFile` (the window) and `keepInWindow` (main) give it, after asking the team's
  * restriction, so a new way out cannot skip either the question or the record. The few places that assert one say why.
  */
-export type Keeping = { readonly [leave]: true }
+export type Keeping = {
+  readonly [leave]: true
+  /** The window's, called as the file is handed to the system, its bytes read by then: throws if its reader has left. */
+  readonly handingOver?: () => void
+}
 
 /**
  * A file on its way out: its name is what the team's check looks at, and one with a `ref` is a chat file, recorded after.
