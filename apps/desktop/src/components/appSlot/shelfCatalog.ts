@@ -34,7 +34,7 @@ export const shelfCatalog = {
     ])
     if (!published && !installed) throw Error('Could not read marketplace')
     return [
-      ...(published ?? []).flatMap((item) => shelfChoices(item.manifest, false).map((choice) => ({ ...choice, iconUrl: item.cloud?.iconUrl }))),
+      ...(published ?? []).flatMap((item) => shelfChoices(item.manifest, false).map((choice) => ({ ...choice, iconUrl: item.cloud?.iconUrl, firstRun: item.cloud?.firstRun }))),
       ...(installed?.manifests ?? []).flatMap((m) => shelfChoices(m, true)),
     ]
   },

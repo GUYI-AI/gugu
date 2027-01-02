@@ -120,8 +120,9 @@ export interface RendererEdition {
   readonly id: string
   shell: {
     connectShelf?: (host:{
-      /** `page`: it has a page of its own, so it can stand on the rail. */
-      choices: () => Promise<{app:string;name:string;version:string;installed:boolean;kind:string;needs:string[];page:boolean;iconUrl?:string|null}[]>
+      /** `page`: it has a page of its own, so it can stand on the rail. `firstRun`: gugu puts it on every computer
+       *  itself, so nobody is asked for its `needs`. */
+      choices: () => Promise<{app:string;name:string;version:string;installed:boolean;kind:string;needs:string[];page:boolean;iconUrl?:string|null;firstRun?:boolean}[]>
       capture: (source:{app:string;version:string;installed:boolean})=>Promise<string>
       versions: (app:string)=>Promise<string[]>
     }) => () => void
