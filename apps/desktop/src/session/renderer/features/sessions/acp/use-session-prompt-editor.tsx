@@ -1,9 +1,6 @@
 import { useLayoutEffect, type MutableRefObject, type ReactNode } from 'react';
-import { X } from '@/lib/icons';
-import { useTranslation } from 'react-i18next';
+import { SelectionChips } from '@/components/chat/SelectionChips';
 import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { revealQuote } from './session-selection-marks';
 import { InlineImageChip, type PromptEditorRef } from '@gugu/session-ui/react/components';
 import { fileImageLinks } from '@gugu/session-core/acp/inline-file-images';
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens';
@@ -14,36 +11,15 @@ import { ComposerContextRow, MessageQuotePreview } from '@/components/chat/ChatC
 
 import { sessionPromptBody } from './session-message-quote';
 import { useSelect } from '@/lib/selectStore';
-import { quotedSessionPrompt, restoreSessionQuote, selectedDraft, sessionQuoteOf, sessionQuotes, setSessionQuote, type SessionQuoteDraft } from './session-quote-draft';
+import { quotedSessionPrompt, restoreSessionQuote, selectedDraft, sessionQuoteOf, sessionQuotes, setSessionQuote, type SessionQuoteDraft, type SessionSelection } from './session-quote-draft';
 
 type RevealQuote = (reference: string) => void;
 
-function SelectionChips({ quote, replace, reveal }: {
-  quote: Extract<SessionQuoteDraft, { selections: unknown }>;
-  replace?: (next: SessionQuoteDraft | null) => void;
-  reveal?: RevealQuote;
-}) {
-  const { t } = useTranslation('messaging');
-  const { translate } = useSessionMessages();
-  return <div className="gg-quote-chips">
-    {quote.selections.map((item, i) => {
-      const words = <><span className="gg-quote-number">{i + 1}</span><span className="truncate">{item.text}</span></>;
-      const title = `${item.sender} · ${item.text}`;
-      return <div className="gg-quote-chip" key={item.id} title={title}>
-        {replace && reveal ? <button type="button" id={'quote-chip-' + item.id} className="gg-quote-locate"
-          aria-label={`${translate('transcript.showOriginalMessage')} ${i + 1} · ${item.text}`}
-          onClick={event => revealQuote(event.currentTarget, item.id, () => reveal(messageQuoteLink(item.source)))}>{words}</button>
-          : <span className="gg-quote-locate">{words}</span>}
-        {replace && <button type="button" className="gg-quote-remove" aria-label={`${t('composer.cancelQuote')} ${i + 1}`}
-          onClick={() => replace(selectedDraft(quote.selections.filter(q => q !== item)))}><X size={14} /></button>}
-      </div>;
-    })}
-  </div>;
-}
-
 function previewOf(quote: SessionQuoteDraft | null, replace?: (next: SessionQuoteDraft | null) => void, reveal?: RevealQuote) {
   if (!quote) return null;
-  if ('selections' in quote) return <SelectionChips quote={quote} replace={replace} reveal={reveal} />;
+  if ('selections' in quote) return <SelectionChips<SessionSelection> items={quote.selections}
+    remove={replace && (item => replace(selectedDraft(quote.selections.filter(q => q !== item))))}
+    reveal={reveal && (item => reveal(messageQuoteLink(item.source)))} />;
   return <ComposerContextRow><MessageQuotePreview quote={{ senderName: quote.sender, content: quote.text.trim() || (quote.files ?? []).map(file => file.fileName).join(', '),
     ...(quote.files?.[0] ? { attachment: quote.files[0] } : {}) }} onClear={replace && (() => replace(null))} /></ComposerContextRow>;
 }

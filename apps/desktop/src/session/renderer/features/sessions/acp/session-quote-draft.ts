@@ -2,6 +2,7 @@ import { messageQuoteLink, messageQuoteText, readMessageQuote, type MessageQuote
 import { inferAttachmentKind, resolveFileMimeType, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels';
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral';
 import { fileLinkLine, readFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
+import { samePassage, type Passage } from '@/components/chat/quoteMarks';
 import { createSelectStore, patch } from '@/lib/selectStore';
 
 /**
@@ -10,9 +11,7 @@ import { createSelectStore, patch } from '@/lib/selectStore';
  * and the agent gets each as a link it can open.
  */
 type WholeQuote = Readonly<{ source: MessageQuoteSource; text: string; sender: string; files?: readonly ParsedAttachment[] }>;
-// A draft position belongs to the rendered message, not to its Markdown or to a particular mounted row.
-export type QuoteAnchor = { itemId: string; start: number; raw: string };
-export type SessionSelection = Readonly<{ source: MessageQuoteSource; text: string; sender: string; anchor?: QuoteAnchor; id: string }>;
+export type SessionSelection = Passage & { source: MessageQuoteSource };
 export type SessionQuoteDraft = WholeQuote | { selections: readonly SessionSelection[] };
 // Keyed by the composer's store, so a portal-mounted editor and the timeline menu reach the same quote; dropped on an
 // account change like any account-scoped value (`createSelectStore`, the one subscription primitive).
@@ -26,8 +25,7 @@ export function selectedDraft(selections: readonly SessionSelection[]): SessionQ
 export function addSessionSelection(owner: object, quote: Omit<SessionSelection, 'id'>): void {
   const held = getSessionQuote(owner);
   const selections = held && 'selections' in held ? held.selections : [];
-  if (selections.some(item => item.anchor && item.anchor.itemId === quote.anchor?.itemId && item.anchor.start === quote.anchor.start
-    && item.anchor.raw === quote.anchor.raw && messageQuoteLink(item.source) === messageQuoteLink(quote.source))) return;
+  if (selections.some(item => samePassage(item.anchor, quote.anchor) && messageQuoteLink(item.source) === messageQuoteLink(quote.source))) return;
   setSessionQuote(owner, { selections: [...selections, { ...quote, id: crypto.randomUUID() }] });
 }
 

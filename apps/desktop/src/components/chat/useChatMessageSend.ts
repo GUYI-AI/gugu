@@ -10,7 +10,7 @@ import { rendererLogger } from '@/lib/log'
 import { chatSendFailureNotice } from './chatSendFailureNotice'
 import { useToast } from '../toastContext'
 import { mergeIntoDraft, type ChatDraftState } from './useChatDraft'
-import { contentWithQuote } from './messageQuoteContent'
+import { additionalCitations, contentWithQuote } from './messageQuoteContent'
 import { copiesToCome } from './draftPhotos'
 import type { ChatMessageComposerProps, ComposerAudience } from './chatComposerModels'
 import { revokeAttachmentPreviewUrls, useChatStore, withPreviewUrl, type DraftAudience } from '../../store/chatContext'
@@ -44,7 +44,10 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
   const submissions = useRef(new Map<string, SendSubmission>())
   const draftChatId = chatId ?? null
   const rosterNameIndex = useMemo(() => buildRosterNameIndex(groupMembers ?? []), [groupMembers])
-  const annotations = annotationDraft?.items ?? EMPTY_COMMENTS
+  const comments = annotationDraft?.items ?? EMPTY_COMMENTS
+  const passages = quoteContent?.passages
+  const annotations = useMemo(() => chatId && passages && passages.length > 1
+    ? [...additionalCitations(chatId, passages), ...comments] : comments, [chatId, passages, comments])
   const planFor = useCallback((text: string) => {
     const targets = activeMentionPicks(text, mentionTargets, members)
     const delivery = composeDraftDelivery({
@@ -75,7 +78,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
       toast(translateSessionMessage('annotations.sendUnavailable'), 'info')
       return
     }
-    if (!delivery.canSubmit) return
+    if (!delivery.canSubmit || (!typed && !delivery.files.length && !comments.length)) return
 
     const { annotations } = annotatedSend(words, annotated, resolvedLocale, { chatId: draftChatId, whisperId: whisperTarget?.userId })
     // Its quotation is already as short as it goes: the comment itself is longer than a message holds. The draft stays.
@@ -110,7 +113,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
       let audience: DraftAudience = {}
 
       const afterSend = () => {
-        annotationDraft?.submitted(annotated)
+        annotationDraft?.submitted(comments)
         if (attempt.succeeded() && submissions.current.get(scope) === submission) submissions.current.delete(scope)
         // The outbox now holds the sent files and their previews.
         revokeAttachmentPreviewUrls(held)
@@ -196,7 +199,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
       setSending(false)
     }
     rollback?.()
-  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, heldBack, whisperTarget, takeDraftAudience, returnDraftAudience, inputRef, mobile, annotationDraft, resolvedLocale])
+  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, heldBack, whisperTarget, takeDraftAudience, returnDraftAudience, inputRef, mobile, annotationDraft, comments, resolvedLocale])
 
   return { sending, handleSend, planFor }
 }

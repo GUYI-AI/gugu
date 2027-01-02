@@ -1,8 +1,37 @@
+import type { ReplySource } from '@gugu/core/shared/replyDelivery'
+import { samePassage, type Passage, type QuoteAnchor } from './quoteMarks'
+import type { SessionAnnotation } from '@renderer/features/sessions/annotations/session-annotations'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 
 /** An excerpt quote: the words picked come as the quote's content; the message's whole text says it is an excerpt. */
 export interface QuoteSelection {
+  anchor?: QuoteAnchor
   originalContent: string | null
+}
+
+export type ChatPassage = Passage & { anchor: QuoteAnchor; audience: ReplySource; originalContent: string | null }
+
+/** The first source is the structural reply, including its audience. A private exchange never joins public excerpts. */
+export function chatPassages(items: readonly ChatPassage[]) {
+  const head = items[0]
+  if (!head) return null
+  return { messageId: head.anchor.itemId, source: head.audience, senderName: head.sender, originalContent: head.originalContent,
+    // The one-line reply preview parses Markdown, so a leading '1.' would disappear as a list marker.
+    content: items.length > 1 ? '1 · ' + head.text : head.text, passages: items }
+}
+
+export function appendPassage(items: readonly ChatPassage[] | undefined, next: ChatPassage) {
+  const prior = items && !items[0]?.audience.is_whisper && !next.audience.is_whisper ? items : []
+  return chatPassages(prior.some(p => samePassage(p.anchor, next.anchor)) ? prior : [...prior, next])
+}
+
+/** Further sources use the same per-message citations as comments. The preview and delivery see the same sources. */
+export function additionalCitations(chatId: string, passages: readonly ChatPassage[]): SessionAnnotation[] {
+  return passages.slice(1).map(({ anchor, id, text, sender, audience }, i) => ({
+    kind: 'message', id, number: i + 2, authorId: audience.sender_user_id, authorName: sender, messageId: anchor.itemId,
+    text: (i + 2) + ' · ' + text, annotation: '', audience,
+    source: { kind: 'chat', chatId, messageId: anchor.itemId },
+  }))
 }
 
 /** Existing composer wire format; ordinary Markdown blockquotes are left alone. */

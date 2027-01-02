@@ -1,3 +1,5 @@
+import { quoteAnchor, watchQuoteMarks } from './quoteMarks'
+import { useChatStoreSelect } from '@/store/chatContext'
 import { EyeOff } from '@/lib/icons'
 import { reportMessageAction } from '../safety/reportRequest'
 import { notifyCopied } from '@/lib/copyFeedback'
@@ -5,7 +7,7 @@ import { reportUnreadableMessage } from '@/lib/messages/unreadableMessage'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { MESSAGE_BUBBLE_LAYOUT as layout } from '@gugu/core/shared/ui/messageBubbleLayout'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useEffect, useRef, useState } from 'react'
 import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
 import { Popover } from '../ui/Popover'
 import { useTranslation } from 'react-i18next'
@@ -142,6 +144,22 @@ export const MessageBubble = memo(function MessageBubble({
   const [showMoreMenu, setShowMoreMenu] = useState(false)
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const { bubbleRef, fitPhoneText } = usePhoneTextBubble(compactMobile, msg)
+  const passages = useChatStoreSelect(state => {
+    const items = state.draftQuotes[msg.chat_id]?.passages
+    return items?.some(item => item.anchor.itemId === msg.id) ? items : undefined
+  })
+  useLayoutEffect(() => {
+    const bubble = bubbleRef.current
+    const row = bubble?.closest<HTMLElement>('[data-message-bubble-column]')
+    if (!passages || !row || !bubble || compactMobile || msg.retracted_at || msg.unreadable) return
+    return watchQuoteMarks(bubble, bubble, row, passages, msg.id)
+  }, [passages, bubbleRef, compactMobile, msg.id, msg.retracted_at, msg.unreadable])
+  const quoteWords = (words: string, range: Range | null) => {
+    const bubble = bubbleRef.current!
+    const anchor = range && quoteAnchor(bubble, msg.id, range)
+    onQuote({ ...msg, content: words }, { originalContent: msg.content, ...(anchor ? { anchor } : {}) })
+    bubble.ownerDocument.getSelection()?.removeAllRanges()
+  }
   // @@@menu-target: what the press was on and what was selected before it; the menu that opens is about one of them.
   const press = useRef<{ target: EventTarget | null; before: PressedSelection } | null>(null)
   const [menuTarget, setMenuTarget] = useState<MessageMenuTarget>(ABOUT_MESSAGE)
@@ -182,7 +200,7 @@ export const MessageBubble = memo(function MessageBubble({
       isRetracted: !!msg.retracted_at, content: stored, hasHoverBar: !compactMobile, about, onClose: close,
       onReply: () => { onQuote(msg); close() },
       onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },
-      ...(about === 'selection' && target.kind === 'selection' ? selectionActions(words, target.at, () => onQuote({ ...msg, content: words }, { originalContent: msg.content }), commentOn, close) : {}),
+      ...(about === 'selection' && target.kind === 'selection' ? selectionActions(words, target.at, () => quoteWords(words, target.at), commentOn, close) : {}),
       onCopy: menuCopy(about, said, words, { picture: copyAttachment,
         ownPicture: () => mediaAttachment ? firstPictureCopy(album ?? [msg], streaming, { hasWords, mobile: compactMobile, group: isGroup, close, ...fileHandlers }, t('message.copiedFirstImage')) : undefined,
         paste: (content) => { void handleCopyText(content); close() } }),
@@ -312,7 +330,7 @@ export const MessageBubble = memo(function MessageBubble({
           flexBasis: compactMobile ? `calc(100% - ${layout.column.phoneRest}px)` : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
           maxWidth: compactMobile ? `calc(100% - ${layout.column.phoneRest}px)` : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
           minWidth: 0,
-          containerType: 'inline-size',
+          containerType: 'inline-size', position: 'relative',
           gap: '3px',
         }}
       >

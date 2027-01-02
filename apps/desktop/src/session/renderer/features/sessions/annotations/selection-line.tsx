@@ -1,3 +1,4 @@
+import { markSelection } from '@/components/chat/quoteMarks';
 import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { closeOnOutsidePress } from '@gugu/session-shared/open-layer';
@@ -35,15 +36,6 @@ export function openCommentLine(conversation: AnnotationConversation, at: Range 
   changed([...lines.filter((current) => current.within !== within), { id: crypto.randomUUID(), placement,
     words, box: within.getBoundingClientRect(), marked, within, container, number: draft.nextAnnotationNumber,
     save: (text) => { if (text) draft.add({ ...selection, annotation: text }); } }]);
-}
-
-/** Register each live range under its own document and treatment, removing only this range on unmount. */
-export function markSelection(range: Range, name: string): () => void {
-  const view = range.startContainer.ownerDocument!.defaultView!;
-  const marks = view.CSS.highlights.get(name) ?? new view.Highlight();
-  marks.add(range);
-  view.CSS.highlights.set(name, marks);
-  return () => { marks.delete(range); if (!marks.size) view.CSS.highlights.delete(name); };
 }
 
 /** A preview can change files or close without a pointer event. Drop just its editor, without refocusing a removed node. */
