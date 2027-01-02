@@ -379,7 +379,6 @@ export function computerPageView(page: LeasablePage, options: {
       if (!reading) hand.assertControl()
       const result = await act(action, signal)
       signal.throwIfAborted()
-      if (reading) hand.inspected()
       return result
     },
     async release() {

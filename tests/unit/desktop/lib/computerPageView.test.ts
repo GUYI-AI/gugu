@@ -23,7 +23,16 @@ const sent = (method: string) => send.mock.calls.filter(([name]) => name === met
 describe('working a page', () => {
   it('stops an undispatched Enter on a local press, even after undo, blur and another read', async () => {
     const ready = Promise.withResolvers<void>()
-    const view = open({ 'Page.enable': () => ready.promise })
+    const png = Buffer.from('89504e470d0a1a0a0000000d494844520000006400000064', 'hex').toString('base64')
+    const view = open({
+      'Page.enable': () => ready.promise,
+      'Accessibility.getFullAXTree': () => ({ nodes: [node(1, 'RootWebArea', 'Tea')] }),
+      'Page.getLayoutMetrics': () => ({ cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 100, clientHeight: 100 }, cssContentSize: { x: 0, y: 0, width: 100, height: 100 } }),
+      'Page.getFrameTree': () => ({ frameTree: { frame: { id: 'main' } } }),
+      'Page.createIsolatedWorld': () => ({ executionContextId: 1 }),
+      'Runtime.evaluate': () => ({ result: { value: [100, 100] } }),
+      'Page.captureScreenshot': () => ({ data: png }),
+    })
     const enter = { kind: 'key', index: null, key: 'Enter' } as const
     const pending = view.act(enter, signal)
     view.page.emit('before-input-event', {}, { type: 'keyDown', key: 'q' })
@@ -37,10 +46,15 @@ describe('working a page', () => {
     await view.release()
     expect(view.page.listenerCount('before-input-event')).toBe(0)
     expect(() => view.assertControl()).toThrow('person took over')
-    const fresh = computerPageView(view.page as never, { ready: Promise.resolve(), capture: async () => ({}) })
-    await expect(fresh.act(enter, signal)).rejects.toThrow('Inspect it again')
+    for (const read of [{ kind: 'picture' }, { kind: 'ax', full: true }] as const) {
+      const fresh = computerPageView(view.page as never, { ready: Promise.resolve(), capture: async () => ({}) })
+      await expect(fresh.act(enter, signal)).rejects.toThrow()
+      expect(await fresh.act(read, signal)).toContain(read.kind === 'picture' ? png : 'Tea')
+      await expect(fresh.act(enter, signal)).rejects.toThrow('person took over')
+      expect(() => fresh.assertControl()).toThrow('person took over')
+      await fresh.release()
+    }
     expect(sent('Input.dispatchKeyEvent')).toHaveLength(0)
-    await fresh.release()
   })
 
   it('does not mistake injected events or a passing cursor for a takeover', async () => {

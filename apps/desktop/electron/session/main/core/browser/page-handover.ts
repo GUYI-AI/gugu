@@ -3,16 +3,16 @@ import type { LeasablePage } from './page-protocol'
 
 // A projection and its host share this object for exactly one physical page. No title or tab lookup.
 const hands = new WeakMap<object, AbortController>()
-const needsRead = new WeakSet<object>()
+// No trusted resume event exists. Neither a new lease nor inspection is the person's consent.
+const taken = new WeakSet<object>()
+const paused = () => new Error('The person took over this page. It remains read-only. Do not submit, close or retry. Leave the next action to the person.')
 
 export function personTakesPage(page: object) {
-  const hand = hands.get(page)
-  if (!hand || hand.signal.aborted) return
-  needsRead.add(page)
-  hand.abort(new Error('The person took over this page. Stop and leave their edits alone. Ask before resuming, then release the tab, get it again and inspect it.'))
+  taken.add(page)
+  hands.get(page)?.abort(paused())
 }
 
-/** Unlike recent user activation, a handover is permanent for this lease, even after blur or undo. */
+/** Unlike recent user activation, a handover is permanent for this page, even after blur or undo. */
 export function watchPageHandover(page: LeasablePage) {
   const hand = new AbortController()
   hands.set(page, hand)
@@ -23,13 +23,8 @@ export function watchPageHandover(page: LeasablePage) {
   page.on('before-mouse-event', press)
   return {
     signal: hand.signal,
-    inspected() {
-      hand.signal.throwIfAborted()
-      if (hands.get(page) === hand) needsRead.delete(page)
-    },
     assertControl() {
-      hand.signal.throwIfAborted()
-      if (needsRead.has(page)) throw new Error('The person used this page. Inspect it again before acting and do not submit their edits.')
+      if (taken.has(page)) throw paused()
     },
     dispose() {
       if (hands.get(page) === hand) hands.delete(page)
