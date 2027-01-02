@@ -211,8 +211,9 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     if (workSlashCommand(editor.current?.getText() ?? '')) editor.current?.clear()
     workView.current(command)
   }
-  const pageReply = useRef((_text: string) => {})
-  pageReply.current = text => void oneSend(inFlight, stopping, () => sendSessionPageReply(sendTarget.current, text))
+  const pageReply = useRef<PageReplyGate>({ ready: () => false, send: () => {} })
+  pageReply.current = { ready: () => maySend(inFlight, stopping),
+    send: text => void oneSend(inFlight, stopping, () => sendSessionPageReply(sendTarget.current, text)) }
   const outputs = useSessionConversationOutputs(deviceId, sessionId, local, setDraftText)
   const { openFile, handlers: outputHandlers } = outputs
   const background = usePhoneBackgroundTasks(deviceId, sessionId, timeline.turns, dismissals, !phoneHost, timeline.subagents, local, timeline.runtime)
@@ -443,9 +444,15 @@ function sessionSubmit(target: SessionSendTarget & Pick<SessionConversationProps
   })
 }
 
+type PageReplyGate = { ready(): boolean; send(text: string): void }
+
 /** This panel's one gate on sending, for the composer and a page's button alike: one send at a time, none while the turn is stopping. */
+function maySend(inFlight: InFlightSubmission, stopping: boolean) {
+  return !stopping && !inFlight.current
+}
+
 async function oneSend(inFlight: InFlightSubmission, stopping: boolean, send: (submission: SessionSubmission) => Promise<void>) {
-  if (stopping || inFlight.current) return
+  if (!maySend(inFlight, stopping)) return
   const submission: SessionSubmission = { attachments: new Set() }
   inFlight.current = submission
   try {
@@ -600,7 +607,7 @@ function useSessionTranscriptCommands(
   { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown }:
     SessionLocation & { nativeRecord: boolean } & Pick<SessionConversationProps, 'projectId' | 'agentUserId' | 'agentName' | 'onStop' | 'onHeldShown'>,
   { hostReachable, giveBack, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart, pageReply }: {
-    pageReply: RefObject<(text: string) => void>
+    pageReply: RefObject<PageReplyGate>
     hostReachable: boolean | undefined
     giveBack: ConversationDraft['restoreNote']
     lifeView: ReceivedInputs['lifeView']
@@ -642,7 +649,7 @@ function useSessionTranscriptCommands(
     onOpenWebLink: href => refuseUnopenableLink(href),
     onUnopenableLink: () => refuseLink(null),
     onOpenLink: href => followConversationLink(href, page), conversationPage: () => page, onOpenSender: openMessageSender,
-    onPageReply: text => pageReply.current(text),
+    canPageReply: () => pageReply.current.ready(), onPageReply: text => pageReply.current.send(text),
     onOpenFile: ({ path, source }) => openFile(path, source),
     // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
     readToolImage: async (itemId, index) => {

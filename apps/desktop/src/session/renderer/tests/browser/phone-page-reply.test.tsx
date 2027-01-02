@@ -21,7 +21,7 @@ const timeline: AgentWatchTimeline = { ...emptyAgentWatchTimeline(), turns: [{ i
   { kind: 'message', role: 'assistant', id: 'answer', seq: 0, text: '```html-render\n<button onclick="gugu.reply(\'Ship it\')">ship</button>\n```' },
 ] }] }
 
-it('sends a page reply through the same gate as the composer: not while stopping, once while one is on its way', async () => {
+it('sends a page reply through the same gate as the composer: not while stopping, one at a time', async () => {
   await page.viewport(390, 844)
   let arrive = () => {}
   const onSend = vi.fn((_text: string) => new Promise<void>(resolve => { arrive = resolve }))
@@ -29,10 +29,11 @@ it('sends a page reply through the same gate as the composer: not while stopping
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
   const show = (stopping: boolean) => renderWithAppProviders(harness!, <SessionConversation timeline={timeline} deviceId="device" sessionId="task" agentName="Agent" sessionRuntime="acp"
     respondingItemId={null} onRespond={vi.fn()} onSend={onSend} agentWorking={false} onStop={vi.fn()} stopping={stopping} onLoadOlder={async () => {}} />, { contacts: {} })
-  const pressAndConfirm = async () => {
+  const send = () => page.getByRole('button', { name: 'Send', exact: true })
+  const waits = () => document.querySelector<HTMLButtonElement>('.gg-md-page-reply__send')?.disabled
+  const press = async () => {
     await page.frameLocator(page.getByTitle('Rendered page')).getByText('ship').click()
     await until('the reader is asked', () => !!document.querySelector('.gg-md-page-reply'))
-    await page.getByRole('button', { name: 'Send', exact: true }).click()
   }
 
   await show(true)
@@ -40,16 +41,23 @@ it('sends a page reply through the same gate as the composer: not while stopping
   const composer = () => document.querySelector('[contenteditable="true"]')
   await until('the composer mounts', () => !!composer())
   await act(async () => writeComposer(composer(), 'half written'))
-  await pressAndConfirm()
+  // Stopping: the words stay on offer and Send waits.
+  await press()
+  expect(waits()).toBe(true)
   expect(onSend).not.toHaveBeenCalled()
 
   await show(false)
-  await pressAndConfirm()
-  await pressAndConfirm()
+  await until('Send is live again', () => waits() === false)
+  await send().click()
   expect(onSend).toHaveBeenCalledTimes(1)
+  // One is on its way: the next one waits for it.
+  await press()
+  expect(waits()).toBe(true)
   await act(async () => arrive())
-  await pressAndConfirm()
+  await until('Send is live after it arrives', () => waits() === false)
+  await send().click()
   expect(onSend.mock.calls.map(call => call[0])).toEqual(['Ship it', 'Ship it'])
+  expect(document.querySelector('.gg-md-page-reply')).toBeNull()
   await act(async () => arrive())
   expect(readComposer(composer())).toBe('half written')
 })

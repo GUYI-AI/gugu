@@ -360,6 +360,7 @@
 .gg-md-page-reply__label { display: block; color: var(--md-faint); }
 .gg-md-page-reply > button { flex: none; border: 0; border-radius: 6px; padding: 5px 12px; font: inherit; cursor: pointer; color: inherit; background: color-mix(in oklab, currentColor 8%, transparent); }
 .gg-md-page-reply > .gg-md-page-reply__send { font-weight: 600; background: color-mix(in oklab, currentColor 18%, transparent); }
+.gg-md-page-reply > button:disabled { opacity: 0.45; cursor: default; }
 @media (pointer: coarse) {
   .gg-md .gg-md-html-render__expand {
     position: relative; inset: auto; width: max-content; margin-block-start: 4px; margin-inline-start: auto; opacity: 1;

@@ -67,7 +67,8 @@ export type FigureHost = {
 };
 
 /** `label` says over the offered words that they will go out as the reader's own. */
-export type PageReply = { label: string; send: string; cancel: string; submit(text: string): void };
+/** `ready`: whether the host can send right now, where that can change; without it, always. */
+export type PageReply = { label: string; send: string; cancel: string; ready?(): boolean; submit(text: string): void };
 
 /** One page's address: `address` registers this version of the page and says where to load it; `release` ends it. */
 export type ServedPage = { address(page: string): Promise<string>; release(): void };
@@ -306,7 +307,8 @@ function pageExpansion(wrapper: HTMLElement, host: FigureHost, frame: () => HTML
 /** Asks the reader, over the page and outside its frame, before its words go out under their name. */
 function replyConfirmation(wrapper: HTMLElement, host: FigureHost) {
   let bar: HTMLElement | undefined;
-  const dismiss = () => { bar?.remove(); bar = undefined; };
+  let watch: ReturnType<typeof setInterval> | undefined;
+  const dismiss = () => { clearInterval(watch); bar?.remove(); bar = undefined; };
   const offer = (text: string) => {
     const reply = host.reply;
     if (!reply) return;
@@ -319,12 +321,18 @@ function replyConfirmation(wrapper: HTMLElement, host: FigureHost) {
     const button = (name: string, className: string, act: () => void) => {
       const made = make('button', className, { type: 'button' });
       made.textContent = name;
-      made.addEventListener('click', (event) => { event.stopPropagation(); dismiss(); act(); });
+      made.addEventListener('click', (event) => { event.stopPropagation(); act(); });
       return made;
     };
+    const ready = () => reply.ready?.() ?? true;
+    // While the host cannot send, the words stay on offer and Send waits, as the composer's own button does.
+    const send = button(reply.send, 'gg-md-page-reply__send', () => { if (ready()) { dismiss(); reply.submit(text); } });
+    const show = () => { send.disabled = !ready(); };
+    show();
+    // The host says when asked, not when it changes: asked while the offer is up.
+    if (reply.ready) watch = setInterval(show, 200);
     bar = make('div', 'gg-md-page-reply', { role: 'group' });
-    bar.append(words, button(reply.cancel, 'gg-md-page-reply__cancel', () => {}),
-      button(reply.send, 'gg-md-page-reply__send', () => reply.submit(text)));
+    bar.append(words, button(reply.cancel, 'gg-md-page-reply__cancel', dismiss), send);
     wrapper.append(bar);
   };
   return { offer, dismiss };
