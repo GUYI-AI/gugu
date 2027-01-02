@@ -974,6 +974,8 @@ type Machine = {
   grant: boolean
   /** 装着的那份连的后端(默认就是桌面的);null = 读不到。 */
   backend?: string | null
+  /** 装完之后那份报的后端(默认就是桌面的)。 */
+  installedBackend?: string | null
   /** 装着的版本号(默认 0.2.50);装上新的之后变成 0.2.99。 */
   version?: string
   /** 装着的那份说的协议版本:缺省 = REMOTE_PROTOCOL_VERSION(这台桌面说得上话);null = 不认 `protocol`(太旧);crash = 那条命令崩了。 */
@@ -1045,6 +1047,7 @@ function fakeSsh(machine: Machine, seen: string[], calls: string[][] = []): Spaw
       machine.grant = true
       machine.version = '0.2.99'
       machine.protocol = REMOTE_PROTOCOL_VERSION
+      machine.backend = machine.installedBackend
       return { code: 0, stdout: '已安装\n', stderr: '' }
     }
     if (text.includes('--no-service --no-login')) {
@@ -1056,6 +1059,7 @@ function fakeSsh(machine: Machine, seen: string[], calls: string[][] = []): Spaw
       machine.grant = true
       machine.version = '0.2.99'
       machine.protocol = REMOTE_PROTOCOL_VERSION
+      machine.backend = machine.installedBackend
       return { code: 0, stdout: '已安装\n', stderr: '' }
     }
     if (text.includes('service install')) {
@@ -1183,10 +1187,24 @@ describe('runSshInstall', () => {
     expect(seen).toHaveLength(1)
   })
 
-  it('runs the installer when the installed server does not say its backend', async () => {
-    const { final, seen } = await install({ installed: true, grant: true, running: true, backend: null })
+  it('upgrades an installation that does not say its backend, and signs it in once it says this one', async () => {
+    const mintGrant = vi.fn(async () => ({ deviceCode: 'ZGV2aWNlY29kZTEyMzQ1Njc4' }))
+    const { final, seen } = await install({ installed: true, grant: true, running: true, backend: null }, { mintGrant })
     expect(seen.some(script => script.includes('--no-login'))).toBe(true)
+    expect(mintGrant).toHaveBeenCalledTimes(1)
     expect(final.failure).toBeNull()
+  })
+
+  it.each([
+    ['another backend', OTHER_BACKEND], ['nothing', null],
+  ])('goes no further when what was just installed says %s', async (_, installedBackend) => {
+    for (const installed of [false, true]) {
+      const mintGrant = vi.fn(async () => ({ deviceCode: 'ZGV2aWNlY29kZTEyMzQ1Njc4' }))
+      const { final, seen } = await install({ installed, grant: installed, running: false, backend: null, installedBackend }, { mintGrant })
+      expect(final.failure).toMatchObject({ reason: 'installedOtherBackend' })
+      expect(mintGrant).not.toHaveBeenCalled()
+      expect(seen.filter(script => script.includes('service install') || script.includes('login --grant-stdin'))).toEqual([])
+    }
   })
 
   it('装着的说得上话但不是最新:照旧跳过,交给那台机器空闲时自己升(不当场切)', async () => {

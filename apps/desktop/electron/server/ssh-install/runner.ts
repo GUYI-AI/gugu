@@ -381,7 +381,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       throw new StepFailure('accountMismatch', `This system user is already signed in to another Gugu account (${server}). Sign out on that server or use another system user.`, { accountMismatch: { server } })
     }
 
-    // Reusing an installation, or handing it a sign-in grant, needs it to be on this desktop's backend.
+    // An installation already on another backend is left as it is; one that does not say is checked after the download.
     if (found.backend && found.backend !== deps.backend) {
       throw new StepFailure('installedOtherBackend', `The Gugu server installed here is on ${found.backend}, not ${deps.backend}. It was left as it is.`)
     }
@@ -498,6 +498,11 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       didInstall = true
       found = await probe({ kind: 'total', ms: timeouts.step }, 'timeout')
       run.setStep('download', { status: 'done', ...(found.installedVersion && found.installedVersion !== 'unknown' ? { version: found.installedVersion } : {}) })
+    }
+
+    // Registering the service and signing in need what is installed now to say it is on this desktop's backend.
+    if (found.backend !== deps.backend) {
+      throw new StepFailure('installedOtherBackend', `The Gugu server installed here is on ${found.backend ?? 'a backend it does not say'}, not ${deps.backend}.`)
     }
 
     // ④ 注册常驻:已经在跑就不动它 —— 重新注册会重启 server,顶掉这台机器上别人正在跑的 agent(behavior 第 7 条)。
