@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { createAccountAuth } from '../../../../apps/desktop/electron/foundation/account'
 import { createRefreshingRuntimeAuthProvider } from '../../../../packages/core/src/cloud/runtimeAuthProvider'
 
 const jwt = (exp: number) => `x.${Buffer.from(JSON.stringify({ sub: 'owner', exp })).toString('base64url')}.y`
@@ -16,6 +17,18 @@ describe('retryNow', () => {
     auth.retryNow!()
     await expect(auth.getAuth()).resolves.toMatchObject({ refreshToken: 'next' })
     expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
+  it('reaches the sign-in through the account wrapper the server adopts', async () => {
+    const fetchImpl = vi.fn(async () => tokens()).mockRejectedValueOnce(new Error('ECONNRESET'))
+    const account = createAccountAuth({
+      provider: () => null, adopt: () => {}, createProvider: () => { throw new Error('unused') },
+      pushedAuth: () => undefined as never, anotherAccount: () => false,
+    })
+    const auth = account.adoptSource(provider(fetchImpl))
+    await expect(auth.getAuth()).rejects.toThrow('ECONNRESET')
+    auth.retryNow!()
+    await expect(auth.getAuth()).resolves.toMatchObject({ refreshToken: 'next' })
   })
 
   it('does not let a refresh already in flight hold off the next one, and never runs two at once', async () => {
