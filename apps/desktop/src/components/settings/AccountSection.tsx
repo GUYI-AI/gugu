@@ -88,7 +88,7 @@ function PhoneAccountHome({ user, region, showBilling, open, titles }: {
   const { t } = useTranslation('settings')
   return <SettingsPage data-testid="settings-account" className="gg-phone-account-home">
     <SettingsRow className="gg-account-identity" data-testid="account-open-profile"
-      leading={<Avatar name={user.nickname} avatarUrl={user.avatarUrl} seed={user.id} size={56} />}
+      leading={<Avatar name={user.nickname} avatarUrl={user.avatarUrl} seed={user.id} isAgent={false} size={56} />}
       title={user.nickname} description={region} control={<span className="gg-account-edit">{t('account.editProfile')}</span>}
       onClick={() => open('profile')} />
     <edition.account.Membership />

@@ -130,6 +130,9 @@ it.each([[360, 'en-US'], [390, 'en-US'], [360, 'zh-CN']] as const)('at %ipx in %
 
 it.each([[360, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as const)('at %ipx in %s the account page keeps its descriptions readable and aligns its profile fields', async (width, lang) => {
   await mount(width, lang, <AccountSection mobile user={user as never} updateUser={vi.fn()} logout={vi.fn()} />);
+  const leading = page.getByTestId('account-open-profile').element().querySelector('.gg-settings-row-leading')!;
+  expect(leading.querySelector('[data-avatar-empty]')).toBeNull();
+  expect(leading.querySelector('[data-face=human] svg')).not.toBeNull();
   expect(harness.container.querySelector('#settings-account-name')).toBeNull();
   expect(harness.container.querySelector('[data-testid="resource-usage"]')).toBeNull();
   await expect.element(page.getByTestId('subscription-credits-balance')).toBeVisible();
