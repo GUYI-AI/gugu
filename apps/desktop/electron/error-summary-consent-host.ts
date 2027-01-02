@@ -5,6 +5,7 @@ import { app, ipcMain, BrowserWindow } from 'electron'
 import { createLogger } from './lib/logger'
 import { createErrorSummaryConsentStore, decodeErrorSummaryConsent, ERROR_SUMMARY_CONSENT_CHANNELS as channels } from '../shared/error-summary-consent'
 import { dataPath } from '@gugu/core/local/state/localData'
+import { backend } from '@gugu/core/cloud/backend'
 
 const consentFile = (data: string) => dataPath(data, 'error-summary-consent.json')
 const scopeOf = (owner: string) => createHash('sha256').update(owner).digest('hex')
@@ -26,6 +27,9 @@ export function accountErrorSummaryAllowed(): boolean {
   const record = decodeErrorSummaryConsent(readRecord(consentFile(dirname(dirname(app.getPath('userData'))))))
   return record !== null && !record.denied[scopeOf(account)]
 }
+
+/** Whether the backend names anywhere to send to. With nowhere, "Help improve Gugu" is not offered. */
+export const reportsSomewhere = (): boolean => Boolean(backend().errorReporting || backend().productEvents)
 
 /** 「帮助改进咕咕」的本机记录:谁在用(哈希后的账号)→ 关没关。上报宿主每次发送前都来这里问一遍。 */
 export function registerErrorSummaryConsent(deps: {

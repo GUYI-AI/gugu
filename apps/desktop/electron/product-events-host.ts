@@ -1,3 +1,4 @@
+import { isReleaseTier } from '@gugu/core/shared/releaseTier'
 import { backend } from '@gugu/core/cloud/backend'
 import { egress } from '@gugu/core/shared/egress'
 import { createHash, randomUUID } from 'node:crypto'
@@ -9,7 +10,7 @@ import { cleanProductEvent, productEventRequest, productEventsDestination } from
  * it happens, and nobody waits for it: one the receiver does not take is lost, ❌ kept on disk or tried again.
  */
 export function registerProductEvents(deps: { serverMode: boolean; tier: string; distribution: string }): void {
-  const eligible = !deps.serverMode && (deps.tier === 'beta' || deps.tier === 'production' || deps.tier === 'global') && deps.distribution === 'published'
+  const eligible = !deps.serverMode && (deps.tier === 'beta' || isReleaseTier(deps.tier)) && deps.distribution === 'published'
   const { host = '', key = '' } = backend().productEvents ?? {}
   const destination = productEventsDestination(host, key)
   // A backend that names no receiver (community builds, a server a person typed): no listener and no request.
