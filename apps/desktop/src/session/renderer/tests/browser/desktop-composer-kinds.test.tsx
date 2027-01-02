@@ -1,7 +1,8 @@
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { commands, page, userEvent } from 'vitest/browser'
+import { cdp, commands, page, userEvent } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
+import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { SessionExpressionButton } from '@/components/chat/SessionExpressionPicker'
 import { pigeonPackItems } from '@/components/chat/sticker-library/pigeonPack'
 import { SessionConversation } from '@/components/session-watch/SessionConversation'
@@ -112,6 +113,54 @@ for (const kind of kinds) it(`${kind.name}: the desktop composer attaches, picks
   await step('after-send')
   if (capture) await commands.writeFile(`__screenshots__/desktop-composer-kinds/${capture}/${kind.name}.facts.json`, JSON.stringify(facts))
   expect(facts.sent).toHaveLength(1)
+})
+
+it('a mention the column beside the tools cannot hold moves the tools below it instead of clipping the name', async () => {
+  await page.viewport(1280, 800)
+  setLocalePreference('en-US')
+  harness = createReactHarness()
+  harness.container.style.width = '340px'
+  await renderWithAppProviders(harness, <LocalizationProvider><ChatMessageComposer chatId="desk-narrow" currentUserId="user-1" isGroupChat
+    onSend={vi.fn(async () => {})} mentionToInsert={{ id: 'lead', name: 'Release coordination lead' }} /></LocalizationProvider>, { contacts: {} })
+  const root = harness.container
+  await until('the mention in the draft', () => !!root.querySelector('[data-mention-id="lead"]'))
+  const composer = root.querySelector<HTMLElement>('[data-slot="composer"]')!
+  await until('the tools below the draft', () => composer.hasAttribute('data-draft-stacked'))
+  const name = root.querySelector<HTMLElement>('[data-mention-id="lead"] > span')!
+  expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth)
+  harness.container.style.width = '900px'
+  await until('the single row restored', () => !composer.hasAttribute('data-draft-stacked'))
+  expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth)
+})
+
+// A real Chromium composition, driven as an IME drives it.
+it('pinyin being composed at the end of the line keeps the one-line composer until it ends', async () => {
+  await page.viewport(1280, 800)
+  setLocalePreference('en-US')
+  harness = createReactHarness()
+  harness.container.style.width = '520px'
+  await renderWithAppProviders(harness, <LocalizationProvider><ChatMessageComposer chatId="desk-pinyin" currentUserId="user-1" isGroupChat
+    onSend={vi.fn(async () => {})} /></LocalizationProvider>, { contacts: {} })
+  const root = harness.container
+  await until('the editor', () => !!root.querySelector('[data-slot="composer"] [contenteditable]'))
+  const composer = root.querySelector<HTMLElement>('[data-slot="composer"]')!
+  const editor = composer.querySelector<HTMLElement>('[contenteditable]')!
+  const ime = cdp() as unknown as { send: (method: string, params: unknown) => Promise<unknown> }
+  const compose = (text: string) => ime.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+  const painted = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  await userEvent.click(editor)
+  await userEvent.keyboard('测试一下输入法组字到行尾的情况怎么样')
+  await painted()
+  const height = composer.offsetHeight
+  const pinyin = 'zhongwen shurufa'
+  const typing = Array.from(pinyin, (_, i) => pinyin.slice(0, i + 1))
+  for (const text of [...typing, ...typing.slice(0, -1).reverse(), ...typing]) {
+    await compose(text)
+    await painted()
+    expect([text, composer.offsetHeight, composer.hasAttribute('data-draft-stacked')]).toEqual([text, height, false])
+  }
+  await ime.send('Input.insertText', { text: '中文输入法' })
+  await until('the committed words move the tools below', () => composer.hasAttribute('data-draft-stacked'))
 })
 
 // Enter adds a line in an agent draft. Only Send submits it.
