@@ -20,8 +20,9 @@ export function useLimitItems(keys: readonly string[] | null, groupId: string | 
 }
 
 const AGENT = ['agent_total']
-export function useAgentLimit(enabled: boolean, claim: boolean) {
-  const usage = useLimitUsage(enabled ? AGENT : null, null, claim)
+/** `keys`: a surface that draws other meters too asks for them with this one (`useHomeLimitKeys`). */
+export function useAgentLimit(enabled: boolean, claim: boolean, keys: readonly string[] = AGENT) {
+  const usage = useLimitUsage(enabled ? keys : null, null, claim)
   const item = usage?.items.find(row => row.key === 'agent_total')
   return { item, full: atCapacity(item), evaluatedAt: usage?.evaluated_at }
 }

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import '@/i18n/registerContactsCatalog'
 import { GroupCapacity } from '@/components/chat/GroupCapacity'
 import { AgentCapacity, GroupWarning } from '@/components/usage/AgentCapacity'
+import { useHomeLimitKeys } from '@/components/usage/useHomeLimitKeys'
 import { CreateGroupChatSheet } from '@/components/CreateGroupChatModal'
 import { dismissNotice, persistentNotices } from '@/lib/notices'
 import { followRendererSession } from '@/lib/replica'
@@ -179,7 +180,7 @@ it.each([[false, 'subscriptions'], [true, 'account']] as const)('warns at home t
   fixture.mobile = mobile
   fixture.rpc.mockResolvedValue(answer({ ...group, used: 14, limit: 17, warning: true }))
   await renderWithAppProviders(view, <GroupWarning />, providers)
-  expect(fixture.rpc).toHaveBeenCalledWith('resource_usage', { p_group: null, p_scope: 'all', p_claim: true, p_keys: ['groups_per_user'] })
+  expect(fixture.rpc).toHaveBeenCalledWith('resource_usage', { p_group: null, p_scope: 'all', p_claim: true, p_keys: ['agent_total', 'groups_per_user'] })
   const card = () => persistentNotices.read().find(row => row.testId === 'group-limit-warning' && !row.deferred)
   expect(card()?.title).toBe('我是群主的群快到上限了（14/17）。解散不用的就能腾出来。')
   expect(card()?.action?.label).toBe('查看上限')
@@ -190,6 +191,20 @@ it.each([[false, 'subscriptions'], [true, 'account']] as const)('warns at home t
     expect(open.mock.calls[0]![0].detail.section).toBe(section)
     expect(card()).toBeUndefined()
   } finally { window.removeEventListener(UI_EVENTS.openSettings, open) }
+})
+
+function Home() {
+  const limit = useAgentLimit(true, true, useHomeLimitKeys())
+  return <><GroupWarning /><AgentCapacity limit={limit} /></>
+}
+
+it.each([
+  ['a person\'s own account reads both home meters at once', undefined, [['agent_total', 'groups_per_user']]],
+  ['an organization account reads each home meter by itself', 'organization', [['agent_total'], ['groups_per_user']]],
+] as const)('%s', async (_, accountKind, asked) => {
+  fixture.rpc.mockResolvedValue(answer(agent))
+  await renderWithAppProviders(view, <Home />, { ...providers, auth: { id: 'owner', accountKind } })
+  expect(fixture.rpc.mock.calls.map(call => (call[1] as { p_keys: string[] }).p_keys).sort()).toEqual(asked)
 })
 
 it.each([
