@@ -146,7 +146,8 @@ function showPlainGround(state: StartupState, options: StartupMotionOptions): vo
   state.attemptId = options.attemptId ?? crypto.randomUUID()
   state.host.style.backgroundColor = (options.palette ?? paletteFor(state.host)).background
   state.host.replaceChildren()
-  reportPictureReady(state)
+  // No frame is reported: Android keeps its native splash until the page's content is ready (or its own
+  // startup deadline passes). Reporting this empty ground would lift the splash onto a blank screen.
 }
 function mountBrand(state: StartupState, options: StartupMotionOptions): void {
   const removeSlogan = mountStartupSlogan(state.host)

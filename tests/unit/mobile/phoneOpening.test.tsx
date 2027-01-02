@@ -112,17 +112,31 @@ describe('the startup animation before it', () => {
     host.setAttribute('data-gugu-boot', '')
     document.body.replaceChildren(host)
     Reflect.deleteProperty(document, 'startupContinuity')
-    const { startStartupMotion } = await import(`${src}/lib/platform/startup-motion`)
-    startStartupMotion({ palette: { background: '#fff', foregroundRgb: '0,0,0' } })
-    return host
+    const motion = await import(`${src}/lib/platform/startup-motion`)
+    const handle = motion.startStartupMotion({ palette: { background: '#fff', foregroundRgb: '0,0,0' } })!
+    return { host, handle, motion }
   }
 
   it('is not played on the open the opening screen may follow', async () => {
-    expect((await start()).childElementCount).toBe(0)
+    expect((await start()).host.childElementCount).toBe(0)
+  })
+
+  it('leaves the native splash up until the page has content', async () => {
+    const { host, handle, motion } = await start()
+    const frame = vi.fn(), content = vi.fn()
+    void handle.frameReady.then(frame, () => {})
+    motion.subscribeStartupContentReady(content)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(frame).not.toHaveBeenCalled()
+
+    motion.commitStartupContent()
+    await expect(handle.frameReady).rejects.toThrow('Startup replaced by content')
+    expect(content).toHaveBeenCalledOnce()
+    expect(host.isConnected).toBe(false)
   })
 
   it('plays as before on every other open', async () => {
     localStorage.setItem('app-theme', 'light')
-    expect((await start()).querySelector('iframe')).not.toBeNull()
+    expect((await start()).host.querySelector('iframe')).not.toBeNull()
   })
 })
