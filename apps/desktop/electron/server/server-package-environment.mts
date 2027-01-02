@@ -134,6 +134,18 @@ type InstallationOptions = {
   takesServer?: boolean
 }
 
+/** The backend this installation is on, and the server it records when that is not the package's own. */
+function installationBackend(home: string, existing: ServerInstallation | null | undefined,
+  candidate: ServerPackageIdentity, options: InstallationOptions) {
+  const backend = existing?.backendUrl ?? legacyBackend(home, options.migrateFrom)
+  const offered = !backend && options.server && backendIdentity(options.server.url) !== candidate.backendUrl ? options.server : undefined
+  const server = existing ? existing.server : offered
+  const backendUrl = backend ?? (server ? backendIdentity(server.url) : candidate.backendUrl)
+  if (!(server && options.takesServer)) sameBackend(backendUrl, candidate.backendUrl)
+  if (options.wanted) sameBackend(backendIdentity(options.wanted), backendUrl)
+  return { backendUrl, server }
+}
+
 /** Bootstrap and startup share the same contract. Explicit legacy migration names a verified old package. */
 export function prepareInstallation(home: string, identity: ServerPackageIdentity,
   options: InstallationOptions = {}): ServerInstallation {
@@ -146,12 +158,7 @@ export function prepareInstallation(home: string, identity: ServerPackageIdentit
     && hasAccountData(home, accounts)) {
     throw new Error('Legacy managed server requires an explicit verified migration source')
   }
-  const backend = existing?.backendUrl ?? legacyBackend(home, options.migrateFrom)
-  const offered = !backend && options.server && backendIdentity(options.server.url) !== candidate.backendUrl ? options.server : undefined
-  const server = existing ? existing.server : offered
-  const backendUrl = backend ?? (server ? backendIdentity(server.url) : candidate.backendUrl)
-  if (!(server && options.takesServer)) sameBackend(backendUrl, candidate.backendUrl)
-  if (options.wanted) sameBackend(backendIdentity(options.wanted), backendUrl)
+  const { backendUrl, server } = installationBackend(home, existing, candidate, options)
   // Controller ownership is durable: a systemd restart with a smaller environment cannot re-enable self-upgrades.
   const updateOwner = existing?.updateOwner === 'controller' || options.updateOwner === 'controller' ? 'controller' : 'server'
   const installation: ServerInstallation = { ...candidate, backendUrl, updateOwner, ...(server ? { server } : {}) }

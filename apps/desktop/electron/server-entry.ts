@@ -205,6 +205,13 @@ async function runAccount(userId: string, directory: string, dataDir = path.join
   await import('./main')
 }
 
+/** The app's install command names its backend in both; a server left in the environment names none. */
+function namedByApp() {
+  const wanted = process.env.GUGU_SERVER_BACKEND || undefined
+  const offered = wanted ? ownServer() : null
+  return { wanted, ...(offered && backendIdentity(offered.url) === backendIdentity(wanted!) ? { server: offered } : {}) }
+}
+
 async function prepareServerInstall(args: string[]): Promise<void> {
   const argument = (name: string): string | undefined => {
     const index = args.indexOf(name)
@@ -224,13 +231,9 @@ async function prepareServerInstall(args: string[]): Promise<void> {
   }
   if (channel !== identity.channel) throw new Error('Requested update channel does not match the compiled server package')
   const migrateFrom = argument('--migrate-from')
-  // The app's install command names its backend in both; a server left in the environment names none.
-  const wanted = process.env.GUGU_SERVER_BACKEND || undefined
-  const offered = wanted ? ownServer() : null
   const installation = prepareInstallation(serverHome, identity, {
-    updateOwner: owner, migrateFrom, wanted,
+    updateOwner: owner, migrateFrom, ...namedByApp(),
     takesServer: directory ? takesServer(directory) : true,
-    ...(offered && backendIdentity(offered.url) === backendIdentity(wanted!) ? { server: offered } : {}),
   })
   if ((owner === 'controller' || process.platform === 'win32') && directory) {
     if (args.includes('--activate')) {
