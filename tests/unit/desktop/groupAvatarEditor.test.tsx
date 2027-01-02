@@ -105,4 +105,20 @@ describe('group avatar editor', () => {
     await press(one('group-avatar-draw'))
     await waitForCondition(() => one('group-avatar-editor') === null, 'second press ignored')
   })
+
+  it.each([
+    ['is not sent', () => send.mockResolvedValueOnce(undefined)],
+    ['cannot be kept', () => send.mockRejectedValueOnce(new Error('storage full'))],
+  ])('keeps the list open and takes another pick when the message %s', async (_, fail) => {
+    seats.ids = ['mine', 'other']
+    fail()
+    await open()
+    await press(one('group-avatar-other-agent'))
+    await press(pick('other'))
+    await waitForCondition(() => document.querySelector('[role="alert"]') !== null, 'no error shown')
+    expect(one('group-avatar-agents')).not.toBeNull()
+    await press(pick('other'))
+    await waitForCondition(() => one('group-avatar-agents') === null, 'second pick ignored')
+    expect(send).toHaveBeenCalledTimes(2)
+  })
 })
