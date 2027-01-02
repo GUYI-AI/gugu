@@ -1,5 +1,4 @@
 import { edition } from '@gugu/edition/main'
-import { installAgentPolicy } from '../edition-api/lib/agentPolicy'
 import { installLocationPolicy } from '../edition-api/lib/locationPolicy'
 import { registerAgentVoiceCall } from './agent-voice-call'
 import { createVoiceCallGateway } from './agent-voice-call/gateway'
@@ -173,6 +172,7 @@ import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessi
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { installSessionBackendRecovery } from './sessionpage/backend-outage-recovery-host'
 import { installSessionTitleNaming } from './sessionpage/session-title-naming'
+import { installAgentRules } from './sessionpage/agent-policy'
 import { installSessionStatusLines } from './sessionpage/session-status-line'
 import { registerClipboardNotificationIpcHandlers, registerDialogIpcHandlers, registerSessionpagePlatformIpcHandlers } from './sessionpage-platform-ipc'
 import './sessionpage/sessionpage-platform-search' // load order only: used by ./device-runtime-start
@@ -705,7 +705,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   setDeviceRuntimeHost: (host) => { state.deviceRuntimeHost = host },
   ensureServerTunnelEndpoint,
   watchOwnerConnections: () => state.watchOwnerConnections,
-  followStatusLines: () => statusLines.follow(),
+  followSignedIn: () => { statusLines.follow(); agentRules.follow() },
   createPrimaryDeviceRpcHandlers,
   uploadHeldFile,
   heartbeatRowSources: () => heartbeatRowSources,
@@ -1257,7 +1257,7 @@ registerSessionpageAgentIpcHandlers({
 function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? [] : [T]): void {
   state.mainWindow?.webContents.send(event.name, ...payload)
 }
-installAgentPolicy(desktopAuthProvider, edition.agentPolicy)
+const agentRules = installAgentRules(state.serverAuth)
 installLocationPolicy(desktopAuthProvider, edition.locationAllowed)
 installSessionTitleNaming(desktopAuthProvider)
 const statusLines = installSessionStatusLines(desktopAuthProvider)

@@ -32,6 +32,8 @@ export type ServerAuthProvider = RuntimeAuthProvider & {
   adopt: (tokens: ServerSessionTokens) => Promise<string>
   /** 当前是否已登录(只看手上有没有会话,不发网络请求)。 */
   signedInUserId: () => string | null
+  /** 手上这个会话是谁的,不发网络请求:访问令牌可能已过期,只用来读账号本身的信息。 */
+  heldSignIn: () => RuntimeAuth | null
   signOut: () => Promise<void>
   /**
    * #6264 账号主人在「设置 → 设备」里移除了这台机器:先向 GoTrue 注销这台 server 自己的会话
@@ -166,7 +168,7 @@ export function createServerAuthProvider(input: {
   anonKey: string
   onAuthExpired: (message: string) => void
 }): ServerAuthProvider {
-  let current: { provider: RuntimeAuthProvider; userId: string } | null = null
+  let current: { provider: RuntimeAuthProvider; userId: string; accessToken: string } | null = null
   let recovered = true
   const persister = createSessionPersister({
     write: writeStoredServerSession,
@@ -205,7 +207,7 @@ export function createServerAuthProvider(input: {
         input.onAuthExpired(error.message)
       },
     })
-    current = { provider, userId }
+    current = { provider, userId, accessToken: tokens.accessToken }
     return userId
   }
 
@@ -223,6 +225,7 @@ export function createServerAuthProvider(input: {
       return install(tokens)
     },
     signedInUserId: () => current?.userId ?? null,
+    heldSignIn: () => current && { userId: current.userId, accessToken: current.accessToken },
     async signOut() {
       clearStoredServerSession()
       current = null

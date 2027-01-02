@@ -56,8 +56,8 @@ interface DeviceRuntimeStartDeps {
   ensureServerTunnelEndpoint: () => void
   /** main.ts `let watchOwnerConnections`: read each time the lease is renewed. */
   watchOwnerConnections: () => (() => void) | null
-  /** The status lines follow the signed-in account: each time the lease is renewed. */
-  followStatusLines: () => void
+  /** What follows the signed-in account (status lines, agent rules): each time the lease is renewed. */
+  followSignedIn: () => void
   createPrimaryDeviceRpcHandlers: NonNullable<DeviceRpcSubscriptionOptions['createHandlers']>
   /** A reader asked for a file this device keeps (`files.upload`, its payload as the channel delivered it). */
   uploadHeldFile: (request: unknown) => void
@@ -86,7 +86,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   const {
     ACCOUNT_HELD, signedInProvider, anotherAccount, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
     integrationMcpServersFor, signedInMcpServerFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,
-    ensureServerTunnelEndpoint, watchOwnerConnections, followStatusLines,
+    ensureServerTunnelEndpoint, watchOwnerConnections, followSignedIn,
     createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilities, localDeviceId,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
     showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler, restartForAccount,
@@ -110,7 +110,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     env: process.env,
     deviceKind: deviceKind(),
     // 续上租约 = 这一轮认出了设备 id、写上了心跳:开机时没起成的远程隧道(那时还没有设备 id)在这里起。
-    onRuntimeLeaseRenewed: () => { ensureServerTunnelEndpoint(); watchOwnerConnections()?.(); followStatusLines() },
+    onRuntimeLeaseRenewed: () => { ensureServerTunnelEndpoint(); watchOwnerConnections()?.(); followSignedIn() },
     authProvider: hostAuthProvider,
     ownerWorkAllowed: async () => !ACCOUNT_HELD,
     // @@@session-data-dir 每个账号一份会话数据:换成别的账号 ⇒ 重启,进它的目录(owner 已先落盘)。

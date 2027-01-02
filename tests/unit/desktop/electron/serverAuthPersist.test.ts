@@ -108,3 +108,14 @@ describe('the sign-in written at exit', () => {
     }
   })
 })
+
+describe('the sign-in on hand', () => {
+  it('says who it is at once from what is stored, even with the token run out, and nobody after signing out', async () => {
+    const jwt = `x.${Buffer.from(JSON.stringify({ sub: 'member', exp: 1 })).toString('base64url')}.x`
+    writeStoredServerSession({ accessToken: jwt, refreshToken: 'r0' })
+    const auth = createServerAuthProvider({ supabaseUrl: 'http://127.0.0.1:9', anonKey: 'anon', onAuthExpired: () => undefined })
+    expect(auth.heldSignIn()).toEqual({ userId: 'member', accessToken: jwt })
+    await auth.signOut()
+    expect(auth.heldSignIn()).toBeNull()
+  })
+})
