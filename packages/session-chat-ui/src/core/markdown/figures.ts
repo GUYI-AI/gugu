@@ -20,7 +20,7 @@ import {
   HTML_RENDER_NEAR_MARGIN,
   keepHtmlRenderPage,
   readHtmlRenderContentSize,
-  readHtmlRenderLinkRequest,
+  readHtmlRenderLinkRequest, readHtmlRenderReplyRequest,
   readHtmlRenderControl,
   readHtmlRenderGesture,
 } from '@session-chat/core/html-render/page';
@@ -49,6 +49,8 @@ export type FigureHost = {
   setPageHeight(source: string, width: number, height: number): void;
   /** A link clicked inside a page. */
   openLink(url: string): void;
+  /** Where words a page offers on the reader's click go; without it a page cannot reply. */
+  reply?: PageReply;
   /** A retained transcript can leave the screen without unmounting its rows. */
   watchShown?(changed: (shown: boolean) => void): () => void;
   /** Opens a drawn diagram large (`drawn`: its `<svg>` on the page); without it a diagram is not a button. */
@@ -63,6 +65,12 @@ export type FigureHost = {
    */
   servePage?(): ServedPage;
 };
+
+/** Sends words a page offered, as the reader's own. `false`: not taken now, so it does not count against the page. */
+export type PageReply = (text: string) => false | void;
+
+/** A click stays a live user activation for this long: a page gets one message out of it, however often it asks. */
+const REPLY_QUIET_MS = 5000;
 
 /** One page's address: `address` registers this version of the page and says where to load it; `release` ends it. */
 export type ServedPage = { address(page: string): Promise<string>; release(): void };
@@ -186,6 +194,7 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
   focus(): void;
   escape(): void;
   openLink(url: string): void;
+  reply: PageReply;
   gesture(data: unknown): void;
 }) {
   // Scripts run, but the page reaches neither this window, its storage, popups nor top navigation: its origin is its own
@@ -205,6 +214,7 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
       (error: unknown) => console.error('[chat-ui] an html-render page could not be served', error),
     );
   };
+  let replied = -REPLY_QUIET_MS;
   const onMessage = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow) return;
     callbacks.gesture(event.data);
@@ -217,6 +227,10 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
     }
     const url = readHtmlRenderLinkRequest(event.data, frame);
     if (url) callbacks.openLink(url);
+    const reply = readHtmlRenderReplyRequest(event.data, frame);
+    if (reply && performance.now() - replied >= REPLY_QUIET_MS) {
+      if (callbacks.reply(reply) !== false) replied = performance.now();
+    }
   };
   load();
   parent.append(frame);
@@ -342,6 +356,7 @@ function drawPage(box: HTMLElement, host: FigureHost): () => void {
         },
         escape: () => popup?.leave(true),
         openLink: (url) => { popup?.leave(true); host.openLink(url); },
+        reply: (text) => host.reply?.(text),
       });
     }
   }, { rootMargin: HTML_RENDER_NEAR_MARGIN });

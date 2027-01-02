@@ -113,6 +113,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
               return dispose;
             }),
             openLink: (url) => void (commands().onOpenLink?.(url) || window.open(url, '_blank', 'noopener,noreferrer')),
+            reply: commands().onPageReply && ((text) => commands().onPageReply?.(text)),
             viewMermaid: (chart, thumb) => commands().onViewMermaid?.({ chart, blockId: id, source: 'mermaid-block', thumb }),
             viewSvg: commands().onViewSvg && ((svg, thumb) => commands().onViewSvg?.(svg, thumb)),
             servePage: commands().servePage,

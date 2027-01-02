@@ -211,6 +211,14 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     if (workSlashCommand(editor.current?.getText() ?? '')) editor.current?.clear()
     workView.current(command)
   }
+  const pageReply = useRef<(text: string) => false | void>(() => {})
+  // A page's button sends at once, as the send button does: not while stopping or sending. A failed send's words wait in the composer.
+  pageReply.current = text => {
+    if (stopping || inFlight.current) return false
+    const submission = inFlight.current = { attachments: new Set<string>() }
+    void sendSessionPageReply(sendTarget.current, text, composerDraft.restoreNote)
+      .finally(() => { if (inFlight.current === submission) inFlight.current = null })
+  }
   const outputs = useSessionConversationOutputs(deviceId, sessionId, local, setDraftText)
   const { openFile, handlers: outputHandlers } = outputs
   const background = usePhoneBackgroundTasks(deviceId, sessionId, timeline.turns, dismissals, !phoneHost, timeline.subagents, local, timeline.runtime)
@@ -227,7 +235,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     machine: local ? null : machineLabel ?? null, onError: setBackgroundError })
   const commands = useSessionTranscriptCommands(
     { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
-    { hostReachable, giveBack: composerDraft.restoreNote, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart: startFailure.retry },
+    { hostReachable, giveBack: composerDraft.restoreNote, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart: startFailure.retry, pageReply },
   )
   const approval = useSettlementApproval({ sessionId, settlements: timeline.settlements, runtime: sessionRuntime, mobile: true, harness, respond: onRespond, restoreNote: composerDraft.restoreNote })
   const composer = renderSessionComposer(
@@ -453,6 +461,19 @@ function conversationSendTarget(current: SessionSendTarget, original: SessionSen
   return current.deviceId === original.deviceId && current.sessionId === original.sessionId ? current : { onSend: original.onSend, onBeforeSend: original.onBeforeSend }
 }
 
+/** What a page in the transcript asked to send: the reader's next input to this session. */
+async function sendSessionPageReply(target: SessionSendTarget, text: string, giveBack: ConversationDraft['restoreNote']) {
+  const attempt = messageFailureNotice(['acp', target.deviceId, target.sessionId, crypto.randomUUID()]).begin()
+  try {
+    target.onBeforeSend?.()
+    await target.onSend(text)
+    attempt.succeeded()
+  } catch (error) {
+    giveBack(text)
+    reportSendFailure(error, attempt)
+  }
+}
+
 function reportSendFailure(error: unknown, attempt: MessageFailureAttempt) {
   return attempt.failed({ title: translateSessionMessage('acpFailure.sendMessage'), description: messageForUser(error), variant: 'destructive' })
 }
@@ -580,7 +601,8 @@ function useSessionUserAttachments(deviceId: string, local: boolean, openFile: S
 function useSessionTranscriptCommands(
   { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown }:
     SessionLocation & { nativeRecord: boolean } & Pick<SessionConversationProps, 'projectId' | 'agentUserId' | 'agentName' | 'onStop' | 'onHeldShown'>,
-  { hostReachable, giveBack, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart }: {
+  { hostReachable, giveBack, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart, pageReply }: {
+    pageReply: RefObject<(text: string) => void>
     hostReachable: boolean | undefined
     giveBack: ConversationDraft['restoreNote']
     lifeView: ReceivedInputs['lifeView']
@@ -622,6 +644,7 @@ function useSessionTranscriptCommands(
     onOpenWebLink: href => refuseUnopenableLink(href),
     onUnopenableLink: () => refuseLink(null),
     onOpenLink: href => followConversationLink(href, page), conversationPage: () => page, onOpenSender: openMessageSender,
+    onPageReply: text => pageReply.current(text),
     onOpenFile: ({ path, source }) => openFile(path, source),
     // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
     readToolImage: async (itemId, index) => {
@@ -640,7 +663,7 @@ function useSessionTranscriptCommands(
       setBackgroundError(null)
       void (localClient?.stopBackgroundTask ?? stopBackgroundTask)(deviceId, sessionId, stopId).catch(error => setBackgroundError(messageForUser(error)))
     },
-  }) }, [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, lifeView, setDismissals, setBackgroundError, hostReachable, retryStart])
+  }) }, [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, lifeView, setDismissals, setBackgroundError, hostReachable, retryStart, pageReply])
   return commands
 }
 

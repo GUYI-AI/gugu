@@ -682,6 +682,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       conversationAgentUserId: () => conversationAgentUserId,
       // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
       conversationClock: () => hostNow(store ? machineRegistry.machineOf(store.runtimeSessionId) : null),
+      // A page's button sends as the composer does; a send that fails leaves its words in the composer.
+      onPageReply: (text) => void store?.submitPrompt(text).catch(() => store.setDraftText([store.draftText, text].filter(Boolean).join('\n'))),
       readConversationFile: readSessionFile,
       onOpenSender: openMessageSender,
       classifyLink: classifyFileLink,

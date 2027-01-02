@@ -269,6 +269,8 @@ export type ChatCommands = {
   onViewMermaid?: (arg: { chart: string; blockId: string; source: 'mermaid-block'; thumb?: HTMLElement | null }) => void;
   /** Opens a themed SVG figure in the host image viewer. */
   onViewSvg?: (svg: string, thumb: HTMLImageElement) => void;
+  /** Sends words a page offered on the reader's click (figures.ts `reply`), as their next input. */
+  onPageReply?: (text: string) => false | void;
   /** Serves an html-render page at an address of its own (figures.ts `servePage`); without it a page is srcdoc. */
   servePage?: () => ServedPage;
   /** Says the zoom ratio over an enlarged html-render page as it changes (figures.ts `showZoom`). */

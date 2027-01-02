@@ -9,7 +9,7 @@ import { parseMarkdownToBlocks } from '@session-chat/core/markdown/parse';
 import { makeContractCtx } from '@session-chat/tests/contract';
 import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { until } from '../../../../tests/support/awaitCondition';
 
@@ -242,5 +242,45 @@ window.addEventListener('message', forge);
     await userEvent.keyboard('{Enter}');
     await until('the keyed link opens', () => opened.length === 2);
     expect(opened).toEqual(['https://example.org/clicked', 'https://example.org/keyed']);
+  });
+});
+
+describe('html-render replies', () => {
+  it('sends the words of a click at once, one message a click, and nothing nobody clicked', async () => {
+    const source = `<button onclick="gugu.reply('Ship it now'); gugu.reply('and again')">ship</button><script>window.addEventListener('load', () => gugu.reply('unasked'));</script>`;
+    const block = parseMarkdownToBlocks('t', '```html-render\n' + source + '\n```')[0] as HtmlBlock;
+    const ctx = makeContractCtx({ width: 480 });
+    const measured = htmlBlockDef.measure(block, ctx);
+    const sent: string[] = [];
+    root = document.createElement('div');
+    root.style.position = 'relative';
+    root.style.height = `${measured.height}px`;
+    document.body.appendChild(root);
+    const Render = htmlBlockDef.Render;
+    dispose = render(() => (
+      <ThemeContext.Provider value={() => ctx.theme}>
+        <CachesContext.Provider value={ctx.caches}>
+          <CommandsContext.Provider value={() => ({ onPageReply: (text: string) => { sent.push(text); } })}>
+            <Render node={measured} />
+          </CommandsContext.Provider>
+        </CachesContext.Provider>
+      </ThemeContext.Provider>
+    ), root);
+
+    await until('the page mounts', () => root!.querySelectorAll('iframe').length === 1);
+    const frame = page.frameLocator(page.getByTitle('Rendered page'));
+    await frame.getByText('ship').click();
+    await until('the words go', () => sent.length > 0);
+    // Neither the second ask of the same click, nor another click while that activation is live.
+    await frame.getByText('ship').click();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(sent).toEqual(['Ship it now']);
+
+    const now = performance.now.bind(performance);
+    const later = vi.spyOn(performance, 'now').mockImplementation(() => now() + 6000);
+    await frame.getByText('ship').click();
+    await until('a later click sends again', () => sent.length === 2);
+    later.mockRestore();
+    expect(sent).toEqual(['Ship it now', 'Ship it now']);
   });
 });
