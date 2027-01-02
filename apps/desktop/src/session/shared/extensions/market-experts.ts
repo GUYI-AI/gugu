@@ -37,6 +37,16 @@ type MarketExpertRow = z.infer<typeof marketExpertRow>;
 /** An expert as the market offers it now. `avatarUrl`: its picture's public address. */
 export type MarketExpert = Omit<MarketExpertRow, 'avatar' | 'featured' | 'document' | 'sha256' | 'bytes'> & { avatarUrl: string; featured: boolean };
 
+/** Where the rest of a skill's folder is, when it holds more than SKILL.md: a public repository, pinned. */
+const skillSource = z.object({
+  repo: z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/),
+  commit: z.string().regex(/^[0-9a-f]{40}$/),
+  // Plain folder names only: it becomes a sparse-checkout pattern and a path on this computer.
+  path: z.string().regex(/^(?!.*(^|\/)\.\.?(\/|$))[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type SkillSource = z.infer<typeof skillSource>;
+
 const marketExpertDocument = z.object({
   id: z.string(),
   version: z.string(),
@@ -45,7 +55,7 @@ const marketExpertDocument = z.object({
   localized,
   avatar: marketPath,
   body: z.string().min(1),
-  skills: z.array(z.object({ name: z.string(), description: z.string(), body: z.string() })),
+  skills: z.array(z.object({ name: z.string(), description: z.string(), body: z.string(), source: skillSource.optional() })),
 });
 /** The whole expert, as an account installs it. */
 export type MarketExpertDocument = Omit<z.infer<typeof marketExpertDocument>, 'avatar'> & { avatarUrl: string };
