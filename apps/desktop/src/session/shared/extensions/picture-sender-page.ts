@@ -67,7 +67,17 @@ export const PICTURE_SENDER_SCRIPT = `(() => {
       viewers.set(viewer, peer);
       stream.viewers.add(viewer);
       connection.onicecandidate = event => { if (event.candidate) say({ viewer, candidate: event.candidate.toJSON() }); };
-      connection.onconnectionstatechange = () => { if (connection.connectionState === 'failed') say({ viewer, failed: true }); };
+      connection.onconnectionstatechange = async () => {
+        if (connection.connectionState === 'failed') say({ viewer, failed: true });
+        if (connection.connectionState !== 'connected') return;
+        const stats = await connection.getStats();
+        for (const report of stats.values()) {
+          if (report.type !== 'transport') continue;
+          const pair = stats.get(report.selectedCandidatePairId);
+          const relayed = [pair?.localCandidateId, pair?.remoteCandidateId].some(id => stats.get(id)?.candidateType === 'relay');
+          say({ viewer, route: relayed ? 'relay' : 'direct' });
+        }
+      };
       // The viewer says which frame it has shown: its source captures the next at the viewer's pace.
       channel.onmessage = event => { peer.shown = Number(event.data); say({ viewer, shown: peer.shown }); };
       await connection.setLocalDescription(await connection.createOffer());

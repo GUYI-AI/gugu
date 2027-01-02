@@ -4,6 +4,7 @@ import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 import type { PictureSender, PictureViewerLink } from './picture-sender';
 
 /** A host-owned connection. App arguments must never choose its scope or transport. */
+import { log } from '@main/lib/logger';
 import type { ProjectionRelay } from '@shared/extensions/projection-remote-rpc';
 
 export interface ProjectionConnection {
@@ -51,7 +52,12 @@ export class ProjectionViewer {
         if (seen && seen.sequence > (this.visible?.sequence ?? 0)) this.visible = seen;
         shown();
       }
-      else this.close('The picture connection failed');
+      // Every connection is recorded: how often video goes direct, over the relay, or not at all.
+      else if ('route' in event) log.info('Picture video connected', { route: event.route, viewer: this.connection.transport, overSsh: !!this.connection.relay });
+      else {
+        log.warn('Picture video failed', { viewer: this.connection.transport, overSsh: !!this.connection.relay });
+        this.close('The picture connection failed');
+      }
     })).then(link => {
       if (this.abort.signal.aborted) { link.leave(); return null; }
       this.post({ type: 'peer', generation, offer: link.offer, iceServers });

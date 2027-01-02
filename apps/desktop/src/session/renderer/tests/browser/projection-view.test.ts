@@ -306,6 +306,21 @@ describe('shared projection surface in Chromium', () => {
     await s.view.close(); expect(image.isConnected).toBe(false);
   });
 
+  it('holds the last picture when the connection breaks, lets go of what it held and sends nothing', async () => {
+    const s = await setup();
+    await s.paint();
+    s.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', code: 'ShiftLeft', bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(s.packets.some(packet => packet.type === 'input')).toBe(true));
+    const element = s.root.querySelector('video')!;
+    const sent = s.packets.length;
+    s.video.drop();
+    await vi.waitFor(() => expect(s.states.at(-1)).toBe('connecting'), { timeout: 30_000 });
+    expect(s.packets.slice(sent).filter(packet => packet.type !== 'peer')).toEqual([{ type: 'release', generation: 'a' }]);
+    expect(colorOf(element)).toBe('black');
+    s.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', bubbles: true, cancelable: true }));
+    expect(s.packets.filter(packet => packet.type === 'input')).toHaveLength(1);
+  }, 45_000);
+
   it('is live once the picture is shown, maps the real letterboxed picture, and sends nothing while not connected', async () => {
     const s = await setup();
     expect(s.packets).toEqual([]);

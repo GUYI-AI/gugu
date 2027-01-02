@@ -12,6 +12,7 @@ const reasons = {
     'device-actions/native/mac-helper-client.ts',
     'server/tunnel-endpoint.ts',
     'server/tunnel-machines.ts',
+    'server/turn-relay.ts',
     'session/main/core/agents/conversion-router.ts',
     'session/main/core/agents/harness-model-catalog.ts',
     'session/main/core/browser/server-session-browser.ts',

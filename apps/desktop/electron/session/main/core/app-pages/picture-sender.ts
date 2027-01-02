@@ -5,7 +5,8 @@ import { PICTURE_SENDER_SCRIPT } from '@shared/extensions/picture-sender-page';
 /** A blank page of a browser on this computer, which the sender script runs in. */
 export type PictureSenderPage = { run(expression: string): Promise<unknown>; close(): void };
 
-export type PictureViewerEvent = { candidate: RTCIceCandidateInit } | { shown: number } | { failed: true };
+export type PictureViewerEvent = { candidate: RTCIceCandidateInit } | { shown: number } | { failed: true }
+  | { route: 'direct' | 'relay' };
 
 /** One viewer's peer connection. */
 export type PictureViewerLink = {

@@ -62,7 +62,8 @@ export async function projectionClient(host: ProjectionHost, id: string, options
   /** The picture on screen has a name: it is the one the person sees and acts on. */
   const show = () => {
     const name = onScreen === null ? undefined : names.get(onScreen);
-    if (closed || !generation || !name || name.sequence === painted) return;
+    // Nothing on screen is live while the connection is broken, whatever was still buffered.
+    if (closed || peer?.connectionState === 'disconnected' || !generation || !name || name.sequence === painted) return;
     painted = name.sequence;
     shown({ sequence: painted, width: name.width, height: name.height, ...(name.target ? { target: name.target } : {}) });
     if (!ready) state('live');
@@ -86,7 +87,16 @@ export async function projectionClient(host: ProjectionHost, id: string, options
     hangUp();
     const connection = peer = new RTCPeerConnection({ iceServers });
     const current = () => !closed && peer === connection && generation === of;
-    const failed = (error: unknown) => { if (current()) { ready = false; shown(null); options.error?.(error); } };
+    /**
+     * The connection broke: the last picture stays, what this viewer holds down at the source is let go, and nothing is
+     * sent until a picture is live again. Input is never kept to be sent later.
+     */
+    const hold = () => {
+      if (driving) void deliver({ type: 'release', generation: of }).catch(() => {});
+      painted = 0;
+      state('connecting');
+    };
+    const failed = (error: unknown) => { if (current()) { hold(); options.error?.(error); } };
     connection.ontrack = event => {
       if (!current()) return;
       video.srcObject = new MediaStream([event.track]);
@@ -105,7 +115,12 @@ export async function projectionClient(host: ProjectionHost, id: string, options
     connection.onicecandidate = event => {
       if (event.candidate && current()) void deliver({ type: 'peer', generation: of, candidate: event.candidate.toJSON() as { candidate: string } }).catch(failed);
     };
-    connection.onconnectionstatechange = () => { if (connection.connectionState === 'failed') failed(new Error('The picture connection failed')); };
+    connection.onconnectionstatechange = () => {
+      if (!current()) return;
+      if (connection.connectionState === 'failed') failed(new Error('The picture connection failed'));
+      else if (connection.connectionState === 'disconnected') hold();
+      else if (connection.connectionState === 'connected') show();
+    };
     await connection.setRemoteDescription({ type: 'offer', sdp: offer });
     await connection.setLocalDescription(await connection.createAnswer());
     if (current()) await deliver({ type: 'peer', generation: of, answer: connection.localDescription!.sdp });

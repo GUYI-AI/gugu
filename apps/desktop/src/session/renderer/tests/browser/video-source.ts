@@ -57,6 +57,8 @@ export function videoSource(emit: (packet: ProjectionHostPacket) => void) {
       if (packet.type !== 'peer' || packet.generation !== generation || !viewer) return;
       void ('answer' in packet ? sender().answer(viewer, packet.answer) : sender().ice(viewer, packet.candidate)).catch(() => {});
     },
+    /** The connection breaks on the source's side, with nothing said to the viewer. */
+    drop: leave,
     close(): void { leave(); sender().close(source); },
   };
 }
