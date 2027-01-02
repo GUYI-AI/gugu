@@ -23,20 +23,39 @@ import { packageCommand } from './server-account-versions'
 import { readAccountActivity } from './server-layout'
 import { launcherFact } from '../../shared/launcher-facts'
 
+const STREAM_CHARS = 16_384
+
+/** A cut line can lose the name that marks its value as a credential, so it is dropped. */
+function wholeLines(text: string): string {
+  if (text.length <= STREAM_CHARS) return text
+  const end = text.indexOf('\n')
+  return end < 0 ? '' : text.slice(end + 1)
+}
+
+/** The last `limit` UTF-8 bytes, starting at a whole character. */
+function utf8Tail(text: string, limit: number): string {
+  const bytes = Buffer.from(text)
+  let start = Math.max(0, bytes.length - limit)
+  while (start < bytes.length && (bytes[start]! & 0xc0) === 0x80) start++
+  return bytes.subarray(start).toString()
+}
+
 /** Same cold-account smoke as ci-linux-packages.sh, through the target's actual entry. */
 export async function checkAccountBoot(binary: string): Promise<void> {
   // The probe's scratch home is deleted with its logs, so a bounded, redacted tail of its output goes with the failure.
-  let output = ''
+  // Each stream is kept and redacted on its own: the other one may print in the middle of a credential line.
+  const output = { stdout: '', stderr: '' }
   try {
-    await bootColdAccount(binary, chunk => { output = (output + chunk).slice(-16_384) })
+    // One character over the limit marks a stream that lost its head.
+    await bootColdAccount(binary, (stream, chunk) => { output[stream] = (output[stream] + chunk).slice(-STREAM_CHARS - 1) })
   } catch (error) {
-    const tail = redactAll(output).slice(-4096).trim()
+    const tail = utf8Tail([output.stdout, output.stderr].map(text => redactAll(wholeLines(text))).filter(Boolean).join('\n'), 4096).trim()
     if (!tail || !(error instanceof Error)) throw error
     throw new Error(`${error.message}\nAccount output:\n${tail}`, { cause: error })
   }
 }
 
-async function bootColdAccount(binary: string, collect: (chunk: string) => void): Promise<void> {
+async function bootColdAccount(binary: string, collect: (stream: 'stdout' | 'stderr', chunk: string) => void): Promise<void> {
   // Keep the Unix attach socket under this disposable home: a long TMPDIR would move it outside our cleanup.
   const home = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'gugu-boot-'))
   const userId = randomUUID()
@@ -74,8 +93,8 @@ async function bootColdAccount(binary: string, collect: (chunk: string) => void)
     })
     // Main writes its existing heartbeat only after full account startup, after the early boot log.
     // Drain output; the caller keeps only the tail.
-    owned.child.stdout?.setEncoding('utf8').on('data', collect)
-    owned.child.stderr?.setEncoding('utf8').on('data', collect)
+    owned.child.stdout?.setEncoding('utf8').on('data', (chunk: string) => collect('stdout', chunk))
+    owned.child.stderr?.setEncoding('utf8').on('data', (chunk: string) => collect('stderr', chunk))
     owned.child.stdout?.on('error', error => ready.reject(error))
     owned.child.stderr?.on('error', error => ready.reject(error))
     owned.child.once('exit', (code, signal) => ready.reject(new Error(`Account boot exited before serving (${code ?? signal})`)))
