@@ -267,8 +267,9 @@ export default defineConfig({
       (JSON.parse(readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8')) as { market: string }).market,
     ),
   },
-  // Dependency archives are workspace inputs for installation, not source to watch in every test collector.
-  server: { watch: { ignored: ['**/.ci-cache/**'] } },
+  // Each Vite process watching the entire checkout can exhaust a shared host's inotify limit.
+  // One-shot shards never reload files. Keep the existing ignores for interactive runs.
+  server: { watch: shard.total > 1 && process.argv[2] === 'run' ? null : { ignored: ['**/.ci-cache/**'] } },
   // @@@shard-cache-dir — 同一份 checkout 上并发的几个 `--shard` 进程各自一份 vite 缓存。
   // vite 的依赖预构建按进程各自跑、跑完把结果目录**改名顶替**共享的 deps 目录再删掉旧的
   // (vite 6.4.1 dep-*.js 里 optimizer 的 commit),别的进程正在从旧目录供模块 ⇒ 浏览器里
@@ -285,7 +286,7 @@ export default defineConfig({
   plugins: [vanillaExtractPlugin()],
   test: {
     reporters: ['default', new WorkerAttributionReporter()],
-    // `--shard` over the four unit projects splits by measured duration (the file's header); other runs keep vitest's.
+    // `--shard` balances unit and session browser runs separately by duration. Mixed runs keep the default split.
     sequence: { sequencer: DurationSequencer },
     // Direct `vitest`/IDE launches must enforce the same exact Node pin as the package scripts.
     // The setup only validates the process; it never switches toolchains or changes PATH.
@@ -549,6 +550,7 @@ export default defineConfig({
           browser: browserOptions('session-browser', [
             'apps/desktop/src/session/renderer/tests/browser/workspace-block-menu-reachability-1147.test.ts',
             'apps/desktop/src/session/renderer/tests/browser/html-render-phone-height.test.tsx',
+            'apps/desktop/src/session/renderer/tests/browser/html-render-zoom.test.tsx',
             ...SCROLLBARS_SHOWN,
           ]),
           setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-workspace-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts', 'tests/support/browser-keyboard-inset-guard.ts', 'tests/support/signed-out-auth.ts', 'tests/support/no-shell-stores.ts'],

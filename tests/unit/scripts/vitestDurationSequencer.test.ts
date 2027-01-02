@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { BaseSequencer, type TestSpecification, type Vitest } from 'vitest/node'
 import {
-  DurationSequencer, SHARD_SECONDS_FILE, UNIT_PROJECTS, packByDuration, shardKey, type ShardSeconds,
+  BROWSER_SECONDS_FILE, DurationSequencer, SHARD_SECONDS_FILE, UNIT_PROJECTS, packByDuration, shardKey, type ShardSeconds,
 } from '../../../scripts/test-infra/vitest-duration-sequencer'
 import { shardSeconds } from '../../../scripts/test-infra/vitest-shard-seconds-reporter'
 
@@ -54,7 +54,7 @@ describe('duration-balanced unit shards', () => {
   })
 
   it("leaves any run with another project to vitest's own split", async () => {
-    const mixed = [...specs, spec('session-browser', 'b/e.test.ts')]
+    const mixed = [...specs, spec('session-browser-chromium', 'b/e.test.ts')]
     for (const index of [1, 2, 3]) {
       expect(await shardOf(index, 3, mixed)).toEqual(await new BaseSequencer(ctx(index, 3)).shard(mixed))
     }
@@ -78,4 +78,31 @@ describe('duration-balanced unit shards', () => {
     }
     expect(Object.keys(shipped.seconds)).toEqual(Object.keys(shipped.seconds).sort())
   })
+})
+
+it('splits session browser instances by browser costs and covers every file once across all CI groups', async () => {
+  const main = 'session-browser-chromium'
+  const isolated = 'session-browser-isolated.test.ts'
+  const browser = [
+    spec(main, 'big.test.ts'), spec(isolated, 'isolated.test.ts'),
+    ...Array.from({ length: 46 }, (_, i) => spec(main, `new${i}.test.ts`)),
+  ]
+  writeFileSync(join(root, BROWSER_SECONDS_FILE), JSON.stringify({
+    defaultSeconds: 1, seconds: { [main + ':big.test.ts']: 30, [isolated + ':isolated.test.ts']: 20 },
+  }))
+  const runs = await Promise.all(Array.from({ length: 16 }, (_, i) =>
+    shardOf(i + 1, 16, i % 2 ? [...browser].reverse() : browser)))
+  expect(runs[0]).toEqual([browser[0]])
+  expect(runs[1]).toEqual([browser[1]])
+  expect(runs.flat().map(s => s.moduleId).sort()).toEqual(browser.map(s => s.moduleId).sort())
+})
+
+it('ships positive session browser weights with a nonzero cost for new files', () => {
+  const shipped = JSON.parse(readFileSync(BROWSER_SECONDS_FILE, 'utf8')) as ShardSeconds
+  expect(shipped.defaultSeconds).toBeGreaterThan(0)
+  expect(Object.keys(shipped.seconds).length).toBeGreaterThan(0)
+  for (const [key, value] of Object.entries(shipped.seconds)) {
+    expect(key).toMatch(/^session-browser-[^:]+:/)
+    expect(value).toBeGreaterThan(shipped.defaultSeconds)
+  }
 })
