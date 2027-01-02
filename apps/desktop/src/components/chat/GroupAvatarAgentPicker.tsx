@@ -3,17 +3,17 @@ import { useTranslation } from 'react-i18next'
 import { pickSections } from '@/lib/pick/pickSections'
 import { ChatPickSheet } from './ChatPickSheet'
 import { personPickRow } from './forwardMessageUtils'
-import { useAskForGroupAvatar, type Drawer } from './useGroupAvatarDrawers'
+import type { Drawer } from './useGroupAvatarDrawers'
 
 /** 「换人」: whose Agent draws the group's picture instead. */
-export function GroupAvatarAgentPicker({ chatId, agents, onSent, onClose }: {
-  chatId: string
+export function GroupAvatarAgentPicker({ agents, error, onPick, onClose }: {
   agents: readonly Drawer[]
-  onSent: () => void
+  /** The editor's: both pages are one request, so one send in flight covers them. */
+  error: string | null
+  onPick: (agent: Drawer) => void
   onClose: () => void
 }) {
   const { t } = useTranslation('messaging')
-  const { ask, error } = useAskForGroupAvatar(chatId, onSent)
   const [query, setQuery] = useState('')
   const items = agents.map((agent) => ({
     ...personPickRow({ id: agent.id, name: agent.alias || agent.display_name, avatar: agent.avatar, isAgent: true }),
@@ -26,7 +26,7 @@ export function GroupAvatarAgentPicker({ chatId, agents, onSent, onClose }: {
     onClose={onClose}
     sections={pickSections([{ id: 'agents', items }], query)}
     selected={new Set()}
-    onToggle={(id) => { const agent = agents.find((one) => one.id === id); if (agent) void ask(agent) }}
+    onToggle={(id) => { const agent = agents.find((one) => one.id === id); if (agent) onPick(agent) }}
     query={query}
     onQuery={setQuery}
     placeholder={t('dispatchPick.searchAgents')}

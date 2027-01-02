@@ -121,4 +121,24 @@ describe('group avatar editor', () => {
     await waitForCondition(() => one('group-avatar-agents') === null, 'second pick ignored')
     expect(send).toHaveBeenCalledTimes(2)
   })
+
+  it('has one request in flight across both pages, and lets another Agent be picked after it fails', async () => {
+    seats.ids = ['mine', 'other']
+    seats.messages = [spoke('mine')]
+    let settle!: (id: string | undefined) => void
+    send.mockImplementationOnce(() => new Promise((resolve) => { settle = resolve }))
+    await open()
+    await press(one('group-avatar-other-agent'))
+    await press(pick('other'))
+    await press([...one('group-avatar-agents')!.querySelectorAll<HTMLElement>('button[aria-label]')].find((button) => /close|关闭/i.test(button.ariaLabel ?? button.getAttribute('aria-label')!)) ?? null)
+    await waitForCondition(() => one('group-avatar-draw') !== null, 'not back on the editor')
+    await press(one('group-avatar-draw'))
+    expect(send).toHaveBeenCalledTimes(1)
+    await act(async () => settle(undefined))
+    await press(one('group-avatar-other-agent'))
+    await press(pick('mine'))
+    await waitForCondition(() => one('group-avatar-editor') === null && one('group-avatar-agents') === null, 'retry ignored')
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send).toHaveBeenLastCalledWith('chat-1', expect.stringContaining('@Ayaka'), { toUserIds: ['mine'] })
+  })
 })

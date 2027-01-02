@@ -68,7 +68,7 @@ function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset
   const { ask, error, sending } = useAskForGroupAvatar(chatId, onClose)
   const first = agents[0]
   const firstName = first ? first.alias || first.display_name : ''
-  if (pickingAgent) return <GroupAvatarAgentPicker chatId={chatId} agents={agents} onSent={onClose} onClose={() => setPickingAgent(false)} />
+  if (pickingAgent) return <GroupAvatarAgentPicker agents={agents} error={error} onPick={(agent) => void ask(agent)} onClose={() => setPickingAgent(false)} />
   return (
     <Sheet onClose={close} desktopWidth="400px" mobileFitContent dimNested="soft" testId="group-avatar-editor" ariaLabel={t('group.settings.avatarEditor.title')}>
       {mobile && <PhoneBottomSheetHeader title={t('group.settings.avatarEditor.title')} closeLabel={t('common.close')} onClose={close} disabled={busy} />}
