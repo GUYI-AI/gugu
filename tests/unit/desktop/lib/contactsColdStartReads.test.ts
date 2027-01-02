@@ -139,7 +139,7 @@ describe('the requests inbox', () => {
     ])
     sentPage.resolve(Response.json([sent]))
     await nextTurn()
-    const requested = urls().filter(url => url.pathname.endsWith('/users'))
+    const requested = urls().filter(url => url.pathname.endsWith('/directory'))
     identities.resolve(Response.json(people))
     await nextTurn()
     expect(repository.putIdentities).not.toHaveBeenCalled()
