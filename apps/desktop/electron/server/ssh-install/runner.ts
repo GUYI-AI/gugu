@@ -501,8 +501,11 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     }
 
     // Registering the service and signing in need what is installed now to say it is on this desktop's backend.
+    if (!found.backend) {
+      throw new StepFailure('installedBackendUnknown', `The Gugu server installed here does not say which backend it is on (expected ${deps.backend}).`)
+    }
     if (found.backend !== deps.backend) {
-      throw new StepFailure('installedOtherBackend', `The Gugu server installed here is on ${found.backend ?? 'a backend it does not say'}, not ${deps.backend}.`)
+      throw new StepFailure('installedOtherBackend', `The Gugu server installed here is on ${found.backend}, not ${deps.backend}.`)
     }
 
     // ④ 注册常驻:已经在跑就不动它 —— 重新注册会重启 server,顶掉这台机器上别人正在跑的 agent(behavior 第 7 条)。

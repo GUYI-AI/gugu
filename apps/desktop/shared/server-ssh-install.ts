@@ -59,6 +59,7 @@ export type ServerSshInstallFailureReason =
   /** 下载站给的 server 包连的是另一个后端(自建后端的桌面没有指到自己的 server 包);重试不会变。 */
   | 'otherBackend'
   | 'installedOtherBackend'
+  | 'installedBackendUnknown'
   /** The install.sh on the download site predates the failure marks this desktop reads; retrying cannot change it. */
   | 'installerOutdated'
   | 'noDownloadSite'

@@ -1196,12 +1196,12 @@ describe('runSshInstall', () => {
   })
 
   it.each([
-    ['another backend', OTHER_BACKEND], ['nothing', null],
-  ])('goes no further when what was just installed says %s', async (_, installedBackend) => {
+    ['another backend', OTHER_BACKEND, 'installedOtherBackend'], ['nothing', null, 'installedBackendUnknown'],
+  ])('goes no further when what was just installed says %s', async (_, installedBackend, reason) => {
     for (const installed of [false, true]) {
       const mintGrant = vi.fn(async () => ({ deviceCode: 'ZGV2aWNlY29kZTEyMzQ1Njc4' }))
       const { final, seen } = await install({ installed, grant: installed, running: false, backend: null, installedBackend }, { mintGrant })
-      expect(final.failure).toMatchObject({ reason: 'installedOtherBackend' })
+      expect(final.failure).toMatchObject({ reason })
       expect(mintGrant).not.toHaveBeenCalled()
       expect(seen.filter(script => script.includes('service install') || script.includes('login --grant-stdin'))).toEqual([])
     }
