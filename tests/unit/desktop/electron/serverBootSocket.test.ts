@@ -40,3 +40,21 @@ startPtyAttachServer(data, { warn() {} }).then(async server => {
     fs.rmSync(tmp, { recursive: true, force: true })
   }
 })
+
+it.skipIf(process.platform === 'win32')('says what a failed boot printed, with credentials redacted', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'boot-output-'))
+  const binary = path.join(tmp, 'gugu-server')
+  try {
+    fs.writeFileSync(binary, `#!/bin/sh
+echo "database is locked"
+echo "Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789" >&2
+exit 7
+`, { mode: 0o700 })
+    const error = await checkAccountBoot(binary).then(() => null, (reason: Error) => reason)
+    expect(error?.message).toContain('exited before serving (7)')
+    expect(error?.message).toContain('database is locked')
+    expect(error?.message).not.toContain('abcdefghijklmnopqrstuvwxyz0123456789')
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})

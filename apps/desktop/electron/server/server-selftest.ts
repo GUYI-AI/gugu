@@ -18,12 +18,25 @@ import os from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { spawnOwnedChild } from '@gugu/session-core/exec'
 import { signalProcessDescendantsSync } from '@gugu/session-core/acp/node'
+import { redactAll } from '@gugu/session-shared/logger'
 import { packageCommand } from './server-account-versions'
 import { readAccountActivity } from './server-layout'
 import { launcherFact } from '../../shared/launcher-facts'
 
 /** Same cold-account smoke as ci-linux-packages.sh, through the target's actual entry. */
 export async function checkAccountBoot(binary: string): Promise<void> {
+  // The probe's scratch home is deleted with its logs, so a bounded, redacted tail of its output goes with the failure.
+  let output = ''
+  try {
+    await bootColdAccount(binary, chunk => { output = (output + chunk).slice(-16_384) })
+  } catch (error) {
+    const tail = redactAll(output).slice(-4096).trim()
+    if (!tail || !(error instanceof Error)) throw error
+    throw new Error(`${error.message}\nAccount output:\n${tail}`, { cause: error })
+  }
+}
+
+async function bootColdAccount(binary: string, collect: (chunk: string) => void): Promise<void> {
   // Keep the Unix attach socket under this disposable home: a long TMPDIR would move it outside our cleanup.
   const home = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'gugu-boot-'))
   const userId = randomUUID()
@@ -60,12 +73,12 @@ export async function checkAccountBoot(binary: string): Promise<void> {
       onError: error => ready.reject(error),
     })
     // Main writes its existing heartbeat only after full account startup, after the early boot log.
-    // Drain output without collecting environment, credentials or unbounded logs.
-    owned.child.stdout?.resume()
-    owned.child.stderr?.resume()
+    // Drain output; the caller keeps only the tail.
+    owned.child.stdout?.setEncoding('utf8').on('data', collect)
+    owned.child.stderr?.setEncoding('utf8').on('data', collect)
     owned.child.stdout?.on('error', error => ready.reject(error))
     owned.child.stderr?.on('error', error => ready.reject(error))
-    owned.child.once('exit', code => ready.reject(new Error(`Account boot exited before serving (${code})`)))
+    owned.child.once('exit', (code, signal) => ready.reject(new Error(`Account boot exited before serving (${code ?? signal})`)))
     readiness = setInterval(checkReady, 200)
     checkReady()
     const bootMs = process.platform === 'win32' ? WINDOWS_ACCOUNT_BOOT_TIMEOUT_MS : 45_000
