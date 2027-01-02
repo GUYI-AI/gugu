@@ -1,3 +1,4 @@
+import { turnHeld } from '@gugu/session-core/session-record/held-turn';
 import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
 import { hookSpeakerOfNotice } from '@gugu/session-core/acp';
 import { toolCallName } from '@gugu/session-core/acp/client';
@@ -40,7 +41,15 @@ function continuesConversationSegment(item: ChatItem): boolean {
 }
 
 /** A turn joined onto the one before it; `resumedAfterIdle` holds the idle stretch (maybe 0) keyed by the first joined item. */
-type ContinuedTurn = TranscriptTurn & { resumedAfterIdle?: ReadonlyMap<string, number> };
+type ContinuedTurn = TranscriptTurn & { resumedAfterIdle?: ReadonlyMap<string, number>; heldContinuations?: readonly string[] };
+/** A shared process header addresses the original turn. Ask once per folded continuation represented in these steps. */
+export function continuedSteps(turn: ContinuedTurn, items: readonly ChatItem[]): string[] | undefined {
+  return turn.heldContinuations?.flatMap(id => {
+    const step = items.find(item => item.id.startsWith(`${id}:`));
+    return step ? [step.id] : [];
+  });
+}
+
 export type ContinuedTurnCache = WeakMap<TranscriptTurn, WeakMap<TranscriptTurn, ContinuedTurn>>;
 
 /**
@@ -94,6 +103,7 @@ function joinContinuedTurn(previous: ContinuedTurn, turn: TranscriptTurn): Conti
     ...(turn.outcome !== undefined ? { outcome: turn.outcome } : {}),
     ...(terminals ? { terminals } : {}),
     resumedAfterIdle,
+    ...(turnHeld(turn) ? { heldContinuations: [...(previous.heldContinuations ?? []), turn.id] } : {}),
   };
 }
 

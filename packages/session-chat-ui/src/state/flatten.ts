@@ -4,7 +4,7 @@ import { toolRunCategory } from './tool-run';
 import { conversationOutput } from './conversation-process';
 import { sentMessagesOf } from './sent-replies';
 import { turnOutputs } from './turn-outputs';
-import { inLatestTurn, planConversationSegments } from './conversation-segments';
+import { continuedSteps, inLatestTurn, planConversationSegments } from './conversation-segments';
 import { isSubagentChild, planEmitOps, prepareTierTurns, toolRunRow, type EmitOp, type TierPlanCache } from './flatten-tier-parts';
 import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomingActivity, outgoingActivity, pendingActivity,
   type AgentActivityEvent, type AgentActivityGroup } from './agent-activity';
@@ -471,7 +471,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
             // in two and stay open between the halves.
             out.push({ id, itemId: id, groupId: id, groupRole: 'solo', gapBefore, ...(paragraph ? { rvParagraph: paragraph } : {}),
               kind: 'conversation-process-steps', data: { id, live: block.live, units },
-              children: units, conversationProcessOwner: conversationOwner, conversationUtterance: conversationOwner,
+              children: units, heldSteps: continuedSteps(turn, block.items), conversationProcessOwner: conversationOwner, conversationUtterance: conversationOwner,
               ...(units[0].activityEvent ? { activityEvent: units[0].activityEvent } : {}) });
             lastKind = 'conversation-process-steps';
           }
