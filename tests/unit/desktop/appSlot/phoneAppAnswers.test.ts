@@ -137,13 +137,15 @@ describe('file actions from an App page in a phone chat', () => {
     const source = vi.spyOn(files, 'downloadSource').mockResolvedValue({ id: 'item', kind: 'text', name: 'notes.txt', text: 'hello', actor: reader })
     const save = vi.spyOn(platform, 'saveFile').mockResolvedValueOnce({ saved: true }).mockResolvedValueOnce({ saved: false })
 
+    signedIn.id = 'first'
     expect(await call('filesDownload', { ref: REF }, true)).toMatchObject({ ok: true, value: true })
     expect(source).toHaveBeenCalledWith({ pageId: host.pageId, extensionId: 'notes', itemId: null }, { ref: REF })
     expect(save).toHaveBeenCalledWith(new Blob(['hello'], { type: 'text/plain;charset=utf-8' }), 'notes.txt', expect.anything(), expect.any(AbortSignal), expect.any(Function))
     expect(await call('filesDownload', { ref: REF }, true)).toMatchObject({ ok: true, value: false })
+    signedIn.id = null
   })
 
-  it('records a save for the account that read the file, and not at all once another one is signed in', async () => {
+  it('saves a file only while the account that read it is the one signed in', async () => {
     const text = { id: 'item', kind: 'text' as const, name: 'notes.txt', text: 'hello', actor: reader }
     const source = vi.spyOn(files, 'downloadSource').mockResolvedValue(text)
     const save = vi.spyOn(platform, 'saveFile').mockResolvedValue({ saved: true })
@@ -151,14 +153,11 @@ describe('file actions from an App page in a phone chat', () => {
     await call('filesDownload', { ref: REF }, true)
     expect(told.mock.calls).toEqual([[{ item_id: 'item' }, reader]])
     told.mockClear()
-    // Signed in as another one while the save sheet is open.
-    save.mockImplementationOnce(async () => { signedIn.id = 'second'; return { saved: true } })
-    await call('filesDownload', { ref: REF }, true)
-    expect(told).not.toHaveBeenCalled()
-    // And while the text is still being read, before the exit is reached.
-    signedIn.id = 'first'
+    save.mockClear()
+    // Signed in as another one while the text is still being read.
     source.mockImplementationOnce(async () => { signedIn.id = 'second'; return text })
-    expect(await call('filesDownload', { ref: REF }, true)).toMatchObject({ ok: true, value: true })
+    expect(await call('filesDownload', { ref: REF }, true)).toMatchObject({ ok: true, value: false })
+    expect(save).not.toHaveBeenCalled()
     expect(told).not.toHaveBeenCalled()
     signedIn.id = null
   })
@@ -174,9 +173,10 @@ describe('file actions from an App page in a phone chat', () => {
       await call('filesDownload', { refs: [REF, REF] }, true)
       expect(told.mock.calls).toEqual([[{ item_id: 'item' }, reader], [{ item_id: 'item' }, reader]])
       told.mockClear()
+      share.mockClear()
       source.mockImplementationOnce(async () => { signedIn.id = 'second'; return text })
-      expect(await call('filesDownload', { refs: [REF, REF] }, true)).toMatchObject({ ok: true, value: 2 })
-      expect(share).toHaveBeenCalledTimes(2)
+      expect(await call('filesDownload', { refs: [REF, REF] }, true)).toMatchObject({ ok: true, value: 0 })
+      expect(share).not.toHaveBeenCalled()
       expect(told).not.toHaveBeenCalled()
     } finally {
       Object.assign(platform.capabilities, { shareToApps: before })

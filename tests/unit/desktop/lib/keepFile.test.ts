@@ -52,16 +52,18 @@ it('checks the name of a link or an output too, and records no chat file for it'
   expect(told).not.toHaveBeenCalled()
 })
 
-it('records a file for the account that read it, and drops it once that account is not the one here', async () => {
+it('lets nothing out once another account, or none, is signed in, whether it left before or during the team check', async () => {
+  const run = vi.fn(async () => ({ saved: true }))
   for (const next of ['other', null]) {
+    here.id = next
+    await expect(keepFile([{ name: 'b.zip' }, ...files], run)).resolves.toEqual({ saved: false })
+    main.on.get('files:may-keep')!({ id: 'ask', files })
+    await vi.waitFor(() => expect(main.eventSend).toHaveBeenLastCalledWith('files:may-keep:answer', { id: 'ask', ok: false }))
     here.id = 'me'
-    await keepFile(files, async () => { here.id = next; return { saved: true } })
-    // Already gone as the exit starts: a slow read came before it.
-    await keepFile(files, async () => ({ saved: true }))
-    main.on.get('files:saved')!({ files })
+    uninstall = installInteractionPolicy(policy({ checkDownload: async () => { here.id = next; return true } }))
+    await expect(keepFile(files, run)).resolves.toEqual({ saved: false })
+    uninstall()
   }
+  expect(run).not.toHaveBeenCalled()
   expect(told).not.toHaveBeenCalled()
-  here.id = 'me'
-  main.on.get('files:saved')!({ files })
-  expect(told.mock.calls).toEqual([[files[0]!.ref, me]])
 })

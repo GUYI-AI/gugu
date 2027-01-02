@@ -34,3 +34,10 @@ it('says one save with one download request', async () => {
   expect(request.mock.calls).toEqual([[expect.anything(), 'file-download',
     { ref: { message_id: 'message' }, as: 'member', request_id: expect.any(String), save: true }]])
 })
+
+it('says nothing for a reader who is no longer signed in here', async () => {
+  uninstall = installInteractionPolicy(policy(true))
+  tellFileSaved({ item_id: 'file' }, { accountId: 'gone', actorId: 'gone' })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(request).not.toHaveBeenCalled()
+})

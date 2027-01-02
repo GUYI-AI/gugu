@@ -12,6 +12,6 @@ export type Keeping = { readonly [leave]: true }
  * A file on its way out: its name is what the team's check looks at, and one with a `ref` is a chat file, recorded after.
  * `[]` says the bytes are the product's own (a CSV, a poster): only the restriction is asked.
  * @@@kept-by - A chat file names who read it, taken where the read starts: a save can end after another account signed in
- * here, and the one way out never asks who is here to fill it in.
+ * here, and the one way out never asks who is here to fill it in. Another one here as it is asked: refused.
  */
 export type KeptFile = { name: string } & ({ ref: FileRef; actor: FileActor } | { ref?: undefined; actor?: undefined })
