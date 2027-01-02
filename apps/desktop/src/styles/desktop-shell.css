@@ -272,3 +272,50 @@
   background: var(--accent-glow-soft);
 }
 .gg-list-row[data-drag-agent] img { -webkit-user-drag: none; }
+
+.gg-agent-drag-preview {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-popover);
+  width: 28px;
+  height: 28px;
+  pointer-events: none;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: var(--shadow-lift);
+  text-align: center;
+  line-height: 28px;
+}
+.gg-agent-drag-preview .gg-list-row-leading { transform-origin: top left; }
+.gg-agent-drag-preview::after {
+  content: '+';
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-fg);
+  box-shadow: 0 0 0 2px var(--card);
+  font: 600 14px/1 system-ui;
+}
+.gg-agent-drag-hint {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 0;
+  padding: 0 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: var(--shadow-lift);
+  font-size: var(--font-body);
+}
+.gg-agent-drag-preview[data-left] .gg-agent-drag-hint {
+  left: auto;
+  right: calc(100% + 10px);
+}
