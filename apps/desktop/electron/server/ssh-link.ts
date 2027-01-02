@@ -28,6 +28,9 @@ import { sshBatchArgs } from './ssh-batch'
 import { remoteServerPaths } from './server-names'
 import { desktopServerChannel } from '../foundation/server-channel'
 import { linkRefusal, readLinkAck } from './link-cli'
+import type { TurnRelay } from './turn-relay'
+import { PROJECTION_REMOTE_RPC } from '../../src/session/shared/extensions/projection-remote-rpc'
+import { unwrapPayload } from '@gugu/core/cloud/payload'
 
 const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,128}$/
 
@@ -42,13 +45,15 @@ const MAX_PREAMBLE_BYTES = 256 * 1024
 
 export function sshLinkArgs(
   target: SshTarget,
-  options: { controlPath: string | null; accountUserId: string; adoptSsh?: boolean },
+  options: { controlPath: string | null; accountUserId: string; adoptSsh?: boolean; relayPort?: number },
 ): string[] {
   if (!ACCOUNT_ID.test(options.accountUserId)) throw new Error('账号 id 形状不对')
   // --adopt-ssh:老机器第一次被装它的那台桌面经 SSH 接上时补记「远程 SSH」。经远程隧道的中转连过去的 ❌ 带它
   // (那会把一台远程隧道的机器记成远程 SSH,设备列表标错、机器上限数错)。
   const adopt = options.adoptSsh === false ? '' : ' --adopt-ssh'
-  return sshBatchArgs(target, `exec ${remoteServerPaths(desktopServerChannel()).binTilde} link --account ${options.accountUserId}${adopt}`, options.controlPath)
+  // The desktop's TURN relay, on the same loopback port there. A port already taken there leaves the link itself working.
+  const forward = options.relayPort === undefined ? [] : ['-o', 'ExitOnForwardFailure=no', '-R', `127.0.0.1:${options.relayPort}:127.0.0.1:${options.relayPort}`]
+  return sshBatchArgs({ ...target, options: [...forward, ...(target.options ?? [])] }, `exec ${remoteServerPaths(desktopServerChannel()).binTilde} link --account ${options.accountUserId}${adopt}`, options.controlPath)
 }
 
 /** 还没接上就结束了:为什么(退出码 + 标准错误最后几行)。纯函数。 */
@@ -131,6 +136,8 @@ type Link = {
   ready: Promise<LinkReady>
   open: boolean
   protocol: number | null
+  /** The TURN relay this link forwards to the other computer. */
+  relay?: TurnRelay
 }
 
 export type SshLinkManager = {
@@ -151,6 +158,8 @@ type SshLinkManagerOptions = {
   /** 这台设备怎么连(桌面此刻登着的账号装上的那条映射);没有 = unmapped。 */
   machineFor(deviceId: string): Promise<SshLinkMachine | LocalLinkMachine | null>
   controlPath(): string | null
+  /** This desktop's TURN relay, for computers added over SSH (turn-relay.ts). */
+  relay?(): Promise<TurnRelay | null>
   onMessage(deviceId: string, message: unknown): void
   /** A stream's raw piece (`D` frame, `file.stream`): main's own readers take these; the window never sees them. */
   onData?(deviceId: string, piece: { stream: string; offset: number; bytes: Buffer }): void
@@ -265,6 +274,8 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
         return settleOpen(deviceId, start(deviceId, localPipe(machine.socket), localOpening))
       }
       if (machine.deviceLinkPaused) return { ok: false, reason: 'disconnected', detail: 'device link paused on this computer' }
+      // A remote-tunnel machine is not one added over SSH: its video uses the account's connection servers.
+      const relay = machine.via === 'tunnel' ? null : await options.relay?.()
       // 等 machineFor 的时候别处可能已经开了一条。
       const raced = links.get(deviceId)
       if (raced) return raced.ready
@@ -274,11 +285,14 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
           controlPath: options.controlPath(),
           accountUserId: machine.accountUserId,
           adoptSsh: machine.via !== 'tunnel',
+          ...(relay ? { relayPort: relay.port } : {}),
         })
       } catch (error) {
         return { ok: false, reason: 'unreachable', detail: (error as Error).message }
       }
-      return settleOpen(deviceId, start(deviceId, sshPipe(args), sshOpening))
+      const link = start(deviceId, sshPipe(args), sshOpening)
+      if (relay) link.relay = relay
+      return settleOpen(deviceId, link)
     },
     send(deviceId, message) {
       const link = links.get(deviceId)
@@ -293,7 +307,9 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
           return true
         }
       }
-      const frame = encodeJsonFrame(FRAME.message, message)
+      const frame = encodeJsonFrame(FRAME.message, link.relay && request?.type === PROJECTION_REMOTE_RPC.watch
+        ? withRelay(message, link.relay)
+        : message)
       if (!frameFits(frame)) return false
       link.pipe.write(frame)
       return true
@@ -313,6 +329,13 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
     openDeviceIds: () => [...links.keys()],
     protocol: (deviceId) => { const link = links.get(deviceId); return link?.open ? link.protocol : null },
   }
+}
+
+/** A picture watch going over this link says how its video reaches this desktop's relay from there. */
+function withRelay(message: unknown, relay: TurnRelay): unknown {
+  const envelope = unwrapPayload(message)
+  const asked = { ...envelope, payload: { ...(envelope.payload as object), relay: relay.server } }
+  return envelope === message ? asked : { ...(message as object), payload: asked }
 }
 
 /** Over SSH: the `link` command's ready mark, after whatever the login shell's rc printed, and the protocol it said. */

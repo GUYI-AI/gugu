@@ -4,9 +4,13 @@ import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 import type { PictureSender, PictureViewerLink } from './picture-sender';
 
 /** A host-owned connection. App arguments must never choose its scope or transport. */
+import type { ProjectionRelay } from '@shared/extensions/projection-remote-rpc';
+
 export interface ProjectionConnection {
   /** local: a page on this computer; device: a page on another of the person's computers (projection-remote-host.ts). */
   transport: 'local' | 'device';
+  /** The viewer watches over its SSH link: the relay that link forwards (projection-remote-rpc.ts). */
+  relay?: ProjectionRelay;
   /** Opt in before any new packet type is sent to an older viewer. */
   presentation?: boolean;
   /** Internal canonical resource identity, supplied by the source registry. */

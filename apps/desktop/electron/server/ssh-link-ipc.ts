@@ -25,6 +25,7 @@ import { sshBatchArgs } from './ssh-batch'
 import { remoteServerStartCommand } from './server-names'
 import { updateVerifiedHostKey } from './ssh-host-key-recovery'
 import { classifyLinkExit, createSshLinkManager, type SshLinkManager } from './ssh-link'
+import type { TurnRelay } from './turn-relay'
 import { WINDOW_ACCOUNT_NOT_SHOWN, WINDOW_CALL, WINDOW_REPLY, windowPieceJoiner, windowPieces } from '../foundation/server/attach-protocol'
 import { findSshMachine, sshTargetOf, terminalControlPath, type SshMachine, type SshMachineStore } from './ssh-machines'
 import { createTerminalAskpass } from './ssh-prompts'
@@ -88,6 +89,7 @@ export function registerSshLinkIpc(options: {
   answerWindowCall?: (method: string, params: unknown, account: string) => Promise<unknown>
   /** The link to an account's process of this computer is gone. */
   accountLinkLost?: (account: string) => void
+  relay?: () => Promise<TurnRelay | null>
 }): SshLinkManager & SharedSshLinks & HeldFileSshLinks {
   const send = (channel: string, payload: unknown) => {
     const win = options.getWindow()
@@ -125,6 +127,7 @@ export function registerSshLinkIpc(options: {
       return tunnel ? { ...tunnel, via: 'tunnel' } : null
     },
     controlPath: terminalControlPath,
+    ...(options.relay ? { relay: options.relay } : {}),
     onMessage: (deviceId, message) => {
       const asked = (message as { payload?: { type?: unknown; request_id?: unknown; method?: unknown; params?: unknown } } | null)?.payload
       // An account's process of this computer is answered here, one being left too: never handed to the page.

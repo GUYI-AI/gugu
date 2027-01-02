@@ -14,12 +14,12 @@ import { log } from '@main/lib/logger';
  * between the two computers (@@@picture-video); what comes back here as events to that asker only is its signalling and
  * what is drawn beside it. Nothing here knows what the picture shows or how the App made it.
  */
-import { PROJECTION_REMOTE_RPC, PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE } from '@shared/extensions/projection-remote-rpc';
+import { projectionRelay, type ProjectionRelay, PROJECTION_REMOTE_RPC, PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE } from '@shared/extensions/projection-remote-rpc';
 /** Viewers held for other computers at once (each is one page watching one projection). */
 export const PROJECTION_REMOTE_VIEWERS = 32;
 
 /** An App's projection in a session there, or (`page: true`) that task's own browser page, which is gugu's. */
-export type ProjectionRemoteAppWatch = { app: string; version: string; session: string; source: string; presentation?: 1 };
+export type ProjectionRemoteAppWatch = { app: string; version: string; session: string; source: string; presentation?: 1; relay?: ProjectionRelay };
 export type ProjectionRemotePacketEvent = { type: typeof PROJECTION_REMOTE_PACKET; watch: string; packet: ProjectionHostPacket };
 export type ProjectionRemotePageStateEvent = { type: typeof PROJECTION_REMOTE_PAGE_STATE; watch: string; state: SessionAppPageState };
 
@@ -33,7 +33,8 @@ export interface ProjectionRemoteSources {
   /** Admit a viewer for this App's projection in this session, on this machine; throws a coded refusal. */
   connect(input: ProjectionRemoteAppWatch, send: (packet: ProjectionHostPacket) => void): Promise<Viewer>;
   /** The task's own browser page on this machine, with its toolbar's state. */
-  page(session: string, send: (packet: ProjectionHostPacket) => void, state: (state: SessionAppPageState) => void, presentation?: boolean): Promise<Viewer>;
+  page(session: string, send: (packet: ProjectionHostPacket) => void, state: (state: SessionAppPageState) => void, presentation?: boolean,
+    relay?: ProjectionRelay): Promise<Viewer>;
 }
 
 const ID = /^[A-Za-z0-9_-]{8,128}$/;
@@ -91,10 +92,11 @@ export function createProjectionRemoteHost(sources: ProjectionRemoteSources) {
     },
 
     [PROJECTION_REMOTE_RPC.watch]: async (payload, ctx: DeviceRpcHandlerContext) => {
-      const body = (payload ?? {}) as Partial<Record<'watch' | 'session' | 'page' | 'video' | keyof ProjectionRemoteAppWatch, unknown>>;
+      const body = (payload ?? {}) as Partial<Record<'watch' | 'session' | 'page' | 'video' | 'relay' | keyof ProjectionRemoteAppWatch, unknown>>;
       const page = body.page === true;
-      const keys = page ? ['watch', 'session', 'page', 'presentation', 'video'] : ['watch', 'app', 'version', 'session', 'source', 'presentation', 'video'];
-      if (Object.keys(body).some(key => !keys.includes(key)) || body.presentation !== undefined && body.presentation !== 1
+      const keys = page ? ['watch', 'session', 'page', 'presentation', 'video', 'relay'] : ['watch', 'app', 'version', 'session', 'source', 'presentation', 'video', 'relay'];
+      const relay = body.relay === undefined ? undefined : projectionRelay(body.relay);
+      if (Object.keys(body).some(key => !keys.includes(key)) || body.presentation !== undefined && body.presentation !== 1 || relay === null
         || !text(body.watch) || !ID.test(body.watch) || !text(body.session)
         || !page && (!text(body.app) || !text(body.version, 64) || !text(body.source))) {
         return refuse('invalid_payload', 'watch and session are required, with page, or with app, version and source');
@@ -121,9 +123,9 @@ export function createProjectionRemoteHost(sources: ProjectionRemoteSources) {
           void Promise.resolve(ctx.publishEvent({ type: PROJECTION_REMOTE_PAGE_STATE, watch, state } satisfies ProjectionRemotePageStateEvent))
             .catch((error: unknown) => log.warn('[projection-remote] page state push failed', { error: String(error) }));
         };
-        viewer = page ? await sources.page(session, send, state, body.presentation === 1)
+        viewer = page ? await sources.page(session, send, state, body.presentation === 1, relay ?? undefined)
           : await sources.connect({ app: body.app as string, version: body.version as string, session, source: body.source as string,
-            ...(body.presentation === 1 ? { presentation: 1 } : {}) }, send);
+            ...(body.presentation === 1 ? { presentation: 1 } : {}), ...(relay ? { relay } : {}) }, send);
       } catch (error) {
         const code = typeof (error as { code?: unknown } | null)?.code === 'string' ? (error as { code: string }).code : 'refused';
         return refuse(code, error instanceof Error ? error.message : String(error));

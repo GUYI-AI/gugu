@@ -7,17 +7,18 @@ import { liveWindowPacketChannel, liveWindowPageStateChannel } from '@shared/eve
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import { log } from '@main/lib/logger';
+import type { ProjectionRelay } from '@shared/extensions/projection-remote-rpc';
 import { sessionAppPageForScreen, sessionTaskPage } from './session-app-page-host';
 import { absent } from '../../../../foundation/server/window-calls';
 import { openInWindow, windowResources, RESOURCE_GONE, type ResourceRequest } from '../window-resource';
 import { windowAsker } from '../../../../foundation/server/window-calls';
 import { ProjectionInputFailure } from '../app-pages/projection-input';
 
-type Watch = { sessionId: string; elsewhere?: { presentation: boolean } };
+type Watch = { sessionId: string; elsewhere?: { presentation: boolean; relay?: ProjectionRelay } };
 export type TaskPageRequest = { op: 'title'; sessionId: string } | ResourceRequest<Watch>;
 /** What a viewer elsewhere is sent. */
 type Sent = { packet: ProjectionHostPacket } | { state: SessionAppPageState };
-type Elsewhere = { presentation: boolean; send(packet: ProjectionHostPacket): void; state(state: SessionAppPageState): void };
+type Elsewhere = { presentation: boolean; relay?: ProjectionRelay; send(packet: ProjectionHostPacket): void; state(state: SessionAppPageState): void };
 type TaskPageWindow = (request: TaskPageRequest) => Promise<unknown>;
 /** An input the page did not take. Answered as a value: of a thrown error the link keeps only the code and the message. */
 type Failed = Pick<ProjectionInputFailure, 'message' | 'uncertain' | 'outcome'>;
@@ -44,7 +45,7 @@ export async function watchTaskPageInWindow(watchId: string, sessionId: string, 
   const window = windowAsker('taskPage');
   if (!window) return null;
   let closed = false, generation: string | undefined;
-  const watch = await openInWindow(window, { sessionId, ...(elsewhere ? { elsewhere: { presentation: elsewhere.presentation } } : {}) }, {
+  const watch = await openInWindow(window, { sessionId, ...(elsewhere ? { elsewhere: { presentation: elsewhere.presentation, relay: elsewhere.relay } } : {}) }, {
     id: watchId,
     hear: (sent: Sent) => {
       if (closed || !elsewhere) return;
@@ -82,7 +83,7 @@ const pictures = windowResources<Watch, Sent>('This live picture is not watched'
   const viewer = await (await nativeSessionScreen())(sessionId, shown => sessionAppPageForScreen(sessionId, shown),
     packet => { if (signal.aborted) return; if (elsewhere) say({ packet }); else events.emit(liveWindowPacketChannel, { watchId, packet }); },
     state => { if (signal.aborted) return; if (elsewhere) say({ state }); else events.emit(liveWindowPageStateChannel, { watchId, state }); },
-    elsewhere?.presentation ?? true);
+    elsewhere?.presentation ?? true, elsewhere?.relay);
   return {
     methods: {
       control: (control: SessionAppPageControl) => viewer.control(control),

@@ -317,6 +317,9 @@ jobs:
         with:
           electron: 'false'
       - run: pnpm exec vitest run --project tooling
+      - name: TURN relay for computers added over SSH
+        working-directory: apps/desktop/turn-relay
+        run: go vet ./... && go test ./...
       - name: Bind isolated application paths for database tests
         if: needs.changes.outputs.db == 'true'
         run: |

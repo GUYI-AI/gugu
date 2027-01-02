@@ -5,10 +5,11 @@ import {
   projectionFrame, projectionViewerPacket, isProjectionRelease, PROJECTION_NOT_SENT,
   type ProjectionFrame, type ProjectionInput, type ProjectionInputOutcome,
 } from '@shared/extensions/projection-protocol';
+import type { ProjectionRelay } from '@shared/extensions/projection-remote-rpc';
 import { openAppProgramAccess } from '../sessions/app-session-calls';
 import { ProjectionViewer, type ProjectionConnection } from './projection-viewer';
 import type { PictureSender } from './picture-sender';
-import { accountIceServers } from './picture-ice';
+import { viewerIceServers } from './picture-ice';
 import { pictureSender } from './picture-sender-host';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { projectionAsk, type ProjectionAsk } from '@shared/extensions/projection-ask';
@@ -75,7 +76,7 @@ export class AppProjections {
 
   constructor(private readonly authorize: (principal: ProjectionPrincipal) => void,
     private readonly pictures: PictureSender = pictureSender,
-    private readonly iceServers: () => Promise<RTCIceServer[]> = accountIceServers) {}
+    private readonly iceServers: (relay?: ProjectionRelay) => Promise<RTCIceServer[]> = viewerIceServers) {}
 
   /**
    * Draw the source's frames into its video, two on their way at most: a page that is slow to take them gets the newest,
@@ -246,7 +247,7 @@ export class AppProjections {
       resource.viewers.add(viewer);
       // Someone is still looking: a picture that stops changing goes stale, and its source refuses input on it.
       // A page on this computer connects to itself; another computer needs the account's connection servers.
-      viewer.join(this.pictures, id, connection.transport === 'local' ? Promise.resolve([]) : this.iceServers(), () => { if (!resource.controller.signal.aborted) resource.source.refresh(); });
+      viewer.join(this.pictures, id, connection.transport === 'local' ? Promise.resolve([]) : this.iceServers(connection.relay), () => { if (!resource.controller.signal.aborted) resource.source.refresh(); });
     }
     try { resource.source.refresh(); }
     catch { viewer.close('Capture failed'); throw new Error('Projection capture failed'); }

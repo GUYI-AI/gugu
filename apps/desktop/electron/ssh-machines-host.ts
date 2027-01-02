@@ -22,6 +22,7 @@ import { TUNNEL_MACHINES_CHANNELS, type TunnelWant } from '../shared/tunnel-mach
 import { registerServerSshInstallIpc } from './server/ssh-install/ipc'
 import { registerServerSshUninstallIpc } from './server/ssh-uninstall-ipc'
 import { registerSshLinkIpc } from './server/ssh-link-ipc'
+import { createTurnRelay, findTurnRelay } from './server/turn-relay'
 import { openCloudDeviceRpcPipe } from './device-rpc-requester'
 import { computerName, ensureGuguKey, guguKeyComment, guguKeyDir } from './server/ssh-key-install'
 import {
@@ -155,6 +156,17 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         log: (message, detail) => createLogger('server').info(detail ?? {}, message),
       }),
       log: (message, fields) => createLogger('server/ssh-link').info(fields ?? {}, message),
+      relay: createTurnRelay({
+        binary: () => findTurnRelay({
+          env: process.env,
+          platform: process.platform,
+          arch: process.arch,
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+        }),
+        log: (message, fields) => createLogger('server/turn-relay').info(fields ?? {}, message),
+      }),
       // 那台机器的 server 太旧、连不上:当场替它升级(与添加时装同一条通道);#6264 换成和这台桌面(按设备 id 报)匹配的那一版。
       upgradeChannel: serverChannel,
       readCapabilities: async deviceId => {

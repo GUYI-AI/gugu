@@ -74,6 +74,7 @@
     "voice:acceptance": "tsx scripts/voice-acceptance/run.ts",
     "build:mise": "node scripts/build/build-mise-bundle.mjs",
     "build:frpc": "node scripts/build/build-frpc-bundle.mjs",
+    "build:turn-relay": "node scripts/build/build-turn-relay.mjs",
     "build:cc-switch": "node scripts/build/build-cc-switch-bundle.mjs",
     "lint:source": "pnpm preflight:node && node scripts/checks/native-history-reads.cjs && node scripts/checks/check-jsonl-readline.mts && pnpm run --workspace-concurrency=8 \"/^lint:source:/\"",
     "lint:source:arch-ratchet": "node scripts/checks/arch-ratchet.mts check",

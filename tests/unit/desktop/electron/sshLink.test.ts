@@ -459,6 +459,35 @@ describe('桌面主进程:每台机器一条设备连接', () => {
     expect(links.send('other', { ask: 1 })).toBe(false)
   })
 
+  it('forwards the desktop TURN relay over the link and tells a picture watch about it; a tunnel machine gets neither', async () => {
+    const relay = { port: 45678, server: { urls: 'turn:127.0.0.1:45678?transport=tcp', username: 'gugu', credential: 'c' } }
+    for (const via of [undefined, 'tunnel'] as const) {
+      const child = fakeChild()
+      const written: Buffer[] = []
+      child.stdin.on('data', (chunk: Buffer) => written.push(chunk))
+      const spawned: string[][] = []
+      const links = createSshLinkManager({
+        machineFor: async () => ({ target, accountUserId: ACCOUNT, ...(via ? { via } : {}) }),
+        controlPath: () => null, relay: async () => relay, onMessage: vi.fn(), onClosed: vi.fn(),
+        spawnSsh: (args) => { spawned.push(args); return child as unknown as ChildProcessWithoutNullStreams },
+      })
+      const opening = links.open('dev1')
+      await flush()
+      child.stdout.write(Buffer.from(`${LINK_READY_MARK}\n`))
+      await opening
+      const watch = { type: 'appProjection.watch', request_id: 'r1', user_id: ACCOUNT, payload: { watch: 'w' } }
+      const other = { ...watch, type: 'appProjection.send' }
+      links.send('dev1', asBroadcast(watch))
+      links.send('dev1', asBroadcast(other))
+      await flush()
+      const sent = new FrameDecoder().push(Buffer.concat(written)).filter((frame) => frame.type === FRAME.message)
+        .map((frame) => JSON.parse(frame.payload.toString('utf8')) as { payload: unknown })
+      expect(sent.map((message) => message.payload)).toEqual(via ? [watch, other] : [{ ...watch, payload: { watch: 'w', relay: relay.server } }, other])
+      expect(spawned[0]!.includes('127.0.0.1:45678:127.0.0.1:45678')).toBe(!via)
+      links.closeAll()
+    }
+  })
+
   it('keeps a saved manual disconnect across a fresh manager until the user reconnects', async () => {
     let paused: true | undefined = true
     const child = fakeChild()

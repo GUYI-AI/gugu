@@ -66,6 +66,20 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
     await expect(watchRemoteProjection('device-d22', { session: 'task', page: true }, () => {})).rejects.toMatchObject({ code: 'update_required' });
     expect(calls).toEqual([['appProjection.watch', expect.objectContaining({ video: 1 })]]);
   });
+  it('hands the relay a watch over SSH brings to the projection, and refuses one that is not a loopback relay', async () => {
+    const admitted: unknown[] = [];
+    const c = twoComputers({}, input => admitted.push(input.relay));
+    const relay = { urls: 'turn:127.0.0.1:45678?transport=tcp', username: 'gugu', credential: 'c' };
+    const ask = async (value: unknown) => c.host.handlers['appProjection.watch']!(
+      { watch: 'watch-0001', app: owner.extensionId, version: '0.4.0', session: owner.sessionId, source: c.resource.id, video: 1, relay: value },
+      { request: {} as never, env: {}, publishEvent: () => {} });
+    expect(await ask(relay)).toEqual({ result: { watching: true } });
+    expect(admitted).toEqual([relay]);
+    for (const bad of [{ ...relay, urls: 'turn:turn.example:3478?transport=tcp' }, { ...relay, credential: '' }, { ...relay, more: 1 }, 'x']) {
+      expect(await ask(bad)).toMatchObject({ error: { code: 'invalid_payload' } });
+    }
+  });
+
   it("a task page's toolbar there: its state comes back with the watch and as it changes; its controls reach the page", async () => {
     const control = vi.fn(async () => {});
     let report: ((state: SessionAppPageState) => void) | null = null;

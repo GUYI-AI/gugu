@@ -8,6 +8,15 @@ export const PROJECTION_REMOTE_RPC = {
 export const PROJECTION_REMOTE_PACKET = 'appProjection.packet';
 export const PROJECTION_REMOTE_PAGE_STATE = 'appProjection.pageState';
 
+/** The desktop's TURN relay as the computer it added over SSH reaches it: sent with a watch over that SSH link. */
+export type ProjectionRelay = { urls: string; username: string; credential: string };
+export function projectionRelay(value: unknown): ProjectionRelay | null {
+  const { urls, username, credential, ...rest } = (value ?? {}) as Partial<Record<keyof ProjectionRelay, unknown>>;
+  const login = (part: unknown): part is string => typeof part === 'string' && part.length > 0 && part.length <= 128;
+  return typeof urls === 'string' && /^turn:127\.0\.0\.1:\d{1,5}\?transport=tcp$/.test(urls) && login(username) && login(credential)
+    && !Object.keys(rest).length ? { urls, username, credential } : null;
+}
+
 /**
  * The watched computer's answer to one input (`send`), as the viewer page's outcome. A failure carries whether the input
  * may still have landed and, when its source decided, that source's own outcome; its text comes back beside the outcome

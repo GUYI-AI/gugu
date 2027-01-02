@@ -2,6 +2,7 @@ import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { log, projectEvents, sessionEvents } from '../session-extension-services';
 import { randomUUID } from 'node:crypto';
 import { projectionInputOutcome, type ProjectionInputOutcome, type ProjectionHostPacket, type ProjectionSourceEvent } from '@shared/extensions/projection-protocol';
+import type { ProjectionRelay } from '@shared/extensions/projection-remote-rpc';
 import { AppProjections } from '../app-pages/projection-resources';
 import { failedProjectionInput } from '../app-pages/projection-input';
 import { appsService } from './apps-root';
@@ -38,8 +39,9 @@ export class AppProjectionBridge {
   describeSession(sessionId: string) { return this.resources.describeSession(sessionId); }
 
   /** A viewer on another of the person's computers, admitted by projection-remote-admit.ts (this machine's install and task). */
-  deviceViewer(appId: string, sessionId: string, source: string, send: (packet: ProjectionHostPacket) => void, presentation = false) {
-    const viewer = this.resources.connect({ extensionId: appId, sessionId }, source, { transport: 'device', presentation, send, onClose: () => () => {} });
+  deviceViewer(appId: string, sessionId: string, source: string, send: (packet: ProjectionHostPacket) => void, presentation = false,
+    relay?: ProjectionRelay) {
+    const viewer = this.resources.connect({ extensionId: appId, sessionId }, source, { transport: 'device', presentation, relay, send, onClose: () => () => {} });
     return { receive: viewer.receive, close: viewer.close };
   }
 
