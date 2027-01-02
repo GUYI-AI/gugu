@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { Settings } from '@/lib/icons'
-import { groupBotStatusLine, type MyBot } from '@/lib/groups/groupBots'
+import { groupBotMentionHint, type MyBot } from '@/lib/groups/groupBots'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useChatStoreSelect } from '../../store/chatContext'
 import { Avatar } from '../Avatar'
@@ -14,7 +14,7 @@ import { ProfileCardAction } from './ProfileCardAction'
 
 /**
  * gugu-dev#2745 One of the viewer's bots, opened from contacts (desktop pane, phone partner page): what product it comes from and
- * whether it cannot be reached, instead of a device and a status; its one action is its settings.
+ * whether it may not answer soon, instead of a device and a status; its one action is its settings.
  */
 export function BotContactCard({ contact, bot }: { contact: ContactUser; bot: MyBot }) {
   const { t } = useTranslation('messaging')
@@ -22,7 +22,7 @@ export function BotContactCard({ contact, bot }: { contact: ContactUser; bot: My
   const groupNames = bot.groups.flatMap((group) => chats.find((chat) => chat.id === group.chatId)?.name ?? []).join('、')
   const [settings, setSettings] = useState(false)
   const bots = useMyBots()
-  const status = groupBotStatusLine(t, bot)
+  const status = groupBotMentionHint(t, bot, Date.now())
   return (
     <div className={styles.card} data-testid="bot-contact-card">
       <div className={cn(styles.avatarBase, styles.avatarShape)}>

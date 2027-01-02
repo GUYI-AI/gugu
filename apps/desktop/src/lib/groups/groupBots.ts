@@ -31,12 +31,7 @@ export function groupBotPollLine(t: MessagingT, bot: Pick<GroupBot, 'disabled' |
   return hours < 24 ? t('group.bots.idleHours', { count: hours }) : t('group.bots.idleDays', { count: Math.floor(hours / 24) })
 }
 
-/** The line under a bot's name on its cards: said only while it cannot be reached at all. Once it has connected, nothing. */
-export function groupBotStatusLine(t: MessagingT, bot: Pick<GroupBot, 'disabled' | 'lastPolledAt'>): string {
-  return bot.disabled ? t('group.bots.disabledLine') : bot.lastPolledAt ? '' : t('group.bots.waitingLine')
-}
-
-/** The @ picker's line under a bot that may not answer soon: switched off, never connected, or not for over an hour. */
+/** The line under a bot that may not answer soon, in the @ picker and under its name on its cards: switched off, never connected, or not for over an hour. */
 export function groupBotMentionHint(t: MessagingT, bot: Pick<GroupBot, 'disabled' | 'lastPolledAt'>, now: number): string | null {
   const link = groupBotLink(bot, now)
   return link === 'linked' ? null : link === 'waiting' ? t('group.bots.notLinked') : groupBotPollLine(t, bot, now)
