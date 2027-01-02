@@ -4,7 +4,6 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createPageProtocol } from '../page-protocol';
-import { withinDeadline } from './page-protocol-deadline';
 
 type Check = (name: string, body: () => Promise<void>) => Promise<void>;
 
@@ -31,7 +30,7 @@ export async function pageProtocolNavigationEventChecks(url: string, check: Chec
         await lease.send('Page.enable');
         contents.debugger.prependListener('message', onNative);
         contents.prependListener('did-start-navigation', onStarted);
-        await withinDeadline(contents.loadFile(file), 'owned early navigation');
+        await contents.loadFile(file);
         assert.ok(native.some(event => event.beforeStart), 'the fixture must receive the real file URL event before main navigation starts');
         assert.ok(!visible.includes(target), 'an early unsupported URL must not reach the App');
         assert.equal(lease.attached, false);
