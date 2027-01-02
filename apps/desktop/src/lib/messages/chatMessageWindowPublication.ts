@@ -99,7 +99,7 @@ export function subscribeIdentities(
   const identities = repository.subscribe(imSelectors.identitiesById, (identities) => {
     onIdentities(identities)
     publishIdentityDirectory(identities, (ids) => {
-      void ensureIdentities(repository, (id) => !!imSelectors.profilesById(repository.snapshot())[id], ids, { source: 'session-page delivery card' })
+      void ensureIdentities(repository, (id) => imSelectors.profilesById(repository.snapshot())[id]?.openable !== undefined, ids, { source: 'session-page delivery card' })
         .catch((error) => directoryLog.error({ error, ids }, 'ensure identities for session page failed'))
     })
   })

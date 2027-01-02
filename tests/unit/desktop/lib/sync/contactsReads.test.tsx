@@ -155,7 +155,7 @@ it('renamed while no list of contacts is shown: opened again it is read by nobod
   counts(); asked.length = 0
   backend.people.set('bot', 'renamed')
   await act(async () => { logs('agent_changed', { agent_user_id: 'bot' }); await wait(5_000) })
-  expect(asked.filter(({ name }) => name === 'users').map(({ ids }) => ids)).toEqual([['bot']])
+  expect(asked.filter(({ name }) => name === 'directory').map(({ ids }) => ids)).toEqual([['bot']])
   expect(contactReads()).toEqual({ users: 1 })
   await show('contacts')
   await settled(5_000)
@@ -170,7 +170,7 @@ it('an agent changed: that one alone by its id, a new one of mine joins the list
   await settled(10_000)
   counts(); asked.length = 0
   await act(async () => { logs('agent_changed', { agent_user_id: 'bot' }); logs('agent_changed', { agent_user_id: 'new-bot' }); await wait(5_000) })
-  expect(asked.filter(({ name }) => name === 'users').flatMap(({ ids }) => ids).sort()).toEqual(['bot', 'new-bot'])
+  expect(asked.filter(({ name }) => name === 'directory').flatMap(({ ids }) => ids).sort()).toEqual(['bot', 'new-bot'])
   expect(contactReads()).toEqual({ users: expect.any(Number) as number })
   await show('contacts')
   expect(said.at(-1)).toBe('ready:ann,bot,new-bot')

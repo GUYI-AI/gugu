@@ -345,7 +345,7 @@ export const contactsService = {
     const { data, error }: PostgrestSingleResponse<ContactUser> = await identityDb.rpc('set_agent_desired_status', {
       p_agent_user_id: agentUserId,
       p_desired_status: desiredStatus,
-    }).select(DISPLAY_IDENTITY_SELECT).single()
+    })
     if (error) throw new Error(messageForUser(error), { cause: error })
     return data as ContactUser
   },

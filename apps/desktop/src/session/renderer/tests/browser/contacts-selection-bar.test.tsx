@@ -34,7 +34,7 @@ vi.mock('@/lib/supabase', async (original) => {
     };
     return self;
   };
-  const from = (table: string) => table === 'users'
+  const from = (table: string) => table === 'directory'
     ? chain((filters) => ({ id: filters.get('id'), device_id: taskDevice.get(String(filters.get('id'))) ?? null }))
     : chain((filters) => ({ device_id: filters.get('device_id') }));
   return {

@@ -124,7 +124,7 @@ describe('the requests inbox', () => {
           if (url.searchParams.get('status') === 'eq.pending') return counted([pending], 1)
           return url.searchParams.get('sender_id') === `eq.${me}` ? sentPage.promise : Response.json([])
         case 'list_group_invitations_as': return invitations.promise
-        case 'users': return identities.promise
+        case 'directory': return identities.promise
         default: throw new Error(url.pathname)
       }
     })

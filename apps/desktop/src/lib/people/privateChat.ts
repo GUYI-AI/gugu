@@ -3,7 +3,7 @@ import { readIdentityDirectoryBridge } from '../account/identityDirectoryBridge'
 
 /**
  * @@@open-to-me — whether this account may open an identity's private chat. A person: anyone but myself. An agent: the
- * server's answer, `openable` on the identity's full row (hooks.agent_access), never a comparison of owners here. Not
+ * server's answer, `openable` as identity.directory reads it (hooks.agent_access), never a comparison of owners here. Not
  * read yet is no. Every「发消息」and every open-this-identity asks this.
  */
 export function canOpenPrivateChat(identity: { id: string; type?: string; openable?: boolean } | null | undefined,
@@ -19,7 +19,7 @@ export function useOpenable(agentId: string): boolean | undefined {
   const bridge = readIdentityDirectoryBridge()
   const profile = useSyncExternalStore(bridge?.subscribe ?? unsubscribed, () => bridge?.getProfiles()?.[agentId], () => undefined)
   useEffect(() => {
-    if (agentId && !profile) bridge?.ensure([agentId])
+    if (agentId && profile?.openable === undefined) bridge?.ensure([agentId])
   }, [bridge, agentId, profile])
   return profile?.openable
 }

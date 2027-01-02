@@ -245,7 +245,7 @@ describe('what a start, a break and a push read', () => {
     await wait(12_000)
     expect(account.row('g1')).toMatchObject({ calls: 1 })
     expect(account.row('dm1')).toMatchObject({ calls: 1 })
-    expect(asked.filter(({ name }) => name === 'users').map(({ ids }) => ids)).toEqual([['peer-of-dm1']])
+    expect(asked.filter(({ name }) => name === 'directory').map(({ ids }) => ids)).toEqual([['peer-of-dm1']])
     expect(counts()).toEqual({ my_list: lists, sync_since: pages, users: 1 })
     expect(joins()).toEqual(['chat:g1:head', 'chat:g2:head', 'gugu:user:me:events', 'user:me'])
   })
