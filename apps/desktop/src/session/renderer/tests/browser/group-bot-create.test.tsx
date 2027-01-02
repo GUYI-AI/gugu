@@ -1,9 +1,10 @@
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { BotCreateDialog } from '@/components/chat/BotPages'
 import { WebhookDialog } from '@/components/chat/GroupWebhookPages'
 import { Sheet } from '@/components/ui/Sheet'
+import { pressBack } from '@/components/ui/sheetStack'
 import { clickElement, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
@@ -48,4 +49,26 @@ it('leaves other nested dialogs without a backdrop, so a stray press drops nothi
   </Sheet>)
   await until('open', () => !!byId('under-way'))
   expect(document.querySelectorAll('[data-slot="dialog-overlay"]')).toHaveLength(0)
+})
+
+it('stays while the creation is out, so it cannot be asked twice, and closes again once it failed', async () => {
+  let fail = () => {}
+  const create = vi.fn(() => new Promise<null>((resolve) => { fail = () => resolve(null) }))
+  const onClose = vi.fn()
+  h = createReactHarness()
+  await page.viewport(1280, 900)
+  await renderWithAppProviders(h, <Sheet onClose={() => {}} desktopWidth="1080px" desktopHeight="760px" zIndex="var(--z-settings)">
+    <BotCreateDialog create={create} error={null} onClose={onClose} onCreated={() => {}} />
+  </Sheet>)
+  await until('open', () => !!byId('group-bot-create'))
+  await clickElement(byId('group-bot-create-submit')!)
+  await until('asked to create', () => create.mock.calls.length === 1)
+  const beside = () => act(async () => { await page.elementLocator(document.body).click({ position: { x: 140, y: 450 } }) })
+  await beside()
+  await act(async () => { await userEvent.keyboard('{Escape}') })
+  await act(async () => { pressBack() })
+  expect(onClose).not.toHaveBeenCalled()
+  await act(async () => { fail() })
+  await beside()
+  await until('dialog closed', () => onClose.mock.calls.length === 1)
 })

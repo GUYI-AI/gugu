@@ -71,8 +71,10 @@ export function BotCreateDialog({ create: make, error, initial, onClose, onCreat
     freshKeys.set(bot.id, bot.token)
     onCreated(bot.id)
   }
+  // While the request is out the dialog stays: leaving it would offer a second create of the same bot.
+  const close = () => { if (!busy) onClose() }
   return (
-    <WebhookDialog testId="group-bot-create" closeBesideWhenNested onClose={onClose} title={t('group.bots.createTitle')}
+    <WebhookDialog testId="group-bot-create" closeBesideWhenNested onClose={close} title={t('group.bots.createTitle')}
       body={<>
         {identity.editor}
         {error ? <div role="alert" style={settingsErrorStyle}>{error}</div> : null}
