@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ThemeProvider,
@@ -7,6 +7,7 @@ import {
   useUiPortalContainer,
   type ThemeProviderProps,
 } from '@gugu/session-ui/react/primitives'
+import { SkinLayerHost } from './skinLayerHost'
 import './SessionSettingsSection.css'
 
 const CONTENTS = { display: 'contents' } as const
@@ -26,7 +27,8 @@ const THEMED = '.emlight, .emdark'
  *   layer where they already portaled to (the surface's declared layer, else `document.body`), so stacking is what
  *   it was. With `skin` (session-page parts inside a dialog or sheet) it is the session page's skin in a fixed,
  *   zero-size layer right here: the popup stays inside the dialog for focus, outside-press and inert, and is not
- *   clipped by its scroll area. A surface that paints the skin itself keeps its own `.gugu-skin` element.
+ *   clipped by its scroll area; a surface whose content is a query container takes that layer (`SkinLayerHost`).
+ *   A surface that paints the skin itself keeps its own `.gugu-skin` element.
  */
 export function SessionUiTheme({ theme, skin = false, children }: {
   theme: ThemeProviderProps['theme']
@@ -46,12 +48,14 @@ function ThemeScope({ skin, children }: { skin: boolean; children: ReactNode }) 
   const wrapper = useRef<HTMLDivElement>(null)
   const [inherited, setInherited] = useState(false)
   const [layer, setLayer] = useState<HTMLDivElement | null>(null)
+  const host = useContext(SkinLayerHost)
+  const skinLayer = <div ref={setLayer} className={`${themeClass} gugu-skin gg-session-settings-layer`} />
   useLayoutEffect(() => { setInherited(!!wrapper.current?.parentElement?.closest(THEMED)) }, [])
   return (
     <>
       <div ref={wrapper} className={inherited ? undefined : themeClass} style={CONTENTS}>
         <UiPortalContainerProvider value={layer ?? undefined}>{children}</UiPortalContainerProvider>
-        {skin && <div ref={setLayer} className={`${themeClass} gugu-skin gg-session-settings-layer`} />}
+        {skin && (host ? createPortal(skinLayer, host) : skinLayer)}
       </div>
       {!skin && createPortal(<div ref={setLayer} className={themeClass} style={CONTENTS} data-session-ui-popups="" />, outer)}
     </>
