@@ -10,6 +10,9 @@ import { getSupabaseAnonKey, getSupabaseUrl } from './config'
 import { type OwnServer } from './ownServer'
 import { keepServerAnswer, keptServerAnswer, type ServerAnswer } from './serverAnswer'
 import { egress } from '../shared/egress'
+import { coreLogger } from '../log'
+
+const log = coreLogger('installation-capabilities')
 
 export const INSTALLATION_CAPABILITIES = [
   'billing', 'support', 'feedback', 'mobile_push', 'hosted_agents', 'cloud_computer', 'platform_models', 'collab_files',
@@ -78,8 +81,13 @@ export async function readMaxClientVersion(onError: (error: unknown) => void, fe
 function publishCapabilities(value: InstallationCapabilities): void {
   known = value
   // @@@kept answer - a window that takes the host's snapshot never loads itself, so it is recorded here
-  const storage = pageStorage()
-  if (storage) keepServerAnswer(storage, getSupabaseUrl(), answerOf(value))
+  try {
+    const storage = pageStorage()
+    if (storage) keepServerAnswer(storage, getSupabaseUrl(), answerOf(value))
+  } catch (err) {
+    // A full or closed store costs the next start its head start, not this one its answer.
+    log.warn({ err }, 'the answer was not kept for the next start')
+  }
   for (const listener of [...listeners]) listener()
 }
 
@@ -113,9 +121,15 @@ const pageStorage = () => (globalThis as { window?: { localStorage?: Storage } }
 let kept: InstallationCapabilities | null | undefined
 function lastAnswer(): InstallationCapabilities | null {
   if (kept !== undefined) return kept
-  const storage = pageStorage()
-  const answer = storage ? keptServerAnswer(storage, getSupabaseUrl()) : null
-  return kept = answer && parseInstallationCapabilities(answer)
+  try {
+    const storage = pageStorage()
+    const answer = storage ? keptServerAnswer(storage, getSupabaseUrl()) : null
+    return kept = answer && parseInstallationCapabilities(answer)
+  } catch (err) {
+    // This is read while drawing: a damaged entry counts as none kept, and the next answer is written over it.
+    log.warn({ err }, 'the kept answer does not read')
+    return kept = null
+  }
 }
 
 /** Reads this installation's capabilities once; concurrent callers share one request, a failure lets the next retry. */
