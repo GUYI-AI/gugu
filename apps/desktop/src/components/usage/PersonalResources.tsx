@@ -106,7 +106,35 @@ function ResourceFigure({ row, used }: { row: Meter; used: number }) {
   return <>{number}<small> / {total}</small></>
 }
 
-function Cell({ row, upgrade }: { row: Meter; upgrade: Upgrade }) {
+// Phone meters already show the cap and its warning color. Keep deadlines, actions and consequences.
+function needsPhoneNote(row: Meter, near: boolean, full: boolean, upgrade: Upgrade) {
+  const excess = row.used + row.reserved > row.limit
+  switch (row.key) {
+    case 'download_bytes': return !!row.resets_at
+    case 'agent_total':
+    case 'storage_bytes':
+    case 'devices': return near
+    case 'groups_per_user': return full || (near && !!upgrade?.groups_label && (upgrade.groups_per_user ?? 0) > row.limit)
+    case 'friends': return full
+    case 'tunnels': return excess
+    case 'cloud_computers': return row.limit > 0 || excess
+    default: return !!row.message
+  }
+}
+
+function ResourceNote({ row, near, full, upgrade, mobile }: {
+  row: Meter; near: boolean; full: boolean; upgrade: Upgrade; mobile: boolean
+}) {
+  const { t } = useTranslation('settings')
+  const advice = !mobile || needsPhoneNote(row, near, full, upgrade)
+  if (!advice && !row.observe_only) return null
+  return <div className="gg-resource-note" role={row.warning || full ? 'status' : undefined}>
+    {advice && <Advice row={row} near={near} full={full} upgrade={upgrade} />}
+    {row.observe_only && <>{advice && metadataSeparator()}{t('usage.resources.observe')}</>}
+  </div>
+}
+
+function Cell({ row, upgrade, mobile }: { row: Meter; upgrade: Upgrade; mobile: boolean }) {
   const { t } = useTranslation('settings')
   const used = row.used + row.reserved
   const cap = row.limit
@@ -125,10 +153,7 @@ function Cell({ row, upgrade }: { row: Meter; upgrade: Upgrade }) {
         </span>
       </div>
       {cap > 0 && <progress className="gg-resource-meter" aria-label={label} value={Math.min(used, cap)} max={cap} />}
-      <div className="gg-resource-note" role={row.warning || full ? 'status' : undefined}>
-        <Advice row={row} near={near} full={full} upgrade={upgrade} />
-        {row.observe_only && <>{metadataSeparator()}{t('usage.resources.observe')}</>}
-      </div>
+      <ResourceNote row={row} near={near} full={full} upgrade={upgrade} mobile={mobile} />
     </div>
   )
 }
@@ -146,16 +171,16 @@ export function PersonalResources({ data }: { data: ResourceUsageData }) {
   const file = data.items.find((row) => row.key === 'file_bytes')
   const title = t('usage.resources.title')
   const section = useRef<HTMLElement>(null)
-  // The phone's account page is long: arriving from a capacity warning has to land on the limits.
+  // The full subscription page scrolls to the meters when opened from a capacity warning.
   useEffect(() => { if (takeLimitsReveal()) section.current?.scrollIntoView?.({ block: 'start' }) }, [])
   return (
     <section ref={section} className="gg-resource-usage" aria-label={title} data-testid="resource-usage">
-      <div className="gg-resource-pair">
-        <SectionLabel>{title}</SectionLabel>
+      {(!mobile || pricing) && <div className="gg-resource-pair">
+        {!mobile && <SectionLabel>{title}</SectionLabel>}
         {pricing && <span className="gg-resource-note"><a className="gg-resource-action" target="_blank" rel="noreferrer" href={pricing}>{t('usage.resources.compare')}</a></span>}
-      </div>
+      </div>}
       <div className="gg-resource-grid" data-phone={mobile || undefined}>
-        {rows.map((row) => <Cell key={row.key} row={row} upgrade={pricing ? data.upgrade : null} />)}
+        {rows.map((row) => <Cell key={row.key} mobile={mobile} row={row} upgrade={pricing ? data.upgrade : null} />)}
       </div>
       <p className="gg-resource-foot">
         {group?.group_members != null && group.group_bots != null &&

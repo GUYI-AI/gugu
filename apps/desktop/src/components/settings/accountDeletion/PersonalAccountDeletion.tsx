@@ -71,11 +71,11 @@ export function PersonalAccountDeletion({ view, onCancel }: { view: AccountDelet
   </AskSheet>
 }
 
-export function PersonalAccountDeletionEntry({ available, personal, hasOriginalOperation = false, onOpen }: {
-  available: boolean; personal: boolean; hasOriginalOperation?: boolean; onOpen: () => void
+export function PersonalAccountDeletionEntry({ mobile = false, available, personal, hasOriginalOperation = false, onOpen }: {
+  mobile?: boolean; available: boolean; personal: boolean; hasOriginalOperation?: boolean; onOpen: () => void
 }) {
   const { t } = useTranslation('settings')
   if (!hasOriginalOperation && (!available || !personal)) return null
-  return <SettingsRow title={t('accountDeletion.entry')}
+  return <SettingsRow title={mobile ? undefined : t('accountDeletion.entry')}
     control={<Button variant="ghost" size="sm" onClick={onOpen} className="text-[var(--danger-fg)]">{t('accountDeletion.entry')}</Button>} />
 }

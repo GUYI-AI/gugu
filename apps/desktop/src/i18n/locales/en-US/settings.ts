@@ -164,6 +164,9 @@ export default {
     }
   },
   "account": {
+    "keepSession": "This account stays signed in.",
+    "endSession": "Signs out the current account.",
+    "localLogout": "Only this device signs out. Your data stays.",
     "profile": "Profile",
     "editProfile": "Edit profile",
     "resourceUsage": "Resource usage",

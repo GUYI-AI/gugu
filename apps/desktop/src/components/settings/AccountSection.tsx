@@ -100,7 +100,7 @@ function PhoneAccountHome({ user, region, showBilling, open, titles }: {
       {showBilling && <SettingsRow leading={<PieChart size={20} />} title={titles.usage} data-testid="account-open-usage" onClick={() => open('usage')} />}
       <SettingsRow leading={<Settings2 size={20} />} title={titles.manage} data-testid="account-open-manage" onClick={() => open('manage')} />
     </div>
-    <edition.account.SignInSection><ReferralAccountPreview /></edition.account.SignInSection>
+    <edition.account.SignInSection><ReferralAccountPreview compact /></edition.account.SignInSection>
   </SettingsPage>
 }
 
@@ -296,7 +296,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleAvatarChange} />
   </SettingsGroup>
   const profile = () => <>
-    <SettingsNote>{t('account.intro')}</SettingsNote>
+    {!mobile && <SettingsNote>{t('account.intro')}</SettingsNote>}
 
     {/* Identity summary and labelled editors retain the original save/upload paths. */}
     {avatarField()}
@@ -354,18 +354,19 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
       footer={logoutError ? <SettingsNote tone="danger" role="alert">{logoutError}</SettingsNote> : undefined}
     >
       <SettingsRow
-        title={t('account.logout')}
-        description={t('account.logoutNote')}
+        title={mobile ? undefined : t('account.logout')}
+        description={t(mobile ? 'account.localLogout' : 'account.logoutNote')}
         control={(
           <Button variant="ghost" size="sm" onClick={requestLogout} disabled={loggingOut} style={{ color: 'var(--danger-fg)' }}>
-            <LogOut size={15} />
+            {!mobile && <LogOut size={15} />}
             {loggingOut ? t('account.loggingOut') : t('account.logout')}
           </Button>
         )}
       />
-      <SettingsRow title={t('account.switch')} description={t(keepsAccounts ? 'account.switchKeptNote' : 'account.switchNote')}
+      <SettingsRow title={mobile ? undefined : t('account.switch')}
+        description={mobile ? t(keepsAccounts ? 'account.keepSession' : 'account.endSession') : t(keepsAccounts ? 'account.switchKeptNote' : 'account.switchNote')}
         control={<Button variant="ghost" size="sm" onClick={switchAccount} disabled={loggingOut}>{t('account.switch')}</Button>} />
-      {user && <AccountDeletionSettings key={user.id} ownerId={user.id} />}
+      {user && <AccountDeletionSettings mobile={mobile} key={user.id} ownerId={user.id} />}
     </SettingsGroup>
     {switchingFrom && switchingFrom === user?.id && <SwitchAccountSheet shownId={switchingFrom} onClose={() => setSwitchingFrom(null)} />}
   </>

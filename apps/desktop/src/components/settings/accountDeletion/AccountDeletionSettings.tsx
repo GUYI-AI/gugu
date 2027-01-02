@@ -22,7 +22,7 @@ function stated(balance: CreditAmount | null): CreditAmount | null {
   try { return balance !== null && compareCreditAmounts(balance, 0) >= 0 ? balance : null } catch { return null }
 }
 
-export function AccountDeletionSettings({ ownerId }: { ownerId: string }) {
+export function AccountDeletionSettings({ ownerId, mobile = false }: { ownerId: string; mobile?: boolean }) {
   const controller = accountClosureV2Controller()
   // The native-led flow publishes one snapshot per change (the operation, busy); admission is read below.
   const state = useSelect(controller ? { get: controller.getSnapshot, subscribe: controller.subscribe } : noController, whole, Object.is)
@@ -101,7 +101,7 @@ export function AccountDeletionSettings({ ownerId }: { ownerId: string }) {
     })
   }
   return <>
-    <PersonalAccountDeletionEntry available={available} personal={available} hasOriginalOperation={hasOriginalOperation} onOpen={show} />
+    <PersonalAccountDeletionEntry mobile={mobile} available={available} personal={available} hasOriginalOperation={hasOriginalOperation} onOpen={show} />
     {open && <PersonalAccountDeletion view={view} onCancel={cancel} />}
   </>
 }

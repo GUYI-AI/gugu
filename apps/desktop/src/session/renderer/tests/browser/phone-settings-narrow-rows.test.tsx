@@ -1,3 +1,5 @@
+import { PersonalResources } from '@/components/usage/PersonalResources';
+import type { ResourceItem } from '@/lib/usage/resources';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -199,4 +201,24 @@ it('opens the resource and credit details directly from a capacity warning', asy
   await expect.element(page.getByTestId('subscription-wallet')).toBeVisible();
   await expect.element(page.getByTestId('resource-usage')).toBeInTheDocument();
   expect(harness.container.querySelector('[data-testid=account-open-profile]')).toBeNull();
+});
+
+it.each([390, 960])('keeps actionable resource notices and removes routine explanations only on phones at %ipx', async width => {
+  const meter = (key: string, used: number, limit: number): ResourceItem => ({
+    key, label: key, unit: 'count', used, limit, reserved: 0, shared: false, observe_only: false,
+    overage: 0, resets_at: null, warning: false, message: null,
+  });
+  const items = [
+    meter('agent_total', 5, 10), meter('groups_per_user', 9, 10), meter('tunnels', 1, 1),
+    meter('cloud_computers', 0, 0), meter('devices', 4, 5), meter('friends', 12, 10),
+    { ...meter('download_bytes', 5, 100), resets_at: '2027-02-01T00:00:00Z' },
+  ];
+  await mount(width, 'zh-CN', <PersonalResources data={{ group_id: null, evaluated_at: '2027-01-01T00:00:00Z', items }} />);
+  const note = (key: string) => harness.container.querySelector(`[data-resource="${key}"] .gg-resource-note`);
+  for (const key of ['agent_total', 'groups_per_user', 'tunnels', 'cloud_computers']) {
+    expect(Boolean(note(key))).toBe(width === 960);
+  }
+  expect(note('download_bytes')?.textContent).toContain('重置');
+  expect(note('devices')?.querySelector('button')).toBeTruthy();
+  expect(note('friends')?.textContent).toContain('2');
 });

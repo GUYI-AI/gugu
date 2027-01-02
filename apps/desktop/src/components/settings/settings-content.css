@@ -694,14 +694,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 [data-settings-section='account'] .gg-settings-detail[data-mobile] .gg-settings-group.gg-account-login-methods {
   padding-block-start: 12px;
 }
-.gg-settings-detail[data-mobile] .gg-account-login-methods div.gg-settings-row,
-.gg-settings-detail[data-mobile] .gg-account-login-methods .gg-phone-settings-action {
-  min-height: 48px;
-}
-.gg-settings-detail[data-mobile] .gg-account-login-methods .gg-phone-settings-action {
-  border-inline-width: 0;
-  margin-block-start: 2px;
-}
+.gg-settings-detail[data-mobile] .gg-account-login-methods div.gg-settings-row { min-height: 48px; }
+.gg-settings-detail[data-mobile] .gg-account-login-methods .gg-settings-row-description { overflow-wrap: anywhere; }
 
 /* F56: the usage block starts below the header; the legend rows stand 56px apart at standard scale. */
 [data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-meter { margin-block-start: 22px; }

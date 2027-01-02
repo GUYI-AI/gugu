@@ -103,6 +103,24 @@ function PurchaseRow({ actions }: { actions?: ReactNode }) {
     </Button>}</>} />;
 }
 
+function PlanSummary({ plan, identity, brief }: {
+  plan: ReturnType<typeof useSpendingPower>['membership']; identity: ReactNode; brief: boolean;
+}) {
+  const { translate } = useSessionMessages();
+  const badge = plan ? plan.tier[0].toUpperCase() + plan.tier.slice(1) : undefined;
+  return (
+    <SettingsGroup presentation="summary">
+      <SettingsRow
+        stack="wrap"
+        leading={<img className="subscription-gugu-icon" src={APP_ICON_URL} alt="" width={24} height={24} />}
+        title={<>{translate('subscriptions.gugu.name')}{badge && <span className="subscription-plan-badge">{badge}</span>}</>}
+        description={brief ? identity : <>{identity} · {translate('subscriptions.gugu.shared')}</>}
+        control={canPurchaseHere() ? <PlanAction free={plan?.tier === 'free'} /> : undefined}
+      />
+    </SettingsGroup>
+  );
+}
+
 function CreditBalance({ error, value }: { error: string | null; value: ReactNode }) {
   return <span className="subscription-figure" data-testid="subscription-credits-balance">
     {error ? <><OnPhone><ReadFailed kind="item" message={error} onRetry={refreshSpendingPower} /></OnPhone><OnComputer>{value}</OnComputer></> : value}
@@ -126,7 +144,6 @@ export function GuguSubscriptionRow({ actions, view = 'full' }: { actions?: Reac
   const date = (value: Date) =>
     new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(value);
   const period = windows ? quotaWindowViews(windows).period : null;
-  const badge = plan ? plan.tier[0].toUpperCase() + plan.tier.slice(1) : undefined;
   const details = <>
     {renderSubscriptionPeriod(period, unknown, amount, date, translate)}
     <SettingsRow title={translate('subscriptions.gugu.wallet')} data-testid="subscription-wallet"
@@ -141,15 +158,7 @@ export function GuguSubscriptionRow({ actions, view = 'full' }: { actions?: Reac
   const identity = subscriptionIdentity(!!user, accountError, unknown, plan, date, translate);
   return (
     <div className="contents" data-testid="subscription-row-gugu">
-      <SettingsGroup presentation="summary">
-        <SettingsRow
-          stack="wrap"
-          leading={<img className="subscription-gugu-icon" src={APP_ICON_URL} alt="" width={24} height={24} />}
-          title={<>{translate('subscriptions.gugu.name')}{badge && <span className="subscription-plan-badge">{badge}</span>}</>}
-          description={accountError ? identity : <>{identity} · {translate('subscriptions.gugu.shared')}</>}
-          control={canPurchaseHere() ? <PlanAction free={plan?.tier === 'free'} /> : undefined}
-        />
-      </SettingsGroup>
+      <PlanSummary plan={plan} identity={identity} brief={!!accountError || view === 'summary'} />
       <SettingsGroup footer={subscriptionFooter(deviceFull, plan, () => t('usage.na.deviceFull'))}>
         <SettingsRow title={translate('subscriptions.gugu.available')}
           description={reservedCredits(power, translate)}

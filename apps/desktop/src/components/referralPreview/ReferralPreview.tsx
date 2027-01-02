@@ -105,11 +105,11 @@ export function InviteFriendsPreview() {
   )
 }
 
-export function ReferralAccountPreview() {
+export function ReferralAccountPreview({ compact = false }: { compact?: boolean } = {}) {
   if (!useReferralEnabled()) return null
-  return <ReferralAccountEntry />
+  return <ReferralAccountEntry compact={compact} />
 }
-function ReferralAccountEntry() {
+function ReferralAccountEntry({ compact }: { compact: boolean }) {
   const { user } = useAuth()
   const { t } = useTranslation('main')
   const { data, failed, reload } = useReferral(user?.id)
@@ -118,7 +118,7 @@ function ReferralAccountEntry() {
   return <>
     <SettingsGroup className="gg-referral-account-preview">
       <SettingsRow title={t('referralPreview.invite')}
-        description={offer ? t(`referrals.offer.${offer.key}`, offer) : failed ? <OnComputer><ReadFailed kind="item" message={t('referrals.unavailable')} onRetry={reload} /></OnComputer> : t('referrals.loading')}
+        description={compact ? undefined : offer ? t(`referrals.offer.${offer.key}`, offer) : failed ? <OnComputer><ReadFailed kind="item" message={t('referrals.unavailable')} onRetry={reload} /></OnComputer> : t('referrals.loading')}
         control={<div className="flex items-center gap-3">
           {data && <span className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('referrals.accountCount', { count: data.successful_invitations })}</span>}
           <Button variant="secondary" size="sm" data-testid="referral-preview-account" onClick={() => setOpen(true)}>{t('referrals.invite')}</Button>
