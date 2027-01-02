@@ -171,7 +171,15 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
         : 'That tab shows no page to work from here; all it can do is close()')) }
   }
   const window = pageWindow()
-  return { closeTab, ...(window ? await borrowInWindow(window, tab as LocalTab, signal) : borrow(tab as LocalTab, signal)) }
+  const held = window ? await borrowInWindow(window, tab as LocalTab, signal) : borrow(tab as LocalTab, signal)
+  return {
+    ...held,
+    async closeTab(request: AbortSignal) {
+      await held.assertControl(request)
+      request.throwIfAborted()
+      return closeTab(request)
+    },
+  }
 }
 
 /** A session's own page is what its people watch while the agent works. `app`: an App tab's, which no browser lists. */
@@ -208,6 +216,7 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
   show('lent')
   const worked = holdIfWatched(tab, signal, contents && tab.kind === 'app' ? { page: contents, title: tab.title } : undefined)
   return {
+    assertControl() { live(); view.assertControl() },
     onClose(close: () => void) {
       page.once('destroyed', close)
       const unbind = contents && tab.kind === 'app' ? ownAppPageResource(contents.id, {
@@ -251,6 +260,7 @@ async function borrowInWindow(window: PageWindow, tab: LocalTab, signal: AbortSi
   // The session's live window is listed by the process that holds the session (live-window-sources.ts).
   const worked = holdIfWatched(tab, signal)
   return {
+    assertControl: (request: AbortSignal) => lease.call('assertControl', undefined, request),
     onClose(close: () => void) {
       let listening = true
       // Answers when the page is gone; fails when the window is, and its pages with it.
@@ -284,7 +294,7 @@ const tabPages = windowResources<TabPage>('That tab is not available', async ({ 
   lentPages.set(pageKey, release)
   const off = lease.onClose(() => { void release().catch(error => log.warn('A closed page was not given back', { error: String(error) })) })
   return {
-    methods: { act: (action: ComputerPageAction, request: AbortSignal) => lease.act(action, request) },
+    methods: { assertControl: lease.assertControl, act: (action: ComputerPageAction, request: AbortSignal) => lease.act(action, request) },
     async close() {
       if (lentPages.get(pageKey) === release) lentPages.delete(pageKey)
       try { await lease.release() } finally { off() }

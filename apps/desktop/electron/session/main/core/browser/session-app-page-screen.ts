@@ -1,6 +1,7 @@
 import type { ProjectionFrame, ProjectionHostPacket, ProjectionInput } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import { PROJECTION_COPY_LENGTH } from '@shared/extensions/projection-ask';
+import { personTakesPage } from './page-handover';
 import { randomUUID } from 'node:crypto';
 import { AppProjections } from '../app-pages/projection-resources';
 import { observeLiveWindowSources } from '../app-pages/live-window-source-changes';
@@ -128,6 +129,7 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
   const handle = screens.open({ extensionId: SESSION_APP_PAGE, sessionId }, {
     // Every page takes its commands in the order they are sent, so none waits for the answer to the one before.
     ordered: true,
+    onPersonInput: () => personTakesPage(page.surface ?? page),
     async input(input, { frame, viewer, tell }) {
       const own = held.get(viewer) ?? { buttons: new Set(), keys: new Set() };
       held.set(viewer, own);
@@ -285,6 +287,7 @@ export async function connectSessionAppPageScreen(sessionId: string,
         throw noPage();
       }
       if (control.action === 'resize') { shown.screen.sizes.delete(watch); shown.screen.sizes.set(watch, control); }
+      if (control.action !== 'resize' && control.action !== 'annotate') personTakesPage(shown.surface);
       return shown.screen.page.control(control);
     },
     close() {

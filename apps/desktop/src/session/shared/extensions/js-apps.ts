@@ -6,5 +6,5 @@ import type { JsAppName } from '@gugu/session-core/agents/plugins';
  */
 export const JS_APPS: Readonly<Record<string, string>> = {
   'browser-use': 'js: await cua.getState(), then cua.createBrowserTab or cua.getTab. Web pages need no App',
-  'computer-use': 'js: await cua.getState(), then cua.getApp(name). It works this computer’s software through this App',
+  'computer-use': 'js: await cua.getState(), then cua.getApp({ windowId }) to inspect an open window. Native desktop apps are read-only.',
 } satisfies Record<JsAppName, string>

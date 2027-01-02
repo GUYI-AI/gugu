@@ -14,7 +14,7 @@ const schema = z.object({
 export function registerGuguComputerTools(server: McpServer, session: () => Promise<ComputerSession>, track: GuguMcpRequestTracker): void {
   registerGuguTool(server, {
     name: 'js',
-    description: 'For Browser Use (web pages and Gugu Apps) or Computer Use (desktop apps), start with `await cua.getState()`. Click, type or take screenshots. JavaScript variables persist.',
+    description: 'For Browser Use (web pages and Gugu Apps) or Computer Use (desktop apps), start with `await cua.getState()`. Native desktop apps are read-only. Use browser and Gugu App tabs for page actions. JavaScript variables persist.',
     schema,
     keywords: 'cua browser use computer use 浏览器 网页 电脑控制 操作电脑 桌面应用 截图 点击 鼠标 键盘',
   }, async (raw, signal) => {

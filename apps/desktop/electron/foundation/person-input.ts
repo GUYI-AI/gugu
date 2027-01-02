@@ -19,8 +19,10 @@ export function injectInput<T>(send: () => T): T {
   }
 }
 
+export const injectingInput = () => injecting > 0
+
 export function watchPersonInput(contents: WebContents): void {
-  const note = () => { if (!injecting) pressed.set(contents, Date.now()) }
+  const note = () => { if (!injectingInput()) pressed.set(contents, Date.now()) }
   contents.on('before-mouse-event', (_event, mouse) => { if (mouse.type === 'mouseDown') note() })
   contents.on('before-input-event', (_event, input) => { if (input.type === 'keyDown') note() })
   contents.on('blur', () => { pressed.delete(contents) })

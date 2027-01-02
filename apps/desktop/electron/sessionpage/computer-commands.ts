@@ -5,7 +5,7 @@ import { computerPageAction } from '../session/main/core/browser/computer-page-v
 import { bindComputerTabs } from './computer-tab-host'
 import { createComputerRepl, type ComputerRun } from './computer-repl'
 import { COMPUTER_GUIDE } from './computer-guide'
-import { nativeWindow, openWindows, type ComputerUse } from './computer-native'
+import { NATIVE_READ_ONLY, nativeWindow, openWindows, type ComputerUse } from './computer-native'
 import type { GuguMcpContext } from '../acp-engine-utils'
 
 const handle = z.string().uuid()
@@ -15,15 +15,15 @@ const computerCommand = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('state') }).strict(),
   z.object({ kind: z.literal('tab'), link: address }).strict(),
   z.object({ kind: z.literal('open'), url: address }).strict(),
-  z.object({ kind: z.literal('app'), app: z.union([z.object({ name: z.string().min(1).max(500) }).strict(), z.object({ windowId: z.number().int().positive() }).strict()]) }).strict(),
+  z.object({ kind: z.literal('app'), app: z.union([z.object({ name: z.string().trim().min(1).max(500) }).strict(), z.object({ windowId: z.number().int().positive() }).strict()]) }).strict(),
   z.object({ kind: z.literal('act'), handle, action: computerPageAction }).strict(),
   z.object({ kind: z.literal('close'), handle }).strict(),
   z.object({ kind: z.literal('release'), handle }).strict(),
 ])
 
 type Lease = Awaited<ReturnType<ReturnType<typeof bindComputerTabs>['borrow']>>
-/** A target the script holds. Its page is given back when the session has been still for a while, and borrowed again at its next action. */
-interface Held { link: string; lease: Lease }
+/** After a page is given back the old handle can inspect it again, but can never send another input. */
+interface Held { link: string; lease: Lease; inspectOnly: boolean }
 /** A chat's tab goes back soon: its other agents want it too. A tab of the session's own stays, and with it the picture people watch. */
 const IDLE_MS = { chat: 60_000, session: 5 * 60_000 }
 
@@ -43,17 +43,32 @@ export function createComputerSession(tabs: ReturnType<typeof bindComputerTabs>,
 
   async function hold(link: string, signal: AbortSignal) {
     const known = [...held].find(([, target]) => target.link === link)
-    const lease = known && !known[1].lease.signal.aborted ? known[1].lease : await tabs.borrow(link, lifetime)
+    const current = known && !known[1].lease.signal.aborted ? known : undefined
+    const lease = current ? current[1].lease : await tabs.borrow(link, lifetime)
     if (signal.aborted) { await lease.release(); signal.throwIfAborted() }
-    const id = known?.[0] ?? randomUUID()
-    held.set(id, { link, lease })
+    const id = current && !current[1].inspectOnly ? current[0] : randomUUID()
+    if (known && known[0] !== id) held.delete(known[0])
+    held.set(id, { link, lease, inspectOnly: false })
     return { handle: id, link, kind: lease.kind === 'browser' ? 'web' : lease.kind, title: lease.title }
   }
-  async function leaseOf(id: string, signal: AbortSignal): Promise<Lease> {
+
+  async function leaseOf(id: string, signal: AbortSignal, reading = false): Promise<Lease> {
     const target = held.get(id)
     if (!target) throw new Error('That target was given back. Get it again with cua.getTab(link).')
-    if (target.lease.signal.aborted) await hold(target.link, signal)
-    return held.get(id)!.lease
+    if (target.lease.signal.aborted) target.inspectOnly = true
+    if (!reading && target.inspectOnly) {
+      throw new Error('Control of that tab ended. Do not retry. Ask before resuming, then get the tab again and check its contents.')
+    }
+    if (target.lease.signal.aborted) {
+      const lease = await tabs.borrow(target.link, lifetime)
+      if (held.get(id) !== target || signal.aborted) {
+        await lease.release()
+        signal.throwIfAborted()
+        throw new Error('That target was given back.')
+      }
+      target.lease = lease
+    }
+    return target.lease
   }
 
   const repl = createComputerRepl(async (asked, signal) => {
@@ -77,13 +92,13 @@ export function createComputerSession(tabs: ReturnType<typeof bindComputerTabs>,
       case 'act': {
         const window = windows.get(command.handle)
         if (window) return window.act(command.action, signal)
-        const lease = await leaseOf(command.handle, signal)
+        const lease = await leaseOf(command.handle, signal, command.action.kind === 'ax' || command.action.kind === 'picture')
         try { return await lease.act(command.action, signal) }
         // Stopped half way: a key or button may still be down, and giving the page back lets go of it.
         finally { if (signal.aborted) await lease.release() }
       }
       case 'close': {
-        if (windows.has(command.handle)) throw new Error('This computer’s software is closed by the person, or with its own keys')
+        if (windows.has(command.handle)) throw new Error(NATIVE_READ_ONLY)
         await (await leaseOf(command.handle, signal)).closeTab(signal)
         held.delete(command.handle)
         return undefined
