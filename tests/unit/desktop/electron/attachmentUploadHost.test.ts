@@ -51,6 +51,37 @@ it('declares and finishes a picked byte-backed attachment with a long Chinese fi
   }
 })
 
+it('marks a stopped transfer it says again on resume, so a reloaded page does not announce it', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'replayed-upload-'))
+  const content = new TextEncoder().encode('合成的附件正文')
+  const fetch = vi.fn<typeof globalThis.fetch>(async input => {
+    const route = new URL(String(input)).pathname.split('/').at(-1)
+    if (route === 'upload') return Response.json({ staging_key: 'direct/fixture/permit', status: 'stored' })
+    return Response.json({ error: 'refused' }, { status: 413 })
+  })
+  const progress = vi.fn()
+  const host = createAttachmentUploadHost({
+    account: async () => ({ id: 'owner', home, endpoint: async () => ({ supabaseUrl: 'https://fixture.invalid', anonKey: 'dummy', token: 'dummy', fetch }) }),
+    progress, warn: vi.fn(),
+  })
+  try {
+    const { uploaded } = await host.declare({
+      file: { path: '', name: 'notes.txt', size: content.length, contentType: 'text/plain', data: Uint8Array.from(content).buffer },
+      chatId: 'chat-1', as: 'owner', messageId: 'message-1',
+    })
+    await expect(uploaded).rejects.toThrow()
+    const stopped = progress.mock.lastCall![0]
+    expect(stopped).toMatchObject({ messageId: 'message-1', failed: true })
+    expect(stopped.replay).toBeUndefined()
+    progress.mockClear()
+    await host.resume().catch(() => {})
+    expect(progress.mock.calls[0]![0]).toEqual({ ...stopped, replay: true })
+  } finally {
+    host.dispose()
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
 it('keeps simultaneous destination sinks private until commit, and abort removes only its own staging file', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'attachment-sink-'))
   const first = join(directory, 'first.part'), second = join(directory, 'second.part')

@@ -3,7 +3,7 @@ import { AttachmentsError, declaredUploadState, finishDeclaredAttachment, pendin
 import { transferRefusalReason } from './transferBudget'
 
 export type AttachmentUploadTask = { messageId: string; chatId: string; as: string; pendingKey: string; sha256: string; name: string; contentType: string; size: number }
-export type DeclaredUploadProgress = { sha256: string; chatId?: string; loaded: number; total: number; attempt: number; failed?: boolean; final?: boolean; reason?: string }
+export type DeclaredUploadProgress = { sha256: string; name: string; chatId?: string; loaded: number; total: number; attempt: number; failed?: boolean; final?: boolean; reason?: string }
 export type UploadRetry = {
   /** Something did not get through: `run` tries it again when its turn comes. Failing again before that does not move the turn. */
   failed(run: () => void): void
@@ -97,7 +97,7 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
           // This device sent it, and the original it owes no longer holds those bytes: the upload ends here, saying why.
           if (!originChanged(error)) throw error
           terminal.add(pending.message_id)
-          host.progress(pending.message_id, { sha256: pending.sha256, chatId: pending.chat_id, loaded: 0, total: pending.size_bytes, attempt: 1, failed: true, final: true, reason: ORIGINAL_CHANGED })
+          host.progress(pending.message_id, { sha256: pending.sha256, name: pending.file_name ?? '', chatId: pending.chat_id, loaded: 0, total: pending.size_bytes, attempt: 1, failed: true, final: true, reason: ORIGINAL_CHANGED })
           host.warn?.(error)
           continue
         }
@@ -116,7 +116,7 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
     }
   }
   async function upload(session: AttachmentUploadTask, file: Blob, first: AttachmentUploadPlan | null) {
-    let progress: DeclaredUploadProgress = { sha256: session.sha256, chatId: session.chatId, loaded: 0, total: session.size, attempt: 1 }
+    let progress: DeclaredUploadProgress = { sha256: session.sha256, name: session.name, chatId: session.chatId, loaded: 0, total: session.size, attempt: 1 }
     host.progress(session.messageId, progress)
     const controller = new AbortController()
     controllers.add(controller)
@@ -130,7 +130,7 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
           signal: controller.signal,
           upload,
           onProgress: (transfer, attempt) => {
-            progress = { sha256: session.sha256, chatId: session.chatId, loaded: transfer.loaded, total: transfer.total ?? session.size, attempt }
+            progress = { sha256: session.sha256, name: session.name, chatId: session.chatId, loaded: transfer.loaded, total: transfer.total ?? session.size, attempt }
             host.progress(session.messageId, progress)
           },
           declarationWaitMs: FINISH_WAIT_MS,

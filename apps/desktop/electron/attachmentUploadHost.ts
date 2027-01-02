@@ -10,7 +10,9 @@ export interface AttachmentUploadIpc {
   invoke(channel: 'attachments:declare', request: AttachmentDeclareRequest): Promise<DeclaredAttachment>
   invoke(channel: 'attachments:drop' | 'attachments:retry', request: { messageId: string }): Promise<void>
 }
-export type AttachmentProgressEvent = DeclaredUploadProgress & { messageId: string; done?: boolean }
+export type AttachmentProgressEvent = DeclaredUploadProgress & { messageId: string; done?: boolean
+  /** Said again on `resume` for a page that may have lost it: how the transfer stands, not news. */
+  replay?: boolean }
 const RETRY_FIRST_MS = 5_000, RETRY_MAX_MS = 600_000
 /** Main has no link to tell it of a break: it asks less and less often, and `resume` at sign-in or on recovery goes at once. */
 function doublingRetry(): UploadRetry {
@@ -102,7 +104,7 @@ export function createAttachmentUploadHost(deps: {
     async retry(messageId: string) { await (await runtime())?.queue.retry(messageId) },
     async resume() {
       const host = await runtime()
-      for (const { event } of latest.values()) deps.progress(event)
+      for (const { event } of latest.values()) deps.progress({ ...event, replay: true })
       await host?.queue.resume()
     },
     dispose() { current?.queue.dispose(); current = null; latest.clear() },
