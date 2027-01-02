@@ -3,6 +3,9 @@ import { act, createElement, Fragment, Profiler, type ComponentProps, type React
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatMessageComposer } from '../../../../apps/desktop/src/components/chat/ChatMessageComposer'
+import { sessionAnnotations } from '../../../../apps/desktop/src/session/renderer/features/sessions/annotations/session-annotations'
+import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
+import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels'
 import { useMessageQuote } from '../../../../apps/desktop/src/hooks/useMessageQuote'
 import { AuthContext } from '../../../../apps/desktop/src/store/auth'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
@@ -478,6 +481,70 @@ describe('ChatMessageComposer', () => {
     expect(onSend).toHaveBeenCalledWith('你好', expect.objectContaining({ beforeDeliver: beforeSend }))
     expect(beforeSend, '文字消息的就绪由 outbox 在投递前 await,composer 不自己挡').not.toHaveBeenCalled()
   })
+  it.each(['deleted', 'unknown', 'comments', 'attachment', 'mixed', 'screenshot'] as const)('reads three quoted passages back with %s', async mode => {
+    const chatId = 'multi-' + mode
+    const notes = sessionAnnotations.forConversation({ kind: 'chat', chatId })
+    const onSend = vi.fn<ComponentProps<typeof ChatMessageComposer>['onSend']>(async () => {})
+    const onSendAttachments = vi.fn<NonNullable<ComponentProps<typeof ChatMessageComposer>['onSendAttachments']>>(async () => {})
+    let pick!: ReturnType<typeof useMessageQuote>['onQuote']
+    const Composer = () => {
+      const { quote, onQuote } = useMessageQuote(chatId, id => id === 'ada' ? 'Ada' : '', [])
+      pick = onQuote
+      return createElement(ChatMessageComposer, { onSend, onSendAttachments, chatId, quoteContent: quote, currentUserId: 'me' })
+    }
+    try {
+      await harness.render(createElement(AuthContext.Provider, { value: { user: { id: 'me' }, status: 'authenticated' } as never },
+        createElement(Drafts, null, createElement(Composer))))
+      await act(async () => {
+        for (const word of ['first', 'second', 'third']) {
+          const sender = word !== 'second' ? 'ada' : mode === 'deleted' ? null : mode === 'unknown' ? 'unknown' : 'ada'
+          pick(message({ id: word, chat_id: chatId, sender_user_id: sender, content: word }),
+            { originalContent: word + ' extra', anchor: { itemId: word, start: 0, raw: word } })
+        }
+        if (mode === 'screenshot') {
+          notes.add({ kind: 'browser', browserId: 'page', url: 'https://example.org', selector: null, targetPath: null,
+            rect: { x: 0, y: 0, width: 10, height: 10 }, viewport: { width: 800, height: 600, scrollX: 0, scrollY: 0 },
+            text: 'Page', annotation: 'Existing screenshot', screenshot: new File(['image'], 'marked-7.png') }, 7)
+        }
+        if (mode === 'comments' || mode === 'mixed') {
+          for (const n of [1, 2]) notes.add({ kind: 'file', file: { name: 'note.md', target: 'note.md' }, places: [], annotation: 'note ' + n })
+        }
+      })
+      const labels = [...container.querySelectorAll('.gg-quote-number')].map(el => Number(el.textContent))
+      if (mode === 'screenshot') expect(labels).toEqual([8, 9, 10])
+      if (mode === 'comments' || mode === 'mixed') expect(labels).toEqual([3, 4, 5])
+      if (mode === 'attachment') {
+        const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
+        Object.defineProperty(input, 'files', { value: [new File(['test'], 'note.txt', { type: 'text/plain' })] })
+        await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+      } else if (mode !== 'comments') await typeInComposer('Question')
+      await clickSend()
+      expect(onSend.mock.calls.length + onSendAttachments.mock.calls.length).toBe(1)
+      const file = onSendAttachments.mock.calls[0]?.[1]
+      const opts = file ?? onSend.mock.calls[0]?.[1]
+      expect(opts?.replyToMessageId).toBe('first')
+      const item = messageItemFromRow({ id: 'out', chat_id: chatId, sender_user_id: 'me',
+        content_type: file ? 'attachment' : 'text', annotations: opts?.annotations, reply_to_message_id: opts?.replyToMessageId,
+        content: file ? attachmentEnvelope('note.txt', 4, 'text/plain', file.caption) : onSend.mock.calls[0]![0] }, 'me')!
+      expect(item.unreadable).toBeUndefined()
+      const citations = item.annotations ?? []
+      const excerpts = [item.content, ...citations.map(a => a.source?.excerpt)].join(' ')
+      for (const word of ['first', 'second', 'third']) expect(excerpts).toContain(word)
+      expect(excerpts).not.toContain('extra')
+      if (mode === 'deleted' || mode === 'unknown') expect(citations[0]?.target).toBe('未知成员')
+      if (mode === 'screenshot') {
+        expect(citations.map(a => a.number)).toEqual([8, 9, 10, 7])
+        expect(citations.at(-1)?.promptText).toContain('marked-7.png')
+      }
+      if (mode === 'comments' || mode === 'attachment') {
+        expect(citations.slice(0, 3).map(a => a.number)).toEqual(labels)
+        expect(citations.slice(0, 3).map(a => a.source?.kind === 'chat' && a.source.messageId)).toEqual(['first', 'second', 'third'])
+      }
+      expect(new Set(citations.map(a => a.number)).size).toBe(citations.length)
+      if (mode === 'mixed' || mode === 'comments') expect(citations.filter(a => a.comment).map(a => a.number)).toEqual([1, 2])
+    } finally { await act(async () => notes.clear()) }
+  })
+
   /** The composer as the panel draws it: the app's own draft store, and replies picked the way the panel picks them. */
   async function renderReplying(onSend: () => Promise<void>, source: ReturnType<typeof message>) {
     let reply!: () => void

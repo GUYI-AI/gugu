@@ -41,7 +41,7 @@ describe('the viewer’s bots go into any group, and are picked for no private c
     contacts: [mine('agent-1'), mine('bot-1')], currentUserId: 'me', devices: [], live: {},
     recentChats: new Map(), now: NOW, bots: { ids: new Set(['bot-1']), offered },
   })
-  it('filling a group: under 外部接入, not under a device', () => {
+  it('filling a group: under 机器人, not under a device', () => {
     const filling = model(true)
     expect(filling.agents.map((entry) => entry.contact.id)).toEqual(['agent-1', 'bot-1'])
     expect(filling.sources.find((source) => source.kind === 'external')?.entries.map((entry) => entry.contact.id)).toEqual(['bot-1'])

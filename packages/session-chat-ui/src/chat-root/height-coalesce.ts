@@ -5,7 +5,7 @@
  * Extracted from ChatRoot.tsx. The function bodies are ChatRoot's, unchanged apart from `deps.`: they read and write
  * ChatRoot's `frame` (chat-root/frame-state.ts) and call back into ChatRoot through `deps`.
  */
-import type { ChatState, ScrollMode } from '@session-chat/state/chat-state';
+import type { ScrollMode } from '@session-chat/state/chat-state';
 import type { FrameState } from './frame-state';
 
 type HeightCoalescerDeps = {
@@ -14,7 +14,6 @@ type HeightCoalescerDeps = {
   /** Read when a function runs: ChatRoot's scroll element, set by its ref on mount. */
   readonly scrollEl: HTMLElement | undefined;
   readonly anchor: () => ScrollMode;
-  readonly state: () => ChatState;
   readonly unitIndexOf: (id: string, edge?: 'top' | 'bottom') => number;
   readonly writeScrollTop: (top: number) => void;
 };
@@ -64,9 +63,6 @@ export function createHeightCoalescer(frame: FrameState, deps: HeightCoalescerDe
     frame.pendingSizeDeltas = [];
     if (!deps.scrollEl) return;
     const m = deps.anchor();
-    // The collapse projects both shrinking geometry and the viewport together. An additional
-    // above-row compensation here would first pull it to the conclusion in the same frame.
-    if (frame.activityCollapse?.model === deps.state() && m.kind === 'anchor' && frame.activityCollapse.itemId === m.itemId) return;
     const ref = m.kind === 'anchor' ? deps.unitIndexOf(m.itemId, m.edge) : frame.lastTopUnitIndex;
     if (ref < 0) return;
     let aboveDelta = 0;

@@ -247,8 +247,10 @@ export interface GroupChatSettings {
   max_members: number
   allow_member_invite: boolean
   agent_join_approval: boolean
-  // @@@group-join-mode (#1018 step3 #858) — open(直接加入) / approval(需审批) / invite_only(仅邀请)
+  // @@@group-join-mode (#1018 step3 #858) — open(直接加入) / team(团队的人直接进) / approval(需审批) / invite_only(仅邀请)
   join_mode: GroupJoinMode
+  // Whether the group belongs to an organization; only then is 'team' a choice. The server answers.
+  team_group?: boolean
   // @@@group-avatar (#1164 G1) — 群头像公共 URL（chats.avatar_url）；null = 未设，回落首字母占位。
   avatar_url: string | null
   // @@@1175 — 群主 opt-in「公开到广场」：true 才进 Explore 公开群发现（按名称/简介/创建者可被搜到）。默认 false=私有。
@@ -261,7 +263,7 @@ export interface GroupChatSettings {
 }
 
 // @@@group-join-mode (#1018 step3 #858)
-export type GroupJoinMode = 'open' | 'approval' | 'invite_only'
+export type GroupJoinMode = 'open' | 'team' | 'approval' | 'invite_only'
 
 // 待审批的加入请求（#858 审批队列）。列表经 list_group_join_requests RPC（仅管理员可见）。
 export interface GroupJoinRequest {

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Bot } from '@/lib/icons'
 import { MarketList, MarketRow } from '@renderer/features/apps/panel/desktop-market-list'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { queryScore } from '@shared/extensions/query-score'
@@ -12,24 +13,28 @@ import { MyBotDialog } from './MyBotDialog'
 
 const matches = (query: string, text: string) => !query.trim() || !!queryScore(query.trim(), text)
 
-/** 市场 → 智能体: the bot products one can connect, each through 新建机器人. */
+/** 市场 → 智能体: the bot products one can connect, and any other bot, each through 新建机器人. */
 export function MarketBotProducts({ query }: { query: string }) {
   const { t } = useTranslation('messaging')
   const { translate } = useSessionMessages()
   const bots = useMyBots()
-  const [creating, setCreating] = useState<BotProduct | null>(null)
+  const [creating, setCreating] = useState<{ product?: BotProduct } | null>(null)
   const [created, setCreated] = useState<string | null>(null)
   const shown = BOT_PRODUCTS.filter((product) => matches(query, [product.name, product.origin, product.publisher].join('\n')))
-  if (!shown.length) return null
+  // Any other program that speaks the Bot API: the list of products does not close the door on it.
+  const other = matches(query, [t('group.bots.otherProduct'), t('group.bots.title')].join('\n'))
+  if (!shown.length && !other) return null
   return (
     <>
       <MarketList heading title={t('group.bots.title')} testId="bot-market-grid">
         {shown.map((product) => (
           <MarketRow key={product.id} testId={`bot-market-card-${product.id}`} name={product.name} icon={product.icon(36)}
-            description={translate('apps.marketPublisher', { name: product.publisher })} onOpen={() => setCreating(product)} />
+            description={translate('apps.marketPublisher', { name: product.publisher })} onOpen={() => setCreating({ product })} />
         ))}
+        {other ? <MarketRow testId="bot-market-card-other" name={t('group.bots.otherProduct')} icon={<Bot size={36} />}
+          description={t('group.bots.otherProductHint')} onOpen={() => setCreating({})} /> : null}
       </MarketList>
-      {creating ? <BotCreateDialog create={bots.create} error={bots.error} initial={creating}
+      {creating ? <BotCreateDialog create={bots.create} error={bots.error} initial={creating.product}
         onClose={() => { bots.clearError(); setCreating(null) }} onCreated={(botId) => { setCreating(null); setCreated(botId) }} /> : null}
       {created ? <MyBotDialog bots={bots} botId={created} connect onClose={() => setCreated(null)} /> : null}
     </>

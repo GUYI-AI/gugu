@@ -101,6 +101,7 @@ interface GroupChatSettingsRow {
   allow_member_invite: boolean | null
   agent_join_approval: boolean | null
   join_mode: string | null
+  team_group?: boolean
   // @@@group-avatar (#1164 G1) — 群头像公共 URL（chats.avatar_url）。
   avatar_url: string | null
   // @@@1175 — 群主 opt-in「公开到广场」：默认 false，只有公开的群才进 Explore 公开群发现。
@@ -111,7 +112,7 @@ interface GroupChatSettingsRow {
 }
 
 function normalizeGroupJoinMode(value: string | null | undefined): GroupJoinMode {
-  return value === 'approval' || value === 'invite_only' ? value : 'open'
+  return value === 'team' || value === 'approval' || value === 'invite_only' ? value : 'open'
 }
 
 function mapGroupChatSettingsRow(row: GroupChatSettingsRow): GroupChatSettings {
@@ -129,6 +130,7 @@ function mapGroupChatSettingsRow(row: GroupChatSettingsRow): GroupChatSettings {
     allow_member_invite: row.allow_member_invite ?? false,
     agent_join_approval: row.agent_join_approval ?? false,
     join_mode: normalizeGroupJoinMode(row.join_mode),
+    team_group: row.team_group === true,
     avatar_url: row.avatar_url ?? null,
     is_discoverable: row.is_discoverable ?? false,
     agent_flood_threshold: row.agent_flood_threshold ?? null,
@@ -346,7 +348,7 @@ export const chatService = {
     if (input.allow_member_invite !== undefined) patch.allow_member_invite = input.allow_member_invite
     if (input.agent_join_approval !== undefined) patch.agent_join_approval = input.agent_join_approval
     if (input.join_mode !== undefined) {
-      if (input.join_mode !== 'open' && input.join_mode !== 'approval' && input.join_mode !== 'invite_only') {
+      if (input.join_mode !== 'open' && input.join_mode !== 'team' && input.join_mode !== 'approval' && input.join_mode !== 'invite_only') {
         throw new Error('Invalid join mode')
       }
       patch.join_mode = input.join_mode

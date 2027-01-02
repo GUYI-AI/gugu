@@ -375,7 +375,7 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
   note?: ReactNode
   /** The organization's name for its section, when they are listed in its directory. */
   tag: string | null
-  /** A group bot coming back (外部接入): 「name · where it runs」 and its 机器人 tag. */
+  /** A group bot coming back: 「name · product it comes from」 and its 机器人 tag. */
   bot: { origin: string | null } | null
   onToggle: () => void
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void

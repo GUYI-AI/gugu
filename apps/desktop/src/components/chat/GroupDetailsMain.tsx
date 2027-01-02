@@ -6,7 +6,7 @@ import { DetailsGroupTitle, DetailsList, DetailsPage, DetailsRow } from '../deta
 import { Button } from '../ui/Button'
 import { ChatManagementActions } from './ChatManagementActions'
 import { GroupHeader } from './GroupHeader'
-import { GroupAliasRow, GroupBotsRow, GroupMembersBlock } from './GroupInfoRows'
+import { GroupAliasRow, GroupMembersBlock } from './GroupInfoRows'
 import { useAnnouncementPreview } from './useAnnouncementPreview'
 import { firstLine } from './useGroupChatSettings'
 
@@ -23,7 +23,7 @@ interface GroupDetailsMainProps {
   setAvatarUrl: (url: string | null) => void
   onAvatarError: (error: string | null) => void
   onRename: (name: string) => Promise<void>
-  onOpenPage: (page: 'members' | 'announcement' | 'manage' | 'bots') => void
+  onOpenPage: (page: 'members' | 'announcement' | 'manage') => void
   onOpenFolders: () => void
   folderSummary: ReactNode
   onOpenText: (page: 'rules' | 'description') => void
@@ -56,7 +56,6 @@ export function GroupDetailsMain(props: GroupDetailsMainProps) {
           end={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} />
         <DetailsRow icon={<Monitor />} label={t('group.folders.title')} testId="group-settings-devices-folders" chevron
           end={props.folderSummary} onClick={props.onOpenFolders} />
-        <GroupBotsRow chatId={chat.id} onOpen={() => props.onOpenPage('bots')} />
         <DetailsRow icon={<Info />} label={t('group.settings.description')} testId="group-settings-description" chevron onClick={() => props.onOpenText('description')}
           end={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} />
         <GroupAliasRow chat={chat} />

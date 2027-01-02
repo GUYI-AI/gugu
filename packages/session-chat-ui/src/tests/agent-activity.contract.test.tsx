@@ -389,23 +389,26 @@ describe('approved A2A activity', () => {
     expect(t.head()!.dataset.agentActivity).toBe(id);
     expect(t.button().getAttribute('aria-expanded')).toBe('true');
   });
-  it.each([390, 1280])('keeps the following message where it is when an on-screen exchange is collapsed (%i)', async width => {
+  it.each([[390, 1], [1280, 1], [390, 3], [1280, 3]])('keeps the activity header in place across repeated toggles (%i px, %i messages)', async (width, count) => {
     const t = await mount(width, [...Array.from({ length: 4 }, (_, i) => turn(`before${i}`, [ordinary(`Before ${i}. `.repeat(20))])),
-      ...Array.from({ length: 3 }, (_, i) => turn(`a${i}`, [delivery(`a${i}`, `Update ${i}.`)])),
-      turn('panel', [ordinary('Following conclusion')]), ...Array.from({ length: 15 }, (_, i) => turn(`tail${i}`, [ordinary(`Tail ${i}. `.repeat(20))]))]);
-    const top = () => t.head()!.getBoundingClientRect().top - t.scroll().getBoundingClientRect().top;
+      ...Array.from({ length: count }, (_, i) => turn(`a${i}`, [delivery(`a${i}`, `Update ${i}.`)])),
+      turn('panel', [ordinary('Following conclusion')]),
+      ...Array.from({ length: 15 }, (_, i) => turn(`tail${i}`, [ordinary(`Tail ${i}. `.repeat(20))]))]);
+    const top = () => t.button().getBoundingClientRect().top - t.scroll().getBoundingClientRect().top;
     t.scroll().scrollTop += top() - 60;
-    await untilStable('header placed near the top', () => top());
-    t.button().click();
-    await until('following conclusion mounted', () => !!t.host.querySelector('[data-user-card="Following conclusion"]'));
-    await untilStable('open exchange settled', () => [t.scroll().scrollTop, t.scroll().scrollHeight]);
-    const conclusion = () => t.host.querySelector('[data-user-card="Following conclusion"]')!.getBoundingClientRect().top;
-    const before = conclusion();
-    expect(before, 'the conclusion is on screen').toBeLessThan(t.scroll().getBoundingClientRect().bottom);
-    t.button().click();
-    await untilStable('collapse settled', () => [t.scroll().scrollTop, t.scroll().scrollHeight]);
-    expect(t.button().getAttribute('aria-expanded')).toBe('false');
-    expect(Math.abs(conclusion() - before), 'the reader keeps the conclusion where it was').toBeLessThan(2);
+    await untilStable('header placed in history', top);
+    const start = top();
+    const closed = t.scroll().scrollHeight;
+    expect(t.state.scroll.get().kind).toBe('anchor');
+    for (const expanded of [true, false, true, false]) {
+      t.button().click();
+      await untilStable('exchange settled', () => [t.scroll().scrollTop, t.scroll().scrollHeight, top()]);
+      expect(t.button().getAttribute('aria-expanded')).toBe(String(expanded));
+      expect(t.scroll().scrollHeight > closed).toBe(expanded);
+      const reply = t.host.querySelector<HTMLElement>('[data-user-card="Following conclusion"]')!;
+      expect(reply.getBoundingClientRect().top).toBeLessThan(t.scroll().getBoundingClientRect().bottom);
+      expect(Math.abs(top() - start), 'closing must not transfer the anchor to the visible reply').toBeLessThanOrEqual(1);
+    }
   });
   it.each([390, 1280])('keeps the clicked line where it is when the following message is off screen (%i)', async width => {
     // Owner 2026-11-12: opened an exchange in the text, closed it again, and the view went from the 11:51 message to

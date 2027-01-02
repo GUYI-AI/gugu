@@ -1,4 +1,6 @@
 import { useLayoutEffect, type MutableRefObject, type ReactNode } from 'react';
+import { SelectionChips } from '@/components/chat/SelectionChips';
+import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
 import { InlineImageChip, type PromptEditorRef } from '@gugu/session-ui/react/components';
 import { fileImageLinks } from '@gugu/session-core/acp/inline-file-images';
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens';
@@ -9,12 +11,18 @@ import { ComposerContextRow, MessageQuotePreview } from '@/components/chat/ChatC
 
 import { sessionPromptBody } from './session-message-quote';
 import { useSelect } from '@/lib/selectStore';
-import { quotedSessionPrompt, restoreSessionQuote, sessionQuoteOf, sessionQuotes, setSessionQuote, type SessionQuoteDraft } from './session-quote-draft';
+import { quotedSessionPrompt, restoreSessionQuote, selectedDraft, sessionQuoteOf, sessionQuotes, setSessionQuote, type SessionQuoteDraft, type SessionSelection } from './session-quote-draft';
 
-// A chat's card: a quoted file shows as its picture and its name, as a reply to a file does in a group.
-const previewOf = (quote: SessionQuoteDraft | null, onClear?: () => void) => quote
-  ? <ComposerContextRow><MessageQuotePreview quote={{ senderName: quote.sender, content: quote.text.trim() || (quote.files ?? []).map(file => file.fileName).join(', '),
-    ...(quote.files?.[0] ? { attachment: quote.files[0] } : {}) }} onClear={onClear} /></ComposerContextRow> : null;
+type RevealQuote = (reference: string) => void;
+
+function previewOf(quote: SessionQuoteDraft | null, replace?: (next: SessionQuoteDraft | null) => void, reveal?: RevealQuote) {
+  if (!quote) return null;
+  if ('selections' in quote) return <SelectionChips<SessionSelection> items={quote.selections}
+    remove={replace && (item => replace(selectedDraft(quote.selections.filter(q => q !== item))))}
+    reveal={reveal && (item => reveal(messageQuoteLink(item.source)))} />;
+  return <ComposerContextRow><MessageQuotePreview quote={{ senderName: quote.sender, content: quote.text.trim() || (quote.files ?? []).map(file => file.fileName).join(', '),
+    ...(quote.files?.[0] ? { attachment: quote.files[0] } : {}) }} onClear={replace && (() => replace(null))} /></ComposerContextRow>;
+}
 
 /**
  * The task composer's words and its quote. A quote is the chat's card above the input, never text in it: a prompt that
@@ -23,7 +31,7 @@ const previewOf = (quote: SessionQuoteDraft | null, onClear?: () => void) => quo
 export function useSessionPromptEditor<Edit extends { text: string }>(store: {
   sessionId: string; draftText: string; chatState: { uri?: string | null }; queuedPromptEdit: Edit | null;
   setDraftText(text: string): void; changeQueuedPromptEdit(text: string): void; finishQueuedPromptEdit(text: string | null): unknown;
-}, editor: MutableRefObject<PromptEditorRef | null>) {
+}, editor: MutableRefObject<PromptEditorRef | null>, reveal?: RevealQuote) {
   const quote = useSelect(sessionQuotes, quotes => quotes.get(store) ?? null);
   useLayoutEffect(() => {
     const text = restoreSessionQuote(store, store.draftText);
@@ -34,8 +42,8 @@ export function useSessionPromptEditor<Edit extends { text: string }>(store: {
   const editing = store.queuedPromptEdit;
   const queuedQuote = editing ? sessionQuoteOf(editing.text) : null;
   return {
-    preview: editing ? previewOf(queuedQuote, () => store.changeQueuedPromptEdit(sessionPromptBody(editing.text)))
-      : previewOf(quote, () => setSessionQuote(store, null)),
+    preview: editing ? previewOf(queuedQuote, next => store.changeQueuedPromptEdit(quotedSessionPrompt(sessionPromptBody(editing.text), next)), reveal)
+      : previewOf(quote, next => setSessionQuote(store, next), reveal),
     queuedPromptEdit: editing ? { ...editing, text: sessionPromptBody(editing.text) } : null,
     changeQueuedPromptEdit: (text: string) => store.changeQueuedPromptEdit(quotedSessionPrompt(text, queuedQuote)),
     finishQueuedPromptEdit: (text: string | null) => { void store.finishQueuedPromptEdit(text === null ? null : quotedSessionPrompt(text, queuedQuote)); },

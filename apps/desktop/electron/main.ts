@@ -64,7 +64,7 @@ import { createBetaTypingDiagnosticsHandler } from './beta-typing-diagnostics'
 import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shared/beta-typing-diagnostics'
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
 import { registerProductEvents } from './product-events-host'
-import { accountErrorSummaryAllowed, registerErrorSummaryConsent } from './error-summary-consent-host'
+import { accountErrorSummaryAllowed, registerErrorSummaryConsent, reportsSomewhere } from './error-summary-consent-host'
 import './lib/fatal-triage' // Preserve the process-failure handler's early module evaluation.
 import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
@@ -898,9 +898,9 @@ const resumeAccountClosureV2 = createAccountClosureV2Recovery({
 const { bootedSessionLife, watchSessionLifeBoot } = createDesktopSessionLifeHost({
   accountHeld: ACCOUNT_HELD, readAuth, loadEmdashBridge, state,
 })
-// 「帮助改进咕咕」开关在所有桌面版上都记;发送由已发布桌面构建、接收地址和同一个本机开关共同控制。
+// 「帮助改进咕咕」开关只在后端有接收地址时才出现、才记;发送由已发布桌面构建、接收地址和同一个本机开关共同控制。
 const errorSummaryConsent = registerErrorSummaryConsent({
-  eligible: !SERVER_MODE,
+  eligible: !SERVER_MODE && reportsSomewhere(),
   owner: () => state.pushedHumanAuth === undefined ? undefined : signedIn.accountId(),
 })
 registerErrorSummaryReporting({

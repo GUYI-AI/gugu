@@ -1,0 +1,2 @@
+/* Uncommitted letters run on past the end of the line and the editor follows the caret sideways. */
+[data-slot='composer'][data-preedit-line] [data-slot='composer-input'] [contenteditable] { white-space: pre; overflow: hidden; }

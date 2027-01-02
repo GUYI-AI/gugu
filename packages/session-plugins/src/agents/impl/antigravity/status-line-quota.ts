@@ -1,6 +1,7 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { lstat, mkdtemp, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { PtyProcess } from '@gugu/session-core/pty';
 import { NodePtySpawner } from '@gugu/session-core/pty/node';
 import type { AgentAuthContext, AgentAuthStatus, SubscriptionUsageReading, SubscriptionUsageWindow } from '@gugu/session-core/agents/plugins';
@@ -193,9 +194,45 @@ async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Prom
       await new Promise(resolve => setTimeout(resolve, POLL_MS));
     }
   } finally {
-    // The scratch directory goes only after agy has let go of it (Windows refuses to delete a file a process holds open).
-    if (pty && exited) await stopped(pty, exited);
-    await rm(scratch, { recursive: true, force: true });
+    // ConPTY can signal exit before Windows releases the working directory. Neither cleanup step
+    // should replace the quota, a refusal, or the original probe error. Never log the private path.
+    if (pty && exited) await stopped(pty, exited).catch((error: unknown) => {
+      log.warn('Antigravity quota probe could not be stopped', { code: cleanupCode(error) });
+    });
+    await removeProbe(scratch).catch((error: unknown) => {
+      log.warn('Antigravity quota probe directory could not be removed', { code: cleanupCode(error) });
+    });
+  }
+}
+
+function cleanupCode(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' && Object.hasOwn(constants.errno, code) ? code : 'UNKNOWN';
+}
+
+// Windows can refuse to remove a process's cwd before rm even visits its contents. Remove the
+// probe's private profile and logs independently, even if one of the other entries is locked.
+async function clearProbe(scratch: string): Promise<void> {
+  if (!(await lstat(scratch)).isDirectory()) throw new Error('Unexpected quota probe directory');
+  const names = await readdir(scratch);
+  const results = await Promise.allSettled(names.map(name => rm(join(scratch, name), { recursive: true, force: true })));
+  const failed = results.find(result => result.status === 'rejected');
+  if (failed) throw failed.reason;
+  await rmdir(scratch);
+}
+
+// fs.rm retries at every level of a recursive removal. Share one backoff across the whole probe.
+async function removeProbe(scratch: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await clearProbe(scratch);
+      return;
+    } catch (error) {
+      const code = cleanupCode(error);
+      if (code === 'ENOENT') return;
+      if (attempt >= 4 || !['EBUSY', 'ENOTEMPTY', 'EPERM', 'EMFILE', 'ENFILE'].includes(code)) throw error;
+      await delay(200 * (attempt + 1));
+    }
   }
 }
 

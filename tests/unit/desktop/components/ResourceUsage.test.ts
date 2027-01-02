@@ -148,7 +148,9 @@ describe('resource usage', () => {
     expect(text()).toContain('单个文件最大 111 B。')
     expect(text()).not.toContain('已存最大文件')
     expect(text()).toContain('未包含')
-    expect(text()?.includes('Custom')).toBe(!mobile)
+    // The cloud computer offer is worded by the app: the server's plan name is in one language.
+    expect(text()).not.toContain('Custom')
+    expect(text()?.includes('会员版可开 9 台')).toBe(!mobile)
     expect(text()?.includes('Bigger')).toBe(!mobile)
     expect(!!view.container.querySelector('a')).toBe(!mobile)
     const open = vi.fn()

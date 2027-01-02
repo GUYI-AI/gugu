@@ -9,7 +9,7 @@ import { currentGroupAdmin } from './groupAdmin'
  * covering everybody picked. It does not judge an agent being created, so for those this question is the only one. It
  * looks at additions only: nobody already in a group is limited, and links and codes are not asked about.
  */
-type InviteAction = 'add' | 'create' | 'agent' | 'bot'
+type InviteAction = 'add' | 'create' | 'agent'
 type Confirm = Extract<InvitePolicyAnswer, { answer: 'confirm' }>
 export interface InviteQuestion extends Confirm {
   action: InviteAction
@@ -64,5 +64,3 @@ export async function confirmInvite(target: string | { newGroup: string }, invit
 
 /** An agent about to be created in the group, `sandboxed` as picked for it: a sandboxed one is nothing to ask about. */
 export const confirmNewAgent = (chatId: string, sandboxed = false) => confirmInvite(chatId, sandboxed ? [] : [NEW_AGENT], 'agent')
-/** A group bot is run by a program outside Gugu: it is never sandboxed. */
-export const confirmNewBot = (chatId: string) => confirmInvite(chatId, [NEW_AGENT], 'bot')

@@ -1174,7 +1174,7 @@ export default {
       "remove": "Remove unused devices",
       "tunnelsHint": "Counts toward connected devices",
       "cloudHint": "Billed in credits",
-      "cloudOffer": "{{label}} includes up to {{amount}}",
+      "cloudOffer": "Membership includes up to {{amount}}",
       "excluded": "Not included",
       "excludedHint": "Unavailable on this plan",
       "groupNote": "Groups can have up to {{members}} members (agents included) and up to {{bots}} bots. ",

@@ -188,6 +188,30 @@ describe('#6418 群聊设置 —— 即时生效', () => {
   })
 })
 
+describe('加入方式:团队群多一档「团队直接进」', () => {
+  async function joinModeChoices(overrides: Partial<GroupChatSettings>) {
+    getSettings.mockResolvedValue(settingsRow(overrides))
+    await renderDrawer('owner-1')
+    await click(q('[data-testid="group-settings-manage"]'))
+    const select = q('select[aria-label="加入方式"]') as HTMLSelectElement
+    return { value: select.value, options: Array.from(select.options, option => option.textContent) }
+  }
+
+  it('个人群看不到它', async () => {
+    expect(await joinModeChoices({ team_group: false })).toEqual({ value: 'approval', options: ['直接加入', '需审批', '仅邀请'] })
+  })
+
+  it('团队群能选,选中的照实显示', async () => {
+    expect(await joinModeChoices({ team_group: true, join_mode: 'team' }))
+      .toEqual({ value: 'team', options: ['直接加入', '团队直接进', '需审批', '仅邀请'] })
+  })
+
+  it('群已不属于团队:按服务端实际放人的「需审批」显示', async () => {
+    expect(await joinModeChoices({ team_group: false, join_mode: 'team' }))
+      .toEqual({ value: 'approval', options: ['直接加入', '需审批', '仅邀请'] })
+  })
+})
+
 describe('#6418 群聊设置 —— 并发与非法输入(code review 回归)', () => {
   it('连拨两个开关、响应乱序回来:每次写只认领自己的字段,两个都停在库里的值', async () => {
     const first = { resolve: (_: GroupChatSettings) => {} }

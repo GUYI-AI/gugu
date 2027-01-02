@@ -411,7 +411,7 @@ describe('MessageBubble touch menu', () => {
     await contextMenu()
     window.getSelection()!.removeAllRanges()
     await clickElement(menuItem('引用'))
-    expect(onQuote).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'msg-1', content: 'hello' }), { originalContent: 'hello from mobile' })
+    expect(onQuote).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'msg-1', content: 'hello' }), { originalContent: 'hello from mobile', anchor: expect.objectContaining({ itemId: 'msg-1', raw: 'hello' }) })
   })
   it('ignores a selection outside the message and retains whole-message copying', async () => {
     const writeText = vi.fn(async (_text: string) => {})

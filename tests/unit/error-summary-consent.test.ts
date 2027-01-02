@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { EventEmitter } from 'node:events'
 import { app, ipcMain, BrowserWindow } from 'electron'
-import { accountErrorSummaryAllowed, registerErrorSummaryConsent } from '../../apps/desktop/electron/error-summary-consent-host'
+import { accountErrorSummaryAllowed, registerErrorSummaryConsent, reportsSomewhere } from '../../apps/desktop/electron/error-summary-consent-host'
 import { registerErrorSummaryReporting } from '../../apps/desktop/electron/error-summary-reporting-host'
 
 vi.mock('electron', async () => {
@@ -60,6 +60,15 @@ afterEach(() => {
 })
 
 describe('help improve Gugu consent', () => {
+  it('is offered only where the backend names somewhere to send to', () => {
+    vi.stubGlobal('__GUGU_BACKEND__', { url: 'https://api.example.test' })
+    expect(reportsSomewhere()).toBe(false)
+    vi.stubGlobal('__GUGU_BACKEND__', { errorReporting: 'https://errors.example.test/v1/beta-errors' })
+    expect(reportsSomewhere()).toBe(true)
+    vi.stubGlobal('__GUGU_BACKEND__', { productEvents: { host: 'https://events.example.test', key: 'key' } })
+    expect(reportsSomewhere()).toBe(true)
+  })
+
   it('is on for an account that never chose, and the reporting host reads it as allowed', () => {
     start()
     expect(ipc.invoke('error-summary:consent-read')).toEqual({ eligible: true, context: hash('u1'), decision: 'allowed' })

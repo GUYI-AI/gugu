@@ -14,13 +14,17 @@ import { shellPort } from '@renderer/lib/shell-port';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import type { CreatedSession } from './create-session-modal/use-create-session-callback';
 
-export function useCreationIdentity(phone = false) {
+/** The head of a creation form: the new one's picture, name and bio, as drafts. An agent's and a bot's are this one. */
+export function useCreationIdentity(phone = false, { initialName, nameMaxLength = MAX_SESSION_TITLE_LENGTH }: {
+  initialName?: string;
+  nameMaxLength?: number;
+} = {}) {
   const { t, i18n } = useTranslation('agents');
   const { translate } = useSessionMessages();
   const { contacts } = useShellStores();
   const drawName = i18n.language?.startsWith('zh') ? drawChineseName : drawEnglishName;
   const [suggestion, setSuggestion] = useState(drawName);
-  const [typed, setTyped] = useState<string>();
+  const [typed, setTyped] = useState(initialName);
   const [bio, setBio] = useState('');
   const [face, setFace] = useState(() => randomFace());
   const [picture, setPicture] = useState<{ file: File; url: string }>();
@@ -31,13 +35,16 @@ export function useCreationIdentity(phone = false) {
     const next = drawName();
     setSuggestion(next === name ? drawName() : next);
   }
+  function pictureFile() {
+    return picture ? Promise.resolve(picture.file) : bundledPicture(agentFaceChoices[face]);
+  }
   async function saveProfile(resolve: () => Promise<string>) {
     const description = bio.trim();
     let id: string | undefined;
     try {
       if (!contacts) throw new Error('Contacts unavailable');
       id = await resolve();
-      const file = picture?.file ?? await bundledPicture(agentFaceChoices[face]);
+      const file = await pictureFile();
       await contacts.get().uploadAgentAvatar(id, file, description ? { bio: description } : undefined);
     } catch {
       // A failed picture must not discard the introduction or retry agent creation.
@@ -68,8 +75,8 @@ export function useCreationIdentity(phone = false) {
         <img src={picture?.url ?? agentFaceChoices[face]} alt="" className="gg-avatar-shape size-[84px] object-cover" />
       </AgentAvatarPicker>
       <div className="agent-creation-name flex min-w-0 max-w-full items-center justify-center rounded-2xl border border-transparent ps-[21px] pe-[15px] py-1">
-        <input aria-label={t('agentName.label', { ns: 'contacts' })} value={typed ?? suggestion} placeholder={suggestion}
-          maxLength={MAX_SESSION_TITLE_LENGTH} onChange={event => setTyped(event.target.value)}
+        <input data-testid="creation-name" aria-label={t('agentName.label', { ns: 'contacts' })} value={typed ?? suggestion} placeholder={suggestion}
+          maxLength={nameMaxLength} onChange={event => setTyped(event.target.value)}
           onFocus={event => event.currentTarget.select()}
           onBlur={() => setTyped(typed?.trim() || undefined)}
           onKeyDown={event => {
@@ -95,5 +102,5 @@ export function useCreationIdentity(phone = false) {
         className="w-full max-w-[360px] max-h-[80px] resize-none rounded-xl border border-[var(--border)] bg-transparent px-3 py-2 text-center text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--fg)] outline-none placeholder:text-[var(--faint-fg)] hover:border-[var(--faint-fg)] focus:border-[var(--muted-fg)] [field-sizing:content]" />
     </div>
   );
-  return { name, editor, savePicture, savePhonePicture };
+  return { name, bio, editor, pictureFile, savePicture, savePhonePicture };
 }

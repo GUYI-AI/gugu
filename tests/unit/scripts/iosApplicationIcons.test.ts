@@ -52,10 +52,10 @@ test('an empty build needs no private assets and drops all previous channels wit
 test('only declared, valid ids and opaque full-size PNGs enter the generated configuration', async ({ onTestFinished }) => {
   const { input, config, prepare } = fixture(onTestFinished)
   mkdirSync(input, { recursive: true })
-  const png = (size: number, alpha: number) =>
-    sharp({ create: { width: size, height: size, channels: 4, background: { r: 10, g: 20, b: 30, alpha } } }).png().toBuffer()
+  const png = (size: number, channels: 3 | 4, alpha = 1) =>
+    sharp({ create: { width: size, height: size, channels, background: { r: 10, g: 20, b: 30, alpha } } }).png().toBuffer()
   const asset = path.join(input, 'a1.png')
-  const opaque = await png(1024, 1)
+  const opaque = await png(1024, 3)
   writeFileSync(asset, opaque)
   writeFileSync(path.join(input, 'more.png'), opaque)
   await prepare('more', 'a1')
@@ -65,10 +65,13 @@ test('only declared, valid ids and opaque full-size PNGs enter the generated con
     assert.ok(!existsSync(config))
   }
   await assert.rejects(prepare('missing'), /ENOENT/)
-  writeFileSync(asset, await png(1024, 0.5))
-  await assert.rejects(prepare('a1'), /opaque/)
-  writeFileSync(asset, await png(512, 1))
-  await assert.rejects(prepare('a1'), /1024x1024/)
+  // An alpha channel is refused even when every pixel is opaque, as on desktop.
+  for (const alpha of [0.5, 1]) {
+    writeFileSync(asset, await png(1024, 4, alpha))
+    await assert.rejects(prepare('a1'), /without an alpha channel/)
+  }
+  writeFileSync(asset, await png(512, 3))
+  await assert.rejects(prepare('a1'), /1024 × 1024/)
   assert.ok(!existsSync(config))
 })
 

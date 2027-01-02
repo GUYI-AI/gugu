@@ -1,7 +1,9 @@
+import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
+import type { ChatMessageComposerProps } from '@/components/chat/chatComposerModels'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { ChatStoreProvider } from '@/store/chatContext'
 import { i18n } from '@/i18n'
@@ -15,8 +17,10 @@ import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
 import '@/styles/tokens.css'
+import '@renderer/index.css'
 
-vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
+// These use the desktop context menu. The Capacitor shell maps Enter to a newline.
+vi.mock('@/platform', async () => ({ platform: { ...(await import('../../../../../../../tests/support/capacitorPlatformTestDouble')).platform, kind: 'web' } }))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 
@@ -108,4 +112,130 @@ it('offers 复制 · 引用 · 评论 on the words under a picture, and quotes o
   await act(async () => { await userEvent.click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((row) => row.textContent?.trim() === '引用')!) })
   await until('the reply bar quotes the words', () => harness.container.querySelector('[data-chat-composer-host]')?.textContent?.includes('pro tier') ?? false)
   expect(harness.container.querySelector('[data-chat-composer-host]')?.textContent).not.toContain('chart.png')
+})
+
+async function quoteIn(id: string, words: string) {
+  const row = harness.container.querySelector<HTMLElement>(`[data-msg-id="${id}"]`)!
+  const box = select(row, words)
+  const target = document.elementFromPoint(box.left + 2, box.top + box.height / 2)!
+  await act(async () => { target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 2, clientY: box.bottom })) })
+  await until('quote menu', () => !!document.querySelector('[data-testid="message-action-menu"]'))
+  await userEvent.click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === '引用')!)
+  await until('quote menu closed', () => !document.querySelector('[data-testid="message-action-menu"]'))
+}
+
+it.each(['group', 'dm'] as const)('pairs selected passages with %s messages and sends both sources', async kind => {
+  await page.viewport(860, 650)
+  harness = createReactHarness()
+  const chatId = 'quotes-' + kind
+  const groupChat = kind === 'group'
+  const activeChat = chat({ id: chatId, kind, name: groupChat ? '周末读书会' : '林夏', peer_user_id: groupChat ? null : 'ada' })
+  const sendMessage = vi.fn(async (..._input: Parameters<ChatMessageComposerProps['onSend']>) => undefined)
+  const rows = [
+    message({ id: 'r1', chat_id: chatId, sender_user_id: 'ada', seq: 1, content: '本周六下午两点开始，大家先留五分钟选一段想分享的文字。' }),
+    message({ id: 'r2', chat_id: chatId, sender_user_id: groupChat ? 'bo' : 'ada', seq: 2, content: '讨论时先两人一组，每人讲两分钟，再回到大组交流。' }),
+  ]
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg)'
+  const draw = (messages: typeof rows) => renderWithAppProviders(harness, <ChatAreaPanel mobile={false} />, {
+    auth: { id: 'me' },
+    chat: { activeChat, activeChatId: chatId, sendMessage, messages, identitiesById: {
+      ada: displayIdentity('ada', { display_name: '林夏' }), bo: displayIdentity('bo', { display_name: '陈禾' }),
+    } },
+  })
+  await draw(rows)
+  const all = (selector: string) => Array.from(harness.container.querySelectorAll<HTMLButtonElement>(selector))
+  const marks = () => all('.gg-quote-mark')
+  const chips = () => all('.gg-quote-locate')
+  await until('both messages render', () => !!harness.container.querySelector('[data-msg-id="r2"]')?.textContent?.includes('每人讲两分钟'))
+  await quoteIn('r1', '先留五分钟')
+  await until('first excerpt', () => marks().length === 1)
+  await quoteIn('r2', '每人讲两分钟')
+  await until('second excerpt', () => marks().length === 2)
+  expect(chips().map(button => button.textContent)).toEqual(['1先留五分钟', '2每人讲两分钟'])
+  await userEvent.click(chips()[1]!)
+  expect(document.activeElement).toBe(marks()[1])
+  await userEvent.click(marks()[0]!)
+  expect(document.activeElement).toBe(chips()[0])
+  await userEvent.click(all('.gg-quote-remove')[0]!)
+  await until('renumber both ends', () => marks().length === 1 && marks()[0]?.dataset.number === '1')
+  expect(chips()[0]!.textContent).toBe('1每人讲两分钟')
+  await quoteIn('r1', '先留五分钟')
+  await until('add the earlier source again', () => marks().length === 2)
+  await page.getByTestId('chat-composer').click()
+  await userEvent.keyboard('这两段时间够用吗？')
+  if (groupChat) await userEvent.keyboard('{Enter}')
+  else await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await until('submitted once', () => sendMessage.mock.calls.length === 1)
+  expect(sendMessage).toHaveBeenCalledWith(expect.stringContaining('1 · 每人讲两分钟'), expect.objectContaining({
+    replyToMessageId: 'r2', annotations: [expect.objectContaining({ source: { kind: 'chat', chatId, messageId: 'r1', excerpt: '2 · 先留五分钟' } })],
+  }))
+  expect(sendMessage.mock.calls[0]![0]).not.toContain('再回到大组')
+  await until('draft markers consumed', () => !chips().length && !marks().length)
+
+  // Render the exact submitted body and citations as a returned row. The reply preview reads Markdown.
+  const [content, options] = sendMessage.mock.calls[0]!
+  await draw([...rows, message({ id: 'r3', chat_id: chatId, seq: 3, content, is_mine: true, sender_user_id: 'me',
+    reply_to_message_id: options!.replyToMessageId!, reply_to_content: rows[1]!.content,
+    reply_to_sender_user_id: rows[1]!.sender_user_id, annotations: options!.annotations })])
+  const shown = () => harness.container.querySelector('[data-msg-id="r3"]')
+  await until('both passages returned', () => !!shown()?.querySelector('[data-citation-excerpt]'))
+  const text = shown()!.textContent!
+  expect(text).toContain('1 · 每人讲两分钟')
+  expect(text).toContain('2 · 先留五分钟')
+  expect(text).toContain('这两段时间够用吗？')
+  expect(text).not.toContain('再回到大组')
+})
+
+it.each(['comments', 'attachment'] as const)('renders the first selected passage once without a typed reply (%s)', async mode => {
+  await page.viewport(860, 750)
+  harness = createReactHarness()
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg)'
+  const sendMessage = vi.fn(async (..._input: Parameters<ChatMessageComposerProps['onSend']>) => undefined)
+  const sendAttachments = vi.fn(async (..._input: Parameters<NonNullable<ChatMessageComposerProps['onSendAttachments']>>) => undefined)
+  const rows = [message({ id: 'a', chat_id: group.id, sender_user_id: 'ada', seq: 1, content: '周六下午开场，先留五分钟给大家准备。' }),
+    message({ id: 'b', chat_id: group.id, sender_user_id: null, seq: 2, content: '讨论分两组，每人讲两分钟。' })]
+  const draw = (messages: typeof rows) => renderWithAppProviders(harness, <ChatAreaPanel mobile={false} />, {
+    auth: { id: 'me' }, chat: { activeChat: group, activeChatId: group.id, messages, sendMessage, sendAttachments,
+      identitiesById: { ada: displayIdentity('ada', { display_name: '林夏' }) } },
+  })
+  await draw(rows)
+  await until('render both sources', () => !!harness.container.querySelector('[data-msg-id="b"]')?.textContent?.includes('每人讲两分钟'))
+  await quoteIn('a', '先留五分钟')
+  await quoteIn('b', '每人讲两分钟')
+  await quoteIn('a', '周六下午')
+  if (mode === 'comments') {
+    await act(async () => {
+      // A removed draft can have spent earlier numbers. Set this fixture's two existing labels explicitly.
+      for (const [i, note] of ['开场', '讨论'].entries()) {
+        draft().add({ kind: 'file', file: { name: 'plan.md', target: 'plan.md' }, places: [], annotation: note }, i + 1)
+      }
+    })
+  } else {
+    const input = harness.container.querySelector<HTMLInputElement>('[data-chat-composer-host] input[type="file"]')!
+    const transfer = new DataTransfer()
+    transfer.items.add(new File(['test'], 'notes.txt', { type: 'text/plain' }))
+    input.files = transfer.files
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+  }
+  const numbers = mode === 'comments' ? ['3', '4', '5'] : ['1', '2', '3']
+  const markers = () => Array.from(harness.container.querySelectorAll<HTMLElement>('.gg-quote-mark'), mark => mark.dataset.number).sort()
+  await until('numbers agree after adding notes', () => markers().join() === numbers.join())
+  expect(Array.from(harness.container.querySelectorAll('.gg-quote-chip .gg-quote-number'), e => e.textContent)).toEqual(numbers)
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await until('sent without a body', () => sendMessage.mock.calls.length + sendAttachments.mock.calls.length === 1)
+  const file = sendAttachments.mock.calls[0]?.[1]
+  const options = file ?? sendMessage.mock.calls[0]?.[1]
+  const result = messageItemFromRow({ id: 'c', chat_id: group.id, seq: 3, content_type: file ? 'attachment' : 'text',
+    content: file ? attachmentEnvelope('notes.txt', 4, 'text/plain', file.caption) : sendMessage.mock.calls[0]![0],
+    sender_user_id: 'me', reply_to_message_id: options?.replyToMessageId, reply_to_content: rows[0]!.content,
+    reply_to_sender_user_id: 'ada', annotations: options?.annotations }, 'me')!
+  expect(result.unreadable).toBeUndefined()
+  expect(result.reply_to_message_id).toBe('a')
+  await draw([...rows, result])
+  const reply = () => harness.container.querySelector('[data-msg-id="c"]')
+  await until('returned citations', () => !!reply()?.querySelector('[data-citation-excerpt]'))
+  expect(Array.from(reply()!.querySelectorAll('[data-citation-excerpt]'), node => node.textContent).slice(0, 3))
+    .toEqual(['先留五分钟', '每人讲两分钟', '周六下午'].map((words, i) => numbers[i] + ' · ' + words))
+  expect(reply()!.textContent).not.toContain('给大家准备')
+  expect(reply()!.querySelector('[data-testid="message-reply-quote"]')).toBeNull()
 })

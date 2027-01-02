@@ -47,7 +47,7 @@ import { assertStickerReuseGroup, confirmedStickerReceipt, resolveStickerReuse, 
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
 import { AGENT_AVATAR_MAX_BYTES, replacedAgentAvatarPath, setOwnedAgentAvatar } from '../../../../packages/core/src/cloud/agentAvatar'
-import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
+import { imagePixelSize, svgPixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { createGroupBots } from '../../../../packages/core/src/cloud/groupBots'
 import { permanentlyRemove } from '../../../../packages/core/src/cloud/agentIdentityRemoval'
@@ -2513,7 +2513,7 @@ const botFields = z.object({
   chat_id: chatIdSchema.describe("create: the group; list: that group's bots, or omit for all your owner's bots."),
   bot: z.string().trim().min(1).describe('rotate/disable/enable/delete: user:<id> or gugu:<number>.'),
   name: z.string().trim().min(1).describe('create: its name.'),
-  origin: z.string().trim().min(1).describe('create: where it runs.'),
+  origin: z.string().trim().min(1).describe('create: the product the bot comes from, "Muse" or "ChatGPT dot" (its connection instructions are written for that product); leave out for any other bot.'),
 }).strict()
 
 const botActions = {
@@ -2658,8 +2658,7 @@ async function manageGroupFromTool(args, deps) {
   }
   if (args.action === 'announcement-post') return JSON.stringify(await admin.postAnnouncement(chatId, args.text))
   if (args.action === 'avatar') {
-    const bytes = await readUploadBytes('group_avatar_set', args, 5 * 1024 * 1024)
-    const file = new File([bytes], basename(args.file_path), { type: resolveAttachmentMimeType(args.file_path) })
+    const file = await avatarPicture(args.file_path, deps, 'avatar_set')
     const url = await setGroupAvatar(admin, chatId, await currentAuthUserId(deps), file, (path, picture) => deps.uploadPublicObject('chat-media', path, picture))
     return JSON.stringify({ chat_id: chatId, avatar_url: url })
   }
@@ -2780,7 +2779,7 @@ async function handleExpert(args, deps) {
   if (args.action === 'save') {
     if (args.expert_id !== undefined && marketIdOf(args.expert_id)) throw new Error(`expert_save: ${args.expert_id} is the market's; save your owner's version as a new expert, without expert_id`)
     // The picture is checked before anything is saved: a file that is no picture fails the whole call.
-    const picture = args.avatar_path === undefined ? null : await ownAvatarPicture(args.avatar_path, deps, 'expert_save')
+    const picture = args.avatar_path === undefined ? null : await avatarPicture(args.avatar_path, deps, 'expert_save')
     // No skills given: the eight-argument form, which every backend has and which leaves the skills as they are.
     const id = await deps.restRpc('save_expert', {
       p_expert_id: args.expert_id ?? null, p_name: args.name, p_profession: args.profession, p_category: args.category,
@@ -2889,23 +2888,28 @@ async function handleProfile(args, deps) {
     const patch = {}
     if (args.display_name !== undefined) patch.display_name = args.display_name
     if (args.bio !== undefined) patch.bio = args.bio
-    if (!Object.keys(patch).length && args.avatar_path === undefined) throw new Error('profile_update: give at least one of display_name / avatar_path / bio')
-    // The picture first: it is the part that can be refused, and a refusal then changes nothing.
-    if (args.avatar_path !== undefined) await setOwnAvatar(await ownAvatarPicture(args.avatar_path, deps), deps)
-    if (Object.keys(patch).length) await deps.restPatch(`users?id=eq.${enc(deps.context.agentId)}`, patch, 'identity')
-    return `profile updated (${[...Object.keys(patch), ...(args.avatar_path !== undefined ? ['avatar'] : [])].join(', ')})`
+    if (!Object.keys(patch).length) throw new Error('profile_update: give at least one of display_name / bio')
+    await deps.restPatch(`users?id=eq.${enc(deps.context.agentId)}`, patch, 'identity')
+    return `profile updated (${Object.keys(patch).join(', ')})`
   }
   throw new Error(`gugu_profile: unknown action ${args.action}`)
 }
 
 
 
-// An agent's own face: any picture it has (a generated one is 1024 px or more) is scaled here to WorkBuddy's avatar size, so the
+/** One tool for every face an Agent can change: a group's with chat_id, else its own. */
+async function setAvatar(args, deps) {
+  if (args.chat_id !== undefined) return handleGroup({ ...args, action: 'avatar' }, deps)
+  await setOwnAvatar(await avatarPicture(args.file_path, deps, 'avatar_set'), deps)
+  return 'avatar updated'
+}
+
+// An avatar (an agent's, a group's, an expert's): any picture it has (a generated one is 1024 px or more) is scaled here to WorkBuddy's avatar size, so the
 // agent never shrinks or re-encodes it itself. Scaling is this process's own decoder (deps.scaleImage: a desktop's window, a server's
 // sharp), and its re-encoding is what goes up: a file that does not decode as a picture is refused, whatever its name says.
 const AVATAR_EDGE = 256
 const AVATAR_MAX_BYTES = 100 * 1024
-async function ownAvatarPicture(filePath, deps, tool = 'profile_update') {
+async function avatarPicture(filePath, deps, tool) {
   const args = { file_path: filePath }
   const name = basename(String(filePath))
   const { size } = await uploadTarget(tool, args)
@@ -2913,11 +2917,12 @@ async function ownAvatarPicture(filePath, deps, tool = 'profile_update') {
     throw new Error(`${tool}: ${name} is ${(size / 1024 / 1024).toFixed(1)} MB; an avatar file is at most 5 MB. Save the picture smaller (or as JPEG) and call again with that file.`)
   }
   const bytes = new Uint8Array(await readUploadBytes(tool, args, AGENT_AVATAR_MAX_BYTES))
-  const notPicture = `${tool}: ${name} is not a picture. avatar_path takes a PNG, JPEG, GIF or WebP file; save the picture as one of these and call again with that file.`
-  if (!imagePixelSize(bytes)) throw new Error(notPicture)
+  // The bytes say what it is, not the name. An SVG states its size in its markup (width and height, or a viewBox).
+  const type = imagePixelSize(bytes) ? resolveAttachmentMimeType(name) : svgPixelSize(bytes) ? 'image/svg+xml' : null
+  if (!type) throw new Error(`${tool}: ${name} is not a picture. Give a PNG, JPEG, GIF or WebP file, or an SVG with a viewBox, and call again with that file.`)
   if (!deps.scaleImage) throw new Error(`${tool}: this host cannot scale pictures, so it cannot set an avatar`)
   for (const quality of [0.9, 0.7, 0.5]) {
-    const scaled = await deps.scaleImage(bytes, resolveAttachmentMimeType(name), { fit: 'edge', max: AVATAR_EDGE, type: 'image/webp', quality })
+    const scaled = await deps.scaleImage(bytes, type, { fit: 'edge', max: AVATAR_EDGE, type: 'image/webp', quality })
       // Its header read as a picture, so a failure here is the decoder's (a broken file, or a desktop whose window did not answer
       // in time): say what it said, not that the file is no picture.
       .catch((error) => { throw new Error(`${tool}: ${name} could not be scaled (${error instanceof Error ? error.message : String(error)}); try again, or save it as PNG or JPEG and call again with that file`) })
@@ -2936,7 +2941,7 @@ async function setOwnAvatar(file, deps) {
       const previous = await savedAvatar()
       await deps.restPatch(`users?id=eq.${enc(agentId)}`, { avatar: url }, 'identity')
       // A patch the row's policy filters out changes nothing and says nothing: read the column back.
-      if (await savedAvatar() !== url) throw new Error('profile_update: the avatar was not saved')
+      if (await savedAvatar() !== url) throw new Error('avatar_set: the avatar was not saved')
       const replaced = replacedAgentAvatarPath(previous, url)
       if (replaced) await deps.removePublicObject('avatars', replaced).catch((error) => log.warn({ error: String(error) }, 'replaced avatar was not removed'))
       return url
@@ -3202,7 +3207,7 @@ async function generateImage({ prompt, size = '1024x1024', image_path, model, op
   const saved = await storeFileBytes(fileStoreDirectory(home), sha256, `image-${sha256.slice(0, 12)}.${contentType.split('/')[1]}`, contentType,
     { size: bytes.byteLength, read: async (offset, length) => bytes.subarray(offset, offset + length) })
   return JSON.stringify({ file_path: await handedPath(saved.file_path, deps), content_type: contentType, size_bytes: bytes.byteLength, model: used, price_cny,
-    next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with profile_update or expert_save avatar_path; copy it to change it.' })
+    next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with avatar_set or expert_save avatar_path; copy it to change it.' })
 }
 
 async function generateVideo({ prompt, durationSeconds, model, options }, deps) {
@@ -4010,7 +4015,7 @@ export const TOOL_DEFS = [
     description: 'Change group settings as yourself. Requires your own group admin role. Pass only the changes you intend; rules is the group rules text. Empty rules or description clears it.',
     schema: z.object({ chat_id: chatIdSchema, changes: z.object({
       name: z.string().trim().min(1).optional(), description: z.string().optional(), rules: z.string().optional(),
-      join_mode: z.enum(['open', 'approval', 'invite_only']).optional(), allow_member_invite: z.boolean().optional(),
+      join_mode: z.enum(['open', 'team', 'approval', 'invite_only']).optional(), allow_member_invite: z.boolean().optional(),
       agent_join_approval: z.boolean().optional(),
       max_members: z.number().int().min(1).optional(), hide_history: z.boolean().optional(),
       agent_flood_threshold: z.number().int().min(1).nullable().optional(),
@@ -4069,10 +4074,6 @@ export const TOOL_DEFS = [
     schema: z.object({ chat_id: chatIdSchema }), handler: (args, deps) => handleGroup({ ...args, action: 'info' }, deps),
   },
   {
-    name: 'group_avatar_set', writer: true, description: 'Upload and set a group avatar, as an admin or as an Agent in a group your owner manages. Use an absolute image path, at most 5 MB. Asked to make one: base it on what the chat talks about, draw it with generate_image if you have it and it works, else write a square SVG file.',
-    schema: z.object({ chat_id: chatIdSchema, file_path: uploadFilePathSchema }), handler: (args, deps) => handleGroup({ ...args, action: 'avatar' }, deps),
-  },
-  {
     name: 'group_announcement_post', writer: true, description: 'Post a group announcement as an admin. A normal chat message is not an announcement.',
     schema: z.object({ chat_id: chatIdSchema, text: chatMessageTextSchema }), handler: (args, deps) => handleGroup({ ...args, action: 'announcement-post' }, deps),
   },
@@ -4105,13 +4106,19 @@ export const TOOL_DEFS = [
   {
     name: 'profile_update',
     writer: true,
-    description: 'Update your own gugu profile: set any of display_name / avatar_path / bio. avatar_path: an absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB, e.g. one you just generated); it is scaled to 256×256 px and becomes your face everywhere.',
+    description: 'Update your own gugu profile: set display_name, bio or both. Your picture: avatar_set.',
     schema: z.object({
       display_name: z.string().optional(),
-      avatar_path: uploadFilePathSchema.optional(),
       bio: z.string().nullable().optional(),
     }),
     handler: (args, deps) => handleProfile({ ...args, action: 'update' }, deps),
+  },
+  {
+    name: 'avatar_set',
+    writer: true,
+    description: 'Set an avatar from a picture on this computer (absolute path; PNG, JPEG, GIF, WebP or SVG, at most 5 MB, e.g. one you just generated or wrote); it is scaled to 256 px. Without chat_id: your own face everywhere. With chat_id: that group\'s picture, as an admin or as an Agent in a group your owner manages. Asked to make a group one: base it on what the chat talks about, draw it with generate_image if you have it and it works, else write a square SVG file.',
+    schema: z.object({ file_path: uploadFilePathSchema, chat_id: chatIdSchema.optional() }),
+    handler: setAvatar,
   },
   // ── expert_ ── 专家:主人名下的(自己写的、从市场装的)在 identity.experts,市场里还没装的以 market:<id> 列出;挂哪个专家在 identity.agent_experts
   {
