@@ -10,6 +10,7 @@ const wake = vi.hoisted(() => ({ code: null as string | null, retry: vi.fn(), re
 vi.mock('@/lib/appLinks', () => ({ canPurchaseHere: () => wake.billingAllowed }));
 vi.mock('@/lib/billing/settingsDestination', () => ({ openCreditSettings: wake.recharge }));
 vi.mock('react-i18next', async importOriginal => ({ ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string, args?: {device: string}) => key + (args?.device ? ': ' + args.device : '') }) }));
+vi.mock('@/components/cloudComputer/WakeSteps', () => ({ CloudWakeSteps: () => null }));
 vi.mock('./open-session-in-session', () => ({ openSessionInSessionWhenReady: fill }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   // A listed session's store: unprovisioned until ready; a project that never mounted has none.
