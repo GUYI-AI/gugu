@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 private func require(_ value: @autoclosure () throws -> Bool, _ text: String) throws {
     if try !value() { throw GuguHostFailure(code: "message_bridge_test_failed", message: text) }
@@ -8,6 +9,11 @@ private func wait(_ work: (@escaping ([String: Any]) -> Void) -> Void) throws ->
     work { outcome = $0; semaphore.signal() }
     try require(semaphore.wait(timeout: .now() + 10) == .success, "Native message callback timed out"); return outcome!
 }
+/// The built phone bundle the host runs, for the rules it shares with the other hosts.
+private let phoneRules: GuguJavaScriptRuntime = {
+    let asset = try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+    return try! GuguJavaScriptRuntime(asset: asset, expectedSHA256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), request: { _, reply in reply(["ok": false]) }, cancel: { _ in }, event: { _ in })
+}()
 private final class Fixture {
     let binding: GuguIOSHostBinding, context: GuguHostContext, store: GuguIOSBackendStore
     let chat = UUID().uuidString.lowercased(), source = UUID().uuidString.lowercased(), recipient = UUID().uuidString.lowercased(), thread = UUID().uuidString.lowercased()
@@ -57,7 +63,7 @@ private final class Fixture {
         }
         done(try! JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil), nil)
     })
-    func bridge() -> GuguIOSMessageBridge { .init(store: store, broker: broker, check: { guard self.allowed else { throw GuguHostFailure(code: "stale_context", message: "Synthetic native context retired") } }) }
+    func bridge() -> GuguIOSMessageBridge { .init(store: store, broker: broker, rules: phoneRules, check: { guard self.allowed else { throw GuguHostFailure(code: "stale_context", message: "Synthetic native context retired") } }) }
     func invoke(_ bridge: GuguIOSMessageBridge, _ name: String, _ args: [String: Any]) throws -> [String: Any] {
         try wait { bridge.invoke(context: context, name: name, args: args, authorize: { guard self.allowed, self.calendarAllowed else { throw GuguHostFailure(code: "not_granted", message: "Synthetic calendar source revoked") } }, completion: $0) }
     }

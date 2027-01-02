@@ -11,8 +11,9 @@ final class GuguIOSMessageBridge {
     private let broker: GuguIOSCloudBroker
     private let check: Authorize
     private let sources: GuguIOSSourceAccess
-    init(store: GuguIOSBackendStore, broker: GuguIOSCloudBroker, check: @escaping Authorize) {
-        self.store = store; self.broker = broker; self.check = check
+    private let rules: GuguJavaScriptRuntime
+    init(store: GuguIOSBackendStore, broker: GuguIOSCloudBroker, rules: GuguJavaScriptRuntime, check: @escaping Authorize) {
+        self.store = store; self.broker = broker; self.rules = rules; self.check = check
         sources = GuguIOSSourceAccess(store: store, broker: broker, check: check)
     }
 
@@ -158,15 +159,12 @@ final class GuguIOSMessageBridge {
                 var recipients = try response.get()
                 if let value = args["whisper"] { guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { throw Self.failure("invalid_args", "Whisper must be a boolean") } }
                 var whisper = args["whisper"] as? Bool == true
-                // A reply keeps the whisper setting of the message it replies to, by the desktop's rule
-                // (packages/core/src/shared/replyDelivery.ts): it goes to the other end, unless it says whisper: false.
-                if let source, source["is_whisper"] as? Bool == true, args["whisper"] as? Bool != false {
-                    let to = source["to_user_ids"] as? [String] ?? []
-                    let ends = [source["sender_user_id"] as? String, to.first].compactMap { $0 }
-                    guard to.count == 1, ends.contains(context.agentUserId), let peer = ends.first(where: { $0 != context.agentUserId }) else {
+                // The desktop's and Android's rule: a reply to a whisper stays one unless it says whisper: false.
+                if let source {
+                    guard let delivery = try self.rules.replyDelivery(["senderUserId": context.agentUserId, "source": source, "toUserIds": recipients ?? [], "whisper": args["whisper"] ?? NSNull()]) else {
                         throw Self.failure("invalid_args", "Cannot resolve the participants of this whisper reply")
                     }
-                    recipients = [peer]; whisper = true
+                    if delivery["isWhisper"] as? Bool == true { recipients = delivery["toUserIds"] as? [String]; whisper = true }
                 }
                 guard !whisper || recipients?.count == 1 else { throw Self.failure("invalid_args", "Whisper requires exactly one recipient") }
                 self.perform(.chatFacts(chatId: chat, agentId: context.agentUserId), authorize) { response in self.queue.async {
