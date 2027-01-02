@@ -19,7 +19,9 @@ export function ConversationSettlements({ sessionId, settlements, runtime, mobil
 }) {
   const pending = Object.values(settlements).filter(item => item.state === 'pending')
   const discussion = latestAgentQuestion(settlements)
-  return <div data-conversation-settlements="" style={{ maxHeight: ABOVE_COMPOSER_ROOM, overflowY: 'auto' }}>
+  // A question card stays inside the room with its margins, so its keys are never scrolled out of it.
+  return <div data-conversation-settlements="" style={{ maxHeight: ABOVE_COMPOSER_ROOM, overflowY: 'auto',
+    ['--question-card-room' as string]: `calc(${ABOVE_COMPOSER_ROOM} - 16px)` }}>
     {discussion?.state === 'resolved' && <AgentQuestionCard scope={sessionId} settlement={discussion} respond={answers => respond({ itemId: discussion.itemId, kind: 'question', answers })} />}
     {pending.map(item => drawsPasswordCard(passwordAskOf(item.origin), !!mobile)
       // An Agent's password request as its card: on a computer answered with its vault; on a phone an allowed run.

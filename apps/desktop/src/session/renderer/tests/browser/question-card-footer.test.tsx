@@ -47,7 +47,7 @@ async function openOnPhone(height: number) {
   await expect.element(page.getByRole('button', { name: 'Review answers' })).toBeVisible()
   const room = harness.container.querySelector('[data-conversation-settlements]')!
   const box = (selector: string) => [...harness!.container.querySelectorAll(selector)].map((element) => element.getBoundingClientRect())
-  return { room, edge: room.getBoundingClientRect().bottom, options: box('.agent-question-card__option'), keys: box('.agent-question-card__footer')[0]! }
+  return { edge: room.getBoundingClientRect().bottom, options: box('.agent-question-card__option'), keys: box('.agent-question-card__footer')[0]! }
 }
 
 it("a phone's session page opens a four-choice card with three choices and every key in view", async () => {
@@ -57,8 +57,9 @@ it("a phone's session page opens a four-choice card with three choices and every
 })
 
 it("a phone's session page keeps the keys of a card taller than its room in view", async () => {
-  const { room, edge, keys } = await openOnPhone(500)
-  expect(room.scrollHeight, 'the card is taller than its room').toBeGreaterThan(room.clientHeight)
+  const { edge, keys } = await openOnPhone(500)
+  const body = harness!.container.querySelector('.agent-question-card__body')!
+  expect(body.scrollHeight, 'the choices do not all fit').toBeGreaterThan(body.clientHeight)
   expect(keys.bottom).toBeLessThanOrEqual(edge)
 })
 

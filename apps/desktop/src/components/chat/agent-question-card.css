@@ -1,4 +1,6 @@
-.agent-question-card { width: min(100%, 384px); margin: 8px 0; padding: 8px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); color: var(--fg); font-size: var(--font-body); }
+/* Where the page gives the card a bounded room (ConversationSettlements), what does not fit scrolls above the keys, the card's last row. */
+.agent-question-card { display: flex; flex-direction: column; max-height: var(--question-card-room, none); width: min(100%, 384px); margin: 8px 0; padding: 8px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); color: var(--fg); font-size: var(--font-body); }
+.agent-question-card__body { min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
 .agent-question-card__head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 4px 8px 0; font-weight: 600; }
 .agent-question-card__head > span:last-child { font-size: var(--font-caption); color: var(--muted-fg); font-weight: 400; }
 .agent-question-card__hint { margin: 4px 8px 12px; font-size: var(--font-caption); color: var(--muted-fg); }
@@ -21,9 +23,6 @@
 .agent-question-card__custom { width: 100%; min-height: 54px; margin-top: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: inherit; resize: vertical; }
 .agent-question-card__footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 10px; font-size: var(--font-caption); }
 .agent-question-card__footer button { min-height: 28px; padding: 5px 10px; border-radius: 7px; }
-/* A phone's session page shows the card in a scroll box (ConversationSettlements): the keys stay at its bottom edge, except
-   while an answer is being written, when they would cover the words. */
-[data-conversation-settlements] .agent-question-card:not(:has(.agent-question-card__custom)) .agent-question-card__footer { position: sticky; bottom: 0; margin-bottom: -8px; padding-bottom: 8px; background: var(--card); }
 .agent-question-card__footer .agent-question-card__later { margin-right: auto; padding-left: 0; color: var(--muted-fg); }
 .agent-question-card__skip { color: var(--muted-fg); }
 .agent-question-card__footer .agent-question-card__discuss { padding-left: 0; padding-right: 0; }

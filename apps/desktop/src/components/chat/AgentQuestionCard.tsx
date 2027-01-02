@@ -91,6 +91,7 @@ function QuestionFlow({ scope, settlement, unavailable = false, mobile = false, 
   }
   return <section className="agent-question-card" aria-label={t('title')} data-mobile={mobile || undefined} data-embedded={embedded || undefined} data-testid="agent-question-card" aria-busy={busy}>
     <div className="agent-question-card__head">{(!embedded || draft.reviewing) && <span>{t(draft.reviewing ? 'reviewTitle' : 'title')}</span>}<span>{t('count', { count: questions.length })}</span></div>
+    <div className="agent-question-card__body">
     <p className="agent-question-card__hint">{t(draft.reviewing ? 'reviewHint' : 'flowHint')}</p>
     {!draft.reviewing && <>
     <div className="agent-question-card__progress" role="progressbar" aria-label={t('progress')} aria-valuemin={0} aria-valuemax={questions.length} aria-valuenow={draft.step + 1}>
@@ -119,6 +120,7 @@ function QuestionFlow({ scope, settlement, unavailable = false, mobile = false, 
     </>}
     {draft.reviewing && <AgentQuestionAnswers questions={questions} answers={draft.answers} busy={busy}
       onEdit={index => update({ ...draft, step: index, reviewing: false })} />}
+    </div>
     {unavailable && <p className="agent-question-card__unavailable" role="status">{t('unavailable')}</p>}
     <div className="agent-question-card__footer">
       {settlement.canDiscuss === true && onDiscuss && <Button variant="ghost" size="sm" className="agent-question-card__discuss" disabled={busy || unavailable} onClick={() => void discuss()}>{t('discuss')}</Button>}
