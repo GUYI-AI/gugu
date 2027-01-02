@@ -18,6 +18,7 @@ import type {
   ProvisionWorkspaceError,
 } from '@shared/core/sessions/create-session';
 import { createSession, createSessionStartingNow } from './operations/createSession';
+import { whilePreparing } from './preparing-sessions';
 import type { TeardownSessionError } from './provision-session-error';
 import { sessionWorkspaceManager } from './session-workspace-manager';
 
@@ -44,7 +45,13 @@ class SessionService {
    * fast-paths when already mounted. Emits `session:provisioned` on success so the renderer can react
    * regardless of which path (renderer or automation) triggered it.
    */
-  async provisionWorkspace(
+  provisionWorkspace(
+    sessionId: string
+  ): Promise<Result<ProvisionResult, ProvisionWorkspaceError>> {
+    return whilePreparing(sessionId, () => this._provision(sessionId));
+  }
+
+  private async _provision(
     sessionId: string
   ): Promise<Result<ProvisionResult, ProvisionWorkspaceError>> {
     const [row] = await db

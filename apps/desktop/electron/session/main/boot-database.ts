@@ -35,7 +35,9 @@ export async function initializeSessionHostDatabase(): Promise<void> {
   } catch (e: unknown) {
     log.warn('failed to drop the keys of removed connections', e)
   }
-  await runPendingAssistantProjectCleanup(true)
+  // Not awaited: it asks the backend for the account's retired assistant and for this device's row, and the start waits
+  // for neither. What cannot move once its sessions are mounted is kept for a later start (`pending-restart`).
+  void runPendingAssistantProjectCleanup(true).catch((error: unknown) => log.error('assistant-project-cleanup: not run', { error: String(error) }))
   // #609 Reclassify app-managed directories as workspaces so their sessions appear in Tasks. Boot can retry safely.
   try {
     const demoted = migrateProjectKind(dataPath(app.getPath('userData'), 'project-kind-migration.json'))

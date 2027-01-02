@@ -57,6 +57,13 @@ describe('embedded database startup', () => {
     expect(f.runPendingAssistantProjectCleanup).toHaveBeenCalledExactlyOnceWith(true)
   })
 
+  it('does not hold the start for the assistant cleanup, which reads from the backend', async () => {
+    const f = setup()
+    f.runPendingAssistantProjectCleanup.mockImplementation(() => new Promise<void>(() => {}))
+    await f.run()
+    expect(f.calls.at(-1)).toBe('naming-second-segment')
+  })
+
   it('brings what goes by a folder\'s path before the rows, and leaves the rows for the next start when it cannot', async () => {
     const f = setup()
     f.canonicalPathMoves.mockReturnValue([{ from: '/a', to: '/b' }])

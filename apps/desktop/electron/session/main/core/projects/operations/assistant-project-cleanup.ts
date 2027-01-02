@@ -8,6 +8,7 @@ import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import { db, type AppDb, type DrizzleTx } from '@main/db/client';
 import { flushViewState } from '@main/core/view-state/view-state-service';
 import { automations, editorBuffers, kv, projectRemotes, projects, projectSettings, sessions, terminals, workspaces } from '@main/db/schema';
+import { isPreparing } from '@main/core/sessions/preparing-sessions';
 import { sessionWorkspaceManager } from '@main/core/sessions/session-workspace-manager';
 import { projectEvents } from '../project-events';
 import { log } from '@main/lib/logger';
@@ -168,11 +169,12 @@ export async function migrateAssistantProject(input: AssistantProjectCandidate):
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const backup = join(directory, `${candidate.projectId}-${Date.now()}-${randomUUID()}.json`);
   writeFileSync(backup, `${JSON.stringify({ version: 1, candidate, before }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-  // A running/mounted task must not have its project changed underneath its lifecycle owner.
-  // Keep the request for the cold-start pass instead of stopping an owner's agent.
-  if (before.tasks.some(row => sessionWorkspaceManager.getSession(row.id))) return retained('pending-restart', backup);
   const taskProject = await resolveAgentSessionProject('');
   if (await currentOwner() !== candidate.ownerId) throw new Error('Assistant project cleanup account changed');
+  // A running/mounted task, or one being prepared, must not have its project changed underneath its lifecycle owner:
+  // keep the request for a later start instead of stopping an owner's agent. Asked after the last await, because the app
+  // is usable while this runs.
+  if (before.tasks.some(row => isPreparing(row.id) || sessionWorkspaceManager.getSession(row.id))) return retained('pending-restart', backup);
   // Again with no await before the transaction: a save that came in since is on disk, so the comparison below sees it
   // (and keeps the project for a later try) instead of the save landing after the rewrite.
   flushViewState();
@@ -217,7 +219,7 @@ export async function migrateAssistantProject(input: AssistantProjectCandidate):
   return entry;
 }
 
-/** Run after SQLite initialization and before task/project restoration. */
+/** Run once SQLite is initialized: at boot, and again when the backend answers after a failed read. */
 export async function runPendingAssistantProjectCleanup(databaseInitialized = false): Promise<void> {
   databaseReady ||= databaseInitialized;
   if (!databaseReady) return;
