@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import { NEW_SESSION_PERMISSION_MODE } from '@gugu/session-core/acp';
 import { createLocalProject } from '@main/core/projects/operations/create-local-project';
@@ -25,7 +25,7 @@ import { clearProviderSessionMissing } from '../sessions/mark-provider-session-m
 import { setProviderSessionId } from '../sessions/set-session-id';
 import type { CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
 import type { SelectedRollout } from './codex-task-source';
-import { externalSessionFilter, nativeRecordId } from './external-sessions';
+import { sessionNativeIds } from './external-sessions';
 import { codexImportIdentities, commitCodexImport } from './codex-import-identity';
 import { projectFailureCode } from './project-failure-reason';
 
@@ -167,10 +167,10 @@ export async function bindLocalSession(
       if (existing) return { ...existing, workingDirectory, alreadyImported: true };
     }
     // A stale batch can still refer to an archived session or a previous native id.
-    const bound = await db.select({ id: sessions.id, projectId: sessions.projectId, provider: sessions.provider,
-      providerSessionId: sessions.providerSessionId, nativeId: nativeRecordId }).from(sessions).where(eq(sessions.provider, provider));
-    const owner = bound.find(row => !externalSessionFilter([row], [])(params.engine, providerSessionId));
-    if (owner) return { sessionId: owner.id, projectId: owner.projectId, workingDirectory, alreadyImported: true };
+    const [owner] = await db.select({ sessionId: sessions.id, projectId: sessions.projectId }).from(sessions)
+      .where(and(eq(sessions.provider, provider),
+        or(...Object.values(sessionNativeIds).map(column => sql`${column} = ${providerSessionId}`)))).limit(1);
+    if (owner) return { ...owner, workingDirectory, alreadyImported: true };
 
     const project = await resolveImportProject(workingDirectory);
 

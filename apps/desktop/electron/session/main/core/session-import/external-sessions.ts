@@ -5,7 +5,12 @@ import {
   type LocalSessionEngine,
 } from '@shared/core/session-import/session-import';
 
-export const nativeRecordId = sql<string | null>`json_extract(${sessions.config}, '$.nativeRecord.providerSessionId')`;
+/** The ids a bound session answers to: what the history list indexes and what import looks an id up by. */
+export const sessionNativeIds = {
+  id: sessions.id,
+  providerSessionId: sessions.providerSessionId,
+  nativeId: sql<string | null>`json_extract(${sessions.config}, '$.nativeRecord.providerSessionId')`,
+};
 
 type Binding = Pick<typeof sessions.$inferSelect, 'id' | 'provider' | 'providerSessionId'> & { nativeId: string | null };
 
