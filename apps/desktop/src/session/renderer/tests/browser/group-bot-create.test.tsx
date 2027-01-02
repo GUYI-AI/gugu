@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { BotCreateDialog } from '@/components/chat/BotPages'
 import { WebhookDialog } from '@/components/chat/GroupWebhookPages'
+import { GroupBotList } from '@/components/chat/GroupBotPages'
 import { Sheet } from '@/components/ui/Sheet'
 import { clickElement, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -48,4 +49,18 @@ it('leaves other nested dialogs without a backdrop, so a stray press drops nothi
   </Sheet>)
   await until('open', () => !!byId('under-way'))
   expect(document.querySelectorAll('[data-slot="dialog-overlay"]')).toHaveLength(0)
+})
+
+it('asks in a group which product the bot is, and creates it as that one', async () => {
+  const create = vi.fn(async () => null)
+  h = createReactHarness()
+  const bots = { bots: [], error: null, clearError: vi.fn(), create } as unknown as Parameters<typeof GroupBotList>[0]['bots']
+  await renderWithAppProviders(h, <GroupBotList chatId="group-1" bots={bots} viewer={{ id: 'me', canManage: true }} nameOf={() => null}
+    head={() => null} bodyStyle={{}} onOpen={() => {}} onConnect={() => {}} />)
+  await page.getByTestId('group-bot-add').click()
+  await page.getByTestId('group-bot-add-muse').click()
+  await until('the dialog', () => !!byId('group-bot-create'))
+  await clickElement(byId('group-bot-create-submit')!)
+  await until('asked to create', () => create.mock.calls.length === 1)
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: 'Muse', origin: 'Muse' }))
 })

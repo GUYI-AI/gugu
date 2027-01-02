@@ -31,6 +31,11 @@ describe('the connection instructions', () => {
     expect(dot).toMatch(/sub-agent|子代理/)
     expect(dot).not.toMatch(/hasPending|sleep 840|grammY|Muse|\/file\/bot /)
     for (const way of ['grammY', 'hasPending', 'sleep 840']) expect(general).toContain(way)
+    // A wake task is given steps 2 to 6 alone: what adapts them to a platform, or spares a shared task, is inside them.
+    const steps = (out: string) => out.slice(out.indexOf('\n2. '), out.indexOf('\n7. '))
+    expect(steps(general)).toMatch(/25[^]*(no subtasks|没有子任务)[^]*(keep-awake|撑机)/)
+    expect(steps(muse)).toMatch(/keep-awake|撑机/)
+    expect(steps(muse)).not.toMatch(/no subtasks|没有子任务/)
     // Only the catalogue's own values pick a product: the field is free text for the agent tool.
     expect(text('muse')).toBe(general)
     for (const out of [muse, dot, general]) expect(out).not.toMatch(/\{\{|group\.bots\./)

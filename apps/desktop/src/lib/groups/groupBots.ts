@@ -48,9 +48,10 @@ export const BOT_PRODUCT_ORIGINS = { dot: 'ChatGPT dot', muse: 'Muse' } as const
 export function groupBotInstructions(t: MessagingT, bot: Pick<GroupBot, 'name' | 'origin'>, token: string | null): string {
   const product = bot.origin === BOT_PRODUCT_ORIGINS.muse ? 'muse' : bot.origin === BOT_PRODUCT_ORIGINS.dot ? 'dot' : 'general'
   const values = { name: bot.name, token: token ?? t('group.bots.tokenPlaceholder'), root: botApiRoot(getSupabaseUrl()), interpolation: { escapeValue: false } }
-  const part = (key: 'vault' | 'online' | 'check') => t(`group.bots.guide.${product}.${key}`, values)
-  // dot holds the key itself, so it has nothing to register.
-  return t('group.bots.instructions', { ...values, vault: product === 'dot' ? '' : part('vault'), online: part('online'), check: part('check') })
+  // A product has only the parts it needs: dot holds the key itself, and only the general text adapts to the platform.
+  const part = (key: 'vault' | 'timeout' | 'solo' | 'keep' | 'online' | 'check') => t(`group.bots.guide.${product}.${key}`, { ...values, defaultValue: '' })
+  return t('group.bots.instructions', { ...values, vault: part('vault'), timeout: part('timeout'), solo: part('solo'), keep: part('keep'),
+    online: part('online'), check: part('check') })
 }
 
 /** Bots this viewer may manage: its creator only (rename, picture, key, switch, delete). */

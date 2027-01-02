@@ -7,6 +7,8 @@ import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
 import { useToast } from '../toastContext'
+import { DropdownMenu, MenuItem } from '../ui/Menu'
+import { BOT_PRODUCTS, type BotProduct } from '../bots/botProducts'
 import { BotConnect, BotCreateDialog, BotSettings, type Head } from './BotPages'
 import { IntegrationSection, IntegrationTitle } from './IntegrationDetails'
 import { settingsErrorStyle, settingsRowSubtitleStyle, settingsRowTitleStyle } from './groupSettingsStyles'
@@ -37,22 +39,33 @@ export function GroupBotList({ chatId, bots, viewer, nameOf, head, bodyStyle, on
 }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
-  const [adding, setAdding] = useState(false)
+  // The 新建机器人 dialog being filled in: for a product of the market's list, or for any other bot.
+  const [adding, setAdding] = useState<{ product?: BotProduct } | null>(null)
   const limits = useGroupLimits(chatId, false)
   const full = [limits.bots, limits.members].find(atCapacity)
   const list = bots.bots
   const now = Date.now()
   // In the group, or waiting for its managers' approval (「待审批」, as any agent added there); one removed is not listed.
   const seated = list?.filter((bot) => bot.seated || bot.pending) ?? null
+  // What the bot is gets picked here, as in the market: its connection instructions are written for it.
   const add = (variant: 'primary' | 'secondary') => (
-    <Button variant={variant} className={variant === 'secondary' ? 'w-full' : undefined} disabled={!!full} data-testid="group-bot-add" onClick={() => setAdding(true)}>
-      <Plus size={14} />{t('group.bots.add')}
-    </Button>
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger render={<Button variant={variant} className={variant === 'secondary' ? 'w-full' : undefined} disabled={!!full} data-testid="group-bot-add">
+        <Plus size={14} />{t('group.bots.add')}
+      </Button>} />
+      {/* The dialog it opens takes focus. */}
+      <DropdownMenu.Content side="bottom" align="center" sideOffset={4} finalFocus={false}>
+        {BOT_PRODUCTS.map((product) => (
+          <MenuItem key={product.id} icon={product.icon(16)} data-testid={`group-bot-add-${product.id}`} onClick={() => setAdding({ product })}>{product.name}</MenuItem>
+        ))}
+        <MenuItem icon={<Bot size={16} />} data-testid="group-bot-add-other" onClick={() => setAdding({})}>{t('group.bots.otherProduct')}</MenuItem>
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
   )
   const created = (botId: string) => {
     // A group whose managers approve agents queues it, as any agent added there: the same notice says so.
     if (groupBotList.peekValue(chatId)?.find((entry) => entry.id === botId)?.pending) toast(t('group.picker.agentRequestPending'), 'success')
-    setAdding(false)
+    setAdding(null)
     onConnect(botId)
   }
   const line = (bot: GroupBot) => {
@@ -95,7 +108,7 @@ export function GroupBotList({ chatId, bots, viewer, nameOf, head, bodyStyle, on
         {full && !bots.error && <div role="status" style={settingsRowSubtitleStyle}>{full.message}</div>}
         {bots.error ? <div role="alert" style={settingsErrorStyle}>{bots.error}</div> : null}
       </div>
-      {adding ? <BotCreateDialog create={bots.create} error={bots.error} onClose={() => setAdding(false)} onCreated={created} /> : null}
+      {adding ? <BotCreateDialog create={bots.create} error={bots.error} initial={adding.product} onClose={() => setAdding(null)} onCreated={created} /> : null}
     </>
   )
 }
