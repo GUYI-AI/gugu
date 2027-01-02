@@ -69,7 +69,7 @@ export class SessionAnnotations {
   constructor() {
     // @@@callbacks-by-ref - senders and removers hold the callbacks as given: a deep observable array wraps each function
     // in an autoAction, so the unbind's identity filter never matched and every bound composer stayed (Air 12-16 heap).
-    makeAutoObservable<this, 'senders' | 'removers' | 'pages'>(this, { pages: false, items: observable.ref, senders: observable.ref, removers: observable.ref }, { autoBind: true });
+    makeAutoObservable<this, 'senders' | 'removers' | 'pages'>(this, { pages: observable.shallow, items: observable.ref, senders: observable.ref, removers: observable.ref }, { autoBind: true });
   }
 
   // Screenshot numbers are baked into the image. Only draft text quotes can move.
@@ -116,8 +116,10 @@ export class SessionAnnotations {
   /** The page may be in another document. Only a visible pane in this conversation can receive a jump. */
   bindPage(browserId: string, locate: PageLocator): () => void {
     this.pages.set(browserId, locate);
-    return () => { if (this.pages.get(browserId) === locate) this.pages.delete(browserId); };
+    return action(() => { if (this.pages.get(browserId) === locate) this.pages.delete(browserId); });
   }
+
+  get hasVisiblePage(): boolean { return this.pages.size > 0; }
 
   locatePage(item: PageComment, button: HTMLButtonElement) {
     return this.pages.get(item.browserId)?.(item, button) ?? false;

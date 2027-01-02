@@ -20,6 +20,8 @@ export type BrowserAnnotationTarget = {
   url: string;
   /** A reload at the same URL can replace all the text at the captured positions. */
   documentTime?: number;
+  /** Local positioning evidence only, separate from the element named in the prompt. */
+  hitPath?: string;
   selector: string | null;
   targetPath: string | null;
   elementTag?: string;
@@ -57,6 +59,26 @@ function inspectTarget(query: BrowserAnnotationQuery, measureText: boolean): Bro
     const box = element.getBoundingClientRect();
     rect = { x: box.x, y: box.y, width: box.width, height: box.height };
   }
+  // A region has no selector. Compare what was under it, including the scroll of ancestors
+  // above an id boundary: two different rows may be blank or have identical words.
+  function pathAt(x: number, y: number) {
+    const trail: (string | number)[] = [];
+    for (let hit = document.elementFromPoint(x, y); hit; hit = hit.parentElement) {
+      const parent = hit.parentElement;
+      trail.push(hit.localName, hit.id, parent ? Array.prototype.indexOf.call(parent.children, hit) : 0, hit.scrollLeft, hit.scrollTop);
+    }
+    return trail;
+  }
+  function hits() {
+    const x = query.x * innerWidth, y = query.y * innerHeight;
+    const points = [pathAt(x, y)];
+    if (region) {
+      for (const dx of [0.1, 0.5, 0.9]) {
+        for (const dy of [0.1, 0.5, 0.9]) points.push(pathAt(x + rect.width * dx, y + rect.height * dy));
+      }
+    }
+    return JSON.stringify(points);
+  }
   const selected: string[] = [], lines: AnnotationBox[] = [];
   // Keep hover a single hit-test. For a capture use text runs rather than underlining a whole block's padding.
   if (region || measureText) measure(region ? document.body : element);
@@ -81,7 +103,7 @@ function inspectTarget(query: BrowserAnnotationQuery, measureText: boolean): Bro
     }
   }
   const text = region ? selected.join('\n') : (element as HTMLElement).innerText ?? element.textContent ?? '';
-  return { url: location.href, documentTime: performance.timeOrigin, selector: region ? null : parts.join(' > '), targetPath: region ? null : names.join(' > '), ...(!region ? { elementTag: element.localName } : {}), rect, viewport, text, ...(lines.length ? { lines } : {}) };
+  return { url: location.href, documentTime: performance.timeOrigin, selector: region ? null : parts.join(' > '), targetPath: region ? null : names.join(' > '), ...(!region ? { elementTag: element.localName } : {}), rect, viewport, text, ...(measureText ? { hitPath: hits() } : {}), ...(lines.length ? { lines } : {}) };
 }
 
 export function browserAnnotationScript(query: BrowserAnnotationQuery, capture = false): string {

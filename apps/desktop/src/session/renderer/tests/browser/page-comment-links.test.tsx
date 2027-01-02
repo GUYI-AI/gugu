@@ -36,6 +36,7 @@ function BrowserPage({ sessionId, inspect, html }: { sessionId: string; inspect:
 it.each(['HTML', 'browser', 'inner scroll'])('links each %s comment to its captured text and preserves screenshot numbers', async kind => {
   await page.viewport(800, 700);
   const sessionId = crypto.randomUUID();
+  const send = vi.fn();
   const draft = sessionAnnotations.forSession(sessionId);
   // Run the real read-only inspection inside the sandbox. Stand in only for the native transport and capture.
   const probe = (y: number) => browserAnnotationScript({ x: 0.2, y, width: 0, height: 0 }, true);
@@ -63,11 +64,11 @@ it.each(['HTML', 'browser', 'inner scroll'])('links each %s comment to its captu
   window.addEventListener('message', receive);
   try {
     await harness.render(<SessionLocalizationProvider><div className="gugu-skin" style={{ width: 760, margin: 16 }}>
-      <div style={{ height: 446, display: 'flex', flexDirection: 'column' }}>
+      <div data-test-pane style={{ height: 446, display: 'flex', flexDirection: 'column' }}>
           {kind === 'HTML' ? <HtmlPreviewSurface url="about:blank" document={() => html} fileName="page.html" onLink={() => true}
             annotation={{ sessionId, path: 'page.html' }} /> : <BrowserPage sessionId={sessionId} inspect={inspect} html={html} />}
       </div>
-      <ChatComposer canSubmit onSubmit={() => {}} attachmentExtra={<AnnotationTray conversation={{ kind: 'session', sessionId }} onSend={() => {}} enabled />} />
+      <ChatComposer canSubmit onSubmit={() => {}} attachmentExtra={<AnnotationTray conversation={{ kind: 'session', sessionId }} onSend={send} enabled />} />
     </div></SessionLocalizationProvider>);
     await until('the frame has measured both paragraphs', () => rows.length === 2);
   } finally {
@@ -113,6 +114,28 @@ it.each(['HTML', 'browser', 'inner scroll'])('links each %s comment to its captu
   await act(async () => { await userEvent.click(toolbar); });
   await until('the comment controls have reopened', () => !!canvas());
   expect(markers()).toHaveLength(0);
-  await act(async () => { draft.submitted(draft.items); });
+  // Fullscreen covers the mounted composer. Closing the menu never sends. Only acceptance clears the draft.
+  root.querySelector<HTMLElement>('[data-test-pane]')!.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:white;z-index:3';
+  const open = async () => {
+    await act(async () => { await userEvent.click(root.querySelector('[data-page-comment-menu]')!); });
+    await until('the dropdown offers Send comments first', () => document.querySelector('[data-browser-annotation-controls] button')?.hasAttribute('data-send-comments') === true);
+  };
+  await open();
+  await act(async () => { await userEvent.keyboard('{Escape}'); });
+  expect(send).not.toHaveBeenCalled();
+  expect(draft.items).toHaveLength(1);
+  expect(canvas()).not.toBeNull();
+  const submit = async () => {
+    await open();
+    await act(async () => { await userEvent.click(document.querySelector('[data-send-comments]')!); });
+    await until('the menu closes', () => !document.querySelector('[data-send-comments]'));
+  };
+  await submit();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(draft.items).toHaveLength(1);
+  send.mockImplementation(() => draft.submitted(draft.items));
+  await submit();
+  expect(send).toHaveBeenCalledTimes(2);
   expect(chips()).toHaveLength(0);
+  expect(canvas()).toBeNull();
 });

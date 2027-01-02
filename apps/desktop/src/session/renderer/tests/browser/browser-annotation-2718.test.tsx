@@ -68,3 +68,20 @@ it('rejects a point or rectangle after an inner scroll replaces the text without
   expect(samePageTarget(point, changed)).toBe(false);
   expect(samePageTarget(region, read(0.1))).toBe(false);
 });
+
+it.each(['OK', ''])('rejects identical regions after an inner scroll, including text %j', async label => {
+  await page.viewport(800, 600);
+  fixture = document.createElement('div');
+  fixture.style.cssText = 'position:fixed;inset:0;height:180px;overflow:auto;z-index:99999';
+  fixture.innerHTML = ['red', 'blue'].map(color => `<div style="height:180px;background:${color}">${label}</div>`).join('');
+  document.body.append(fixture);
+  const read = (size: number) => globalThis.eval(browserAnnotationScript({ x: 0.01, y: 0.01, width: size, height: size, measure: true })) as BrowserAnnotationTarget;
+  const region = read(0.1), point = read(0);
+  expect(samePageTarget(region, read(0.1))).toBe(true);
+  fixture.scrollTop = 180;
+  const next = read(0.1);
+  expect(next).toMatchObject({ rect: region.rect, viewport: region.viewport, selector: null, targetPath: null, text: region.text });
+  expect(next.lines).toEqual(region.lines);
+  expect(samePageTarget(region, next)).toBe(false);
+  expect(samePageTarget(point, read(0))).toBe(false);
+});

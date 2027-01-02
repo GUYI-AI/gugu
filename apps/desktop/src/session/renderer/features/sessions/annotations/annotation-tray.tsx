@@ -7,7 +7,7 @@ import { Button } from '@renderer/lib/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@renderer/lib/ui/popover';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { AnnotationEditor } from './annotation-editor';
-import { annotationPlace, sessionAnnotations, type BrowserAnnotationSelection } from './session-annotations';
+import { annotationPlace, sessionAnnotations, type BrowserAnnotationSelection, type SessionAnnotations } from './session-annotations';
 import { annotationTargetName } from '@gugu/session-core/acp/client';
 
 function AnnotationThumbnail({ screenshot, rect, viewport }: BrowserAnnotationSelection) {
@@ -47,59 +47,30 @@ export const AnnotationTray = observer(function AnnotationTray({ conversation, o
   const { translate } = useSessionMessages();
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<string | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
+  const anchor = useRef<HTMLDivElement>(null);
   useEffect(() => enabled ? draft.bindSend(onSend) : undefined, [draft, onSend, enabled]);
   useEffect(() => onRemove ? draft.bindRemove(onRemove) : undefined, [draft, onRemove]);
   const comments = draft.items.filter(item => item.kind === 'browser').map(item => ({
     id: item.id, number: item.number, sender: annotationPlace(item),
     text: item.annotation || item.text.trim() || translate('annotations.region'), item,
   }));
+  const compact = comments.length === draft.items.length && draft.hasVisiblePage;
   if (!draft.items.length) return null;
   return (
-    <div data-composer-annotations className="col-span-full flex min-w-0 flex-wrap items-center gap-1">
-      <div className="inline-flex items-center rounded-md bg-[var(--em-surface-base-selected)]">
-        <Popover open={open} onOpenChange={next => { setOpen(next); if (!next) { setEditing(null); setSnapshot(null); } }}>
-          <PopoverTrigger render={<Button type="button" variant="ghost" size="sm" className="gap-2 rounded-l-md rounded-r-none" />}>
+    <div ref={anchor} data-composer-annotations className="col-span-full flex min-w-0 flex-wrap items-center gap-1">
+      <div className={compact ? 'contents' : 'inline-flex items-center rounded-md bg-[var(--em-surface-base-selected)]'}>
+        <Popover open={open} onOpenChange={next => { setOpen(next); if (!next) setSnapshot(null); }}>
+          {!compact && <PopoverTrigger render={<Button type="button" variant="ghost" size="sm" className="gap-2 rounded-l-md rounded-r-none" />}>
             {translate('annotations.count', { count: draft.items.length })}
-          </PopoverTrigger>
-          <PopoverContent side="top" align="start" className="max-h-[60vh] w-80 max-w-[calc(100vw-32px)] gap-0 overflow-y-auto p-0">
-            {draft.items.map(item => {
-              const place = annotationPlace(item);
-              const position = item.kind === 'browser' ? item.elementTag ? `<${item.elementTag}>` : item.selector ?? translate('annotations.region')
-                : item.kind === 'message' || item.kind === 'file' ? '' : [item.oldLine === undefined ? null : translate('annotations.oldLine', { line: item.oldLine }),
-                  item.newLine === undefined ? null : translate('annotations.newLine', { line: item.newLine })].filter(Boolean).join(translate('annotations.lineSeparator'));
-              return (
-              <div key={item.id} data-located={snapshot === item.id || undefined}
-                ref={node => { if (node && snapshot === item.id) node.scrollIntoView({ block: 'nearest' }); }}
-                className="flex flex-col gap-2 border-b border-border px-3 py-3 last:border-b-0 data-located:bg-[var(--live-soft)]">
-                <div className="flex min-w-0 items-center gap-2 text-xs text-foreground-muted">
-                  {item.kind === 'browser' && <AnnotationThumbnail {...item} />}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline gap-2">
-                      <span className="gg-quote-number">{item.number}</span>
-                      <span className="min-w-0 truncate" title={place}>{annotationTargetName(place)}</span>
-                    </div>
-                    {position && <span className="block truncate">{position}</span>}
-                  </div>
-                  <Button type="button" variant="ghost" size="icon" className="relative size-7 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-2" aria-label={translate('annotations.edit')}
-                    onClick={() => setEditing(item.id)}><Pencil className="size-3.5" /></Button>
-                  <Button type="button" variant="ghost" size="icon" className="relative size-7 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-2" aria-label={translate('annotations.delete')}
-                    onClick={() => draft.remove(item.id)}><Trash2 className="size-3.5" /></Button>
-                </div>
-                {item.text && <blockquote className="line-clamp-3 whitespace-pre-wrap text-xs text-foreground-muted">{item.text}</blockquote>}
-                {editing === item.id ? (
-                  <AnnotationEditor inList needsText={item.kind !== 'browser'} initialValue={item.annotation} onEdit={value => draft.update(item.id, value)}
-                    onSave={value => { draft.update(item.id, value); setEditing(null); }} onCancel={() => setEditing(null)} />
-                ) : <p className="whitespace-pre-wrap break-words text-sm">{item.annotation}</p>}
-              </div>
-              );
-            })}
+          </PopoverTrigger>}
+          <PopoverContent anchor={compact ? anchor : undefined} side="top" align="start" className="max-h-[60vh] w-80 max-w-[calc(100vw-32px)] gap-0 overflow-y-auto p-0">
+            <AnnotationList draft={draft} snapshot={snapshot} />
           </PopoverContent>
         </Popover>
-        <Button type="button" size="icon" variant="ghost" className="relative size-7 rounded-l-none rounded-r-md pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1 pointer-coarse:after:left-0 pointer-coarse:after:-right-2"
+        {!compact && <Button type="button" size="icon" variant="ghost" className="relative size-7 rounded-l-none rounded-r-md pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1 pointer-coarse:after:left-0 pointer-coarse:after:-right-2"
           title={translate('annotations.deleteAll')} aria-label={translate('annotations.deleteAll')} onClick={draft.clear}>
           <X className="size-3.5" />
-        </Button>
+        </Button>}
       </div>
       {comments.length > 0 && <NumberedChips items={comments} remove={entry => draft.remove(entry.id)}
         showLabel={number => translate('annotations.locate', { number })}
@@ -114,4 +85,45 @@ export const AnnotationTray = observer(function AnnotationTray({ conversation, o
         }} />}
     </div>
   );
+});
+
+
+export const AnnotationList = observer(function AnnotationList({ draft, snapshot }: {
+  draft: SessionAnnotations; snapshot?: string | null;
+}) {
+  const { translate } = useSessionMessages();
+  const [editing, setEditing] = useState<string | null>(null);
+  return <>
+    {draft.items.map(item => {
+      const place = annotationPlace(item);
+      const position = item.kind === 'browser' ? item.elementTag ? `<${item.elementTag}>` : item.selector ?? translate('annotations.region')
+        : item.kind === 'message' || item.kind === 'file' ? '' : [item.oldLine === undefined ? null : translate('annotations.oldLine', { line: item.oldLine }),
+          item.newLine === undefined ? null : translate('annotations.newLine', { line: item.newLine })].filter(Boolean).join(translate('annotations.lineSeparator'));
+      return (
+      <div key={item.id} data-located={snapshot === item.id || undefined}
+        ref={node => { if (node && snapshot === item.id) node.scrollIntoView({ block: 'nearest' }); }}
+        className="flex flex-col gap-2 border-b border-border px-3 py-3 last:border-b-0 data-located:bg-[var(--live-soft)]">
+        <div className="flex min-w-0 items-center gap-2 text-xs text-foreground-muted">
+          {item.kind === 'browser' && <AnnotationThumbnail {...item} />}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-baseline gap-2">
+              <span className="gg-quote-number">{item.number}</span>
+              <span className="min-w-0 truncate" title={place}>{annotationTargetName(place)}</span>
+            </div>
+            {position && <span className="block truncate">{position}</span>}
+          </div>
+          <Button type="button" variant="ghost" size="icon" className="relative size-7 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-2" aria-label={translate('annotations.edit')}
+            onClick={() => setEditing(item.id)}><Pencil className="size-3.5" /></Button>
+          <Button type="button" variant="ghost" size="icon" className="relative size-7 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-2" aria-label={translate('annotations.delete')}
+            onClick={() => draft.remove(item.id)}><Trash2 className="size-3.5" /></Button>
+        </div>
+        {item.text && <blockquote className="line-clamp-3 whitespace-pre-wrap text-xs text-foreground-muted">{item.text}</blockquote>}
+        {editing === item.id ? (
+          <AnnotationEditor inList needsText={item.kind !== 'browser'} initialValue={item.annotation} onEdit={value => draft.update(item.id, value)}
+            onSave={value => { draft.update(item.id, value); setEditing(null); }} onCancel={() => setEditing(null)} />
+        ) : <p className="whitespace-pre-wrap break-words text-sm">{item.annotation}</p>}
+      </div>
+      );
+    })}
+  </>;
 });

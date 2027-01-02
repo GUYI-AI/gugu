@@ -22,7 +22,7 @@ function sameBox(a: AnnotationBox, b: AnnotationBox) {
 }
 
 export function samePageTarget(at: BrowserAnnotationTarget, now: BrowserAnnotationTarget) {
-  return samePageView(at, now) && at.selector === now.selector && at.targetPath === now.targetPath
+  return samePageView(at, now) && at.hitPath === now.hitPath && at.selector === now.selector && at.targetPath === now.targetPath
     && at.text === now.text && sameBox(at.rect, now.rect) && at.lines?.length === now.lines?.length
     && (at.lines ?? []).every((line, i) => sameBox(line, now.lines![i]!));
 }
