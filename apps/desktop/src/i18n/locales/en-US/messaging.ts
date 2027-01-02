@@ -705,8 +705,6 @@ export default {
     "renamePlaceholderTopic": "Topic name",
     "bots": {
       "settings": "Settings",
-      "runsOn": "Runs on",
-      "external": "External",
       "localAgents": "Agents on your devices",
       "addToGroup": "Add to a group",
       "removeFromGroup": "Remove",

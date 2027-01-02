@@ -702,8 +702,6 @@ export default {
     "renamePlaceholderTopic": "话题名称",
     "bots": {
       "settings": "设置",
-      "runsOn": "运行设备",
-      "external": "外部接入",
       "localAgents": "设备上的智能体",
       "addToGroup": "加到群",
       "removeFromGroup": "移出",

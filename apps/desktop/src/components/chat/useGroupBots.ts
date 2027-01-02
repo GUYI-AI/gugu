@@ -29,7 +29,7 @@ export const groupBotList = replica({
   read: async (_owner: string, chatId: string) => currentGroupBots().list(chatId),
 })
 
-/** The viewer's own bots, each with the groups it is in (contacts' 外部接入 group, the market's 机器人). */
+/** The viewer's own bots, each with the groups it is in (contacts' 机器人 group, the market's 机器人). */
 export const myBotList = replica({
   name: 'myBots',
   scope: 'account',

@@ -28,7 +28,7 @@ import { FieldList } from './contactsDetailControls'
 import { cn } from '@/lib/cn'
 import { FacemaskCircle, MessageCircle, Pencil, Search, Settings, Share } from '@/lib/icons'
 import { Chip } from './ui/Chip'
-import { groupBotPollLine, type GroupBot } from '../lib/groups/groupBots'
+import { groupBotStatusLine, type GroupBot } from '../lib/groups/groupBots'
 import { ProfileCardAction } from './contacts/ProfileCardAction'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAgentSessionEntry } from '@/components/session-watch/useAgentSessionRow'
@@ -192,7 +192,7 @@ type MemberProfileCardProps = {
   aliasControls?: MemberProfileAliasControls
   fill?: boolean
   /**
-   * gugu-dev#2745 This member is a group bot: 「机器人」 by its name, the product it comes from instead of a device; no model, folders, session, whisper or share.
+   * gugu-dev#2745 This member is a group bot: 「机器人」 by its name, whether it can be reached instead of a status; it has no device, and no model, folders, session, whisper or share.
    */
   bot?: GroupBot | null
   /** Its creator's 「设置」 (the bot's settings, the ones the market and contacts open). */
@@ -245,7 +245,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
     <div data-member-card="" data-phone-member-card={phone || undefined} className={cn('relative', fill ? profileFillClass : profileCardClass, isSingle && profileSingleClass)}>
       <PersonSafetyMenu className="absolute right-2 top-2" person={{ id: member.id, name: member.displayName, ownerUserId: member.ownerUserId }} />
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
-      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }), inGroup: permissions.isGroupProfile })}
+      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? groupBotStatusLine((key, options) => t(key, { ...options, ns: 'messaging' }), props.bot) : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }), inGroup: permissions.isGroupProfile })}
 
       {profileActions(props, permissions, handleOpenChat, t, user?.id)}
       {groupPhone && profileListenMode(props, permissions, listenHeading, t)}
@@ -415,14 +415,10 @@ function profileDataFields(
   t: ProfileTranslate,
 ) {
   const { ProfileLines } = edition.directory
-  return ProfileLines || member.bio || member.email || bot || !(isAgent && isGroupProfile) ? (
+  return ProfileLines || member.bio || member.email || !(isAgent && isGroupProfile) ? (
     // The organization may have nothing to say, which leaves a card without other fields an empty list.
     <FieldList className={cn(profileFieldsClass, 'empty:hidden')}>
       {member.bio ? <DataRow field="bio" label={t('profile.bio')} value={member.bio} /> : null}
-      {bot ? <DataRow field="bot-origin" label={t('group.bots.runsOn', { ns: 'messaging' })} value={<>
-        <div>{[t('group.bots.external', { ns: 'messaging' }), bot.origin].filter(Boolean).join(' · ')}</div>
-        <div>{groupBotPollLine((key, options) => t(key, { ...options, ns: 'messaging' }), bot, Date.now())}</div>
-      </>} /> : null}
       {member.email ? <DataRow field="email" label={t('profile.email')} value={member.email} /> : null}
       {region ? <DataRow field="ip-region" label={region.label} value={region.value} /> : null}
       {ProfileLines ? <ProfileLines key={member.id} id={member.id} Line={OrganizationLine} /> : null}
