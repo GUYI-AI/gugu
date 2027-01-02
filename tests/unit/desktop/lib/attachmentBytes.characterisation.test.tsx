@@ -35,6 +35,11 @@ vi.mock('@/lib/fileAccess', async original => ({
   resolveFile: files.resolve,
   tellFileSaved: files.told,
 }))
+// Whoever reads is who is signed in: a save is recorded only while that account is still the one here.
+vi.mock('@/lib/sessionPublication', async original => ({
+  ...await original<object>(),
+  getRendererSession: () => ({ user: { id: files.reader()?.accountId } }),
+}))
 vi.mock('@/lib/files/saveFeedback', () => ({
   saveWithFeedback: (_key: string, _name: string, _leave: object, run: (task: object) => Promise<unknown>) => run({ progress: () => {}, save: files.save }),
 }))

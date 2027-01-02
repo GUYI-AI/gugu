@@ -24,7 +24,10 @@ vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/host-action
   applyAppHostAction: applyHostAction,
 }))
 const auth = vi.hoisted(() => ({ token: `h.${Buffer.from(JSON.stringify({ sub: '0a000000-0000-4000-8000-0000000000aa' })).toString('base64url')}.s` }))
-vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ observeRendererSession: () => () => {}, getRendererSession: () => null, getRendererAccessToken: () => auth.token }))
+const signedIn = vi.hoisted(() => ({ id: null as string | null }))
+const told = vi.hoisted(() => vi.fn())
+vi.mock('../../../../apps/desktop/src/lib/files/fileAccess', async (original) => ({ ...await original<object>(), tellFileSaved: told }))
+vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ observeRendererSession: () => () => {}, getRendererSession: () => signedIn.id ? { user: { id: signedIn.id } } : null, getRendererAccessToken: () => auth.token }))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: async () => [] }))
 vi.mock('@gugu/core/cloud/supabase', () => ({
   createGuguSupabaseClient: () => {
@@ -137,6 +140,19 @@ describe('file actions from an App page in a phone chat', () => {
     expect(source).toHaveBeenCalledWith({ pageId: host.pageId, extensionId: 'notes', itemId: null }, { ref: REF })
     expect(save).toHaveBeenCalledWith(new Blob(['hello'], { type: 'text/plain;charset=utf-8' }), 'notes.txt', expect.anything(), expect.any(AbortSignal), expect.any(Function))
     expect(await call('filesDownload', { ref: REF }, true)).toMatchObject({ ok: true, value: false })
+  })
+
+  it('records the save for the account that tapped, and not at all once another one is signed in', async () => {
+    vi.spyOn(files, 'downloadSource').mockResolvedValue({ id: 'item', kind: 'text', name: 'notes.txt', text: 'hello' })
+    const save = vi.spyOn(platform, 'saveFile').mockResolvedValue({ saved: true })
+    signedIn.id = 'first'
+    await call('filesDownload', { ref: REF }, true)
+    expect(told.mock.calls).toEqual([[{ item_id: 'item' }, { accountId: 'first', actorId: 'first' }]])
+    told.mockClear()
+    save.mockImplementationOnce(async () => { signedIn.id = 'second'; return { saved: true } })
+    await call('filesDownload', { ref: REF }, true)
+    expect(told).not.toHaveBeenCalled()
+    signedIn.id = null
   })
 
   it('refuses an empty bulk download before reading a file', async () => {

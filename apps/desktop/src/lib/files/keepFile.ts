@@ -1,9 +1,19 @@
+import type { FileActor } from '@gugu/core/shared/fileResolver'
 import type { KeptFile, Keeping } from '../../../shared/keeping'
 import { currentInteractionPolicy } from '../interactionPolicy'
 import { tellFileSaved } from '../fileAccess'
+import { getRendererSession } from '../sessionPublication'
 
-function record(files: readonly KeptFile[]): void {
-  for (const { ref, actor } of files) if (ref) tellFileSaved(ref, actor)
+/** @@@kept-by - A save can end after another account signed in here, so whose it is, is fixed when it starts. */
+function startedBy(): FileActor | undefined {
+  const id = getRendererSession()?.user.id
+  return id ? { accountId: id, actorId: id } : undefined
+}
+
+/** Recorded for whoever started it; once that account is no longer the one here, dropped. */
+function record(files: readonly KeptFile[], by: FileActor | undefined): void {
+  const here = getRendererSession()?.user.id
+  for (const { ref, actor = by } of files) if (ref && actor && actor.accountId === here) tellFileSaved(ref, actor)
 }
 
 /** Whether the team lets this person put these files outside gugu; the policy says why when it does not. */
@@ -19,9 +29,10 @@ export async function mayKeep(files: readonly KeptFile[]): Promise<boolean> {
 
 /** The window's one way out (@@@keeping): asked first, said after. `saved: false`: refused, or the person cancelled. */
 export async function keepFile<R extends { saved: boolean }>(files: readonly KeptFile[], run: (leave: Keeping) => Promise<R>): Promise<R | { saved: false }> {
+  const by = startedBy()
   if (!await mayKeep(files)) return { saved: false }
   const result = await run({} as Keeping)
-  if (result.saved) record(files)
+  if (result.saved) record(files, by)
   return result
 }
 
@@ -29,6 +40,10 @@ export async function keepFile<R extends { saved: boolean }>(files: readonly Kep
 const main = globalThis.window?.electronAPI
 main?.eventOn?.('files:may-keep', data => {
   const { id, files } = data as { id: string; files: KeptFile[] }
-  void mayKeep(files).catch(() => false).then(ok => main.eventSend('files:may-keep:answer', { id, ok }))
+  const by = startedBy()
+  void mayKeep(files).catch(() => false).then(ok => main.eventSend('files:may-keep:answer', { id, ok, by }))
 })
-main?.eventOn?.('files:saved', data => record((data as { files: KeptFile[] }).files))
+main?.eventOn?.('files:saved', data => {
+  const { files, by } = data as { files: KeptFile[]; by?: FileActor }
+  record(files, by)
+})

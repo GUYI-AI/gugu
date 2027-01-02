@@ -1277,7 +1277,7 @@ export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unkno
     }
   };
   // Every write below goes out through the main window (@@@keeping), which records a chat's file. A working copy's is not one.
-  const chatFiles = (source: SaveSource) => 'id' in source ? [{ ref: { item_id: source.id }, name: source.name }] : [];
+  const chatFiles = (source: SaveSource) => 'id' in source ? [{ ref: { item_id: source.id }, name: source.name, actor: source.kind === 'file' ? source.file.reader : undefined }] : [];
   if (args.folder === true) {
     const ref = fileRefOf(args.ref);
     if (isChat(ref)) throw new AppFileError('invalid', "Only a working copy's folder is saved whole");

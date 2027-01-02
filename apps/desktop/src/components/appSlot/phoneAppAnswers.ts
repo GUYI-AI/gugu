@@ -159,7 +159,7 @@ export async function answerPhoneAppDownload(args: Record<string, unknown>, surf
     const shared = await withHandoverNotice(i18n.t('forward.preparingShare', { ns: 'messaging' }), async (signal) => {
       const sources = await Promise.all(refs.map((ref) => files.downloadSource(surface(), { ref: chatRef(ref) })))
       handed = sources.length
-      const { saved } = await keepFile(sources.map(({ id, name }) => ({ ref: { item_id: id }, name })), async (leave) => {
+      const { saved } = await keepFile(sources.map((source) => ({ ref: { item_id: source.id }, name: source.name, actor: source.kind === 'file' ? source.file.reader : undefined })), async (leave) => {
         await platform.shareToApps({
           files: sources.flatMap((source) => (source.kind === 'file' ? [{ file: source.file, name: source.name }] : [])),
           blobs: sources.flatMap((source) => (source.kind === 'text' ? [{ blob: new Blob([source.text], { type: 'text/plain;charset=utf-8' }), name: source.name }] : [])),
@@ -179,7 +179,7 @@ export async function answerPhoneAppDownload(args: Record<string, unknown>, surf
     // own name — a file in OSS has a link named by its hash (#7290). Cancelled in the system picker = false.
     try {
       let ran = false
-      const { saved } = await keepFile([{ ref: { item_id: source.id }, name: source.name }], (leave) => { ran = true; return saveWithFeedback(`app:${JSON.stringify(args.ref)}`, source.name, leave, async (task) => task.save(
+      const { saved } = await keepFile([{ ref: { item_id: source.id }, name: source.name, actor: source.kind === 'file' ? source.file.reader : undefined }], (leave) => { ran = true; return saveWithFeedback(`app:${JSON.stringify(args.ref)}`, source.name, leave, async (task) => task.save(
         source.kind === 'file' ? await fileBlob(source.file) : new Blob([source.text], { type: 'text/plain;charset=utf-8' }), source.name,
       )) })
       // Refused: nothing else gives the handle back.
