@@ -639,6 +639,10 @@ export default {
       "titleTopic": "Topic members"
     },
     "inviteConfirm": {
+      "drop": "Add “{{agent}}” to “{{group}}”?",
+      "joined": "“{{agent}}” joined “{{group}}”",
+      "already": "“{{agent}}” is already in the group",
+      "declined": "Group invitation declined",
       "body": "{{who}} {{then}}",
       "go": {
         "add": "Add",

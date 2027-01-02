@@ -65,6 +65,7 @@ export interface ChatRowActions {
 }
 
 interface ChatRowProps {
+  draggableAgent?: boolean
   chat: ChatItem
   /** 这一行叫到你的数(chatLineCalls,话题并进来源行);其余新消息是头像右上的小灰点(chatLineNews)。 */
   unreadCount: number
@@ -92,7 +93,7 @@ interface ChatRowProps {
 
 // @@@chat-row-memo - 一条消息只重画它那一行:props 只有这一行自己的数据(store 里没变的会话行是同一个对象,
 // 见 applyFetchedChatList 的结构共享) + 一份稳定的动作。❌ 每次渲染新建的闭包 / 对象 props —— 那会让一次更新重画整列。
-export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, groupAgent, pinnedHome, pinnedSessionId, picked }: ChatRowProps) {
+export const ChatRow = memo(function ChatRow({ draggableAgent, chat, unreadCount, latestCall, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, groupAgent, pinnedHome, pinnedSessionId, picked }: ChatRowProps) {
   const picking = picked !== undefined
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
@@ -118,10 +119,14 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   return (
     <>
       <ListRow
+        draggable={draggableAgent || undefined}
+        data-drag-agent={draggableAgent ? chat.peer_user_id : undefined}
+        data-drag-name={draggableAgent ? shownName : undefined}
         ref={element}
         data-chat-id={chat.id}
         data-chat-row={chat.id}
         data-chat-kind={chat.kind}
+        data-drop-group={chat.kind === 'group' ? shownName : undefined}
         data-join={joinPos}
         data-join-on={joinOnScreen || undefined}
         data-unread-message-id={chat.first_unread?.message_id ?? undefined}

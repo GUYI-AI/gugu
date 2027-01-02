@@ -636,6 +636,10 @@ export default {
       "titleTopic": "话题成员"
     },
     "inviteConfirm": {
+      "drop": "将「{{agent}}」加入「{{group}}」？",
+      "joined": "「{{agent}}」已加入「{{group}}」",
+      "already": "「{{agent}}」已在群里",
+      "declined": "群邀请被拒绝",
       "body": "{{who}}{{then}}",
       "go": {
         "add": "添加",

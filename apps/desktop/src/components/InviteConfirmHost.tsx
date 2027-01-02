@@ -14,7 +14,8 @@ export function InviteConfirmHost() {
 
 function InviteConfirm({ question }: { question: InviteQuestion }) {
   const { t } = useTranslation('messaging')
-  const { action, groupName, ownAgents, othersAgents, settle } = question
+  const { action, groupName, droppedAgent, settle } = question
+  const { ownAgents, othersAgents } = question.answer === 'confirm' ? question : { ownAgents: [], othersAgents: false }
   const bots = useKnownBots()
   const born = action === 'agent'
   const verb = born ? 'create' : action
@@ -32,14 +33,14 @@ function InviteConfirm({ question }: { question: InviteQuestion }) {
   const then = t(`group.inviteConfirm.then.${verb}.${several ? 'many' : 'one'}`)
   return (
     <AskSheet onClose={() => settle(false)} testId="invite-confirm" zIndex="var(--z-settings-modal)"
-      title={t(`group.inviteConfirm.title.${action}`, { group: groupName })}
+      title={droppedAgent ? t('group.inviteConfirm.drop', { agent: droppedAgent, group: groupName }) : t(`group.inviteConfirm.title.${action}`, { group: groupName })}
       actions={<>
         <Button onClick={() => settle(false)}>{t('common.cancel')}</Button>
         <Button variant="primary" data-testid="invite-confirm-go" onClick={() => settle(true)}>
           {t(`group.inviteConfirm.go.${verb}`)}
         </Button>
       </>}>
-      <AskText>{t('group.inviteConfirm.body', { who, then })}</AskText>
+      {question.answer === 'confirm' && <AskText>{t('group.inviteConfirm.body', { who, then })}</AskText>}
     </AskSheet>
   )
 }
