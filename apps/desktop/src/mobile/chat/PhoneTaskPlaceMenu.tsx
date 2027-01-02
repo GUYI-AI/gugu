@@ -45,11 +45,7 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
   const [step, setStep] = useState<'folders' | 'computers' | 'browse'>(offered.length || !first ? 'folders' : 'browse')
   const [computerId, setComputerId] = useState((chosenOn ?? usedLast ?? first)?.device.device_id)
   const computer = computers.find(row => row.device.device_id === computerId)
-  // A refused wake clears the device's cloud state, so which computer is the cloud one is remembered. The wake belongs to
-  // the open menu: once per opening, however often the folders are swapped for the waiting and back.
-  const [cloudId, setCloudId] = useState<string>()
-  if (computer?.device.cloud_computer && computer.device.device_id !== cloudId) setCloudId(computer.device.device_id)
-  const wake = useCloudComputerWake(step === 'browse' && computer && computer.device.device_id === cloudId ? computer.device : null)
+  const wake = useBrowsedCloudWake(computer, step === 'browse')
   const [search, setSearch] = useState('')
   const [error, setError] = useState<string | null>(null)
   const picking = useRef(false)
@@ -96,13 +92,8 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     const deviceId = computer.device.device_id
     return <PhoneComposerSheet {...sheet} title={translateSessionMessage('groupAgent.chooseFolder')} className="gg-phone-place-sheet gg-phone-place-browse" onBack={offered.length ? () => go('folders') : undefined}>
       {computers.length + cloudRows.length > 1 && <PlaceRow id={deviceId} testId="phone-task-computer" icon={<Monitor />} name={machineLabel(computer.device)} drill off={false} onClick={() => go('computers')} />}
-      {/* A computer gone offline while its folders are open is said so, with when it was last seen; back online, they are listed again. */}
-      {wake.issue || sleeps(computer.device) ? <WakingFolders device={computer.device} name={machineLabel(computer.device)} wake={wake} />
-        : computer.device.is_online
-        ? <RemoteFolderPicker compact deviceId={deviceId} initialPath={!offered.length && computer === usedLast ? last?.path : undefined} onSelect={path => { void select(deviceId, path) }} />
-        : <div className="gg-phone-composer-sheet-status" data-testid="phone-task-folder-offline">
-          <ConnectionStatus state="device_offline" subject={machineLabel(computer.device)} lastSeenAt={computer.device.last_seen_at} />
-        </div>}
+      <BrowsedFolders computer={computer} name={machineLabel(computer.device)} wake={wake}
+        initialPath={!offered.length && computer === usedLast ? last?.path : undefined} onSelect={path => { void select(deviceId, path) }} />
       {error && <p role="alert" className="gg-aw-action-error">{error}</p>}
     </PhoneComposerSheet>
   }
@@ -115,6 +106,29 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     rows: [...[...computers].sort((a, b) => Number(canBrowse(b)) - Number(canBrowse(a))).map(row => ({ words: machineLabel(row.device), row: <PlaceRow key={row.device.device_id} id={row.device.device_id}
       testId="phone-task-browse-folder" icon={<Monitor />} name={machineLabel(row.device)} off={!canBrowse(row)} why={why(row.device)} selected={row === computer}
       onClick={() => { setComputerId(row.device.device_id); go('browse') }} /> })), ...cloudRows] })} />
+}
+
+/** The wake of the cloud computer being browsed. It belongs to the open menu: once per opening, however often the folders
+ *  are swapped for the waiting and back. A refused wake clears the device's cloud state, so which computer is the cloud one
+ *  is remembered. */
+function useBrowsedCloudWake(computer: CreateMachine | undefined, browsing: boolean) {
+  const [cloudId, setCloudId] = useState<string>()
+  const device = computer?.device
+  if (device?.cloud_computer && device.device_id !== cloudId) setCloudId(device.device_id)
+  return useCloudComputerWake(browsing && device && device.device_id === cloudId ? device : null)
+}
+
+/** The folders of the computer being browsed, or why they cannot be listed yet. A computer gone offline while its folders
+ *  are open is said so, with when it was last seen; back online, they are listed again. */
+function BrowsedFolders({ computer: { device }, name, wake, initialPath, onSelect }: {
+  computer: CreateMachine; name: string; wake: ReturnType<typeof useCloudComputerWake>
+  initialPath?: string; onSelect: (path: string) => void
+}) {
+  if (wake.issue || sleeps(device)) return <WakingFolders device={device} name={name} wake={wake} />
+  if (device.is_online) return <RemoteFolderPicker compact deviceId={device.device_id} initialPath={initialPath} onSelect={onSelect} />
+  return <div className="gg-phone-composer-sheet-status" data-testid="phone-task-folder-offline">
+    <ConnectionStatus state="device_offline" subject={name} lastSeenAt={device.last_seen_at} />
+  </div>
 }
 
 /** Where a sleeping cloud computer's folders will be: it is woken, and they are listed once it is back. */
