@@ -1,9 +1,10 @@
+import { itemHeld } from '@gugu/session-core/session-record/held-turn';
 import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
 import { hookSpeakerOfNotice } from '@gugu/session-core/acp';
 import { toolCallName } from '@gugu/session-core/acp/client';
 import { isQuestionOrPlanToolName } from '@gugu/session-core/session-record/question-tools';
 import { processHookNotice } from '@session-chat/lib/hook-notice';
-import type { ChatItem, ChatMessage, TranscriptTurn } from '@session-chat/model';
+import type { ChatItem, ChatMessage, TranscriptItem, TranscriptTurn } from '@session-chat/model';
 import { turnProcessId } from './turn-fold';
 import { turnOutputs } from './turn-outputs';
 
@@ -39,8 +40,28 @@ function continuesConversationSegment(item: ChatItem): boolean {
     || (item.kind === 'compaction' && item.status !== 'failed');
 }
 
-/** A turn joined onto the one before it; `resumedAfterIdle` holds the idle stretch (maybe 0) keyed by the first joined item. */
-type ContinuedTurn = TranscriptTurn & { resumedAfterIdle?: ReadonlyMap<string, number> };
+/** The first item of a continuation records its idle stretch and the rows left out of a folded page. */
+type Resume = { idle: number; turnId: string; held: string[] };
+type ContinuedTurn = TranscriptTurn & { resumedAfterIdle?: ReadonlyMap<string, Resume> };
+
+/** Index once before splitting work into process lines. A steer may move a held row to a different line. */
+export function continuedSteps(turn: ContinuedTurn) {
+  if (!turn.resumedAfterIdle) return;
+  const owners = new Map<string, string>();
+  for (const { turnId, held } of turn.resumedAfterIdle.values()) {
+    for (const id of held) owners.set(id, turnId);
+  }
+  if (!owners.size) return;
+  return (items: readonly ChatItem[]) => {
+    const first = new Map<string, string>();
+    for (const { id } of items) {
+      const owner = owners.get(id);
+      if (owner !== undefined && !first.has(owner)) first.set(owner, id);
+    }
+    return first.size ? [...first.values()] : undefined;
+  };
+}
+
 export type ContinuedTurnCache = WeakMap<TranscriptTurn, WeakMap<TranscriptTurn, ContinuedTurn>>;
 
 /**
@@ -84,7 +105,8 @@ function joinContinuedTurn(previous: ContinuedTurn, turn: TranscriptTurn): Conti
   const resumed = ranFrom(turn);
   const idle = previous.endedAt !== undefined && resumed !== undefined ? Math.max(0, resumed - previous.endedAt) : 0;
   const resumedAfterIdle = new Map(previous.resumedAfterIdle);
-  resumedAfterIdle.set(turn.items[0].id, idle);
+  const held = leaves(turn.items).filter(item => itemHeld(item as TranscriptItem)).map(item => item.id);
+  resumedAfterIdle.set(turn.items[0].id, { idle, turnId: turn.id, held });
   const terminals = previous.terminals || turn.terminals ? [...(previous.terminals ?? []), ...(turn.terminals ?? [])] : undefined;
   const { endedAt: _endedAt, outcome: _outcome, ...rest } = previous;
   return {
@@ -281,7 +303,7 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
       continue;
     }
     const resume = (turn as ContinuedTurn).resumedAfterIdle?.get(item.id);
-    if (resume !== undefined) { resumedIdle += resume; resumedAt = item.id; }
+    if (resume !== undefined) { resumedIdle += resume.idle; resumedAt = item.id; }
     const activity = item.kind === 'thinking' || conversationSpoken(item) || ('toolCallId' in item
       && item.kind !== 'subagent-done-tool-call' && item.kind !== 'background-command-done-tool-call');
     const boundaryItem = (item.kind === 'message' && item.role === 'user') || item.kind === 'context-reset'

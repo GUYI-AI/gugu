@@ -97,6 +97,8 @@ export type RenderUnit<D = unknown> = {
   processCategory?: import('../state/tool-run').ToolRunCategory;
   /** Nested measured rows owned by a bounded native viewport. */
   children?: readonly RenderUnit[];
+  /** One step per held continuation sharing this process header. */
+  heldSteps?: readonly string[];
   /** The fold toggles this unit is emitted behind, outermost first (set only under `revealAllFolds`). */
   folds?: readonly FoldGate[];
   /** Dropped by projection and still closing (@@@row-presence). */
