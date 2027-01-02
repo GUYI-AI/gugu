@@ -370,19 +370,14 @@ export type Settlement = {
   readFiles?: readonly string[];
   /** 可选项。空或缺省 ⇒ 手机不渲染可点按钮。 */
   options?: readonly SettlementOption[];
-  /**
-   * 提问工具的全部题目(Claude AskUserQuestion / codex request_user_input / opencode question)。**有它 ⇔ 宿主能从
-   * 别的端代答这道题**(终端腿、这家声明了关掉选择器的取消键 —— 宿主开时间线时判一次,只在那里判)。`title` / `options` 仍是第一题,老手机照旧画得出。
-   */
+  /** An ask's full questions (`session_ask_user`, or an older host's answerable card); `title` / `options` stay the first one's. */
   questions?: readonly SettlementQuestion[];
   /** The host accepts an explicit per-question skip. Absent on older hosts and harness-owned questions. */
   skippable?: true;
   /** The host can end this ask so the owner and agent can discuss it in ordinary messages. */
   canDiscuss?: true;
-  /** 记录里问出这道题的时刻(与 `questions` 同在)。选择器只开在问出它的那一代 agent 进程里。 */
+  /** When the question was asked. */
   askedAt?: number;
-  /** 记录里这道题已经有了结果(答了或拒了)—— 终端里的选择器已经关了。只对带 `questions` 的项记。 */
-  resultRecorded?: boolean;
   /** D-31 宿主替 agent 问的那一种(装 App):端上画它自己的卡,答案经 `respond` 交回宿主。 */
   origin?: AskOrigin;
   /**
@@ -708,10 +703,8 @@ export interface SessionTimeline {
   subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean; wholeTurns?: boolean }): () => void;
   /** compare-and-set：pending → resolved 只成功一次。终端提问的认领没有 optionId(答案写进终端,不记在这里)。 */
   settle(input: { itemId: string; optionId: string | null; by: string; note?: string }): SettleResult;
-  /** 把记录读到此刻的文件尾(读完才返回)。判「选择器还开着没有」之前先调它。 */
+  /** 把记录读到此刻的文件尾(读完才返回)。 */
   catchUp(): Promise<void>;
-  /** 记录里这条提问型工具调用还没有结果 = 终端里的选择器还开着。与结算状态无关:认领了也还开着。 */
-  questionOpen(itemId: string): boolean;
   /**
    * What the fold tells of the journal's turns that refer to the record (`journal-v2.ts`): those whose references the
    * record turned out not to hold (`missing`, by line id, each told once), and the line ids of turns stored since
@@ -765,8 +758,6 @@ export interface SessionTimeline {
    *
    * ❌ 别拿 `cancelSettlement` 顶替：它的意思是「这一项已经了结了」，用在这里手机上显示成
    * 「已取消」，而 agent 其实还在等人答 —— 一个还能救的会话被显示成救不了的。
-   *
-   * 提问的结果已经进了记录(`resultRecorded`)时,放掉认领就是这条已经不需要回答了(`cancelled`),❌ 放回可答。
    */
   releaseSettlement(itemId: string): void;
   /** Settles once the timeline's fold writes nothing more to the session's archive. */

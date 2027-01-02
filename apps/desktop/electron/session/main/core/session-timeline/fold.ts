@@ -29,7 +29,6 @@ export type FoldRequest = {
   /** Gugu's journal of the session (`session-journal.ts`), folded with the record. */
   journal: SessionRecordLocator | null;
   sessionId: string;
-  answerableQuestions?: boolean;
   /** An ACP session: its journal is its turns, its record (written later, or never) fills them in. */
   journalPrimary?: boolean;
   /** The host's PTY engine ends when asked (`pty-turn-ends.ts`); a live fold is told when they change. */
@@ -116,7 +115,6 @@ export async function openFold(request: FoldRequest, options: {
     onError: (error) => { failure ??= told(error); options.onError?.(error); },
     ...(hostEnds ? { hostTurnEnds: hostEnds } : {}),
     ...options.receipts,
-    ...(request.answerableQuestions ? { answerableQuestions: true } : {}),
     ...(request.journalPrimary && request.journal ? { journalPrimary: true } : {}),
     ...(options.journalResolved ? { journalResolved: options.journalResolved } : {}),
   });

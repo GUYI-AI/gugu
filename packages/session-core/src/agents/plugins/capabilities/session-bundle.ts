@@ -60,7 +60,6 @@ export {
   type SessionTuiDeliveryToolNames,
   type SessionTuiHostAdapter,
   type SessionTuiInterrupt,
-  type SessionTuiQuestionAnswer,
 } from './session-bundle-sessionpage';
 export type {
   SessionCredentialLifecycle,
@@ -183,22 +182,6 @@ const extensionDeliverySchema = z.union([
   }),
   z.object({ kind: z.literal('none'), degraded: degradationSchema }),
 ]);
-
-/** 提问回答的 schema:取消键非空(空串写进 pty 是无声的 no-op),节拍两个数为正,evidence 规则同中断键。 */
-const sessionTuiQuestionAnswerSchema = z.object({
-  cancel: z.string().min(1),
-  settleMs: z.number().int().positive(),
-  maxWaitMs: z.number().int().positive(),
-  evidence: z.string().min(1),
-}).strict().superRefine((answer, ctx) => {
-  if (!hasCitedEvidence(answer.evidence)) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['evidence'],
-      message: 'tui question answer evidence must cite a checkable source: a URL, or owner/repo@<sha>.',
-    });
-  }
-});
 
 /**
  * 中断键的 schema。三条约束都对应一个真会发生的坏声明:
@@ -575,8 +558,6 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
    * `plugin.capabilities.sessionBundle.sessionTuiInterrupt` 却恒为 `undefined`,tsc 与测试全绿。
    */
   sessionTuiInterrupt: sessionTuiInterruptSchema.optional(),
-  /** ⚠️ 同上:少了这一条,`sessionTuiQuestionAnswer` 会被 zod 静默剥掉,提问卡就永远只能「去终端答」。 */
-  sessionTuiQuestionAnswer: sessionTuiQuestionAnswerSchema.optional(),
   /** ⚠️ 同上:少了这一条,`configRoot` 会被 zod 静默剥掉,独立 home 会**静默**退回用户那份。 */
   configRoot: agentConfigRootSchema.optional(),
   /** ⚠️ 同上:少了这一条,`nativeHome` 会被 zod 静默剥掉,读记录的宿主就找不到这一家的配置根。 */
@@ -661,13 +642,6 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
       code: 'custom',
       path: ['sessionTuiInterrupt'],
       message: 'tui interrupt declared without a terminal leg: the bytes have nowhere to go',
-    });
-  }
-  if (descriptor.sessionTuiQuestionAnswer && !declaresSessionTuiLeg(descriptor)) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['sessionTuiQuestionAnswer'],
-      message: 'tui question answer declared without a terminal leg: the keys have nowhere to go',
     });
   }
   for (const surface of Object.keys(descriptor.runtimeCompatibility ?? {})) {

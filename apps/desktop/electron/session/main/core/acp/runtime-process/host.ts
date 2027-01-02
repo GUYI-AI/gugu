@@ -254,14 +254,6 @@ const acpWorker = lazyWorker(
         })
       );
       handle.scope.add(
-        await handle.client.agentAsked.subscribe(undefined, {
-          onEvent: ({ sessionId, ask }) => {
-            void import('../../sessions/agent-question').then(({ postHarnessQuestion }) => postHarnessQuestion(sessionId, ask))
-              .catch((error: unknown) => log.error('A question the agent asked could not be shown', { sessionId, error: String(error) }));
-          },
-        })
-      );
-      handle.scope.add(
         await handle.client.sandboxHostAsked.subscribe(undefined, {
           onEvent: (event) => {
             void import('../sandbox-host-ask').then(({ onSandboxHostAsked }) => onSandboxHostAsked(event,

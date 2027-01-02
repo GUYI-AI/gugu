@@ -611,7 +611,7 @@ describe('question 进结算(#7035)', () => {
       { harness: 'opencode', providerSessionId: staged.fixture.session.id, roots: [staged.dbPath] },
       { pollIntervalMs: POLL_INTERVAL_MS }
     );
-    const timeline = await createSessionTimeline(source, { sessionId: 'conv-opencode', answerableQuestions: true });
+    const timeline = await createSessionTimeline(source, { sessionId: 'conv-opencode' });
     disposers.push(() => timeline.dispose());
     const messageId = staged.fixture.messages.find((row) => (JSON.parse(row.data) as { role: string }).role === 'assistant')!.id;
     const write = async (state: Record<string, unknown>, insert = false) => {
@@ -631,23 +631,17 @@ describe('question 进结算(#7035)', () => {
     return { timeline, write, settlement };
   }
 
-  it('参数为空先到、参数后到 ⇒ 后到时补上题目;Esc 拒绝 ⇒ 选择器关了', async () => {
-    const { timeline, write, settlement } = await build();
+  it('参数为空先到、参数后到 ⇒ 后到时补上题面;Esc 拒绝 ⇒ 不需要回答了', async () => {
+    const { write, settlement } = await build();
     await write({ status: 'pending', input: {} }, true);
-    // 阳控:此时已经认出是一道提问,只是还没有题目。
+    // 阳控:此时已经认出是一道提问,只是还没有题面。
     expect((await settlement())).toMatchObject({ kind: 'question', state: 'pending' });
-    expect((await settlement())?.questions).toBeUndefined();
 
     await write({ status: 'running', input });
-    expect((await settlement())).toMatchObject({
-      title: 'Which pets do you like?',
-      questions: [{ question: 'Which pets do you like?', header: 'Pets', multiSelect: true, options: [{ optionId: 'Cats' }, { optionId: 'Dogs' }] }],
-    });
-    expect(timeline.questionOpen(CALL)).toBe(true);
+    expect((await settlement())).toMatchObject({ title: 'Which pets do you like?' });
 
     await write({ status: 'error', input, error: 'The user dismissed this question' });
-    expect(timeline.questionOpen(CALL)).toBe(false);
-    expect((await settlement())).toMatchObject({ state: 'cancelled', resultRecorded: true });
+    expect((await settlement())).toMatchObject({ state: 'cancelled' });
   });
 
   // 10-12:opencode 关掉一问是 error(上一格),答了是正常结束 ⇒ 没人在咕咕里认领时写「已在其他端回答」。
@@ -661,7 +655,7 @@ describe('question 进结算(#7035)', () => {
       output: 'User has answered your questions: "Which pets do you like?"="Cats". You can now continue with the user\'s answers in mind.',
       metadata: { answers: [['Cats']], truncated: false },
     });
-    expect((await settlement())).toMatchObject({ state: 'resolved', resolvedBy: null, resultRecorded: true });
+    expect((await settlement())).toMatchObject({ state: 'resolved', resolvedBy: null });
   });
 });
 

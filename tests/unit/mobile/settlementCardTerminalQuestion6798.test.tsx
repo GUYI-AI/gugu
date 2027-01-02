@@ -122,7 +122,7 @@ describe('SettlementCard — 终端提问从手机答', () => {
   })
 
   it('在终端里答了、拒了(记录里有了结果、没人认领):与别的腿同一句「此问题已无需回答」', async () => {
-    const card = await render(asked([q('去哪?', ['北京'])], { state: 'cancelled', resultRecorded: true, resolvedAt: 1 }))
+    const card = await render(asked([q('去哪?', ['北京'])], { state: 'cancelled', resolvedAt: 1 }))
     expect(harness.container.textContent).toContain('此问题已无需回答')
     expect(card.$('[data-testid="agent-watch-settlement-submit"]')).toBeNull()
   })

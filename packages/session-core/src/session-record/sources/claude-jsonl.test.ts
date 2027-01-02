@@ -984,80 +984,27 @@ describe('claude jsonl 记录源', () => {
       );
 
       // 轮询间隔拉到一分钟:轮询不会在用例里读。fs.watch 照样会读(它是加速),所以只在 catchUp 返回后下结论。
-      async function open(answerableQuestions?: boolean) {
+      async function open() {
         const staged = await stage(asked);
         const source = createClaudeJsonlSource(
           { harness: 'claude', providerSessionId: SESSION_ID, roots: [staged.root] },
           { pollIntervalMs: 60_000 }
         );
-        const timeline = await createSessionTimeline(source, {
-          sessionId: 'conv-claude',
-          ...(answerableQuestions ? { answerableQuestions } : {})
-        });
+        const timeline = await createSessionTimeline(source, { sessionId: 'conv-claude' });
         disposers.push(() => timeline.dispose());
         const settlement = async () => (await timeline.getSnapshot()).settlements.find((s) => s.itemId === ASK);
         return { ...staged, timeline, settlement };
       }
 
-      it('问出来:整份题目原样,选择器开着', async () => {
-        const { timeline, settlement } = await open(true);
-        expect((await settlement())).toMatchObject({
-          state: 'pending',
-          askedAt: Date.parse('2026-09-29T09:44:30.000Z'),
-          questions: [
-            { question: '这次加法用哪一组数?', header: '选数组', multiSelect: false, options: [{ optionId: 'A 组' }, { optionId: 'B 组' }] },
-            { question: '保留几位?', multiSelect: true, options: [{ optionId: '一位' }, { optionId: '两位' }] }
-          ]
-        });
-        expect(timeline.questionOpen(ASK)).toBe(true);
-      });
-
-      it('阴性对照:宿主不能代答(ACP 腿、没声明的家)⇒ 不带题目,结果照旧是在别处答了', async () => {
+      it.each([
+        ['终端里答了 ⇒ 在别处答的', answered, 'resolved'],
+        ['Esc 拒了 ⇒ 不需要回答了', declined, 'cancelled'],
+      ] as const)('%s', async (_case, output, state) => {
         const { file, timeline, settlement } = await open();
-        expect((await settlement())?.questions).toBeUndefined();
-        await appendFile(file, answered + '\n');
+        expect((await settlement())).toMatchObject({ kind: 'question', state: 'pending' });
+        await appendFile(file, output + '\n');
         await timeline.catchUp();
-        expect((await settlement())).toMatchObject({ state: 'resolved', resolvedBy: null });
-        expect((await settlement())?.resultRecorded).toBeUndefined();
-      });
-
-      it('终端里答了:catchUp 一返回选择器就关了,结算与别的腿同一条规则 —— 已在其他端回答(没人认领、正常结束)', async () => {
-        const { file, timeline, settlement } = await open(true);
-        // 阴性对照:答案写进去之前选择器开着,下面那条断言不是白绿。❌ 放在写入之后:fs.watch 写完十来毫秒就读到,
-        // 和这一行谁先到看时钟。
-        expect(timeline.questionOpen(ASK)).toBe(true);
-        await appendFile(file, answered + '\n');
-        await Promise.all([timeline.catchUp(), timeline.catchUp()]);
-        expect(timeline.questionOpen(ASK)).toBe(false);
-        expect((await settlement())).toMatchObject({ state: 'resolved', resultRecorded: true, resolvedBy: null });
-      });
-
-      it('Esc 拒了:同一条规则,选择器关了 —— 拒答才是「不需要回答了」', async () => {
-        const { file, timeline, settlement } = await open(true);
-        await appendFile(file, declined + '\n');
-        await timeline.catchUp();
-        expect(timeline.questionOpen(ASK)).toBe(false);
-        expect((await settlement())).toMatchObject({ state: 'cancelled', resultRecorded: true });
-      });
-
-      it('认领不是结果;认领后出结果照旧是「已在手机端回答」;之后放掉认领 ⇒ 不需要回答了,❌ 回到可答', async () => {
-        const { file, timeline, settlement } = await open(true);
-        expect(timeline.settle({ itemId: ASK, optionId: null, by: 'phone' }).ok).toBe(true);
-        expect(timeline.questionOpen(ASK)).toBe(true);
-        await appendFile(file, answered + '\n');
-        await timeline.catchUp();
-        expect(timeline.questionOpen(ASK)).toBe(false);
-        expect((await settlement())).toMatchObject({ state: 'resolved', resultRecorded: true, resolvedBy: 'phone' });
-        timeline.releaseSettlement(ASK);
-        expect((await settlement())).toMatchObject({ state: 'cancelled', resultRecorded: true, resolvedBy: null });
-      });
-
-      it('还没结果时放掉认领:回 pending,可以重答', async () => {
-        const { timeline, settlement } = await open(true);
-        timeline.settle({ itemId: ASK, optionId: null, by: 'phone' });
-        timeline.releaseSettlement(ASK);
-        expect((await settlement())).toMatchObject({ state: 'pending', resolvedBy: null });
-        expect(timeline.questionOpen(ASK)).toBe(true);
+        expect((await settlement())).toMatchObject({ state, resolvedBy: null });
       });
     });
   });

@@ -30,7 +30,6 @@ import { spawnOwnedChild } from '../../../../packages/session-core/src/exec/owne
 import { execInProcessGroup } from '../../../../packages/session-core/src/exec/process-group.ts'
 import { codexReasoningText, codexReplyText } from '../../../../packages/core/src/shared/reasoningText.mjs'
 import { codexFilePatches } from '../../../../packages/session-core/src/acp/transport/codex-file-patches.ts'
-import { codexQuestionItem } from '../../../../packages/session-core/src/acp/transport/codex-question-item.ts'
 import { CODEX_IMAGE_TOOL, codexGeneratedImage } from '../../../../packages/session-core/src/acp/transport/codex-generated-image.ts'
 import { codexViewedImage } from '../../../../packages/session-core/src/acp/transport/codex-viewed-image.ts'
 import { codexMcpCall } from '../../../../packages/session-core/src/acp/transport/codex-mcp-call.ts'
@@ -1842,9 +1841,6 @@ function completeNativeItem(params) {
       content: { type: 'text', text: streamed ? '' : String(item.text ?? '') },
     })
   }
-  // Questions asked without waiting. Only live items: a replayed history asks nobody.
-  const ask = codexQuestionItem(item)
-  if (ask) raiseQuestion(ask)
   if (item.type === 'reasoning' && !streamed) sendWholeReasoning(item, String(item.id ?? ''))
   const terminal = codexTerminalUpdate(item, item.id, true)
   if (terminal) sessionUpdate(terminal)
@@ -1857,11 +1853,6 @@ function completeNativeItem(params) {
       ...tool,
     })
   }
-}
-/** The host raises the card; its answer comes back as the person's next input, so nothing here waits for it.
- * @param {import('../../../../packages/session-core/src/acp/harness-ask.ts').HarnessAsk} ask */
-function raiseQuestion(ask) {
-  sessionUpdate({ sessionUpdate: '_gugu_ask', ask })
 }
 /** @param {NativeTurnNotice} params */
 function startNativeTurn(params) {
@@ -2006,7 +1997,8 @@ function activeTurnIdFromThread(value) {
   return null
 }
 
-// Codex sets isBlocking for Plan-mode questions and MCP approvals subject to the user's policy.
+// The model's own question tool is off at launch; what still arrives here is codex's MCP tool approval (with
+// `tool_call_mcp_elicitation` off). Codex marks whether it waits.
 // A blocking request can present only non-secret choices. Leave unsupported questions unanswered.
 // Codex accepts empty answers (openai/codex@a25e986323931ec54909b0cd936b612f30c8ce46,
 // tui/src/app/app_server_requests.rs). Secret input also requires removing the host's raw-log capture.
@@ -2017,26 +2009,6 @@ function activeTurnIdFromThread(value) {
 function questionIsRenderable(question) {
   if (question?.isSecret === true) return false
   return Array.isArray(question?.options) && question.options.length > 0
-}
-
-/** The card for a request that says it is not blocking. A card takes written answers, so it needs no options.
- * @param {string} itemId @param {(UserInputQuestion | null)[]} questions */
-function raiseNonBlockingQuestions(itemId, questions) {
-  const rows = questions.flatMap((question) => {
-    const body = String(question?.question ?? '').trim()
-    if (!body || question?.isSecret === true) return []
-    const header = String(question?.header ?? '').trim()
-    const options = new Map()
-    for (const option of question?.options ?? []) {
-      const label = String(option?.label ?? '').trim()
-      if (label && !options.has(label)) {
-        const description = String(option?.description ?? '').trim()
-        options.set(label, description ? { label, description } : { label })
-      }
-    }
-    return [{ question: body, ...(header && header !== body ? { header } : {}), options: [...options.values()] }]
-  })
-  if (rows.length) raiseQuestion({ key: itemId, questions: rows })
 }
 
 /** @param {UserInputQuestion | null | undefined} question */
@@ -2462,9 +2434,6 @@ async function answerUserInput(message) {
   const itemId = String(message.params?.itemId ?? '')
   // Codex defaults to blocking (protocol/src/request_user_input.rs).
   const isBlocking = message.params?.isBlocking !== false
-  // "Ask, then keep working": Codex still holds the tool call until it is replied to, so reply at once with no answers,
-  // and raise the card whose answer arrives later.
-  if (!isBlocking) raiseNonBlockingQuestions(itemId, message.params?.questions ?? [])
   /** @type {Record<string, {answers: Awaited<ReturnType<typeof askHuman>>}>} */
   const answers = {}
   for (const question of message.params?.questions ?? []) {

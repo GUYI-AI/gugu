@@ -14,7 +14,6 @@ import type {
   SessionpageSessionIntegration,
   SessionpageSessionSurface,
   SessionTuiInterrupt,
-  SessionTuiQuestionAnswer,
 } from './session-bundle-sessionpage';
 import type { AcpConfigRoot, SessionCredentialLifecycleBySurface } from './session-bundle-credential';
 import type { SessionCoexistence } from './session-bundle-coexistence';
@@ -182,8 +181,6 @@ export interface SessionBundleDescriptor {
    * 却在界面上报「已暂停」,所以没取证就别声明。
    */
   sessionTuiInterrupt?: SessionTuiInterrupt;
-  /** 终端提问选择器能从咕咕的提问卡回答(#6798、#7035),见 `SessionTuiQuestionAnswer`。没声明的家,提问只能在终端里答。 */
-  sessionTuiQuestionAnswer?: SessionTuiQuestionAnswer;
   /**
    * 这家的配置根 —— 声明了就走独立 home(见 `AgentConfigRoot`)。
    * 不声明 = 这家沿用用户的配置根,咕咕不为它另持一份。

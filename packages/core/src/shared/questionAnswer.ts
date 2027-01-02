@@ -74,10 +74,8 @@ export function questionAnswerDelivery(fact: Readonly<Record<string, unknown>>, 
   return `<gugu_question_answer>\n${JSON.stringify(fact).replaceAll('<', '\\u003c')}\n</gugu_question_answer>\n${note}`
 }
 
-/** Codex reads the answer to a question it asked without waiting as this envelope, and its TUI closes the question on it. */
+/** The envelope of an answer to a question codex asked without waiting: read back from records. */
 export const CODEX_QUESTION_REPLY_TAG = 'send_user_message_question_reply'
-/** How a harness that asked without waiting wants the answer: its envelope's tag, and its own id for each question. */
-export type QuestionReply = { tag: string; questionIds: readonly string[] }
 
 /** What such an envelope says where there is no answer: in words for the model, read back below as the person's receipt. */
 const NO_ANSWER = {
@@ -86,30 +84,12 @@ const NO_ANSWER = {
   dismissed: 'The user dismissed this question without answering it.',
 }
 
-/**
- * The answer as the harness reads it: one line per envelope, each entry naming its question, so the model can tell which
- * one is answered. `$` and `@` are escaped outside the answer, as Codex does: it reads them in raw input as skill and file
- * mentions, and in the person's own words they should still be that.
- */
-export function questionReplyText(reply: QuestionReply, questions: readonly string[],
-  outcome: readonly QuestionAnswer[] | 'discuss' | 'dismissed'): string {
-  const quoted = (value: string) => JSON.stringify(value).replaceAll('<', '\\u003c')
-  const inert = (value: string) => quoted(value).replaceAll('$', '\\u0024').replaceAll('@', '\\u0040')
-  const entries = questions.map((question, index) => {
-    const answer = typeof outcome === 'string' ? NO_ANSWER[outcome]
-      : outcome[index]!.skipped === true ? NO_ANSWER.skipped
-        : outcome[index]!.selected.concat(outcome[index]!.other?.trim() || []).join(', ')
-    return `{"answer":${quoted(answer)},"question":${inert(question)},"questionItemId":${inert(reply.questionIds[index]!)}}`
-  })
-  return `<${reply.tag}>\n[${entries.join(',')}]\n</${reply.tag}>`
-}
-
 const QUESTION_REPLY = new RegExp(`^<${CODEX_QUESTION_REPLY_TAG}>\\n([^\\n]*)\\n</${CODEX_QUESTION_REPLY_TAG}>$`)
 
 /** What the owner did with a question, read back from what the host told the agent. */
 export type QuestionAnswerReading = { state: 'answered'; words: QuestionAnswerWords } | { state: 'discuss' } | { state: 'withdrawn' }
 
-/** The same envelope read back, whether Gugu sent it or the person answered in Codex's own terminal. */
+/** The same envelope read back, as records hold it. */
 function readQuestionReply(body: string): QuestionAnswerReading | undefined {
   let data: unknown
   try { data = JSON.parse(body) } catch { return undefined }

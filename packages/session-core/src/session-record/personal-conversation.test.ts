@@ -1,7 +1,7 @@
 import { buildSystemNoticeEnvelope, renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { expect, it } from 'vitest';
 import type { TranscriptMessage, TranscriptTurn } from '../acp/client';
-import { CODEX_QUESTION_REPLY_TAG, questionReplyText } from './question-answer';
+import { CODEX_QUESTION_REPLY_TAG } from './question-answer';
 import { isOwnerTypedInput, personalConversationMessages, personalConversationPreview } from './personal-conversation';
 
 const chat = (chatKind: 'dm' | 'group') => renderDeliveryEnvelope({ route: 'chat', chat: `${chatKind}-1`, chatKind, from: 'Someone',
@@ -52,17 +52,20 @@ it('keeps a completed App delivery out of the sidebar without hiding a pasted ex
 it('shows what was answered on a question card, not the wrapping the agent reads', () => {
   const typed = (id: string, text: string) => user(id, text, { guguOrigin: 'manual' });
   const preview = (...items: TranscriptMessage[]) => personalConversationPreview(turn({ kind: 'owner' }, items))?.text;
-  const questions = ['Lunch?', 'When?'];
-  const codex = (outcome: Parameters<typeof questionReplyText>[2]) =>
-    typed('codex', questionReplyText({ tag: CODEX_QUESTION_REPLY_TAG, questionIds: ['a', 'b'] }, questions, outcome));
-  expect(preview(codex([{ selected: ['noodles'] }, { selected: [], other: 'noon' }]))).toBe('noodles / noon');
+  // The envelope codex records hold: one line, an entry per question.
+  const codex = (...answers: string[]) => typed('codex', `<${CODEX_QUESTION_REPLY_TAG}>\n${
+    JSON.stringify(answers.map((answer, index) => ({ answer, questionItemId: String(index) })))}\n</${CODEX_QUESTION_REPLY_TAG}>`);
+  const skipped = 'Skipped: the user gave no answer to this question.';
+  const discuss = 'The user wants to discuss this question before answering it.';
+  const dismissed = 'The user dismissed this question without answering it.';
+  expect(preview(codex('noodles', 'noon'))).toBe('noodles / noon');
   expect(preview(typed('gugu', '<gugu_question_answer>\n{"state":"answered","answers":[{"selected":["noodles"]}]}\n</gugu_question_answer>\nThe owner submitted.')))
     .toBe('noodles');
-  expect(preview(typed('before', 'My last question'), codex('dismissed'))).toBe('My last question');
+  expect(preview(typed('before', 'My last question'), codex(dismissed, dismissed))).toBe('My last question');
   // A skip or a put-off is nobody's words, and this side has no language to say it in.
-  expect(preview(codex([{ selected: ['noodles'] }, { selected: [], skipped: true }]))).toBe('noodles');
-  expect(preview(typed('before', 'My last question'), codex('discuss'))).toBe('My last question');
-  expect(preview(typed('before', 'My last question'), codex([{ selected: [], skipped: true }, { selected: [], skipped: true }])))
+  expect(preview(codex('noodles', skipped))).toBe('noodles');
+  expect(preview(typed('before', 'My last question'), codex(discuss, discuss))).toBe('My last question');
+  expect(preview(typed('before', 'My last question'), codex(skipped, skipped)))
     .toBe('My last question');
 });
 

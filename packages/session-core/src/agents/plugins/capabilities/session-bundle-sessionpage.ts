@@ -191,21 +191,3 @@ export interface SessionTuiInterrupt {
    */
   evidence: string;
 }
-
-/**
- * 终端里的原生提问选择器能从咕咕的提问卡回答(#6798、#7035):宿主往 pty 写一次 `cancel` 关掉选择器,
- * 等记录里这道题有了结果,再把用户的回答当一条普通消息发给 agent。拒答 = 只关掉选择器。
- * 终端前的人照旧用原生选择器,这条路不碰它。
- *
- * 只声明一个键:取消的语义每家都有,按键的布局才是各家各样的 —— ❌ 再按选项去编键序。
- */
-export interface SessionTuiQuestionAnswer {
-  /** 关掉选择器的那个键的字节(Claude 是 Esc)。 */
-  cancel: string;
-  /** 写完取消键后,终端连续这么久没有新输出才算重画完(毫秒)。 */
-  settleMs: number;
-  /** 最多等这么久的重画(毫秒);等不到 ⇒ 报错,不发回答。 */
-  maxWaitMs: number;
-  /** 取消键的厂商出处,规则同 `SessionTuiInterrupt.evidence`。 */
-  evidence: string;
-}

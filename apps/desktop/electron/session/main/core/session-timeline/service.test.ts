@@ -5,8 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { awaitFact } from '../../../../../../../tests/support/awaitFact';
 import * as asks from '../asks';
-import { postHarnessQuestion } from '../sessions/agent-question';
-import { readQuestionAnswerDelivery } from '@gugu/session-core/session-record/question-answer';
 import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';
 import { askInstallInSession } from '../apps/consent-in-session';
 import { answerAppInstall } from '@renderer/features/apps/app-install-approval';
@@ -60,8 +58,6 @@ const state = vi.hoisted(() => ({
   convert: vi.fn(async (_sessionId: string): Promise<string> => 'skipped'),
   nativeUnread: [] as string[],
   deliverPermission: vi.fn(),
-  prepareQuestion: vi.fn(),
-  deliverQuestion: vi.fn(),
   questionSend: vi.fn(),
   acceptedMessage: vi.fn(),
   /** 写侧「这条腿上有没有结算口」;null = 有。 */
@@ -216,7 +212,6 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
   isValidProviderId: (id: string) => id !== 'nope',
   getPlugin: (id: string) => {
     if (id === 'nope') throw new Error(`No plugin found for provider: ${id}`);
-    const declared = id === 'claude';
     return {
       capabilities: {
         mcp: { kind: 'none' },
@@ -230,7 +225,6 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
         sessionBundle: {
           injectionMode: 'runtime',
           configRoot: undefined,
-          ...(declared ? { sessionTuiQuestionAnswer: { cancel: '\u001b', settleMs: 20, maxWaitMs: 2000, evidence: 'x' } } : {}),
         },
       },
       behavior: { sessionBundle: {} },
@@ -259,8 +253,6 @@ vi.mock('./write-bridge', () => {
     ensureAcpSessionLive: (id: string) => state.wake(id),
     deliverPermissionDecision: (...args: unknown[]) => state.deliverPermission(...args),
     permissionChannelError: (...args: unknown[]) => state.permissionChannelError(...args),
-    prepareQuestionAnswer: (...args: unknown[]) => state.prepareQuestion(...args),
-    deliverQuestionAnswer: (...args: unknown[]) => state.deliverQuestion(...args),
   };
 });
 
@@ -473,17 +465,13 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
       if (!existing || existing.state !== 'resolved') return;
       settlements.set(itemId, {
         ...existing,
-        state: existing.resultRecorded ? 'cancelled' : 'pending',
+        state: 'pending',
         optionId: null,
         resolvedBy: null,
-        resolvedAt: existing.resultRecorded ? 6 : null,
+        resolvedAt: null,
       });
     },
     catchUp: async () => onCatchUp(),
-    questionOpen: (itemId) => {
-      const existing = settlements.get(itemId);
-      return !!existing?.questions && !existing.resultRecorded && existing.state !== 'cancelled';
-    },
     dispose: async () => {
       timeline.disposed += 1;
     },
@@ -491,18 +479,8 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
   const emit = (result: TimelineAfterResult) => {
     for (const listener of listeners) listener(result);
   };
-  /**
-   * 记录里这道提问出了结果(provider 写下 tool_result),照真 timeline:选择器关了;认领过的照旧,
-   * 没人认领的:正常结束 = 在别处答了(resolved,不知是谁),失败(拒答 / 被停)= 作废。
-   */
-  const record = (itemId: string, status: 'completed' | 'failed' = 'completed') => {
-    const existing = settlements.get(itemId)!;
-    settlements.set(itemId, existing.state === 'pending'
-      ? { ...existing, resultRecorded: true, state: status === 'completed' ? 'resolved' : 'cancelled', resolvedAt: 5 }
-      : { ...existing, resultRecorded: true });
-  };
   const put = (settlement: Settlement) => settlements.set(settlement.itemId, settlement);
-  return { timeline, emit, record, put };
+  return { timeline, emit, put };
 }
 
 describe('session timeline service', () => {
@@ -527,8 +505,6 @@ describe('session timeline service', () => {
     state.createModels.mockReset();
     state.convert.mockReset().mockResolvedValue('skipped');
     state.deliverPermission = vi.fn(async () => undefined);
-    state.prepareQuestion = vi.fn();
-    state.deliverQuestion = vi.fn();
     state.permissionChannelError = vi.fn(() => null);
     state.questionSend.mockReset().mockResolvedValue({ status: 'delivered' });
     state.acceptedMessage.mockReset();
@@ -1301,154 +1277,15 @@ describe('session timeline service', () => {
     expect(state.deliverPermission).not.toHaveBeenCalled();
   });
 
-  describe('#6798 #7035 终端提问:取消键关选择器 + 回答当消息发回,卡片跟着记录走', () => {
-    const questions = [{
-      question: '去哪?',
-      multiSelect: false,
-      options: [{ optionId: '北京', name: '北京' }, { optionId: '上海', name: '上海' }],
-    }];
-    const asked: Settlement = {
-      itemId: 'ask-1', kind: 'question', title: '去哪?', questions, askedAt: 1000,
-      state: 'pending', optionId: null, resolvedBy: null, resolvedAt: null,
-    };
-    const answer = { conversationId: 'conv-1', itemId: 'ask-1', kind: 'question' as const, answers: [{ selected: ['北京'] }], by: 'phone' };
-    const prepared = (text: string | null = '我在咕咕的提问卡里回答了…') => ({ cancel: { key: '\u001b', settleMs: 20, maxWaitMs: 2000 }, text });
-
-    function setup(onCatchUp?: () => void) {
-      state.rows = [row({ runtime: 'pty' })];
-      const fake = makeTimeline(onCatchUp);
-      fake.put(asked);
-      service.setSessionTimelineFactory(async () => fake.timeline);
-      state.prepareQuestion = vi.fn(() => prepared());
-      return fake;
-    }
-    const settlementNow = async (fake: ReturnType<typeof makeTimeline>) => (await fake.timeline.getSnapshot()).settlements[0];
-
-    it('能不能代答只在开时间线时判一次:终端腿 + 声明了的家才让提问带上题目', async () => {
-      const factory = vi.fn(async (_input: { answerableQuestions?: boolean }) => makeTimeline().timeline);
-      service.setSessionTimelineFactory(factory);
-      state.rows = [row({ runtime: 'pty' }), row({ id: 'conv-2', runtime: 'acp' }), row({ id: 'conv-3', runtime: 'pty', provider: 'codex' })];
-      for (const conversationId of ['conv-1', 'conv-2', 'conv-3']) await service.snapshot({ conversationId });
-      expect(factory.mock.calls.map(([input]) => input.answerableQuestions)).toEqual([true, false, false]);
-    });
-
-    it('答上了:核对回答 → 认领 → 交给写侧(取消键、等关上、发回答)⇒ 受理', async () => {
-      let catchUps = 0;
-      setup(() => {
-        catchUps += 1;
-      });
-      state.deliverQuestion = vi.fn(async (_target: unknown, _prepared: unknown, question: { askedAt: number; stillOpen: () => Promise<boolean> }) => {
-        expect(question.askedAt).toBe(1000);
-        expect(await question.stillOpen()).toBe(true);
-        return { ok: true };
-      });
-      const result = await service.respond(answer);
-      expect(state.prepareQuestion).toHaveBeenCalledWith(expect.anything(), questions, [{ selected: ['北京'] }]);
-      expect(result).toMatchObject({ ok: true, value: { accepted: true, settlement: { state: 'resolved', resolvedBy: 'phone' } } });
-      // 认领前追一次、写侧判一次(桩里只判一次)。
-      expect(catchUps).toBe(2);
-    });
-
-    it('拒答:写侧拿到 decline,受理', async () => {
-      setup();
-      state.deliverQuestion = vi.fn(async () => ({ ok: true }));
-      const result = await service.respond({ conversationId: 'conv-1', itemId: 'ask-1', kind: 'question', decline: true, by: 'phone' });
-      expect(state.prepareQuestion).toHaveBeenCalledWith(expect.anything(), questions, 'decline');
-      expect(result).toMatchObject({ ok: true, value: { accepted: true, settlement: { state: 'resolved', resolvedBy: 'phone' } } });
-    });
-
-    it('终端里已经答了、记录还没读进来:先追到文件尾,抢不到,一个键都不写', async () => {
-      let caughtUp = false;
-      const fake = setup(() => {
-        if (!caughtUp) fake.record('ask-1');
-        caughtUp = true;
-      });
-      const result = await service.respond(answer);
-      expect(result).toMatchObject({ ok: true, value: { accepted: false, settlement: { state: 'resolved', resolvedBy: null, resultRecorded: true } } });
-      expect(state.deliverQuestion).not.toHaveBeenCalled();
-    });
-
-    it('回答与题目对不上 ⇒ 不认领、不写,原因原样带出', async () => {
-      const fake = setup();
-      const settle = vi.spyOn(fake.timeline, 'settle');
-      state.prepareQuestion = vi.fn(() => {
-        throw new SessionWriteError('answer_invalid', '「广州」不是第 1 题的选项');
-      });
-      const result = await service.respond({ ...answer, answers: [{ selected: ['广州'] }] });
-      expect(result).toMatchObject({ ok: false, error: { code: 'answer_invalid' } });
-      expect(settle).not.toHaveBeenCalled();
-      expect(state.deliverQuestion).not.toHaveBeenCalled();
-    });
-
-    it('一拍都没写就失败 ⇒ 放回 pending,可以重答', async () => {
-      const fake = setup();
-      state.deliverQuestion = vi.fn(async () => ({ ok: false, error: new SessionWriteError('session_not_live', 'x'), written: 0 }));
-      const result = await service.respond(answer);
-      expect(result).toMatchObject({ ok: false, error: { code: 'session_not_live' } });
-      expect((await settlementNow(fake))).toMatchObject({ state: 'pending', resolvedBy: null });
-    });
-
-    it('取消键写进去之前选择器被终端那头交上了 ⇒ 这条已经不需要回答了', async () => {
-      const fake = setup();
-      state.deliverQuestion = vi.fn(async () => {
-        fake.record('ask-1');
-        return { ok: false, error: new SessionWriteError('question_closed', 'x'), written: 0 };
-      });
-      const result = await service.respond(answer);
-      expect(result).toMatchObject({ ok: false, error: { code: 'question_closed' } });
-      expect((await settlementNow(fake))).toMatchObject({ state: 'cancelled', resolvedBy: null, resultRecorded: true });
-    });
-
-    it('写了取消键、选择器还开着(终端不重画 / 记录迟迟没结果)⇒ 放回可答:再答只是再按一次取消键', async () => {
-      for (const code of ['render_timeout', 'question_still_open']) {
-        const fake = setup();
-        state.deliverQuestion = vi.fn(async () => ({ ok: false, error: new SessionWriteError(code, 'x'), written: 1 }));
-        const result = await service.respond(answer);
-        expect(result).toMatchObject({ ok: false, error: { code } });
-        expect((await settlementNow(fake))).toMatchObject({ state: 'pending', resolvedBy: null });
-      }
-    });
-
-    it('选择器关了、回答没发出去 ⇒ 作废这条,原因带回(手机据此提示直接发消息)', async () => {
-      const fake = setup();
-      state.deliverQuestion = vi.fn(async () => {
-        fake.record('ask-1');
-        return { ok: false, error: new SessionWriteError('answer_not_delivered', 'x'), written: 1 };
-      });
-      const result = await service.respond(answer);
-      expect(result).toMatchObject({ ok: false, error: { code: 'answer_not_delivered' } });
-      expect((await settlementNow(fake))).toMatchObject({ state: 'cancelled', resultRecorded: true });
-    });
-
-    it('取消键写完没等到重画、终端那头已经交上了(竞态)⇒ 这条已经不需要回答了', async () => {
-      const fake = setup();
-      state.deliverQuestion = vi.fn(async () => {
-        fake.record('ask-1');
-        return { ok: false, error: new SessionWriteError('render_timeout', 'x'), written: 1 };
-      });
-      await service.respond(answer);
-      expect((await settlementNow(fake))).toMatchObject({ state: 'cancelled', resultRecorded: true });
-    });
-
-    it('问出这道题的 agent 进程已经不在了(resume 过)⇒ 作废,❌ 放回可答', async () => {
-      const fake = setup();
-      state.deliverQuestion = vi.fn(async () => ({ ok: false, error: new SessionWriteError('question_gone', 'x'), written: 0 }));
-      const result = await service.respond(answer);
-      expect(result).toMatchObject({ ok: false, error: { code: 'question_gone' } });
-      expect((await settlementNow(fake))).toMatchObject({ state: 'cancelled' });
-    });
-
-    it('结算不带题目(宿主判定答不了)⇒ 写侧的判据按「没有题目」拒,一个键都不写', async () => {
-      const fake = setup();
-      const { questions: _dropped, askedAt: _askedAt, ...unanswerable } = asked;
-      fake.put(unanswerable);
-      state.permissionChannelError = vi.fn(() => new SessionWriteError('no_permission_channel', 'x'));
-      const result = await service.respond(answer);
-      expect(state.permissionChannelError).toHaveBeenCalledWith(expect.anything(), 'question', undefined);
-      expect(result).toMatchObject({ ok: false, error: { code: 'no_permission_channel' } });
-      expect(state.prepareQuestion).not.toHaveBeenCalled();
-      expect(state.deliverQuestion).not.toHaveBeenCalled();
-    });
+  it('a harness question is answered only where it is drawn: nothing is claimed here', async () => {
+    const { timeline, put } = makeTimeline();
+    put({ itemId: 'ask-1', kind: 'question', title: '去哪?', origin: { source: 'harness-question' },
+      state: 'pending', optionId: null, resolvedBy: null, resolvedAt: null });
+    service.setSessionTimelineFactory(async () => timeline);
+    const settle = vi.spyOn(timeline, 'settle');
+    expect(await service.respond({ conversationId: 'conv-1', itemId: 'ask-1', kind: 'question', answers: [{ selected: ['北京'] }], by: 'phone' }))
+      .toMatchObject({ ok: false, error: { code: 'no_question_channel' } });
+    expect(settle).not.toHaveBeenCalled();
   });
 
   it('订阅：增量推给这条订阅，取消之后不再推', async () => {
@@ -3087,66 +2924,6 @@ describe('session timeline service', () => {
       expect(await service.respond({ conversationId: 'conv-1', itemId: card.itemId, kind: 'question', answers: [{ selected: ['PATH'] }], by: 'desktop' })).toMatchObject({ ok: true, value: { accepted: true } });
       expect(persistedQuestions.get('conv-1')?.[0].state).toBe('resolved');
       await vi.waitFor(() => expect(state.questionSend).toHaveBeenCalledTimes(1));
-    });
-
-    // codex `request_user_input_async`: the tool has returned, so the card's answer is the person's next input.
-    const harnessAsked = {
-      key: 'call_1', reply: { tag: 'send_user_message_question_reply', questionIds: ['["request_user_input_async","call_1",0]', '["request_user_input_async","call_1",1]'] },
-      questions: [{ question: '午饭吃什么？', options: [{ label: '面' }, { label: '饭' }] }, { question: '问 @shuxue：预算 $5 够吗？', options: [] }],
-    };
-    const harnessCard = 'agent-question:harness:call_1';
-
-    it('a question the harness did not wait for is one card, answered in the harness format as the next input', async () => {
-      state.rows = [row({ runtime: 'acp' })];
-      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
-      await postHarnessQuestion('conv-1', harnessAsked);
-      await postHarnessQuestion('conv-1', harnessAsked);
-      expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: true, value: { settlements: [{ itemId: harnessCard, state: 'pending' }] } });
-      await vi.dynamicImportSettled();
-      expect(state.hostWaits).toEqual([{ sessionId: 'conv-1', id: `host-ask:${harnessCard}`, open: true, waitKind: 'question' }]);
-      expect(await service.respond({ conversationId: 'conv-1', itemId: harnessCard, kind: 'question', by: 'phone',
-        answers: [{ selected: ['面'] }, { selected: [], skipped: true }] })).toMatchObject({ ok: true, value: { accepted: true } });
-      await vi.waitFor(() => expect(state.questionSend).toHaveBeenCalledTimes(1));
-      const { text } = state.questionSend.mock.calls[0]![0] as { text: string };
-      expect(text).toBe('<send_user_message_question_reply>\n['
-        + '{"answer":"面","question":"午饭吃什么？","questionItemId":"[\\"request_user_input_async\\",\\"call_1\\",0]"},'
-        + '{"answer":"Skipped: the user gave no answer to this question.","question":"问 \\u0040shuxue：预算 \\u00245 够吗？","questionItemId":"[\\"request_user_input_async\\",\\"call_1\\",1]"}'
-        + ']\n</send_user_message_question_reply>');
-      expect(readQuestionAnswerDelivery(text)).toEqual({ state: 'answered', words: ['面', null] });
-      // Reported again after it was answered (a reconnect): still the one settled card.
-      await postHarnessQuestion('conv-1', harnessAsked);
-      expect(persistedQuestions.get('conv-1')).toMatchObject([{ itemId: harnessCard, state: 'resolved' }]);
-    });
-
-    it('speaking to the session withdraws the harness question asked before it, and no other card', async () => {
-      state.rows = [row({ runtime: 'acp' })];
-      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
-      await postHarnessQuestion('conv-1', harnessAsked);
-      void asks.ask('conv-1', { itemId: 'agent-question:own', kind: 'question', title: 'Which?',
-        questions: [{ question: 'Which?', multiSelect: false, options: [] }], options: [], origin: { source: 'agent-question', payload: { answerMessageId: '44444444-4444-4444-8444-444444444444', deliveryVersion: 1 } } }, {});
-      await service.snapshot({ conversationId: 'conv-1' });
-      asks.withdrawHarnessQuestions('conv-1', 0);
-      expect(persistedQuestions.get('conv-1')?.map(item => item.state)).toEqual(['pending', 'pending']);
-      asks.withdrawHarnessQuestions('conv-1', Date.now());
-      expect(persistedQuestions.get('conv-1')?.map(item => [item.itemId, item.state]))
-        .toEqual([[harnessCard, 'cancelled'], ['agent-question:own', 'pending']]);
-      expect(await service.respond({ conversationId: 'conv-1', itemId: harnessCard, kind: 'question', answers: [{ selected: ['面'] }, { selected: [], skipped: true }], by: 'desktop' }))
-        .toMatchObject({ ok: true, value: { accepted: false, settlement: { state: 'cancelled' } } });
-      expect(state.questionSend).not.toHaveBeenCalled();
-      asks.withdrawAll('conv-1', 'agent-question');
-    });
-
-    it('a harness question restored after a restart is still answered in the harness format', async () => {
-      state.rows = [row({ runtime: 'acp' })];
-      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
-      await postHarnessQuestion('conv-1', harnessAsked);
-      service.resetSessionTimelineService();
-      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
-      await service.snapshot({ conversationId: 'conv-1' });
-      expect(await service.respond({ conversationId: 'conv-1', itemId: harnessCard, kind: 'question', discuss: true, by: 'desktop' }))
-        .toMatchObject({ ok: true, value: { accepted: true } });
-      await vi.waitFor(() => expect(state.questionSend).toHaveBeenCalledTimes(1));
-      expect(readQuestionAnswerDelivery((state.questionSend.mock.calls[0]![0] as { text: string }).text)).toEqual({ state: 'discuss' });
     });
 
     it('replays only versioned resolved cards through the same outbox id; cancelled and legacy resolved cards stay closed', async () => {

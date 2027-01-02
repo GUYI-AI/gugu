@@ -129,11 +129,6 @@ export type SessionTimelineDeps = {
   newEpoch?: () => string;
   /** The fold's last checkpoint: read on from its cursors; one that does not hold is a read from the start, only slower. */
   checkpoint?: FoldCheckpoint | null;
-  /**
-   * 这条会话里记录认出来的提问(AskUserQuestion)宿主能不能代答 —— 宿主按腿与这家的声明算好传进来;
-   * 能 ⇒ 提问结算带上整份 `questions`(契约里「有 questions 就能代答」)。
-   */
-  answerableQuestions?: boolean;
   /** The journal is the session's turns, the record only fills them in (`TurnFoldDeps.journalPrimary`). */
   journalPrimary?: boolean;
   /** Gugu's journal of this session (`sources/gugu-journal.ts`), folded with the record (@@@one-fold). */
@@ -201,7 +196,6 @@ export async function createSessionTimeline(source: SessionRecordSource, deps: S
     ...(deps.hostTurnEnds ? { hostTurnEnds: () => deps.hostTurnEnds!.read() } : {}),
     ...(deps.hostPrompts ? { hostPrompts: deps.hostPrompts } : {}),
     ...(deps.promptTurns ? { promptTurns: deps.promptTurns } : {}),
-    ...(deps.answerableQuestions ? { answerableQuestions: true } : {}),
     ...(deps.journalPrimary ? { journalPrimary: true } : {}),
     ...(deps.checkpoint ? { checkpoint: deps.checkpoint } : {}),
     ...(deps.readRecordImage ? { readRecordImage: deps.readRecordImage } : {}),
@@ -421,17 +415,14 @@ class RecordTimeline implements SessionTimeline {
   }
 
   /**
-   * The record's account of a question, under what was claimed here: a claim stands (`settle`), and learns only that
-   * the picker closed (`resultRecorded`); an unclaimed question is as the record has it.
+   * The record's account of a question, under what was claimed here: a claim stands (`settle`); an unclaimed question
+   * is as the record has it.
    */
   private foldQuestion(itemId: string): void {
     const read = this.feed.questions().get(itemId);
     if (!read) return;
     const existing = this.settlements.get(itemId);
-    if (existing && existing.state !== 'pending') {
-      if (read.resultRecorded && existing.questions && !existing.resultRecorded) this.putSettlement({ ...existing, resultRecorded: true });
-      return;
-    }
+    if (existing && existing.state !== 'pending') return;
     this.putSettlement(existing ? { ...existing, ...read } : read);
   }
 
@@ -906,10 +897,6 @@ class RecordTimeline implements SessionTimeline {
     await this.feed.catchUp();
   }
 
-  /**
-   * 记录里这道提问还没有结果。只看记录:有 `questions` 的是记录认出来、宿主能代答的提问,
-   * 结果一到就记 `resultRecorded` —— 认领(`settle`)不算结果,认领了选择器也还开着。
-   */
   watchJournal(listener: (change: JournalFoldChange) => void): () => void {
     return this.feed.subscribe((change) => {
       const stored = change.left?.map((turn) => `${turn.id}@${turn.startedAt ?? 0}`);
@@ -923,11 +910,6 @@ class RecordTimeline implements SessionTimeline {
 
   journalHolds(lineId: string): boolean {
     return this.feed.journaled(`gugu:${lineId}`);
-  }
-
-  questionOpen(itemId: string): boolean {
-    const settlement = this.settlements.get(itemId);
-    return !!settlement?.questions && !settlement.resultRecorded && settlement.state !== 'cancelled';
   }
 
   cancelSettlement(itemId: string): void {
@@ -949,14 +931,7 @@ class RecordTimeline implements SessionTimeline {
     const existing = this.settlements.get(itemId);
     // 没答过的本来就还在等，回滚是空操作；已取消的是终态，❌ 不许被"回滚"复活成可答。
     if (!existing || existing.state !== 'resolved') return;
-    // 提问的结果已经进了记录:选择器关了,放掉认领就是这条已经不需要回答了 —— 与没人认领时同一条规则。
-    this.putSettlement({
-      ...existing,
-      state: existing.resultRecorded ? 'cancelled' : 'pending',
-      optionId: null,
-      resolvedBy: null,
-      resolvedAt: existing.resultRecorded ? this.now() : null
-    });
+    this.putSettlement({ ...existing, state: 'pending', optionId: null, resolvedBy: null, resolvedAt: null });
     this.publish();
   }
 

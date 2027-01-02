@@ -1657,17 +1657,6 @@ describe('pluginRegistry', () => {
     expect(orphans).toEqual([]);
   });
 
-  // #6798、#7035:哪几家的终端提问能从提问卡回答,只看声明里的取消键。
-  it('声明 sessionTuiQuestionAnswer 的家都带着取消键', () => {
-    const declared = pluginRegistry
-      .getAll()
-      .filter((provider) => provider.capabilities.sessionBundle.sessionTuiQuestionAnswer)
-      .map((provider) => [provider.metadata.id, provider.capabilities.sessionBundle.sessionTuiQuestionAnswer?.cancel])
-      .sort(([a], [b]) => String(a).localeCompare(String(b)));
-    // 阳控:字段被 zod 剥掉时这里是空表,写成「每一家都带键」照样绿。
-    expect(declared).toEqual([['claude', '\u001b'], ['codex', '\u001b'], ['opencode', '\u001b']]);
-  });
-
   it('fails loudly for every resumable harness without a verified fork adapter', () => {
     // These are documentation/adapter gaps, not claims that the products
     // categorically lack fork. Keep the runtime fail-loud until an adapter is

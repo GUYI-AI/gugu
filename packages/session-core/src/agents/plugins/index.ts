@@ -248,7 +248,6 @@ export type {
   SessionTuiHostAdapter,
   SessionpageHostAdapter,
   SessionTuiInterrupt,
-  SessionTuiQuestionAnswer,
   TomlOverlay,
   JsonOverlay,
   UnitDelivery,
