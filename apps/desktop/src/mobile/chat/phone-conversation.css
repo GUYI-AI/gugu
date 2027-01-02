@@ -13,13 +13,13 @@
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has([data-phone-room-tools]) {
   --room-side: calc(2 * var(--phone-header-hit-size));
   --room-chip-gap: 4px;
+  --room-chip-start: 4px;
   grid-template-columns: var(--room-side) minmax(0, 1fr) var(--room-side);
   gap: 0;
 }
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has([data-phone-room-tools="topic"]) {
   --room-side: var(--phone-header-hit-size);
 }
-[data-chat-area-header]:has([data-phone-room-tools]) .gg-pane-heading .gg-room-chip { padding-inline: 4px; }
 [data-phone-chat-surface] [data-chat-area-header] .gg-pane-heading { min-width: 0; }
 [data-phone-chat-surface] [data-chat-area-header] .gg-pane-heading-copy { align-items: center; }
 [data-phone-chat-surface] [data-chat-area-header] .gg-pane-title { overflow: visible; max-width: 100%; }
@@ -34,7 +34,7 @@
   position: relative;
   display: flex;
   gap: var(--room-chip-gap, 8px);
-  padding: 6px 4px 6px 6px;
+  padding: 6px 4px 6px var(--room-chip-start, 6px);
   min-width: 0;
   max-width: 100%;
   min-block-size: var(--phone-header-face-size);
