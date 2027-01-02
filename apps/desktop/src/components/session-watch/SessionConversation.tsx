@@ -212,9 +212,9 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     workView.current(command)
   }
   const pageReply = useRef((_text: string) => {})
-  // A page's button sends at once, holding the composer's one send; what cannot go now, or fails, waits in the composer.
+  // A page's button sends at once, as the send button does: not while stopping or sending. A failed send's words wait in the composer.
   pageReply.current = text => {
-    if (stopping || inFlight.current) return composerDraft.restoreNote(text)
+    if (stopping || inFlight.current) return
     const submission = inFlight.current = { attachments: new Set<string>() }
     void sendSessionPageReply(sendTarget.current, text, composerDraft.restoreNote)
       .finally(() => { if (inFlight.current === submission) inFlight.current = null })
