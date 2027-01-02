@@ -1,5 +1,5 @@
 // @vitest-environment node
-// A typed server's answer is kept, so the next start there is drawn by it before the server answers again.
+// A server's answer is kept, so the next start there is drawn by it before the server answers again.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { OWN_SERVER_ENV } from '@gugu/core/cloud/ownServer'
 import {
@@ -29,7 +29,14 @@ it('draws a start on a typed server from what that server last answered, until i
   expect([...installationCapabilities()!.capabilities]).toEqual(['team_org'])
 })
 
-it('does not carry one server’s answer to another, and keeps none for the built-in one', async () => {
+it('keeps the built-in server’s answer too, so a start without a network is drawn by it', async () => {
+  vi.stubEnv('GUGU_SUPABASE_URL', 'https://built.example')
+  await loadInstallationCapabilities(answers('billing', 'team_org'))
+  restart()
+  expect([...installationCapabilities()!.capabilities]).toEqual(['billing', 'team_org'])
+})
+
+it('does not carry one server’s answer to another', async () => {
   on('https://own.example')
   await loadInstallationCapabilities(answers('single_team'))
   restart()
@@ -37,9 +44,8 @@ it('does not carry one server’s answer to another, and keeps none for the buil
   expect(installationCapabilities()).toBeNull()
   restart()
   vi.unstubAllEnvs()
-  stored.clear()
-  await loadInstallationCapabilities(answers('billing'))
-  expect(stored.size).toBe(0)
+  vi.stubEnv('GUGU_SUPABASE_URL', 'https://built.example')
+  expect(installationCapabilities()).toBeNull()
 })
 
 it('asks again when told to, and keeps the answer in hand until the new one is in', async () => {
