@@ -549,6 +549,7 @@ export default defineConfig({
           browser: browserOptions('session-browser', [
             'apps/desktop/src/session/renderer/tests/browser/workspace-block-menu-reachability-1147.test.ts',
             'apps/desktop/src/session/renderer/tests/browser/html-render-phone-height.test.tsx',
+            'apps/desktop/src/session/renderer/tests/browser/html-render-zoom.test.tsx',
             ...SCROLLBARS_SHOWN,
           ]),
           setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-workspace-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts', 'tests/support/browser-keyboard-inset-guard.ts', 'tests/support/signed-out-auth.ts', 'tests/support/no-shell-stores.ts'],
