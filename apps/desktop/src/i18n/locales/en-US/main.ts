@@ -1050,7 +1050,6 @@ export default {
       "scanFailed": "Scan failed: {{reason}}",
       "scanUnknownFailure": "The scanner could not start",
       "taskCreated": "Agent created",
-      "unownedAgentDm": "You cannot message someone else’s Agent privately. Work with it in a shared group."
     },
     "update": {
       "availableTitle": "A new version is available",

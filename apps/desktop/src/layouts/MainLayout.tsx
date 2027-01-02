@@ -476,8 +476,8 @@ function useSwitchToChat({
       openChatLog.error({ targetId: target.id, error: String(err) }, 'getOrCreateDM failed')
       // Refused for not being friends is no network fault: say the reason, with the way to ask.
       if (serverDenial(err) === 'dm_friendship_required') sayFriendshipRequired(err, target, user.id, t)
-      // Who may open an agent's private chat is the server's answer (#509), not a second comparison here.
-      else if ((err as { hint?: unknown }).hint === 'dm_agent_not_open') toast(t('shell.toast.unownedAgentDm'), 'error')
+      // Any other refusal the server names is said in its own words (userFacingError's table).
+      else if (serverDenial(err)) toast(messageForUser(err), 'error')
       else toast(t('shell.toast.openChatFailed'), 'error', messageForUser(err))
     } finally {
       switchingRef.current = false

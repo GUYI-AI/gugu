@@ -33,6 +33,7 @@ import { confirmOwnedAgentArchive } from '../lib/archiveOwnedAgent'
 import { isOwnedAgent } from '../lib/ownedAgentConversation'
 import { confirmConversationAction } from '../lib/confirmDanger'
 import { ct, profileBodyClass } from './contacts/contactsPanelStyles'
+import { canOpenPrivateChat } from '@/lib/people/privateChat'
 interface ContactsPanelProps {
   externalContactId?: string
   scanSeed?: { route: QrScanRoute; token: number } | null
@@ -393,10 +394,10 @@ export const ContactsPanel = memo(function ContactsPanel({
                 不在设计稿 cpane 中（移到 Agent 设置 modal）→ 不再 stack。 */}
             <AgentContactProfileCard
               contact={selectedSidebarContact}
-              onSwitchToChat={owned && onSwitchToChat ? () => onSwitchToChat(selectedSidebarContact) : undefined}
+              onSwitchToChat={canOpenPrivateChat(selectedSidebarContact, user?.id) && onSwitchToChat ? () => onSwitchToChat(selectedSidebarContact) : undefined}
               onDetails={owned ? () => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentDetails, { detail: { agentUserId: selectedSidebarContact.id } })) : undefined}
               onDelete={owned ? () => handleRemoveContact(selectedSidebarContact) : undefined}
-              onOpenGroup={!owned && commonGroup && onOpenGroupChat ? () => onOpenGroupChat(commonGroup) : undefined}
+              onOpenGroup={!canOpenPrivateChat(selectedSidebarContact, user?.id) && commonGroup && onOpenGroupChat ? () => onOpenGroupChat(commonGroup) : undefined}
             />
           </CpaneShell>
         )

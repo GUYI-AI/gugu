@@ -21,6 +21,8 @@ const profileSchema = z.object({
   session_archived_at: z.string().nullable().optional(), session_lifecycle_revision: z.number().int().nonnegative().optional(),
   device_id: z.string().nullable(), category: z.string().nullable(), is_official: z.boolean().nullable(), local_path: z.string().nullable(),
   updated_at: z.string().nullable(),
+  // The server's answer to "may this account open it" (@@@open-to-me): every read of a full row selects it.
+  openable: z.boolean().optional(),
 })
 export type Identity = z.infer<typeof identitySchema>
 export type Profile = z.infer<typeof profileSchema>

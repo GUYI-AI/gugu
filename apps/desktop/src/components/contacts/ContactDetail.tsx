@@ -35,6 +35,7 @@ import { PersonAliasField } from './ContactProfileCard'
 import { useGroupMemberships } from './groupMemberships'
 import { cn } from '@/lib/cn'
 import { chatPublicId, displayName, userPublicId } from '../../lib/contactsListSort'
+import { canOpenPrivateChat } from '@/lib/people/privateChat'
 import {
   ct, detailBlockClass, detailBodyClass, detailCaptionClass, detailNoticeClass, detailPlaceholderClass,
   formatDateTime, getAgentProjectPath, rowKeyActivate
@@ -173,7 +174,8 @@ function AgentDetailPage({
   const [desiredStatusSaving, setDesiredStatusSaving] = useState(false)
   const [desiredStatusFailed, setDesiredStatusFailed] = useState(false)
   const { allowsLiveActions } = agentContactPresentation(status)
-  const canOpenCommonGroup = Boolean(!isOwned && commonGroup && onOpenGroupChat)
+  const openable = canOpenPrivateChat(contact, user?.id)
+  const canOpenCommonGroup = Boolean(!openable && commonGroup && onOpenGroupChat)
   const { ProfileLines } = edition.directory
   const toggleDesiredStatus = async () => {
     if (!profile || !isOwned || !allowsLiveActions || desiredStatusSaving) return
@@ -199,12 +201,12 @@ function AgentDetailPage({
       />
       {profile?.bio ? <p className="-mt-2 mb-[18px] text-center text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--muted-fg)] [text-wrap:balance]">{profile.bio}</p> : null}
 
-      {(allowsLiveActions && isOwned) || canOpenCommonGroup ? <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
-        {allowsLiveActions && isOwned ? <ActionButton
+      {(allowsLiveActions && openable) || canOpenCommonGroup ? <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
+        {allowsLiveActions && openable ? <ActionButton
           label={ct('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton}
           onClick={() => onSwitchToChat?.(contact)}
         /> : null}
-        {!isOwned && commonGroup && onOpenGroupChat ? (
+        {!openable && commonGroup && onOpenGroupChat ? (
           <ActionButton
             label={ct('commonGroups.open')}
             onClick={() => onOpenGroupChat?.(commonGroup)}

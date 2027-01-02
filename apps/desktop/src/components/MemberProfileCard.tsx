@@ -36,6 +36,7 @@ import type { AgentSession } from '@/session/renderer/features/sessions/stores/a
 import { AliasInput } from './contacts/AliasInput'
 import { PersonSafetyMenu } from './safety/PersonSafetyMenu'
 import { useIpRegion } from './safety/useIpRegion'
+import { useOpenable } from '@/lib/people/privateChat'
 
 // @@@float-one-edge (Refs #6104) — 名片是浮层:圆角 xl(12) + 一层 lift,❌ 不再叠描边。
 const profileCardClass = 'gg-pop w-[284px] overflow-hidden rounded-xl bg-[var(--card)] text-[var(--fg)] shadow-[var(--shadow-lift)]'
@@ -217,7 +218,8 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
   const { user } = useAuth()
   const phone = useMobileShell()
   const session = useAgentSessionEntry(isAgent ? member.id : null)
-  const permissions = profilePermissions(props, isAgent, user?.id, session, t)
+  const openable = useOpenable(isAgent ? member.id : '')
+  const permissions = profilePermissions(props, isAgent, user?.id, { session, openable }, t)
   const { isSingle } = permissions
   const share = useProfileShare(member, isAgent, user?.id)
   const region = useIpRegion(isAgent ? null : member.id)
@@ -271,7 +273,7 @@ type ProfileTranslate = TFunction<['contacts', 'messaging']>
 
 function profilePermissions(
   { member, onOpenChat, editControls, bot }: MemberProfileCardProps,
-  isAgent: boolean, userId: string | undefined, session: AgentSession | undefined, t: ProfileTranslate,
+  isAgent: boolean, userId: string | undefined, { session, openable }: { session: AgentSession | undefined; openable: boolean | undefined }, t: ProfileTranslate,
 ) {
   // single = direct scope (not in a group) → matches prototype .pop.single
   const isSingle = member.profileScope !== 'group'
@@ -279,7 +281,7 @@ function profilePermissions(
   // 别人的 agent 不能私聊(#509):不画能点的「发消息」(#6832)。通讯录那边同一条规则见 ContactsPanel 的 isOwnedAgent。
   // An agent's「发消息」opens its session and nothing else (#622): no session found → no button, ❌ a DM fallback. The DM
   // itself stays reachable where the product offers it; only this entry is closed.
-  const canOpenChat = !!onOpenChat && !bot && (!isAgent || (member.ownerUserId === userId && !!session))
+  const canOpenChat = !!onOpenChat && !bot && (!isAgent || (openable === true && !!session))
   const editBusy = !!editControls?.busy
   const rosterUnknown = member.membership === 'unknown'
   const showEdits = isGroupProfile && !rosterUnknown && (editControls?.canChangeRole || editControls?.canRemove || editControls?.transferOwner)

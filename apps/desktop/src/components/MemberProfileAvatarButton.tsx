@@ -8,7 +8,8 @@ import type { ActiveMemberProfile, MemberProfileHandle } from './memberProfileMo
 import { Popover } from './ui/Popover'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../store/auth'
-import { hasOneToOneOfMine, openMessageSender } from '../lib/openMessageSender'
+import { openMessageSender } from '../lib/openMessageSender'
+import { canOpenPrivateChat, useOpenable } from '../lib/people/privateChat'
 import { useMessageSenderTarget } from './chat/MessageSenderContext'
 import { useMobileShell } from '../hooks/useMobileShell'
 
@@ -38,10 +39,11 @@ export function MemberProfileAvatarButton({
   const identity = useAvatarIdentity(isAgent ? member.id : '')
   const name = useShownAgentName({ name: member.displayName, createdAt: isAgent ? identity?.created_at ?? undefined : undefined })
   // A message's avatar, Ctrl/Cmd-clicked: the sender's 1:1 opens beside (as a row's does) when there is one of mine
-  // (@@@one-to-one); otherwise its card opens, as on a plain click.
+  // (@@@open-to-me); otherwise its card opens, as on a plain click.
   const sender = useMessageSenderTarget()
   const { user } = useAuth()
-  const beside = sender?.kind === 'sender' && hasOneToOneOfMine(sender.userId, member, user?.id) ? sender : null
+  const openable = useOpenable(sender?.kind === 'sender' && isAgent ? sender.userId : '')
+  const beside = sender?.kind === 'sender' && canOpenPrivateChat({ id: sender.userId, type: member.type, openable }, user?.id) ? sender : null
   const phone = useMobileShell()
   return (
     <Popover.Trigger

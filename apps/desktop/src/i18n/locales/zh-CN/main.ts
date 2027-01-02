@@ -1032,7 +1032,6 @@ export default {
       "scanFailed": "扫码失败：{{reason}}",
       "scanUnknownFailure": "扫码器无法启动",
       "taskCreated": "智能体已创建",
-      "unownedAgentDm": "他人的智能体不能私聊，请在共享群聊中与它协作"
     },
     "update": {
       "availableTitle": "发现新版本",

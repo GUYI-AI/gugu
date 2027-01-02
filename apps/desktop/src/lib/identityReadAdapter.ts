@@ -2,7 +2,7 @@ import { fetchInChunks } from '@gugu/core/shared/inChunks'
 import { currentAuthSessionSignal } from './authSessionLoss'
 import { displayIdentityFromRow, type DisplayIdentity } from './displayIdentity'
 import { identityDb } from './supabase'
-const IDENTITY_COLUMNS = 'id, gugu_number, display_name, avatar, bio, type, owner_user_id, desired_status, removed_at, session_archived_at, session_lifecycle_revision, device_id, category, is_official, created_at, updated_at, onboarded_at'
+const IDENTITY_COLUMNS = 'id, gugu_number, display_name, avatar, bio, type, owner_user_id, desired_status, removed_at, session_archived_at, session_lifecycle_revision, device_id, category, is_official, created_at, updated_at, onboarded_at, openable'
 // @@@identity-local-path - identity.users.local_path is always null: a trigger keeps the folder in identity.agent_paths,
 // which its owner alone reads. A read of users embeds it there; the active_users view already joins it.
 export const DISPLAY_IDENTITY_SELECT = `${IDENTITY_COLUMNS}, ...agent_paths(local_path)`

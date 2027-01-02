@@ -31,6 +31,7 @@ import { MOBILE_TABS } from '@gugu/core/shared/enums/sidebarTabModels'
 import { edition } from '@gugu/edition/renderer'
 import { commandRegistry } from '../../../../apps/desktop/src/session/renderer/lib/commands/registry'
 import * as needsYouTasks from '../../../../apps/desktop/src/components/needsYou/useNeedsYouSessions'
+import { translateSessionMessage } from '../../../../apps/desktop/src/session/renderer/localization/locale-store'
 const sessionRoute = vi.hoisted(() => ({ contacts: [] as unknown[], remote: false }))
 const connectionAuthority = vi.hoisted(() => ({ mode: 'legacy',failed: false }))
 vi.mock('@/lib/connectionBridge',() => ({ connectionBridge: () => ({ routing: { read: async () => {
@@ -1826,7 +1827,8 @@ describe('MainLayout: agent sender-name entry', () => {
     await act(async () => { await openLinkTarget({ kind: 'sender', userId: peer.id }) })
     if (scenario === 'new-external') {
       expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
-      expect(toast).toHaveBeenCalledExactlyOnceWith(i18n.t('main:shell.toast.unownedAgentDm'), 'error')
+      // The refusal's sentence comes from the one error table.
+      expect(toast).toHaveBeenCalledExactlyOnceWith(translateSessionMessage('agentDm.notOpen'), 'error')
     } else if (scenario === 'owned') {
       expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
       expect(openNativeConversation).toHaveBeenCalledWith({ kind: 'session', sessionId: 'native-session', projectId: 'native-project' })
