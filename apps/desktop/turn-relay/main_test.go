@@ -86,3 +86,43 @@ func TestRelaysOnlyBetweenItsOwnRelayAddresses(t *testing.T) {
 		t.Fatal("its own relay address did not get through")
 	}
 }
+
+// recorder stands for a relay's socket and keeps where it was asked to send.
+type recorder struct {
+	net.PacketConn
+	sent []string
+}
+
+func (socket *recorder) WriteTo(packet []byte, to net.Addr) (int, error) {
+	socket.sent = append(socket.sent, to.String())
+	return len(packet), nil
+}
+
+func (socket *recorder) Close() error { return nil }
+
+func TestSendsOnlyToTheWholeAddressOfALiveRelay(t *testing.T) {
+	address := func(ip string, port int) net.Addr { return &net.UDPAddr{IP: net.ParseIP(ip), Port: port} }
+	own := &ownRelaysOnly{open: map[string]bool{}}
+	socket := &recorder{}
+	one := own.register(socket, address("127.0.0.1", 50000))
+	other := own.register(&recorder{}, address("127.0.0.1", 50001))
+	send := func(to net.Addr) int {
+		before := len(socket.sent)
+		if _, err := one.WriteTo([]byte("hello"), to); err != nil {
+			t.Fatal(err)
+		}
+		return len(socket.sent) - before
+	}
+	if send(address("127.0.0.1", 50001)) != 1 {
+		t.Fatal("a live relay address did not get through")
+	}
+	if send(address("127.0.0.2", 50001)) != 0 {
+		t.Fatal("sent to another address on a relay's port")
+	}
+	if err := other.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if send(address("127.0.0.1", 50001)) != 0 {
+		t.Fatal("sent to a relay that was closed")
+	}
+}
