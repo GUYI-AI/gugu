@@ -134,6 +134,7 @@ export {
   updateAgent,
   updateAgentIfPresent,
   writeAgentName,
+  adoptAgentNames,
   type LocalAgentUpdate,
   type LocalAgentRecord
 } from './local/state/agents'

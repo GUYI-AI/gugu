@@ -18,7 +18,7 @@ import type {
   SessionShellPeer,
 } from '../../src/session/shared/lib/ipc/shell-port'
 import { localAgentForSession } from './sessionpage-session-agent'
-import { listAgents, listReapedAgentsForSession, provisionSessionpageAgentOneTrip, writeAgentName } from '@gugu/core'
+import { adoptAgentNames, listAgents, listReapedAgentsForSession, provisionSessionpageAgentOneTrip, writeAgentName } from '@gugu/core'
 import { agentOwnerUserId, agentsForOwner } from '@gugu/core/local/state/agentOwner'
 import { uniqueAgentDisplayName } from '@gugu/core/shared/agentDefaultName'
 import { createLogger } from '../lib/logger'
@@ -226,7 +226,7 @@ async function adoptOwnerSessionNames(deps: SessionpageIdentityHostDeps, env: No
   // written only over the one it was asked about.
   const asked = new Map(bound.map((agent) => [agent.gugu_user_id, agent.name]))
   const cloud = await loadSessionpageCanonicalAgentIdentities(auth, [...asked.keys()])
-  for (const identity of cloud) await writeAgentName(identity.id, identity.display_name, 'cloud', env, asked.get(identity.id))
+  await adoptAgentNames(cloud.map((identity) => ({ guguUserId: identity.id, name: identity.display_name, over: asked.get(identity.id)! })), env)
 }
 
 async function publishPendingSessionNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {
