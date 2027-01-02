@@ -19,6 +19,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       ? Promise.reject(Object.assign(new Error('draft still open'), { code: 'EBUSY' }))
       : fs.rm(path, options) };
 });
+vi.mock('./claude-retired-accounts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./claude-retired-accounts')>();
+  return { retireClaudeAccounts: vi.fn(actual.retireClaudeAccounts) };
+});
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({ running: () => [] }) }));
 vi.mock('@main/core/pty/pty-session-registry', () => ({
   ptySessionRegistry: { listActiveSessions: () => state.working
@@ -65,6 +69,7 @@ const {
 const { readNativeCodexOAuth } = await import('./codex-native-auth-source');
 const { migrateCustomModelConnections } = await import('./custom-models');
 const { log } = await import('@main/lib/logger');
+const { retireClaudeAccounts } = await import('./claude-retired-accounts');
 
 beforeEach(async () => {
   setSubscriptionMigrationPreparation(async () => undefined);
@@ -779,4 +784,15 @@ it('a default Claude API connection from an earlier release becomes a custom mod
   await expect(resolveHarnessConnection('claude', { sessionId: 'old' })).resolves.toMatchObject({ connectionId: 'native' });
   await expect(resolveHarnessConnection('claude', {})).resolves.toMatchObject({ connectionId: 'native' });
   await expect(resolveHarnessConnection('claude', { connectionId: 'api' })).resolves.toMatchObject({ connectionId: 'native' });
+});
+
+it('tries the clean-up of earlier Claude accounts again until no keychain item is left behind', async () => {
+  const retire = vi.mocked(retireClaudeAccounts);
+  retire.mockClear();
+  retire.mockResolvedValueOnce(['exit 36']);
+  await expect(listHarnessConnections('claude')).resolves.toMatchObject([{ id: 'native', current: true }]);
+  expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('not deleted'), { reasons: ['exit 36'] });
+  await listHarnessConnections('claude');
+  await listHarnessConnections('claude');
+  expect(retire).toHaveBeenCalledTimes(2);
 });

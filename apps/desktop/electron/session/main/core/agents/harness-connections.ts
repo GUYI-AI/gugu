@@ -106,14 +106,19 @@ async function ensureNative(providerId: string): Promise<void> {
 }
 
 const claudeSignInKept = new Map<string, Promise<void>>();
-/** Once per data directory: what an earlier build kept as several Claude accounts becomes the one sign-in. */
+/** Once per data directory, until its clean-up is whole: what an earlier build kept as several Claude accounts becomes the one sign-in. */
 function oneClaudeSignIn(): Promise<void> {
   const userData = app.getPath('userData');
   const kept = claudeSignInKept.get(userData) ?? (async () => {
     const scope = namespace('claude');
     // An account's data directory, and the window's it was split from.
     const directories = isAccountSessionDir(userData, sessionDataAccountId()) ? [userData, dirname(dirname(userData))] : [userData];
-    for (const directory of directories) await retireClaudeAccounts(dataPath(directory, 'harness-connections', 'claude'));
+    const left: string[] = [];
+    for (const directory of directories) left.push(...await retireClaudeAccounts(dataPath(directory, 'harness-connections', 'claude')));
+    if (left.length) {
+      log.warn('Keychain items of earlier Claude accounts were not deleted; trying again later', { reasons: left });
+      claudeSignInKept.delete(userData);
+    }
     const selected = await registry.getDefaultAccountId(scope);
     if (!selected || selected === 'native') return;
     if ((await registry.getAccount(scope, selected))?.meta?.harnessConnection?.kind === 'account') {
