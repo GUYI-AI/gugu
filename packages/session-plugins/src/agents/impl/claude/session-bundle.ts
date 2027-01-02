@@ -208,20 +208,6 @@ export const claudeSessionBundleDescriptor = {
       + ' 同表 Ctrl+C 条「If nothing is running, the first press clears the prompt input and a second press exits」;取证 2026-09-15',
   },
   /**
-   * TUI 腿的 AskUserQuestion 选择器能从咕咕的提问卡回答(#6798、#7035):Esc 关掉选择器(agent 收到
-   * 「User declined to answer questions」,本轮结束),再把回答当消息发过去。
-   * 节拍:写完 Esc 等终端连续 20ms 没有新输出(重画完);2s 等不到就报错。
-   */
-  sessionTuiQuestionAnswer: {
-    cancel: '\u001b',
-    settleMs: 20,
-    maxWaitMs: 2000,
-    evidence:
-      'https://code.claude.com/docs/en/interactive-mode#general-controls 「Esc | Interrupt Claude, or close a dialog」;'
-      + ' Esc 关掉 AskUserQuestion 后记录里是「User declined to answer questions」、再发一条消息 agent 照答:'
-      + ' 实测 Claude Code 2.1.293,11/11;取证 2026-10-09',
-  },
-  /**
    * spec `mcp-session-toggle` —— claude 怎么在会话级关掉 MCP server。
    *
    * `disallowed-tools`:claude 自己的 `disallowedTools`,一台 server 一条 `mcp__<名>`(插件投递的是
@@ -733,6 +719,8 @@ function materializeClaudeTui(
     ...common,
     artifacts: [...common.artifacts, ...(promptFile ? [promptFile] : [])],
     argsAppend: [
+      // Questions go through session_ask_user. The `=` form: a bare value list swallows what follows.
+      '--disallowedTools=AskUserQuestion',
       // `--allowedTools` takes every argument up to the next flag: `--plugin-dir` must follow it.
       ...(allowed.length > 0 ? ['--allowedTools', ...allowed] : []),
       ...(paths.plugin ? ['--plugin-dir', paths.plugin] : []),

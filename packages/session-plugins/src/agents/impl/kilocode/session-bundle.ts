@@ -211,6 +211,8 @@ function sessionCreatePatch(autonomy: SessionCapabilityBundle['autonomy']): Read
 
 const KILO_SESSION_BRAND: OpenCodeFamilySessionBrand = {
   adapterId: 'kilocode',
+  // `suggest` is Kilo's non-blocking review offer, a question card too.
+  questionTools: ['question', 'suggest'],
   configSpec: KILO_CONFIG_SPEC,
   surfaces: kilocodeSessionBundleDescriptor.surfaces,
   credentialLifecycle: kilocodeCredentialLifecycle,

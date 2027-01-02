@@ -214,7 +214,8 @@ export function materializeCodebuddySessionBundle(
     throw new Error(`CodeBuddy session adapter does not support surface '${ctx.surface}'`);
   }
   const env = definedEnv(bundle.env);
-  const argsAppend: string[] = [];
+  // Questions go through session_ask_user.
+  const argsAppend: string[] = ['--disallowedTools=AskUserQuestion'];
   const artifacts: GeneratedArtifact[] = [];
   const terminalKey = ctx.surface === 'tui' ? bundle.sessionKey : undefined;
   let runHome: string | undefined;

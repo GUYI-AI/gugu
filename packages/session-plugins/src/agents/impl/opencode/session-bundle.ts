@@ -197,18 +197,6 @@ export const opencodeSessionBundleDescriptor = {
       + 'packages/tui/src/component/prompt/index.tsx:408-419 连按计数、5s 清零、>=2 才 '
       + 'session.abort。真机 1.18.23(2026-08-28):单发不停、双发立即复位且 idle 事件同秒上报',
   },
-  /**
-   * 终端腿的 `question` 选择器能从咕咕的提问卡回答(#7035):Esc = 拒绝这道题(工具结果「dismissed」,本轮结束),
-   * 再把回答当消息发过去。
-   */
-  sessionTuiQuestionAnswer: {
-    cancel: '\u001b',
-    settleMs: 20,
-    maxWaitMs: 2000,
-    evidence:
-      'anomalyco/opencode@388406238bd5 packages/tui/src/routes/session/question.tsx:253 keybind escape「Reject question」→ :57 reject();'
-      + ' Esc 后再发消息 agent 照答:实测 1.18.28,6/6;取证 2026-10-09',
-  },
   coexistence: {
     // 一条由 ACP 腿(surfaces 含 'acp',provider.acp 的 buildSpawn `opencode acp`
     // + connectStdioAcp)提供。双腿家的 pause 记 ACP 腿更强的 protocol-cancel,TUI 腿的
@@ -360,6 +348,7 @@ function permissionConfig(
 
 const OPENCODE_SESSION_BRAND: OpenCodeFamilySessionBrand = {
   adapterId: 'opencode',
+  questionTools: ['question'],
   configSpec: OPENCODE_FAMILY_CONFIG_SPEC,
   surfaces: opencodeSessionBundleDescriptor.surfaces,
   credentialLifecycle: opencodeCredentialLifecycle,

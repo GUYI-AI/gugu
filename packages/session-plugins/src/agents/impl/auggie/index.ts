@@ -115,7 +115,8 @@ export const provider = registerPluginBehavior(plugin, {
   prompt: {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {
-        defaultArgs: ['--allow-indexing'],
+        // Questions go through session_ask_user.
+        defaultArgs: ['--allow-indexing', '--remove-tool', 'ask-user'],
         initialPromptFlag: '',
         resumeFlag: '--resume',
         cliSessionIdFlag: '--resume',

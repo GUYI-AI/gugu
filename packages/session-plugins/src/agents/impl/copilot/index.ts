@@ -203,7 +203,7 @@ export const provider = registerPluginBehavior(plugin, {
   // 不挂 = 物化报告写着 loaded、进程一个字节没收到(#6218:平台模型的推理档因此到不了网关)。
   acp: {
     ...createNativeAcpBehavior((ctx) => ({
-      args: ['--acp', ...(ctx.capabilityArgs ?? [])],
+      args: ['--acp', '--excluded-tools=ask_user', ...(ctx.capabilityArgs ?? [])],
     })),
     // Measured on 1.0.124 over ACP: after any of these the agent runs shell commands without one permission request.
     // `/yolo` is an alias of `/allow-all` that the agent does not list.
@@ -217,6 +217,7 @@ export const provider = registerPluginBehavior(plugin, {
   prompt: {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {
+        defaultArgs: ['--no-ask-user'],
         autoApproveFlag: '--allow-all-tools',
         // `--effort <level>` —— `copilot --help` 原文(@github/copilot,2026-08-26 实测)。
         // ❌ 不接这一格的话,用户在 composer 选的档位到不了进程:picker 看着能用、实际是空操作。

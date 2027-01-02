@@ -374,6 +374,9 @@ export function materializeMimocodeSessionBundle(
   );
 
   const env = definedEnv(bundle.env);
+  // Questions go through session_ask_user; MiMo offers its own `question` tool only outside its ACP client.
+  env.MIMOCODE_CLIENT = 'acp';
+  env.MIMOCODE_ENABLE_QUESTION_TOOL = '0';
   const changedWindow = configureMimocodeCompaction(bundle, config, env);
   // 没有会话能力要交付时，保留调用方环境中的原配置文档。
   const ownsConfig =

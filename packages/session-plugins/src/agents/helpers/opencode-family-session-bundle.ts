@@ -17,10 +17,13 @@ import {
   parseOpenCodeFamilyConfig,
   type OpenCodeFamilyConfigSpec,
 } from './opencode-family-session-config';
+import { denyOpenCodeFamilyTools } from './opencode-family-permission-config';
 
 /** What differs between OpenCode and a fork that follows its serve/attach + ACP session contract. */
 export interface OpenCodeFamilySessionBrand {
   readonly adapterId: string;
+  /** Permission keys of the fork's own question tools. */
+  readonly questionTools: readonly string[];
   readonly configSpec: OpenCodeFamilyConfigSpec;
   readonly surfaces: readonly HarnessSessionSurface[];
   readonly credentialLifecycle: (surface: HarnessSessionSurface) => SessionCredentialLifecycle;
@@ -153,7 +156,9 @@ export function materializeOpenCodeFamilySession(
     : { buffer: threshold.reserve });
   const compaction = compactionSetting
     ? { compaction: { ...baseConfig.compaction as Record<string, unknown> | undefined, ...compactionSetting } } : {};
-  env[spec.configEnvKey] = JSON.stringify({ ...configWithToggles, ...smallModel, ...compaction });
+  env[spec.configEnvKey] = JSON.stringify(
+    denyOpenCodeFamilyTools({ ...configWithToggles, ...smallModel, ...compaction }, brand.questionTools),
+  );
   const createPatch = brand.sessionCreatePatch?.(bundle.autonomy);
 
   // @@@no-workspace-plugin-4895 — event module 不再投放到**任何** task surface。

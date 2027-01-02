@@ -182,6 +182,8 @@ export const provider = registerPluginBehavior(plugin, {
   prompt: {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {
+        // Questions go through session_ask_user.
+        defaultArgs: ['--disabled-tools', 'ask_user_question'],
         autoApproveFlag: '--agent auto-approve',
         initialPromptFlag: '',
         extraEnv: ctx.model ? { VIBE_ACTIVE_MODEL: ctx.model } : undefined,

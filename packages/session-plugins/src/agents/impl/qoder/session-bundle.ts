@@ -377,7 +377,8 @@ export function materializeQoderSessionBundle(
   dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
 
   const entry = platformModelEntry(bundle);
-  const argsAppend: string[] = [];
+  // Questions go through session_ask_user; the chat leg already declines native questions.
+  const argsAppend: string[] = ['--disallowed-tools=AskUserQuestion'];
   const artifacts: GeneratedArtifact[] = [];
   if (entry) {
     const settingsPath = join(sessionRunHome(bundle, 'Qoder', 'qoder-capability-runs'), QODER_SETTINGS_FILE);

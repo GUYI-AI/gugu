@@ -304,20 +304,6 @@ export const codexSessionBundleDescriptor = {
       + ' 同仓 codex-rs/tui/src/status_indicator_widget.rs:104「interrupt_binding: Some(key_hint::plain(KeyCode::Esc))」;'
       + ' https://developers.openai.com/codex/cli/reference「Interactive shortcuts」Ctrl+C = 关闭会话;取证 2026-09-15',
   },
-  /**
-   * 终端腿的 `request_user_input` 选择器能从咕咕的提问卡回答(#7035):Esc 打断这一轮(记录里这条工具调用的输出是
-   * 「aborted by user」),再把回答当消息发过去。⚠️ 有人在终端里打开了备注框时,第一下 Esc 只关备注框
-   * (`request_user_input/mod.rs:1214`)⇒ 宿主等不到结果、报错并放回可答,再答一次就是再按一下。
-   */
-  sessionTuiQuestionAnswer: {
-    cancel: '\u001b',
-    settleMs: 20,
-    maxWaitMs: 2000,
-    evidence:
-      'openai/codex@cd85a26cae00 codex-rs/tui/src/bottom_pane/request_user_input/mod.rs:645(Esc = interrupt_key)、:1214(备注框开着先关备注);'
-      + ' 选择器底栏「esc to interrupt」(同目录 snapshots);Esc 后再发消息 agent 照答:'
-      + ' 实测 Codex 0.153.4,7/7;取证 2026-10-09',
-  },
   runtimeCompatibility: {
     'acp': {
       kind: 'semver-supported-floor',
@@ -1042,6 +1028,8 @@ export function materializeCodexSessionBundle(
       ...(ctx.surface === 'app-server' ? codexProjectTrustArgs(ctx.cwd) : []),
       ...modelArgs(ctx.surface, bundle, env),
       ...OWN_BROWSER_PLUGIN_ARGS,
+      // Questions go through session_ask_user; this key covers request_user_input and its async form.
+      '-c', 'tools.experimental_request_user_input.enabled=false',
     ],
     env,
     // ACP 面按**名字**声明哪些 server 上 ACP 的 `session/new`;凭据的值不进 materialization,
