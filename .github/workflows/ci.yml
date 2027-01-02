@@ -317,9 +317,15 @@ jobs:
         with:
           electron: 'false'
       - run: pnpm exec vitest run --project tooling
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.26.5
+          cache: false
       - name: TURN relay for computers added over SSH
         working-directory: apps/desktop/turn-relay
         run: go vet ./... && go test ./...
+      - name: Compile the TURN relay for every platform and compare it with its pins
+        run: node scripts/build/compile-turn-relay.mjs "$RUNNER_TEMP/turn-relay"
       - name: Bind isolated application paths for database tests
         if: needs.changes.outputs.db == 'true'
         run: |

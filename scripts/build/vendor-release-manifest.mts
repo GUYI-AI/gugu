@@ -46,6 +46,10 @@ export function vendorReleaseManifest() {
     add(item.component, item.version, item.platform, item.file, item.sha256, item.size, item.repository, item.tag, item.asset)
     if (JSON.stringify(artifacts.at(-1)) !== JSON.stringify(item)) throw new Error('Build archive inventory disagrees with its pin source')
   }
+  const relay = JSON.parse(readFileSync(resolve(root, 'scripts/turn-relay-release.json'), 'utf8'))
+  for (const [platform, binary] of Object.entries(relay.assets) as Array<[string, { asset: string; sha256: string }]>) {
+    add('turn-relay', `v${relay.version}`, platform, binary.asset, binary.sha256, null, 'GUYI-AI/gugu', `turn-relay/v${relay.version}`)
+  }
   if (new Set(artifacts.map(item => item.key)).size !== artifacts.length) throw new Error('Duplicate vendor key')
   return { schema: 1, artifacts }
 }

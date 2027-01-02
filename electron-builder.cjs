@@ -120,8 +120,8 @@ const extraResources = [{ from: 'mise-bundle/${os}-${arch}', to: 'mise-bundle', 
 // 远程隧道的中转客户端 frpc(scripts/build/build-frpc-bundle.mjs,版本与哈希钉在 scripts/frpc-release.json):
 // 打包前由下面的 beforePack 按目标平台取好,运行时在 Resources/frpc-bundle/ 找(electron/server/frpc-runner.ts)。
 extraResources.push({ from: 'frpc-bundle/${os}-${arch}', to: 'frpc-bundle', filter: ['**/*', '!release.json'] })
-// The TURN relay for computers added over SSH (scripts/build/build-turn-relay.mjs), built from source by beforePack with Go
-// and found at run time in Resources/turn-relay-bundle/ (apps/desktop/electron/server/turn-relay.ts).
+// The TURN relay for computers added over SSH (scripts/build/build-turn-relay.mjs, pinned in
+// scripts/turn-relay-release.json), fetched by beforePack for the target and found at run time in Resources/turn-relay-bundle/ (apps/desktop/electron/server/turn-relay.ts).
 extraResources.push({ from: 'turn-relay-bundle/${os}-${arch}', to: 'turn-relay-bundle' })
 // Local protocol conversion for custom models (cc-switch-cli, scripts/build/build-cc-switch-bundle.mjs, pinned in
 // scripts/cc-switch-release.json). beforePack fetches it per target; at run time it is found in Resources/cc-switch-bundle/

@@ -754,6 +754,84 @@
       "asset": "node-v24.24.0-win-x64.zip",
       "key": "releases/vendor/node-toolchain/v24.24.0/node-v24.24.0-win-x64.zip",
       "url": "https://download.gugu.nextmind.space/releases/vendor/node-toolchain/v24.24.0/node-v24.24.0-win-x64.zip"
+    },
+    {
+      "component": "turn-relay",
+      "version": "v1.0.0",
+      "platform": "darwin-x64",
+      "file": "gugu-turn-relay-darwin-x64",
+      "sha256": "b98bb9178d85176ba540a5271864ee641deeb294d01c86f166f5ad3aeae385b7",
+      "size": null,
+      "repository": "GUYI-AI/gugu",
+      "tag": "turn-relay/v1.0.0",
+      "asset": "gugu-turn-relay-darwin-x64",
+      "key": "releases/vendor/turn-relay/v1.0.0/gugu-turn-relay-darwin-x64",
+      "url": "https://download.gugu.nextmind.space/releases/vendor/turn-relay/v1.0.0/gugu-turn-relay-darwin-x64"
+    },
+    {
+      "component": "turn-relay",
+      "version": "v1.0.0",
+      "platform": "darwin-arm64",
+      "file": "gugu-turn-relay-darwin-arm64",
+      "sha256": "e7428d502c75feb7567cad456db4454c32eabf2b3316bdd3cf1126610120259e",
+      "size": null,
+      "repository": "GUYI-AI/gugu",
+      "tag": "turn-relay/v1.0.0",
+      "asset": "gugu-turn-relay-darwin-arm64",
+      "key": "releases/vendor/turn-relay/v1.0.0/gugu-turn-relay-darwin-arm64",
+      "url": "https://download.gugu.nextmind.space/releases/vendor/turn-relay/v1.0.0/gugu-turn-relay-darwin-arm64"
+    },
+    {
+      "component": "turn-relay",
+      "version": "v1.0.0",
+      "platform": "linux-x64",
+      "file": "gugu-turn-relay-linux-x64",
+      "sha256": "5e1ad5ea83c532640c2690ef31382960093ab1c1e3b71dd8cc819b40cab209ab",
+      "size": null,
+      "repository": "GUYI-AI/gugu",
+      "tag": "turn-relay/v1.0.0",
+      "asset": "gugu-turn-relay-linux-x64",
+      "key": "releases/vendor/turn-relay/v1.0.0/gugu-turn-relay-linux-x64",
+      "url": "https://download.gugu.nextmind.space/releases/vendor/turn-relay/v1.0.0/gugu-turn-relay-linux-x64"
+    },
+    {
+      "component": "turn-relay",
+      "version": "v1.0.0",
+      "platform": "linux-arm64",
+      "file": "gugu-turn-relay-linux-arm64",
+      "sha256": "f6016fb3f510082d74916618eba4003868063a50b7283d33f262ab699968aeb6",
+      "size": null,
+      "repository": "GUYI-AI/gugu",
+      "tag": "turn-relay/v1.0.0",
+      "asset": "gugu-turn-relay-linux-arm64",
+      "key": "releases/vendor/turn-relay/v1.0.0/gugu-turn-relay-linux-arm64",
+      "url": "https://download.gugu.nextmind.space/releases/vendor/turn-relay/v1.0.0/gugu-turn-relay-linux-arm64"
+    },
+    {
+      "component": "turn-relay",
+      "version": "v1.0.0",
+      "platform": "win32-x64",
+      "file": "gugu-turn-relay-win32-x64.exe",
+      "sha256": "8bc6fcc117fb7680846859225bd5046d614fdefc755487fc4131543b0cc7dc81",
+      "size": null,
+      "repository": "GUYI-AI/gugu",
+      "tag": "turn-relay/v1.0.0",
+      "asset": "gugu-turn-relay-win32-x64.exe",
+      "key": "releases/vendor/turn-relay/v1.0.0/gugu-turn-relay-win32-x64.exe",
+      "url": "https://download.gugu.nextmind.space/releases/vendor/turn-relay/v1.0.0/gugu-turn-relay-win32-x64.exe"
+    },
+    {
+      "component": "turn-relay",
+      "version": "v1.0.0",
+      "platform": "win32-arm64",
+      "file": "gugu-turn-relay-win32-arm64.exe",
+      "sha256": "5ee17a2482cfac6c8adca7f2e9f9f8c7485c728fb2f4db0161a6bd59b3911a29",
+      "size": null,
+      "repository": "GUYI-AI/gugu",
+      "tag": "turn-relay/v1.0.0",
+      "asset": "gugu-turn-relay-win32-arm64.exe",
+      "key": "releases/vendor/turn-relay/v1.0.0/gugu-turn-relay-win32-arm64.exe",
+      "url": "https://download.gugu.nextmind.space/releases/vendor/turn-relay/v1.0.0/gugu-turn-relay-win32-arm64.exe"
     }
   ]
 }

@@ -1,0 +1,30 @@
+{
+  "version": "1.0.0",
+  "go": "1.26.5",
+  "assets": {
+    "darwin-x64": {
+      "asset": "gugu-turn-relay-darwin-x64",
+      "sha256": "b98bb9178d85176ba540a5271864ee641deeb294d01c86f166f5ad3aeae385b7"
+    },
+    "darwin-arm64": {
+      "asset": "gugu-turn-relay-darwin-arm64",
+      "sha256": "e7428d502c75feb7567cad456db4454c32eabf2b3316bdd3cf1126610120259e"
+    },
+    "linux-x64": {
+      "asset": "gugu-turn-relay-linux-x64",
+      "sha256": "5e1ad5ea83c532640c2690ef31382960093ab1c1e3b71dd8cc819b40cab209ab"
+    },
+    "linux-arm64": {
+      "asset": "gugu-turn-relay-linux-arm64",
+      "sha256": "f6016fb3f510082d74916618eba4003868063a50b7283d33f262ab699968aeb6"
+    },
+    "win32-x64": {
+      "asset": "gugu-turn-relay-win32-x64.exe",
+      "sha256": "8bc6fcc117fb7680846859225bd5046d614fdefc755487fc4131543b0cc7dc81"
+    },
+    "win32-arm64": {
+      "asset": "gugu-turn-relay-win32-arm64.exe",
+      "sha256": "5ee17a2482cfac6c8adca7f2e9f9f8c7485c728fb2f4db0161a6bd59b3911a29"
+    }
+  }
+}
