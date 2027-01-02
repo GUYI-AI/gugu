@@ -21,7 +21,7 @@ export function useGroupAvatarDrawers(chatId: string) {
   const status = useAgentDisplayStatuses(seated.map((agent) => agent.id))
   const spokeAt = new Map<string, number>()
   for (const message of messages) {
-    if (message.chat_id !== chatId || message.retracted_at || message.content_type === 'system') continue
+    if (message.chat_id !== chatId || !message.sender_user_id || message.retracted_at || message.content_type === 'system') continue
     const at = Date.parse(message.created_at)
     if (at > (spokeAt.get(message.sender_user_id) ?? 0)) spokeAt.set(message.sender_user_id, at)
   }
