@@ -2,7 +2,7 @@ import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
 import { hookSpeakerOfNotice } from '@gugu/session-core/acp';
 import { toolCallName } from '@gugu/session-core/acp/client';
 import { isQuestionOrPlanToolName } from '@gugu/session-core/session-record/question-tools';
-import { drawsFigure } from '@session-chat/core/markdown/to-html';
+import { drawsFigure } from '@session-chat/core/markdown/figure-kinds';
 import { processHookNotice } from '@session-chat/lib/hook-notice';
 import type { ChatItem, ChatMessage, TranscriptTurn } from '@session-chat/model';
 import { turnProcessId } from './turn-fold';
