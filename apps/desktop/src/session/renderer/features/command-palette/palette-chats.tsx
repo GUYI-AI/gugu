@@ -3,7 +3,8 @@ import { useSyncExternalStore } from 'react';
 import { useChatSummaries, useContactSummaries } from '@/lib/chatSummariesBridge';
 import { besideLink, followLink } from '@/lib/guguLinks';
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
-import { hasOneToOneOfMine, openMessageSender } from '@/lib/openMessageSender';
+import { openMessageSender } from '@/lib/openMessageSender';
+import { canOpenPrivateChat, heldOpenable } from '@/lib/people/privateChat';
 import { agentConversationOf } from '@/lib/ownedAgentConversation';
 import type { PickItem } from '@/lib/pick/pickSections';
 import { conversationItems } from '@/lib/pick/sources';
@@ -66,14 +67,15 @@ function openConversation(id: string, beside = false): void {
 }
 /**
  * A person or agent found by name opens what their avatar opens: their 1:1 of mine (a person's DM, my agent's task), beside
- * on a Ctrl/Cmd pick (@@@one-to-one). Me, someone else's agent, and an identity the directory has not loaded yet: the card
- * (the last one is asked for, so the next pick knows it).
+ * on a Ctrl/Cmd pick (@@@open-to-me). Me, an agent not open to me, and an identity the directory has not loaded yet: the
+ * card (what is not loaded is asked for, so the next pick knows it).
  */
 function openIdentity(id: string, beside = false): void {
   const directory = readIdentityDirectoryBridge();
   const row = directory?.getSnapshot()?.[id];
-  if (!row) directory?.ensure([id]);
-  if (hasOneToOneOfMine(id, row && { type: row.type, ownerUserId: row.owner_user_id }, readSelfIdentityBridge()?.getSnapshot()?.userId)) {
+  const openable = heldOpenable(id);
+  if (!row || (row.type === 'agent' && openable === undefined)) directory?.ensure([id]);
+  if (canOpenPrivateChat(row && { id, type: row.type, openable }, readSelfIdentityBridge()?.getSnapshot()?.userId)) {
     openMessageSender({ kind: 'sender', userId: id }, beside);
     return;
   }

@@ -10,7 +10,7 @@ import { contactWithProfile, unread } from '../../support/testHarness'
 const ME = 'me', ASSISTANT = 'assistant', AGENT = 'agent'
 const dm = (id: string, peer: string): ChatItem => ({ id, kind: 'dm', status: 'active', name: '', peer_user_id: peer, created_at: '2026-01-01T00:00:00Z',
   last_message_at: '2026-01-02T00:00:00Z', last_message_preview: null, ...unread(0), pinned_message_id: null, last_read_seq: 0, next_message_seq: 1 })
-const mine = (id: string) => contactWithProfile({ id, type: 'agent', display_name: id, owner_user_id: ME })
+const mine = (id: string) => contactWithProfile({ id, type: 'agent', display_name: id, owner_user_id: ME, openable: true })
 
 it('sending lists neither the retired assistant\'s chat nor the assistant itself', () => {
   const chats = [dm('assistant-dm', ASSISTANT), dm('agent-dm', AGENT)]

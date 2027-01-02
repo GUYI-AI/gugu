@@ -17,6 +17,7 @@ vi.mock('../../../apps/desktop/src/lib/confirmDanger', async (original) => ({ ..
 vi.mock('../../../apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-scope', async (original) => ({ ...(await original<object>()), agentHomeGroup: () => null }))
 import type { GroupChatSettings, GroupAgentItem, GroupCollabSnapshot, GroupMemberItem } from '../../../packages/core/src/shared/types/chat'
 import type { DisplayIdentity } from '../../../apps/desktop/src/lib/displayIdentity'
+import { installIdentityDirectoryBridge, publishProfileDirectory } from '../../../apps/desktop/src/lib/account/identityDirectoryBridge'
 import { chat, createNode, createReactHarness, device, displayIdentity, renderWithAppProviders, typeInto, waitForCondition } from '../../support/testHarness'
 import { notifyManager } from '@tanstack/react-query'
 import type { ActiveMemberProfile } from '../../../apps/desktop/src/components/memberProfileModels'
@@ -105,8 +106,12 @@ beforeEach(() => {
   getSettings.mockResolvedValue(authority())
   readRoom.mockResolvedValue({ snapshot: SNAPSHOT, identities: IDENTITIES })
   listJoinRequests.mockResolvedValue([])
+  // The viewer's own agent, as the server answers it on that agent's full row.
+  installIdentityDirectoryBridge()
+  publishProfileDirectory({ claude: displayIdentity('claude', { type: 'agent', openable: true }) })
 })
 afterEach(() => {
+  publishProfileDirectory(null)
   clearAgentModelNameOverrides()
   harness.cleanup()
   vi.clearAllMocks()

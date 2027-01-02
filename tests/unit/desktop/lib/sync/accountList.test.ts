@@ -245,8 +245,8 @@ describe('what a start, a break and a push read', () => {
     await wait(12_000)
     expect(account.row('g1')).toMatchObject({ calls: 1 })
     expect(account.row('dm1')).toMatchObject({ calls: 1 })
-    expect(asked.filter(({ name }) => name === 'users').map(({ ids }) => ids)).toEqual([['peer-of-dm1']])
-    expect(counts()).toEqual({ my_list: lists, sync_since: pages, users: 1 })
+    expect(asked.filter(({ name }) => name === 'directory').map(({ ids }) => ids)).toEqual([['peer-of-dm1']])
+    expect(counts()).toEqual({ my_list: lists, sync_since: pages, directory: 1 })
     expect(joins()).toEqual(['chat:g1:head', 'chat:g2:head', 'gugu:user:me:events', 'user:me'])
   })
 
@@ -564,7 +564,7 @@ describe('who sits in a room', () => {
         backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png')
         seat(3, { display_name: 'tim', avatar: '/tim.png' }, { role: 'admin' })
         await wait(1_000)
-        expect(counts()).toEqual({ users: 1 }) // read by id once
+        expect(counts()).toEqual({ directory: 1 }) // read by id once
         expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
       } finally { stop() }
     })
@@ -1169,7 +1169,7 @@ describe('people', () => {
     backend.peopleGate = gate.promise
     const read = readPeopleInto(account.repository, [peer])
     await wait()
-    expect(counts()).toEqual({ users: 1 })
+    expect(counts()).toEqual({ directory: 1 })
     expect(held()?.display_name).toBe('dm1')
     const block = Promise.withResolvers<void>()
     const pending = queued ? account.repository.transaction(() => block.promise) : undefined
@@ -1200,11 +1200,11 @@ describe('people', () => {
     backend.people.set('peer-of-dm1', 'New name'); backend.refuses = true
     logs('agent_changed', { agent_user_id: 'peer-of-dm1' })
     await wait(500)
-    expect(counts()).toEqual({ sync_since: 1, users: 1 })
+    expect(counts()).toEqual({ sync_since: 1, directory: 1 })
     expect(name('peer-of-dm1')).toBe('dm1')
     backend.refuses = false
     await wait(1_000)
-    expect(counts()).toEqual({ users: 1 })
+    expect(counts()).toEqual({ directory: 1 })
     expect(name('peer-of-dm1')).toBe('New name')
     logs('agent_changed', { agent_user_id: 'nobody I hold' })
     await wait(1_000)
@@ -1244,11 +1244,11 @@ describe('people', () => {
     expect(account.row('dm1')).toMatchObject({ peer_user_id: 'peer-of-dm1' })
     expect(name('peer-of-dm1')).toBeUndefined()
     expect(account.repository.snapshot().chat.map(row => row.id)).toContain('dm1')
-    expect(counts()).toMatchObject({ users: 1 })
+    expect(counts()).toMatchObject({ directory: 1 })
     backend.refuses = false
     await wait(1_000)
     expect(name('peer-of-dm1')).toBe('peer-of-dm1')
-    expect(counts()).toMatchObject({ users: 1 })
+    expect(counts()).toMatchObject({ directory: 1 })
   })
 })
 

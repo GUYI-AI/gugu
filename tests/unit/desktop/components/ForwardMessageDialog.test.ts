@@ -139,14 +139,14 @@ describe('forward helpers', () => {
     ])
     expect(shape('icon')).toEqual([{ id: 'g-t', hint: 'Design', topics: [] }])
   })
-  it('offers friends and own agents with no conversation listed; not someone else\'s agent, a removed one, or oneself', () => {
+  it('offers friends and agents open to me with no conversation listed; not an agent that is not, a removed one, or oneself', () => {
     const contact = (patch: Partial<ContactUser>): ContactUser => ({ id: 'x', display_name: 'X', avatar: null, type: 'human', ...patch })
     const contacts = [
       contact({ id: 'me', display_name: 'Me' }),
       contact({ id: 'talked', display_name: 'Talked' }),
       contact({ id: 'quiet', display_name: 'Quiet', alias: 'Q' }),
-      contact({ id: 'mine', display_name: 'My bot', type: 'agent', owner_user_id: 'me' }),
-      contact({ id: 'theirs', display_name: 'Their bot', type: 'agent', owner_user_id: 'other' }),
+      contact({ id: 'mine', display_name: 'My bot', type: 'agent', owner_user_id: 'me', openable: true }),
+      contact({ id: 'theirs', display_name: 'Their bot', type: 'agent', owner_user_id: 'other', openable: false }),
       contact({ id: 'left', display_name: 'Left', removed_at: '2026-10-01T00:00:00Z' }),
     ]
     const people = (query = '') => pickSections([
@@ -274,7 +274,7 @@ describe('ForwardMessageDialog: whom, then the send', () => {
   })
 
   it('does not pick a second copy of an empty DM after clearing the search', async () => {
-    const contacts: ContactUser[] = [{ id: 'bot', type: 'agent', owner_user_id: 'me', display_name: 'North', avatar: null }]
+    const contacts: ContactUser[] = [{ id: 'bot', type: 'agent', owner_user_id: 'me', openable: true, display_name: 'North', avatar: null }]
     const chats = [chat({ id: 'src', kind: 'group' }), chat({ id: 'empty', peer_user_id: 'bot', peer_alias: 'North' })]
     await open({ chats, contacts, onForward: vi.fn(async () => {}) })
     await click($('[data-testid="forward-several"]'))

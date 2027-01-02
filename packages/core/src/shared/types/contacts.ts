@@ -15,6 +15,8 @@ export interface ContactUser {
   owner_user_id?: string | null
   removed_at?: string | null
   created_at?: string | null
+  /** The server's answer to whether this account may open an agent's private chat; part of the profile cell. */
+  openable?: boolean
   // An agent's engine is not a contact field: it is presence's `agentType` (@@@agent-engine), read where it is shown.
   project_path?: string | null
 }

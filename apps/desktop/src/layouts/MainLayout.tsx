@@ -461,15 +461,6 @@ function useSwitchToChat({
       return
     }
 
-    // @@@no-unowned-agent-dm (#509) - a user may not open a private DM with an agent
-    // you do not own. #1735: 原先仅 console.warn = 用户视角的静默 no-op（发现页点别人的公开
-    // agent「什么都不发生」）——规则不变，反馈从静默升级为可见 toast（fail-loud）。
-    if (target.type === 'agent' && target.owner_user_id != null && target.owner_user_id !== user.id) {
-      console.warn('[chat] DM with an agent you do not own is not allowed; use the shared group', target.id)
-      toast(t('shell.toast.unownedAgentDm'), 'error')
-      return
-    }
-
     if (switchingRef.current) return
     switchingRef.current = true
     try {
@@ -485,6 +476,8 @@ function useSwitchToChat({
       openChatLog.error({ targetId: target.id, error: String(err) }, 'getOrCreateDM failed')
       // Refused for not being friends is no network fault: say the reason, with the way to ask.
       if (serverDenial(err) === 'dm_friendship_required') sayFriendshipRequired(err, target, user.id, t)
+      // Any other refusal the server names is said in its own words (userFacingError's table).
+      else if (serverDenial(err)) toast(messageForUser(err), 'error')
       else toast(t('shell.toast.openChatFailed'), 'error', messageForUser(err))
     } finally {
       switchingRef.current = false

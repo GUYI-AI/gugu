@@ -21,7 +21,7 @@ import type { SessionTurnHit } from '@shared/core/search'
 import { GlobalSearch } from './global-search'
 import { GoTo } from '../command-palette/go-to'
 import { resetSearchSession, updateSearchSession, useSearchSession, type SearchSession } from './search-session'
-import { installIdentityDirectoryBridge, publishIdentityDirectory } from '@/lib/identityDirectoryBridge'
+import { installIdentityDirectoryBridge, publishIdentityDirectory, publishProfileDirectory } from '@/lib/identityDirectoryBridge'
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
 import { displayIdentity, unread } from '../../../../../../../tests/support/testHarness'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
@@ -126,6 +126,7 @@ afterEach(async () => {
     publishSelfIdentity(null)
     host.remove()
     publishIdentityDirectory(null, null)
+    publishProfileDirectory(null)
     runInAction(() => sessionAgentBindings.bindings.clear())
   } finally {
     vi.restoreAllMocks()
@@ -857,6 +858,11 @@ describe('names in global search', () => {
       'mine-1': displayIdentity('mine-1', { type: 'agent', display_name: '设计助手', owner_user_id: 'me-1' }),
       'theirs-1': displayIdentity('theirs-1', { type: 'agent', display_name: '设计机器人', owner_user_id: 'someone-else' }),
     }, ensureIdentity)
+    // Which agents are open to me is the server's answer, on their full rows.
+    publishProfileDirectory({
+      'mine-1': displayIdentity('mine-1', { type: 'agent', openable: true }),
+      'theirs-1': displayIdentity('theirs-1', { type: 'agent', openable: false }),
+    })
     const openContact = vi.fn()
     window.addEventListener(UI_EVENTS.openContact, openContact)
     const row = (name: string) => nameRows().find((candidate) => rowTitle(candidate) === name)!

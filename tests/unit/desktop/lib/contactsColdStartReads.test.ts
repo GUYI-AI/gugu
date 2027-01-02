@@ -124,7 +124,7 @@ describe('the requests inbox', () => {
           if (url.searchParams.get('status') === 'eq.pending') return counted([pending], 1)
           return url.searchParams.get('sender_id') === `eq.${me}` ? sentPage.promise : Response.json([])
         case 'list_group_invitations_as': return invitations.promise
-        case 'users': return identities.promise
+        case 'directory': return identities.promise
         default: throw new Error(url.pathname)
       }
     })
@@ -139,7 +139,7 @@ describe('the requests inbox', () => {
     ])
     sentPage.resolve(Response.json([sent]))
     await nextTurn()
-    const requested = urls().filter(url => url.pathname.endsWith('/users'))
+    const requested = urls().filter(url => url.pathname.endsWith('/directory'))
     identities.resolve(Response.json(people))
     await nextTurn()
     expect(repository.putIdentities).not.toHaveBeenCalled()

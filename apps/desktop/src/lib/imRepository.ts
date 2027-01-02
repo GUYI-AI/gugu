@@ -371,7 +371,7 @@ function createTransaction(accountId: string, operations: LocalImDbOperation[], 
       const identity = identityFromRow(value)
       // The identity cell, and the profile cell when the value carries one (a full read; people[] carries none). A cell
       // equal to the stored one is not written: it stays the object it was.
-      const profile = profileFields(value)
+      const full = profileFields(value)
       const previous = imSelectors.identitiesById(stored)[identity.id]
       // Removal is terminal on the server (a removed identity is immutable), so a row without
       // removed_at is an older observation and cannot bring a removed identity back.
@@ -380,6 +380,8 @@ function createTransaction(accountId: string, operations: LocalImDbOperation[], 
       const storedIdentity = identityCells(stored.identity, undefined).get(identity.id)
       if (isNewest(asOf.identity, identity.id, sent) && (cleared || replaceEqualDeep(storedIdentity, identity) !== storedIdentity)) put('identity', { accountId, id: identity.id, value: identity })
       const storedProfile = profileCells(stored.profile, undefined).get(identity.id)
+      // A write answers with the identity's own row, which does not say `openable` (@@@open-to-me): the held answer stays.
+      const profile = full && { ...(storedProfile?.openable !== undefined && { openable: storedProfile.openable }), ...full }
       if (profile && isNewest(asOf.profile, identity.id, sent) && (cleared || replaceEqualDeep(storedProfile, profile) !== storedProfile)) put('profile', { accountId, id: identity.id, value: profile })
     },
     putChat: (value, alias) => put('chat', { accountId, id: nonEmpty(value.id, 'chat.id'), value, alias }),

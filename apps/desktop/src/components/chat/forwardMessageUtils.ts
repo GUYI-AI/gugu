@@ -8,6 +8,7 @@ import type { PickItem } from '@/lib/pick/pickSections'
 import { avatarFace, conversationItems } from '@/lib/pick/sources'
 import type { AvatarProps } from '../Avatar'
 import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
+import { canOpenPrivateChat } from '@/lib/people/privateChat'
 
 /** Compact, non-text-content preview label for the forwarded message. */
 export function forwardPreview(
@@ -61,12 +62,11 @@ export function sendableConversations(chats: readonly ChatItem[], q: SendableQue
 }
 
 /**
- * The people this account can write to: friends, and its own agents (the contact list carries no archived one). Who has a conversation in the
+ * The people this account can write to: friends, and the agents open to it (the contact list carries no archived one). Who has a conversation in the
  * same pick is listed there (`sameAs`). A pick of one is `person:<id>`; the private chat is found, or opened, when the forward is sent (useResolveTargets).
  */
 export function sendablePeople(contacts: readonly ContactUser[], q: Pick<SendableQuery, 'ownerId' | 'retiredAssistantId' | 'profilesById'>): PickItem[] {
-  return contacts.filter((contact) => contact.id !== q.ownerId && contact.id !== q.retiredAssistantId && !contact.removed_at && !isArchivedOwnedAgent(contact, q.profilesById[contact.id], q.ownerId)
-    && (contact.type !== 'agent' || (!!q.ownerId && contact.owner_user_id === q.ownerId)))
+  return contacts.filter((contact) => canOpenPrivateChat(contact, q.ownerId) && contact.id !== q.retiredAssistantId && !contact.removed_at && !isArchivedOwnedAgent(contact, q.profilesById[contact.id], q.ownerId))
     .map((contact) => ({ ...personPickRow({ id: contact.id, name: contact.alias || contact.display_name, avatar: contact.avatar, isAgent: contact.type === 'agent' }, `${PERSON_ROW}${contact.id}`),
       also: [contact.display_name], sameAs: contact.id }))
 }

@@ -31,6 +31,7 @@ import { MOBILE_TABS } from '@gugu/core/shared/enums/sidebarTabModels'
 import { edition } from '@gugu/edition/renderer'
 import { commandRegistry } from '../../../../apps/desktop/src/session/renderer/lib/commands/registry'
 import * as needsYouTasks from '../../../../apps/desktop/src/components/needsYou/useNeedsYouSessions'
+import { translateSessionMessage } from '../../../../apps/desktop/src/session/renderer/localization/locale-store'
 const sessionRoute = vi.hoisted(() => ({ contacts: [] as unknown[], remote: false }))
 const connectionAuthority = vi.hoisted(() => ({ mode: 'legacy',failed: false }))
 vi.mock('@/lib/connectionBridge',() => ({ connectionBridge: () => ({ routing: { read: async () => {
@@ -1818,13 +1819,16 @@ describe('MainLayout: agent sender-name entry', () => {
       eventOn: () => () => {},
     })
     if (scenario === 'existing-external') chatStoreMock.chats = [{ id: 'sender-dm', kind: 'dm', peer_user_id: peer.id }] as never
-    chatServiceMock.getOrCreateDM.mockResolvedValue('sender-dm')
+    // The server decides who may open an agent's private chat; this is its refusal.
+    if (scenario === 'new-external') chatServiceMock.getOrCreateDM.mockRejectedValue(Object.assign(
+      new Error('Cannot open a DM with an agent you do not own; use the shared group'), { hint: 'dm_agent_not_open' }))
+    else chatServiceMock.getOrCreateDM.mockResolvedValue('sender-dm')
     const { toast } = await renderMainLayoutWithToast()
     await act(async () => { await openLinkTarget({ kind: 'sender', userId: peer.id }) })
     if (scenario === 'new-external') {
-      expect(chatServiceMock.getOrCreateDM).not.toHaveBeenCalled()
       expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
-      expect(toast).toHaveBeenCalled()
+      // The refusal's sentence comes from the one error table.
+      expect(toast).toHaveBeenCalledExactlyOnceWith(translateSessionMessage('agentDm.notOpen'), 'error')
     } else if (scenario === 'owned') {
       expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
       expect(openNativeConversation).toHaveBeenCalledWith({ kind: 'session', sessionId: 'native-session', projectId: 'native-project' })

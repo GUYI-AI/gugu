@@ -35,10 +35,10 @@ export type FrameSocket = {
 };
 
 /**
- * 对端连进来之后可以调什么。本机窗口与浏览器形态不设限;别的桌面连进来时,只给那些「在这台机器上做才有意义」的
- * (窗口、剪贴板、对话框、内置浏览器这类属于看界面的那台电脑,❌ 让别的电脑遥控这台机器的界面)。
+ * 一条连进来的线能干什么,只在这一处问:对端发来的每一帧、以及一问一答的那一问,都先过它;不过的什么也不做
+ * (invoke 回一句被拒)。没给 = 不设限(本机窗口与浏览器形态)。
  */
-export type FrameInvokePolicy = (channel: string, args?: readonly unknown[]) => boolean;
+export type FramePolicy = (frame: HostWsClientMessage) => boolean;
 
 /**
  * The policy refused this caller. Distinct from `No handler registered`, which only means this build lacks the
@@ -241,8 +241,8 @@ export class FrameSessionHost implements HostIpc {
    * 一问一答、不开窗口:窗口里同一张路由表、同一条 policy,跑一次就完。这一问的 sender 用完即弃 ——
    * 它名下若记了东西(订阅),当场按「线断了」收掉:推送只走窗口,❌ 留一条没人收的订阅。
    */
-  async invokeOnce(channel: string, args: unknown[], policy?: FrameInvokePolicy): Promise<unknown> {
-    if (policy && !policy(channel, args)) throw Object.assign(new Error(refusedMessage(channel)), { code: REMOTE_CALL_REFUSED });
+  async invokeOnce(channel: string, args: unknown[], policy?: FramePolicy): Promise<unknown> {
+    if (policy && !policy({ t: 'invoke', id: 0, channel, args })) throw Object.assign(new Error(refusedMessage(channel)), { code: REMOTE_CALL_REFUSED });
     const handler = this.handlers.get(channel) ?? this.fallback?.(channel);
     if (!handler) throw new Error(`No handler registered for '${channel}'`);
     const id = nextSenderId++;
@@ -301,7 +301,7 @@ export class FrameSessionHost implements HostIpc {
   }
 
   /** 接上一条线。返回断开它的函数。 */
-  attach(socket: FrameSocket, options: { remote?: string; policy?: FrameInvokePolicy; outgoing?: RemotePtyPacer } = {}): () => void {
+  attach(socket: FrameSocket, options: { remote?: string; policy?: FramePolicy; outgoing?: RemotePtyPacer } = {}): () => void {
     const remote = options.remote ?? '?';
     const label = this.options.label ?? 'task-host';
     const connection = new Connection(nextSenderId++, socket, this, options.outgoing);
@@ -362,15 +362,19 @@ export class FrameSessionHost implements HostIpc {
   private async dispatch(
     connection: Connection,
     message: HostWsClientMessage,
-    policy: FrameInvokePolicy | undefined
+    policy: FramePolicy | undefined
   ): Promise<void> {
+    if (policy && !policy(message)) {
+      if (message.t === 'invoke') {
+        const error = { name: 'Error', message: refusedMessage(message.channel), code: REMOTE_CALL_REFUSED };
+        connection.send({ t: 'result', id: message.id, ok: false, error });
+      }
+      return;
+    }
     switch (message.t) {
       case 'invoke': {
         const fail = (error: Extract<HostWsServerMessage, { t: 'result'; ok: false }>['error']) =>
           connection.send({ t: 'result', id: message.id, ok: false, error });
-        if (policy && !policy(message.channel, message.args)) {
-          return fail({ name: 'Error', message: refusedMessage(message.channel), code: REMOTE_CALL_REFUSED });
-        }
         const handler = this.handlers.get(message.channel) ?? this.fallback?.(message.channel);
         if (!handler) return fail({ name: 'Error', message: `No handler registered for '${message.channel}'` });
         try {

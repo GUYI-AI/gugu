@@ -499,7 +499,7 @@ export const chatService = {
     const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<string> = await chatDb.rpc('open_dm', {
       p_target_user_id: targetUserId
     })
-    if (error) throw new Error(error.message)
+    if (error) throw Object.assign(new Error(error.message), { hint: error.hint })
     if (typeof data !== 'string' || data.length === 0)
       throw new Error('DM creation returned no chat id')
     return data
