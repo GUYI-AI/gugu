@@ -467,6 +467,12 @@ const picturesOf = (node: Element): Drawn | null => { const files = pictureFiles
 const FIGURES: readonly FigureKind[] = ['mermaid', 'svg', HTML_RENDER_LANGUAGE];
 const FIGURE_CLASS: Record<FigureKind, string> = { mermaid: 'gg-md-mermaid', svg: 'gg-md-svg-box', 'html-render': 'gg-md-html-render' };
 
+/** Whether the text opens a fence that is drawn: something the agent made to be looked at, not just said. */
+export function drawsFigure(text: string): boolean {
+  return FIGURE_FENCE.test(text);
+}
+const FIGURE_FENCE = new RegExp(`^[ \\t]*(?:\`{3,}|~{3,})[ \\t]*(?:${[...FIGURES, 'mmd'].join('|')})(?=\\s|$)`, 'm');
+
 /** The figure a code block is the source of (its fence names one); a page too large to frame is the code it is. */
 function figureOf(pre: Element): Figure | null {
   const code = pre.tagName === 'pre' ? pre.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code') : undefined;

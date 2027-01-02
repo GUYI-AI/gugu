@@ -113,3 +113,22 @@ it('drops a line that every one of its steps left', () => {
   expect(lines([say('ask', 0), run('slow', 1, 60), run('slower', 2, 65), say('steer', 10)], false, 70))
     .toEqual(['ask', 'steer', ['slow', 'slower']]);
 });
+
+describe('words that draw a figure', () => {
+  const words = (id: string, at: number, text: string) => ({ kind: 'message', seq: at, id, role: 'assistant', text, at }) as ChatItem;
+  const page = words('page', 3, 'Progress:\n```html-render\n<p>1/2</p>\n```');
+
+  it('end their line when work follows, so they stay its reply', () => {
+    expect(lines([say('ask', 0), run('read', 1, 2), page, run('ask-card', 4, 5), words('done', 6, 'Sent.')], false, 7))
+      .toEqual(['ask', ['read', 'page'], ['ask-card', 'done']]);
+  });
+
+  it('do not split the line they close', () => {
+    expect(lines([say('ask', 0), run('read', 1, 2), page], false, 7)).toEqual(['ask', ['read', 'page']]);
+  });
+
+  it('leave other words in the line', () => {
+    expect(lines([say('ask', 0), words('note', 1, 'Run `html-render` next:\n```ts\n1\n```'), run('read', 2, 3)], false, 7))
+      .toEqual(['ask', ['note', 'read']]);
+  });
+});

@@ -2,6 +2,7 @@ import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
 import { hookSpeakerOfNotice } from '@gugu/session-core/acp';
 import { toolCallName } from '@gugu/session-core/acp/client';
 import { isQuestionOrPlanToolName } from '@gugu/session-core/session-record/question-tools';
+import { drawsFigure } from '@session-chat/core/markdown/to-html';
 import { processHookNotice } from '@session-chat/lib/hook-notice';
 import type { ChatItem, ChatMessage, TranscriptTurn } from '@session-chat/model';
 import { turnProcessId } from './turn-fold';
@@ -288,6 +289,8 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
       || (item.kind === 'compaction' && !continuesConversationSegment(item));
     if (pendingStop && !activity && !boundaryItem) { pendingStop.items.push(item); continue; }
     finishStop(at, activity);
+    // Work after a drawing starts a new line, so the drawing stays this one's reply instead of folding into it.
+    if (activity && segment?.items.some(part => conversationSpoken(part) && drawsFigure(part.text))) close(at, item.id);
     if (item.kind === 'message' && item.role === 'user') {
       // Later completion updates to an earlier tool cannot extend the sealed process clock.
       if (segment && at !== undefined) segment.endedAt = at;
