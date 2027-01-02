@@ -1,7 +1,7 @@
 name: Publish the TURN relay
 
 # Builds the desktop's TURN relay for every platform and publishes it as the release `turn-relay/v<version>` that
-# scripts/turn-relay-release.json pins. Dispatched by a maintainer after a new version is reviewed; the binaries are then
+# scripts/turn-relay-pins.json pins. Dispatched by a maintainer after a new version is reviewed; the binaries are then
 # mirrored like the other pinned archives (scripts/build/VENDOR.md).
 on:
   workflow_dispatch:
@@ -27,7 +27,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(node -p "require('./scripts/turn-relay-release.json').version")
+          version=$(node -p "require('./scripts/turn-relay-pins.json').version")
           gh release create "turn-relay/v$version" "$RUNNER_TEMP"/turn-relay/* apps/desktop/turn-relay/THIRD_PARTY_LICENSES \
             --target "$GITHUB_SHA" --latest=false --title "TURN relay $version" \
             --notes "The desktop's relay for computers added over SSH (apps/desktop/turn-relay)."
