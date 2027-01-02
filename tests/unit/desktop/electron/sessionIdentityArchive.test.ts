@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestLocalAgent, isolatedGuguEnv } from '../../../support/deviceRuntimeHarness'
-import { listAgents, updateAgent, writeAgentName } from '@gugu/core'
+import { archiveAgents, listAgents, updateAgent, writeAgentName } from '@gugu/core'
 import { createSessionpageIdentityHost } from '../../../../apps/desktop/electron/sessionpage/sessionpage-identity-host'
 
 const cloud = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), revision: vi.fn(), detach: vi.fn() }))
@@ -166,5 +166,33 @@ describe('shared identity host ownership and names', () => {
     await adopting
     const local = (await listAgents(env, { includeGuests: true })).find((entry) => entry.gugu_user_id === 'old-agent')
     expect(local?.name).toBe('New name')
+  })
+
+  // Archiving stops an agent's runtime, not its identity: its name is kept in step like any other's.
+  it('adopts a rename made elsewhere of an archived agent', async () => {
+    const env = await isolatedGuguEnv('gugu-archived-cloud-name-')
+    await bind(env, 'emdash_session_id')
+    await writeAgentName('old-agent', 'Old name', 'cloud', env)
+    await archiveAgents(agent => agent.gugu_user_id === 'old-agent', env)
+    const read = { select: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      in: vi.fn(async () => ({ data: [{ id: 'old-agent', gugu_number: null, display_name: 'New name' }], error: null })) }
+    cloud.from.mockReturnValue(read)
+    await host(env).adoptCloudNames()
+    const local = (await listAgents(env, { includeGuests: true })).find((entry) => entry.gugu_user_id === 'old-agent')
+    expect(local).toMatchObject({ name: 'New name', status: 'archived' })
+  })
+
+  it('publishes the pending name of an agent archived before it could be published', async () => {
+    const env = await isolatedGuguEnv('gugu-archived-pending-name-')
+    await bind(env, 'emdash_session_id')
+    await writeAgentName('old-agent', 'Local name', 'local', env)
+    await archiveAgents(agent => agent.gugu_user_id === 'old-agent', env)
+    const query = { update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn(async () => ({ data: { display_name: 'Local name' }, error: null, status: 200 })) }
+    cloud.from.mockReturnValue(query)
+    await host(env).publishPendingNames()
+    expect(query.update).toHaveBeenCalledExactlyOnceWith({ display_name: 'Local name' })
+    const local = (await listAgents(env, { includeGuests: true })).find((entry) => entry.gugu_user_id === 'old-agent')
+    expect(local?.cache?.name_pending).toBeUndefined()
   })
 })

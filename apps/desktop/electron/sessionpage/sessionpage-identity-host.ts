@@ -219,7 +219,8 @@ async function restoreSessionIdentity(
 async function adoptOwnerSessionNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {
   const auth = await deps.getAuth()
   if (!auth) return
-  const bound = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId)
+  // Archived ones too, here and when publishing: archiving stops an agent's runtime, its name stays its identity's.
+  const bound = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId, { includeArchived: true })
     .filter((agent) => agent.gugu_user_id && typeof agent.cache?.[SESSION_CACHE_KEY] === 'string')
   // @@@late-cloud-name — a local rename published while this read was on its way is newer than its answer: each name is
   // written only over the one it was asked about.
@@ -231,7 +232,7 @@ async function adoptOwnerSessionNames(deps: SessionpageIdentityHostDeps, env: No
 async function publishPendingSessionNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {
   const auth = await deps.getAuth()
   if (!auth) return
-  const pending = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId)
+  const pending = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId, { includeArchived: true })
     .filter((agent) => agent.gugu_user_id && agent.cache?.name_pending === true)
   for (const agent of pending) await publishSessionName(deps, env, agent.gugu_user_id)
 }
