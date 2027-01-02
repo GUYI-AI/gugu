@@ -184,6 +184,8 @@ export function SubscriptionConnections({
 }) {
   const { translate } = useSessionMessages()
   const [localOpen, setLocalOpen] = useState(false)
+  // A plan chosen in the add-model dialog that got as far as asking for a link: its own sign-in landing is not a second one.
+  const [planSignInBegan, setPlanSignInBegan] = useState(false)
   const open = requestedOpen ?? localOpen
   const setOpen = useCallback(
     (value: boolean, details?: { reason?: string; event?: Event }) => {
@@ -545,12 +547,13 @@ export function SubscriptionConnections({
   const modelReadError = connectionsError || nativeError
   const renderRows = () => modelRows ? <SubscriptionModelRows notice={switchLine ?? undefined} agent={agent} machine={machine} connections={planRows} busy={action.isPending || rename.isPending}
         onSignIn={id => signIn(id)} onRemove={remove} removable={removable} onSelect={select} onRename={(id, name) => rename.mutateAsync({ id, name })}
-        onRetry={refresh} error={modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount && signedInToClaude && !modelAccount.started ? (
+        onRetry={refresh} error={modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount && signedInToClaude && !planSignInBegan ? (
           <p className="gg-plan-auth-hint" role="status">{translate('subscriptions.connections.claudeOnlyOne')}</p>
         ) : modelAccount ? (
           <ModelPlanSignIn agent={agent} remote={signInRemote(machine, host)} methodId={canSignIn ? method?.id : undefined}
             queue={modelAccount.queue} onClose={modelAccount.onClose} started={modelAccount.started} onBack={modelAccount.onBack}
             prepare={async () => {
+              setPlanSignInBegan(true)
               const client = await getAgentConfigRuntimeClient(machine)
               const { id } = await createAccountConnection(client, agent.id)
               const target = { providerId: agent.id, connectionId: id }

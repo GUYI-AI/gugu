@@ -505,6 +505,20 @@ async function signInWith(account: 'codex' | 'claude' | 'antigravity') {
   await expect.element(page.getByTestId(`subscription-plan-${account}`)).not.toBeInTheDocument();
 }
 
+it('says Claude is already signed in instead of signing in a second time', async () => {
+  enableAuthorizationFixture();
+  control.nativeCredentialKind = 'subscription';
+  control.connectionsByProvider.claude = [{ id: 'native', kind: 'account', name: '', current: true }];
+  root.render(<ModelsFixture />);
+  await until('the Claude row is read', () => !!host.querySelector('[data-subscription-model="claude:native"]'));
+  await userEvent.click(page.getByTestId('coding-plan-add'));
+  await signInWith('claude');
+  await expect.element(page.getByText('Claude is already signed in on this Gugu account.', { exact: false })).toBeVisible();
+  await untilStable('nothing is created or started', () => JSON.stringify([control.created, control.starts.length]));
+  expect(control.starts).toEqual([]);
+  expect(control.created).toBeFalsy();
+});
+
 it('asks for no authorization until a row is picked, and Back returns to the rows', async () => {
   enableAuthorizationFixture();
   root.render(<ModelsFixture />);
