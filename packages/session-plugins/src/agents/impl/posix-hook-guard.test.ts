@@ -8,7 +8,7 @@ import * as toml from 'smol-toml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { awaitPending } from '../../../../../tests/support/awaitFact';
 import { fixtureExecutable } from '../../../../../tests/support/fixtureExecutable';
-import { ANTIGRAVITY_NATIVE_ASK_HOOK } from './antigravity/hooks';
+import { antigravityNativeAskHook } from './antigravity/hooks';
 import { makeCodexNotifyConfigOverride } from './codex/hooks';
 import { qwenHookSpecs } from './qwen/hooks';
 import { pluginRegistry } from '../registry';
@@ -288,7 +288,7 @@ describe.skipIf(process.platform === 'win32')('POSIX hook commands', () => {
 
   it('answers Antigravity with a decision, whichever way', async () => {
     const decision = async (env: Record<string, string>) => {
-      const run = await runHookCommand(ANTIGRAVITY_NATIVE_ASK_HOOK, env, bigEvent);
+      const run = await runHookCommand(antigravityNativeAskHook('linux'), env, bigEvent);
       expect(run).toMatchObject({ code: 0, stdinError: null });
       return (JSON.parse(run.stdout) as { decision: string }).decision;
     };

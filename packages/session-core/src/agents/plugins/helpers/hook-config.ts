@@ -434,20 +434,26 @@ export function buildFlatTomlHookConfig(
  *
  * Pass pre-built command strings (from `makeStdinHookCommand`, etc.) in `hookSpecs`.
  */
+/** Removes Gugu's entries; a key goes only when that removal emptied it. */
 function withoutGuguEvents(events: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(events).flatMap(([key, entries]) => {
       if (!Array.isArray(entries)) return [[key, entries]];
       const kept = filterUserHooks(entries);
-      return kept.length ? [[key, kept]] : [];
+      return kept.length || !entries.length ? [[key, kept]] : [];
     })
   );
 }
 
 /** 事件在顶层的文件去掉咕咕条目;早先写进 `hooks` 包装里的那份一并摘掉。 */
-function withoutGuguEventFile({ hooks: wrapper, ...events }: Record<string, unknown>): Record<string, unknown> {
-  const wrapped = withoutGuguEvents((wrapper ?? {}) as Record<string, unknown>);
-  return { ...withoutGuguEvents(events), ...(Object.keys(wrapped).length ? { hooks: wrapped } : {}) };
+function withoutGuguEventFile(config: Record<string, unknown>): Record<string, unknown> {
+  const { hooks: wrapper, ...events } = config;
+  const stripped = withoutGuguEvents(events);
+  // Anything but an object under `hooks` is not something Gugu wrote.
+  if (!isRecord(wrapper)) return 'hooks' in config ? { ...stripped, hooks: wrapper } : stripped;
+  const wrapped = withoutGuguEvents(wrapper);
+  const emptiedByUs = !Object.keys(wrapped).length && Object.keys(wrapper).length > 0;
+  return emptiedByUs ? stripped : { ...stripped, hooks: wrapped };
 }
 
 export function buildNestedJsonHookConfig(

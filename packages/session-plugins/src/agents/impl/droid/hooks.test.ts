@@ -38,6 +38,30 @@ describe('hook files whose events sit at the top level (droid, devin)', () => {
     expect(JSON.parse(files['.factory/hooks.json'])).toEqual({ PreToolUse: [user] });
   });
 
+  it.each([
+    ['an empty event list', { Stop: [] }],
+    ['an empty wrapper event', { hooks: { Stop: [] } }],
+    ['an empty wrapper', { hooks: {} }],
+    ['a hooks value that is not an object', { hooks: 'keep' }],
+    ['an empty matcher group', { PreToolUse: [{ matcher: 'Execute', hooks: [] }] }],
+    ['user hooks only', { PreToolUse: [user], theme: 'dark' }],
+  ])('writes nothing on uninstall with no Gugu entry: %s', async (_name, config) => {
+    const text = JSON.stringify(config);
+    for (const [path, build] of [['.factory/hooks.json', buildDroidHookConfig], ['.devin/hooks.v1.json', buildDevinHookConfig]] as const) {
+      const files: Record<string, string> = { [path]: text, '.factory/settings.json': text };
+      const writes: string[] = [];
+      const fs = memoryFs(files);
+      await build(['AskUser']).deleteHooks({ ...fs, write: async (to, content) => { writes.push(to); await fs.write(to, content); } });
+      expect(writes).toEqual([]);
+    }
+  });
+
+  it('keeps unrelated fields when installing', async () => {
+    const files = { '.factory/hooks.json': JSON.stringify({ hooks: 'keep', theme: 'dark', Custom: [] }) };
+    await buildDroidHookConfig(['AskUser']).writeHooks(memoryFs(files), [], { harnessVersion: '1.44.1' });
+    expect(JSON.parse(files['.factory/hooks.json'])).toMatchObject({ hooks: 'keep', theme: 'dark', Custom: [] });
+  });
+
   it('leaves the user settings.json hooks where they are', async () => {
     const settings = JSON.stringify({ hooks: { PreToolUse: [user] } });
     const files: Record<string, string> = { '.factory/settings.json': settings };

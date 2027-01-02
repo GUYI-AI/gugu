@@ -25,7 +25,8 @@ export function filterUserHooks<T>(entries: T[]): T[] {
     const nested = (entry as { hooks?: unknown } | null)?.hooks;
     if (Array.isArray(nested)) {
       const hooks = filterUserHooks(nested);
-      return hooks.length ? [{ ...entry, hooks } as T] : [];
+      // A group the user left empty stays; one goes only when removing Gugu's handlers emptied it.
+      return hooks.length || !nested.length ? [{ ...entry, hooks } as T] : [];
     }
     return isGuguHookText(JSON.stringify(entry)) ? [] : [entry];
   });
@@ -188,6 +189,16 @@ export function makeDenyNativeAskCommand(opts: HookCommandOptions & { always?: b
     ...(opts.always ? [] : [`if (-not ${powerShellEnv('GUGU_NO_NATIVE_ASK')}) { exit 0 }`]),
     `[Console]::Error.WriteLine(${reason})`,
     'exit 2 # GUGU_HOOK_PORT',
+  ].join('; '));
+}
+
+/** The Windows form for a hook that answers with a JSON `decision` instead of an exit code. */
+export function makeWindowsNativeAskDecisionCommand(): string {
+  const reason = quotePowerShell('Ask the user with session_ask_user instead.');
+  return makeWindowsPowerShellHookCommand([
+    `${POWERSHELL_STDIN_TEXT} | Out-Null`,
+    `if (${powerShellEnv('GUGU_NO_NATIVE_ASK')}) { @{ decision = 'deny'; reason = ${reason} } | ConvertTo-Json -Compress } `
+    + `else { @{ decision = 'allow' } | ConvertTo-Json -Compress } # GUGU_HOOK_PORT`,
   ].join('; '));
 }
 

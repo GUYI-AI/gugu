@@ -44,7 +44,7 @@ describe('a chat session or catalog probe reads the same dir through a view of i
     const spawn = agy().behavior.acp!.buildSpawn({ cwd: '/work/project', cli: '/gugu/agy', env });
     const view = geminiDir(spawn.args)!;
     expect(view.startsWith(join(home, '.gemini-views') + sep)).toBe(true);
-    expect(spawn.env).toBe(env);
+    expect(spawn.env).toEqual({ ...env, GUGU_NO_NATIVE_ASK: '1' });
     expect(realpathSync(join(view, 'antigravity-cli', 'antigravity-oauth-token'))).toBe(realpathSync(join(root, 'antigravity-cli', 'antigravity-oauth-token')));
     spawn.release!();
     expect(existsSync(view)).toBe(false);

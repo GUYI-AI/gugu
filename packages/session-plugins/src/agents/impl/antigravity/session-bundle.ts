@@ -246,7 +246,7 @@ export const antigravitySessionBundleDescriptor = {
    */
   injectionMode: 'managed-config-root',
   nativeAsk: {
-    acp: { kind: 'upstream-blocked', evidence: 'agy 1.6.7 --settings rejects disabledTools, and the hooks file is only installed for terminal starts.' },
+    acp: { kind: 'hook', tools: ['ask_question'], evidence: 'agy 1.6.7 `agy acp` runs the same PreToolUse hook: denied on Linux and, with the PowerShell form, on Windows.' },
     tui: { kind: 'hook', tools: ['ask_question'], evidence: 'Tool name from the agy 1.6.7 binary; a PreToolUse hook answers decision deny.' },
   },
   // owner 2026-09-24:只能走订阅 —— 咕咕没有 Gemini 原生上游,格式转换又被禁止(见上面 platformModelUnnameable)。
