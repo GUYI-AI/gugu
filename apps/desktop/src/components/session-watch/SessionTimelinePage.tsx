@@ -25,6 +25,7 @@ import { agentOpensFiles, isAgentHostDevice, isPhoneDevice } from '@gugu/core/cl
 import { cloudComputerRetryHelps } from '@gugu/core/cloud/cloudComputer'
 import { useCloudComputerTalk } from '@/components/cloudComputer/talk'
 import { CloudComputerTalkLine } from '@/components/cloudComputer/TalkLine'
+import { CloudWakeSteps } from '@/components/cloudComputer/WakeSteps'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { Button } from '@/components/ui/Button'
@@ -335,7 +336,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           timelineUnavailable={timelineUnavailable}
           onStop={cancel}
           stopping={cancelling}
-          footerNotice={<><SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}{shownTalk && <CloudComputerTalkLine talk={shownTalk} />}</>}
+          footerNotice={<>{cloudAsleep && !answering && !wakeIssue && !wakeDropped && !shownTalk && <CloudWakeSteps deviceId={device.device_id} />}<SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}{shownTalk && <CloudComputerTalkLine talk={shownTalk} />}</>}
           onLoadOlder={loadOlder}
           onHeldShown={fillHeld}
           emptyNote={answering && waitingForRecord && (phase === 'loading' || timeline.turns.length > 0) ? (

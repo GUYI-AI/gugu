@@ -49,10 +49,21 @@ export type CloudComputerSnapshot = {
   plan?: string | null
   /** 还没交付时走到哪一步。 */
   progress?: CloudComputerProgress | null
+  /** 唤醒中、机器已经恢复、管家在检查它上面的服务时 = 'service'。 */
+  wakeStep?: 'service' | null
   /** 醒着、但到这一刻就要停了(到期、积分用完)。 */
   stopsAt?: string | null
   /** 被云服务商收回的那台:文件最后一次存下来的时刻;没有 = 没存下来。 */
   archivedAt?: string | null
+}
+
+/** 唤醒等待屏上的三步,按先后。 */
+export const CLOUD_WAKE_STEPS = ['machine', 'service', 'connect'] as const
+
+/** 唤醒此刻走到哪一步:管家还没说醒 = 恢复机器 / 检查服务;说醒了、人还在等 = 连接它上面的 server。 */
+export function cloudWakeStep(snapshot: CloudComputerSnapshot | null): (typeof CLOUD_WAKE_STEPS)[number] {
+  if (snapshot?.state === 'awake') return 'connect'
+  return snapshot?.wakeStep ?? 'machine'
 }
 
 const PROGRESS_STEPS = ['machine', 'install', 'sign_in', 'connect'] as const
@@ -129,6 +140,7 @@ function parseCloudComputerSnapshot(value: unknown): CloudComputerSnapshot {
     adoptingFrom: text(record.adopting_from),
     plan: text(record.plan),
     progress: parseProgress(record.progress),
+    wakeStep: record.wakeStep === 'service' ? 'service' : null,
     stopsAt: text(record.stopsAt),
     archivedAt: text(record.archivedAt),
   }

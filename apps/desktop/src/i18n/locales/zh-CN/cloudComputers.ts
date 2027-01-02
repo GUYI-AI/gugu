@@ -91,6 +91,12 @@ export default {
     "stoppedAt": "传输至 {{percent}}% 时中断",
     "stopped": "此步骤中断"
   },
+  "wake": {
+    "machine": "恢复云电脑",
+    "service": "检查服务",
+    "connect": "连接",
+    "tip": "提示：休眠时间越长，唤醒用时越长。"
+  },
   "delivery": {
     "trialFree": "免费试用",
     "trialTitle": "试用名额",
