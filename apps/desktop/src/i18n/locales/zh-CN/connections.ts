@@ -14,7 +14,7 @@ export default {
   "switching": "连接服务正在维护，请稍后重试。",
   "connectUnavailable": "{{name}}连接失败，请稍后重试。",
   "connectFailed": "{{name}}连接失败，请重新授权。",
-  "readUnavailable": "暂时无法读取连接应用，系统将继续尝试，请稍后查看。",
+  "readUnavailable": "暂时无法读取连接应用，{{brand}}将继续尝试，请稍后查看。",
   "disconnectFailed": "{{name}}断开失败，请稍后查看连接状态。",
   "defaultFailed": "{{name}}的默认账号设置失败，请稍后重新设置。",
   "chooseAppDevice": "{{name}}需要一台设备，请先选择设备再授权。",
