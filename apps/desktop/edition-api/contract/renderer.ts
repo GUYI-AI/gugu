@@ -120,7 +120,9 @@ export interface RendererEdition {
   readonly id: string
   shell: {
     connectShelf?: (host:{
-      choices: () => Promise<{app:string;name:string;version:string;installed:boolean;kind:string;needs:string[]}[]>
+      /** `page`: it has a page of its own, so it can stand on the rail. `firstRun`: gugu puts it on every computer
+       *  itself, so nobody is asked for its `needs`. */
+      choices: () => Promise<{app:string;name:string;version:string;installed:boolean;kind:string;needs:string[];page:boolean;iconUrl?:string|null;firstRun?:boolean}[]>
       capture: (source:{app:string;version:string;installed:boolean})=>Promise<string>
       versions: (app:string)=>Promise<string[]>
     }) => () => void
@@ -144,6 +146,12 @@ export interface RendererEdition {
         install: (listing: string) => Promise<string>
       }>
     } | null
+    /**
+     * The Apps an account's organization starts it with and has not yet given it on this computer, first on the rail in
+     * this order. The shell puts in those that need no permission, stands them on the rail and calls `done` with those
+     * that did not go in, which are asked for again the next time the app opens. null: none.
+     */
+    useStartingApps?: () => { apps: readonly string[]; done: (failed: readonly string[]) => void } | null
     /** Whether the signed-in account's organization lets this phone's location be read. Throws when that cannot be told. */
     locationAllowed?: () => Promise<boolean>
     /** Starts what the edition listens to for as long as the window lives; returns the stop. */
@@ -206,6 +214,25 @@ export interface RendererEdition {
      * Absent: no Agent does.
      */
     StatusLineSetting?: ComponentType<{ children: ReactNode }>
+    /** Rows an organization adds under the app's own on the help page; none when it has written nothing. */
+    useHelpRows?: () => readonly { id: string; title: string; value?: string; open?: () => void }[]
+    /** Drawn under the app's own on the about page. */
+    AboutExtra?: ComponentType
+  }
+  chat?: {
+    /** What an empty message box says, in place of the app's own words; null keeps those. */
+    useComposerHint?: () => string | null
+    /**
+     * An organization's own stickers: one more tab of the picker, last. null: none. `label` names it. `shown`: that tab is
+     * open, so its pictures are wanted.
+     */
+    useStickers?: (shown: boolean) => {
+      label: string
+      icon: ReactNode
+      /** `thumbnail` is an address this window can draw; "" until its file is here. */
+      items: readonly { id: string; name: string; thumbnail: string }[]
+      read: (id: string, signal: AbortSignal) => Promise<File>
+    } | null
   }
   me: {
     SpaceGroup?: ComponentType<SpaceGroupProps>

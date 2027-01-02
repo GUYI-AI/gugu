@@ -27,6 +27,13 @@ function dockNow(): string[] {
 export const pinToDock = (appId: string) =>
   setDock([...dockNow().filter((id) => id !== appId), appId]);
 
+/** These first, in this order; what else stands there stays after them. One that only opens files has no place there. */
+export async function pinFirst(ids: readonly string[]): Promise<void> {
+  const apps = await fetchInstalledApps(LOCAL_HOST);
+  const first = ids.filter((id) => apps.allTabContributions.some((entry) => entry.extensionId === id && !entry.forFiles));
+  await setDock([...first, ...apps.dock.filter((id) => !first.includes(id))]);
+}
+
 export const unpinFromDock = (appId: string) =>
   setDock(dockNow().filter((id) => id !== appId));
 

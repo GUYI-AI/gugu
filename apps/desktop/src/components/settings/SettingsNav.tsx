@@ -34,6 +34,7 @@ import { useTranslation } from 'react-i18next'
 import '../../i18n/registerProductTourCatalog'
 import { platformModels } from '../../lib/agentModelReplicas'
 import { edition } from '@gugu/edition/renderer'
+import { useOwnHelpRows } from './ownHelpRows'
 import { PhoneSpaceRows } from '../me/PhoneSpaceRows'
 
 interface NavItem {
@@ -173,6 +174,7 @@ function warmSettingsSection(key: string): void {
 export function SettingsNav({ activeSection, sections: availableSections, mobile = false, scrollRef, user, onSelect, onBack }: SettingsNavProps) {
   const { t } = useTranslation('main')
   const sections = useSettingsSectionsForAccount(availableSections, edition.account.useManaged(), mobile)
+  const ownHelp = useOwnHelpRows().length > 0
   const navTitle = t(mobile ? 'settings.my' : 'settings.title')
   if (!mobile && import.meta.env.DEV) {
     const missing = sections.filter((section) => !DESKTOP_NAV_GROUPS.some((group) => group.sections.includes(section)))
@@ -244,7 +246,7 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                 {group.items.map(({ key, labelKey, il, ib }) => {
                   // mobile 是单栏入口列表,无「当前选中」概念(那是桌面双栏的态);detail 全屏盖住后高亮也无人看见
                   const isActive = !mobile && activeSection === key
-                  const feedback = mobile && key === 'help'
+                  const feedback = mobile && key === 'help' && !ownHelp
                   const choose = () => {
                     if (feedback) window.dispatchEvent(new Event(UI_EVENTS.sessionpageOpenFeedback))
                     else onSelect(key)
