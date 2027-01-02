@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { ListRow } from '../ui/ListRow'
 import { SectionLabel } from '../ui/SectionLabel'
 import { SegmentedTabs } from '../ui/SegmentedTabs'
@@ -31,14 +30,13 @@ const iconOf = (section: ContactsSection) =>
 const navIcon = (Icon: IconComponent) => <span className="grid h-[var(--avatar-sm)] w-[var(--avatar-sm)] shrink-0 place-items-center text-[var(--muted-fg)]"><Icon size={18} /></span>
 
 /** 一个分组一行:裸图标、名字、右端计数(还不知道就不写)。 */
-export function ContactsSectionRow({ section, selected, onSelect, mobile = false, className, trailing }: {
+export function ContactsSectionRow({ section, selected, expanded, onSelect, mobile = false, className }: {
   section: ContactsSection
   selected: boolean
+  expanded?: boolean
   onSelect: (key: string) => void
   mobile?: boolean
   className?: string
-  /** The phone's push mark (›): there the row opens a page of its own; the desktop selects in place and has none. */
-  trailing?: ReactNode
 }) {
   const Icon = iconOf(section)
   const select = () => onSelect(section.key)
@@ -51,6 +49,7 @@ export function ContactsSectionRow({ section, selected, onSelect, mobile = false
       mobile={mobile}
       data-testid="contacts-section-nav"
       data-section-key={section.key}
+      aria-expanded={expanded}
       selected={selected}
       leading={navIcon(Icon)}
       title={section.title}
@@ -59,7 +58,6 @@ export function ContactsSectionRow({ section, selected, onSelect, mobile = false
         {section.offline ? <span className={cn(sidebarCountClass, 'mr-2 text-[var(--muted-fg)]')}>{ct('panel.deviceOffline')}</span> : null}
         <span className={cn(sidebarCountClass, 'text-[var(--faint-fg)]')}>{section.count}</span>
       </>}
-      trailing={trailing}
       onClick={select}
       onKeyDown={rowKeyActivate(select)}
     />

@@ -15,7 +15,7 @@
 [data-phone-shell] [data-phone-root-list='contacts'] .gg-pane-header .gg-pane-heading-title[data-title-level='page'] {
   letter-spacing: -0.02em;
 }
-[data-phone-shell] [data-phone-root-list='chats'] .gg-pane-header[data-mobile] {
+[data-phone-shell] :is([data-phone-root-list='chats'], [data-phone-root-list='contacts']) .gg-pane-header[data-mobile] {
   min-height: calc(var(--phone-header-height) - var(--phone-header-inset));
   padding-bottom: 0;
   /* The round edge of the last button lines up with the times in the rows below. */
@@ -72,8 +72,8 @@
   line-height: var(--phone-name-line);
 }
 [data-phone-shell] .gg-phone-running-only[aria-pressed='true'] > span { background: var(--fg); color: var(--bg); }
-[data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions { gap: 0; }
-[data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions .gg-icon-btn { color: var(--fg); }
+[data-phone-shell] [data-phone-root-list] .gg-pane-actions { gap: 0; }
+[data-phone-shell] [data-phone-root-list] .gg-pane-actions .gg-icon-btn { color: var(--fg); }
 [data-phone-shell] .gg-phone-filters button::before,
 [data-phone-shell] [data-phone-notification-pill]::before {
   content: '';

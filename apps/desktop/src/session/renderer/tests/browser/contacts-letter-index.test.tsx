@@ -5,6 +5,7 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import { DirectoryLetters } from '@/components/contacts/DirectoryLetters';
 import '@/i18n/registerContactsCatalog';
 import '@/styles/tokens.css';
+import '@/mobile/partners/partners.css';
 import '@/styles/desktop-shell.css';
 import '@renderer/index.css';
 
@@ -60,4 +61,17 @@ it('lays phone sections out like the desktop without sizing the pane for its rai
   expect(buttons.map(b => b.textContent)).toEqual(['D', 'G']);
   expect(pane.querySelector('[data-desktop-directory]')).toBeNull();
   expect(getComputedStyle(pane.querySelector('[data-directory-section]')!).display).toBe('grid');
+});
+
+it('pins phone rows in the initials column and uses a neutral current marker', async () => {
+  const { pane } = await directory(['Pinned', 'Central'], true);
+  pane.classList.add('gg-partners');
+  const pin = pane.querySelector('[data-pinned-mark]')!;
+  expect(pin).not.toBeNull();
+  expect(pane.querySelector('[data-pinned] .gg-section-label')).toBeNull();
+  const first = pane.querySelector('[data-directory-section="C"] .gg-c-grid')!;
+  const pinned = pane.querySelector('.gg-directory-pinned-row > :last-child')!;
+  expect(pinned.getBoundingClientRect().left).toBeCloseTo(first.getBoundingClientRect().left, 0);
+  const marker = pane.querySelector('[aria-current="location"]')!;
+  expect(getComputedStyle(marker).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
 });

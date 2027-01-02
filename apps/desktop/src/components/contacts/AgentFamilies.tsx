@@ -69,6 +69,7 @@ function Rails({ line }: { line: Line<unknown> }) {
 // 布尔,和两份身份稳定的函数(onSelect / menuFor 由调用方用 useStableHandler 给)。右键菜单的内容在弹出那一刻才算
 // (menuFor),❌ 每次渲染给每个节点一个新的菜单对象 —— 那会让设备心跳、改一个名字都重画整页。
 type NodeProps = {
+  avatarSize?: number
   contact: ContactUser
   selected: boolean
   onSelect: (contact: ContactUser) => void
@@ -81,7 +82,7 @@ type NodeProps = {
   picked?: boolean
 }
 
-const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor, hasMenu, dim, label, picked }: NodeProps) {
+const AgentNode = memo(function AgentNode({ contact, avatarSize, selected, onSelect, menuFor, hasMenu, dim, label, picked }: NodeProps) {
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { tone } = useShownAgentContactStatus(contact.id, status, presence.presentation)
   const name = useShownAgentName({ name: displayName(contact), createdAt: contact.created_at ?? undefined })
@@ -105,7 +106,7 @@ const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor
         {...agentNodeDrag(contact.id, name, hasMenu)}
       >
         {picked === undefined ? null : <SelectionCheckbox checked={picked} />}
-        <Avatar name={name} avatarUrl={contact.avatar} seed={contact.id} size="sm" isAgent agentStatus={tone ?? undefined} />
+        <Avatar name={name} avatarUrl={contact.avatar} seed={contact.id} size={avatarSize ?? 'sm'} isAgent agentStatus={tone ?? undefined} />
         <span data-agent-name className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--fg)]">{label ? label(contact, name) : shown}</span>
       </div>
       {menuPos ? <NodeMenu contact={contact} menuFor={menuFor} x={menuPos.x} y={menuPos.y} onClose={closeMenu} /> : null}
@@ -119,6 +120,7 @@ function NodeMenu({ contact, menuFor, x, y, onClose }: { contact: ContactUser; m
 }
 
 type FamiliesProps = {
+  avatarSize?: number
   /** 搜索时:没命中的节点淡下去(家族仍画全,看得出命中的那个在哪)。 */
   dimmed?: (contact: ContactUser) => boolean
   /** 搜索时:名字里命中的字满墨。 */
@@ -130,8 +132,8 @@ type FamiliesProps = {
   menuFor: (contact: ContactUser) => ContactRowMenuActions | undefined
 }
 
-function Node({ contact, dimmed, label, pick, selectedId, onSelect, menuFor }: FamiliesProps & { contact: ContactUser }) {
-  return <AgentNode contact={contact} dim={dimmed?.(contact)} label={label} picked={pick?.can(contact) ? pick.ids.has(contact.id) : undefined}
+function Node({ contact, avatarSize, dimmed, label, pick, selectedId, onSelect, menuFor }: FamiliesProps & { contact: ContactUser }) {
+  return <AgentNode contact={contact} avatarSize={avatarSize} dim={dimmed?.(contact)} label={label} picked={pick?.can(contact) ? pick.ids.has(contact.id) : undefined}
     selected={contact.id === selectedId} onSelect={onSelect} menuFor={menuFor} hasMenu={!!menuFor(contact)} />
 }
 
@@ -171,11 +173,11 @@ function FoldRow({ count, open, label, onToggle }: { count: number; open: boolea
   )
 }
 
-export function AgentFamilies({ forest, ...props }: FamiliesProps & { forest: readonly AgentTreeNode[] }) {
+export function AgentFamilies({ forest, flush, ...props }: FamiliesProps & { forest: readonly AgentTreeNode[]; flush?: boolean }) {
   const families = forest.filter((node) => node.children.length > 0)
   const singles = forest.filter((node) => node.children.length === 0)
   return (
-    <div data-testid="agent-families" className={cn('!py-2', props.pick
+    <div data-testid="agent-families" className={cn(!flush && '!py-2', props.pick
       ? '[--rail-x:calc(var(--node-pad,8px)_+_var(--avatar-xs)/2)]' : '[--rail-x:calc(var(--node-pad,8px)_+_var(--avatar-sm)/2)]', '[--indent:calc(var(--rail-x)_+_4px)]')}>
       {families.length > 0 ? <ContactsGrid fill className="items-start gap-y-4">{families.map((root) => <AgentFamilyOutline key={root.contact.id} root={root} keyOf={node => node.contact.id}>{node => <Node contact={node.contact} {...props} />}</AgentFamilyOutline>)}</ContactsGrid> : null}
       {singles.length > 0 ? (
