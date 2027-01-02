@@ -58,6 +58,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
 import type { AcpMcpStatus } from '@gugu/session-core/acp';
 import { machineRegistry } from '@renderer/lib/machine-routing';
+import { useWakeCloudOnInput } from '@renderer/features/remote-hosts/use-wake-cloud-once';
 import { isEmbedVisible } from '@renderer/lib/portal-container';
 import { platformModelIdFromRuntimeOption, platformOptionId } from '@/session/shared/platform-model-id';
 import { openComposerImage } from '@/lib/imageViewer';
@@ -184,6 +185,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   const scheduleMachine = machineRegistry.machineOf(store.projectId);
   const schedules = useSessionSchedules(scheduleMachine, store.sessionId);
   const { fileInputRef, attachments, attachmentsRef, setAttachments, fileSelection, fileUploads } = useComposerAttachments(store, translate);
+  // #7199 a sleeping cloud computer wakes when you start typing to it, here as in the new-task box.
+  useWakeCloudOnInput(scheduleMachine ?? null, `${attachments.length}:${store.draftText}`);
   const annotationDraft = sessionAnnotations.forSession(store.sessionId);
   /** 发送时附件还没传完:在等(发送键禁用、输入框上方一句话);有一件没成:不发,说一句。 */
   const [inputFailure, setInputFailure] = useState<SessionInputNotice | null>(null);

@@ -37,6 +37,7 @@ import { SessionTranscriptView } from '@/components/assistant-ui/session-transcr
 import { AgentConversationComposer } from '@renderer/lib/chat/agent-conversation-view'
 import { useDraftAttachmentPreview } from '../chat/useDraftAttachmentPreview'
 import { useComposerFileUploads } from '@renderer/features/sessions/acp/use-composer-file-uploads'
+import { useOnEdit } from '@renderer/features/remote-hosts/use-wake-cloud-once'
 import { registerPastedScreenshot } from '@/lib/pastedScreenshot'
 import { sendsCompressed } from '@/lib/files/compressImage'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
@@ -95,6 +96,8 @@ type SessionConversationProps = {
   /** 这条会话的 harness(claude-code / codex …):输入框里模型左边那颗锁着的标,同桌面会话页。 */
   harness?: string
   draft?: { text: string }; onDraftApplied?: () => void; phoneHost?: boolean
+  /** The person typed or attached something here. */
+  onDraftEdit?: () => void
   /** The host's read bit for this task; showing the task clears it, as on the desktop task page. */
   unseen?: boolean
   /** The session is on this computer: read it over IPC (see `machineRpc`). */
@@ -132,6 +135,7 @@ type EditorRef = RefObject<PromptEditorRef | null>
 type ConversationDraft = ReturnType<typeof useSessionConversationDraft>
 type ConversationOptions = ReturnType<typeof useConversationOptions>
 type AttachmentState = ReturnType<typeof useSessionAttachmentState>
+const ignoreDraftEdit = () => {}
 type SessionUploads = ReturnType<typeof useComposerFileUploads>
 type SessionQuotes = ReturnType<typeof usePhoneSessionQuotes>
 type SessionOutputs = ReturnType<typeof useSessionConversationOutputs>
@@ -148,7 +152,7 @@ function mobileCallState(timeline: AgentWatchTimeline, agentWorking: boolean) {
 }
 
 /** The phone supplies session data and RPC actions to the same project conversation UI. */
-export function SessionConversation({ timeline, deviceId, sessionId, projectId, agentName, agentUserId, harness, draft, onDraftApplied, startupPrompt, phoneHost = false, local = false, nativeRecord = false, hostReachable = true,
+export function SessionConversation({ timeline, deviceId, sessionId, projectId, agentName, agentUserId, harness, draft, onDraftApplied, onDraftEdit = ignoreDraftEdit, startupPrompt, phoneHost = false, local = false, nativeRecord = false, hostReachable = true,
   machineLabel, sessionRuntime, respondingItemId, onRespond, onSend, onVoiceSend, pendingFirstPrompt = null, agentWorking, opensFiles = 'all',
   onStop, stopping, footerNotice, composerControls, permissionsInWork = false, onLoadOlder, onHeldShown, onAtBottom, emptyNote, onBeforeSend,
   unseen = false, timelineUnavailable = false, closedNotice,
@@ -186,6 +190,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const annotationItems = useObserver(() => annotationDraft.items)
   const attachmentState = useSessionAttachmentState(deviceId, sessionId)
   const { attachments, setAttachments } = attachmentState
+  useOnEdit(`${attachments.length}:${draftText}`, onDraftEdit)
   useApplySessionDraft(editor, draft, onDraftApplied, draftText, setDraftText)
   const options = useConversationOptions(sessionRuntime === 'pty' ? null : { deviceId, sessionId, local, phoneHost, reachable: hostReachable }, harness ? engineLabel(harness) : agentName, mobile)
   const slash = useConversationSlash(mobile, phoneHost, sessionRuntime,

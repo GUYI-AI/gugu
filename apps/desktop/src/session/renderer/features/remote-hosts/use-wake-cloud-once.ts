@@ -19,18 +19,23 @@ export function useWakeCloudOnce(deviceId: string | null, target: CloudWakeTarge
   }, [deviceId, target]);
 }
 
-/**
- * #7199 以一台睡着的云电脑为目标的新建框:**开始输入**(打字 / 贴附件)才叫醒它 —— 光打开新建框、选它做目标 ❌ 叫醒
- * (看一眼不该扣积分);醒要 20 秒左右,打完字基本就醒了。只认真的改动:挂上时带进来的草稿、换机器时原样留着的草稿不算;
- * 叫醒没成之后不每敲一个字再叫一次(在机器选择器里再点它 = 再叫)。`input` = 能比出「改了没有」的一个串。
- */
-export function useWakeCloudOnInput(deviceId: string | null, input: string): void {
+/** 人动了输入(打字 / 贴附件)。只认真的改动:挂上时带进来的草稿、换机器时原样留着的草稿不算。`input` = 能比出「改了没有」的一个串。 */
+export function useOnEdit(input: string, edited: () => void): void {
   const last = useRef<string | null>(null);
   useEffect(() => {
     const previous = last.current;
     last.current = input;
-    if (previous === null || previous === input) return;
+    if (previous !== null && previous !== input) edited();
+  }, [input, edited]);
+}
+
+/**
+ * #7199 对着一台睡着的云电脑(新建框、开着的会话):**开始输入**才叫醒它 —— 光打开新建框、选它做目标 ❌ 叫醒
+ * (看一眼不该扣积分);醒要 20 秒左右,打完字基本就醒了。叫醒没成之后不每敲一个字再叫一次(在机器选择器里再点它 = 再叫)。
+ */
+export function useWakeCloudOnInput(deviceId: string | null, input: string): void {
+  useOnEdit(input, () => {
     if (!deviceId || remoteHostsStore.connectionState(deviceId) !== 'asleep') return;
     void remoteHostsStore.wakeCloudComputer(deviceId);
-  }, [deviceId, input]);
+  });
 }

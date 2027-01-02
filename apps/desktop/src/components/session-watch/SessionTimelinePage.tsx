@@ -322,6 +322,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           projectId={session.projectId ?? null}
           draft={draft === appliedDraft ? undefined : draft}
           onDraftApplied={() => setAppliedDraft(draft)}
+          onDraftEdit={device.cloud_computer === 'asleep' && !wakeIssue ? retryWake : undefined}
           phoneHost={phoneHost} opensFiles={agentOpensFiles(device)} local={local} nativeRecord={native} hostReachable={answering}
           unseen={session.unseen === true}
           machineLabel={machineLabel(device)}

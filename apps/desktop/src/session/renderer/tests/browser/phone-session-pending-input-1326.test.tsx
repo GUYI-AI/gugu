@@ -324,3 +324,17 @@ it.each([true, false])('a stop: the held message waits in the queue, the stopped
   expect(send).not.toHaveBeenCalled();
   expect(start).not.toHaveBeenCalled();
 });
+
+it('tells the page when the person starts typing, which is what wakes a sleeping cloud computer', async () => {
+  await page.viewport(390, 844);
+  const edit = vi.fn();
+  harness = createReactHarness();
+  harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
+  await renderWithAppProviders(harness, <SessionConversation timeline={loaded()} deviceId="device" sessionId="typing-task" agentName="Agent" nativeRecord
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
+    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} onDraftEdit={edit} />, { contacts: {} });
+  await until('the composer is there', () => !!harness.container.querySelector('[contenteditable="true"]'));
+  expect(edit).not.toHaveBeenCalled();
+  await userEvent.type(harness.container.querySelector<HTMLElement>('[contenteditable="true"]')!, 'h');
+  await until('the edit is reported', () => edit.mock.calls.length > 0);
+});

@@ -103,6 +103,7 @@ const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-
 const { appState } = await import('@renderer/lib/stores/app-state');
 const { machineRegistry } = await import('@renderer/lib/machine-routing');
 const clients = await import('@renderer/lib/machine-clients');
+const { remoteHostsStore } = await import('@renderer/features/remote-hosts/remote-hosts-store');
 const { ComposerForStore } = await import('./acp-composer-for-store');
 const modeMap = {
   plan: { id: 'plan' }, 'read-only': { id: 'default' }, edit: { id: 'acceptEdits' },
@@ -146,6 +147,24 @@ it('shows the session host’s Codex subscription when the viewing computer has 
   } finally {
     client.mockRestore();
     events.mockRestore();
+    machineRegistry.forgetMachine(host);
+  }
+});
+
+it('wakes a sleeping cloud computer when you start typing in an open conversation', async () => {
+  const host = 'asleep-host';
+  const state = vi.spyOn(remoteHostsStore, 'connectionState').mockReturnValue('asleep');
+  const wake = vi.spyOn(remoteHostsStore, 'wakeCloudComputer').mockResolvedValue(true);
+  machineRegistry.register(host, ['auth-hint-own', 'auth-hint-project']);
+  try {
+    await checkComposer('claude', async () => {
+      expect(wake).not.toHaveBeenCalled();
+      await act(async () => store!.setDraftText('h'));
+      expect(wake).toHaveBeenCalledExactlyOnceWith(host);
+    });
+  } finally {
+    state.mockRestore();
+    wake.mockRestore();
     machineRegistry.forgetMachine(host);
   }
 });
