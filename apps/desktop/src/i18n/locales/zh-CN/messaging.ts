@@ -898,12 +898,14 @@ export default {
       "joinModeDescriptions": {
         "approval": "入群需管理员审批",
         "inviteOnly": "只能经邀请加入",
-        "open": "任何人可通过扫码或链接直接入群"
+        "open": "任何人可通过扫码或链接直接入群",
+        "team": "团队的人直接进，外人需管理员审批"
       },
       "joinModeOptions": {
         "approval": "需审批",
         "inviteOnly": "仅邀请",
-        "open": "直接加入"
+        "open": "直接加入",
+        "team": "团队直接进"
       },
       "leave": "退出群聊",
       "leaveConfirm": "确认退出该群聊？",

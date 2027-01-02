@@ -901,12 +901,14 @@ export default {
       "joinModeDescriptions": {
         "approval": "An admin must approve each request",
         "inviteOnly": "People can only join by invitation",
-        "open": "Anyone with the link or QR code can join"
+        "open": "Anyone with the link or QR code can join",
+        "team": "Your team joins directly; others need approval"
       },
       "joinModeOptions": {
         "approval": "Approval required",
         "inviteOnly": "Invite only",
-        "open": "Join directly"
+        "open": "Join directly",
+        "team": "Team joins directly"
       },
       "leave": "Leave group",
       "leaveConfirm": "Leave this group?",
