@@ -127,6 +127,18 @@ describe('words that draw a figure', () => {
     expect(lines([say('ask', 0), run('read', 1, 2), page], false, 7)).toEqual(['ask', ['read', 'page']]);
   });
 
+  it('are looked for once in each step, however long the line grows', () => {
+    const reads = (steps: number) => {
+      let count = 0;
+      const items = Array.from({ length: steps }, (_, i) => i % 2
+        ? run('tool:' + i, i, i)
+        : Object.defineProperty(words('note:' + i, i, ''), 'text', { enumerable: true, get: () => { count++; return 'note'; } }));
+      planConversationSegments({ id: 't', seq: 0, initiator: 'user', startedAt: 0, items } as TranscriptTurn, false);
+      return count;
+    };
+    expect(reads(800)).toBeLessThanOrEqual(reads(200) * 5);
+  });
+
   it('leave other words in the line', () => {
     expect(lines([say('ask', 0), words('note', 1, 'Run `html-render` next:\n```ts\n1\n```'), run('read', 2, 3)], false, 7))
       .toEqual(['ask', ['note', 'read']]);
