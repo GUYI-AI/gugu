@@ -38,7 +38,12 @@ export interface EditionAgentPolicy {
 
 /** The signed-in account, as a process that hosts sessions gives it to its edition. */
 export interface EditionAccount {
-  /** Who is signed in; null: nobody. Rejects when that cannot be told now. */
+  /**
+   * Who is signed in, known without waiting; null: nobody. Its token may have run out, so ask nothing with it: what it
+   * says of the account has not.
+   */
+  signedIn(): RuntimeAuth | null
+  /** The sign-in to ask the server with. Waits for a renewal; null: nobody. Rejects when that cannot be told now. */
   auth(): Promise<RuntimeAuth | null>
   /**
    * Hears one event of a private topic until the returned stop is called. `joined` each time the channel stands, since

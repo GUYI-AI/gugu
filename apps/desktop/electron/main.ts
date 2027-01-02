@@ -1257,7 +1257,7 @@ registerSessionpageAgentIpcHandlers({
 function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? [] : [T]): void {
   state.mainWindow?.webContents.send(event.name, ...payload)
 }
-const agentRules = installAgentRules(desktopAuthProvider)
+const agentRules = installAgentRules(state.serverAuth)
 installLocationPolicy(desktopAuthProvider, edition.locationAllowed)
 installSessionTitleNaming(desktopAuthProvider)
 const statusLines = installSessionStatusLines(desktopAuthProvider)
