@@ -226,3 +226,45 @@ it('never reads across a hidden gap or accepts a page from another epoch', async
   expect(r.pages.snapshot).toHaveBeenCalledExactlyOnceWith(2)
   expect(r.turns()).toEqual([machine[0], ...shown.slice(1)])
 })
+
+it('uses the matching suffix when the host has appended another turn before the snapshot', async () => {
+  const machine = ['one', 'two', 'three', 'four'].map(id => turn(id, false))
+  const shown = machine.slice(0, 3).map(t => turn(t.id, true))
+  const r = reader(shown, machine)
+  for (const t of shown) r.fill(t.id + ':a')
+  await vi.advanceTimersByTimeAsync(31)
+  expect(r.pages.snapshot).toHaveBeenCalledExactlyOnceWith(3)
+  expect(r.pages.older).toHaveBeenCalledExactlyOnceWith('two', 1)
+  expect(r.turns()).toEqual(machine.slice(0, 3))
+})
+
+it('bounds a shifted one-turn snapshot and stops if the older page still misses', async () => {
+  const machine = ['one', 'two', 'three'].map(id => turn(id, false))
+  const r = reader([turn('one', true)], machine)
+  r.fill('one:a')
+  await vi.advanceTimersByTimeAsync(31)
+  expect(r.pages.older).toHaveBeenCalledExactlyOnceWith('three', 1)
+  expect(r.failed).toHaveBeenCalledTimes(1)
+  expect(r.turns()).toEqual([turn('one', true)])
+  r.push([turn('two', true)])
+  r.fill('two:a')
+  await vi.advanceTimersByTimeAsync(31)
+  expect(r.turns()).toEqual([machine[1]])
+})
+
+it('drops queued signals on a run change even if the turn id is reused', async () => {
+  let run = 1
+  const shown = [turn('one', true)]
+  const pages = { snapshot: vi.fn(async () => ({ cursor, turns: [turn('one', false)] })), older: vi.fn() }
+  const land = vi.fn()
+  const fill = createHeldTurnReader({ scope: () => ({ run, epoch: 'e', closed: false }),
+    pages, turns: () => shown, land, failed: vi.fn() })
+  fill('one:a')
+  run++
+  await vi.advanceTimersByTimeAsync(31)
+  expect(pages.snapshot).not.toHaveBeenCalled()
+  expect(land).not.toHaveBeenCalled()
+  fill('one:a')
+  await vi.advanceTimersByTimeAsync(31)
+  expect(land).toHaveBeenCalledTimes(1)
+})

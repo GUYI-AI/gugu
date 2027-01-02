@@ -55,19 +55,27 @@ function pagesOf(batch: Demand[]) {
 /** A byte-limited response keeps the newest suffix. Ask for the missing prefix using its own anchor. */
 async function readPage(pages: WholePages, group: Demand[], current: () => boolean, turns: Map<string, TranscriptTurn>) {
   let count = group.length
+  let next = group[count - 1]!.next
   while (count && current()) {
-    const { next, scope } = group[count - 1]!
+    const { turn: last, scope } = group[count - 1]!
     const page = next ? await pages.older(next, count) : await pages.snapshot(count)
     if (('cursor' in page ? page.cursor.epoch : page.epoch) !== scope.epoch) break
-    const previous = count
-    for (let i = page.turns.length - 1; i >= 0 && count; i--) {
+    // The host may have appended turns since the last push. Only a snapshot can move
+    // past our window. If it moved entirely, try its oldest anchor once.
+    const end = page.turns.findLastIndex(t => t.id === last.id && t.startedAt === last.startedAt)
+    if (end < 0) {
+      if (next || !page.turns.length) throw new Error('Held turn missing from timeline page')
+      next = page.turns[0]!.id
+      continue
+    }
+    for (let i = end; i >= 0 && count; i--) {
       const expected = group[count - 1]!.turn
       const turn = page.turns[i]!
       if (turn.id !== expected.id || turn.startedAt !== expected.startedAt) break
+      next = turn.id
       turns.set(turn.id, turn)
       count--
     }
-    if (count === previous) break
   }
 }
 
@@ -101,7 +109,7 @@ export function createHeldTurnReader(input: {
 }): (itemId: string) => void {
   // A replacement page can reuse a turn id while its predecessor is still being read.
   const reading = new Map<string, Demand>()
-  const wanted = new Set<string>()
+  const wanted = new Map<string, Scope>()
   const index = new WeakMap<readonly TranscriptTurn[], Set<string>>()
   let timer: ReturnType<typeof setTimeout> | null = null
   const collect = (scope: Scope): Demand[] => {
@@ -109,7 +117,8 @@ export function createHeldTurnReader(input: {
     const batch: Demand[] = []
     for (const [i, turn] of turns.entries()) {
       const id = turn.id
-      if (!wanted.has(id) || scope.closed || !turnHeld(turn)) continue
+      const asked = wanted.get(id)
+      if (!asked || !currentScope(asked, scope) || !turnHeld(turn)) continue
       const next = turns[i + 1]?.id
       const prior = reading.get(id)
       if (prior && currentScope(prior.scope, scope) && prior.next === next && prior.turn.startedAt === turn.startedAt &&
@@ -163,7 +172,8 @@ export function createHeldTurnReader(input: {
     for (const error of errors) input.failed(error)
   }
   return (itemId) => {
-    if (input.scope().closed) return
+    const scope = input.scope()
+    if (scope.closed) return
     const turns = input.turns()
     let ids = index.get(turns)
     if (!ids) {
@@ -172,7 +182,7 @@ export function createHeldTurnReader(input: {
     }
     const id = owner(ids, itemId)
     if (id === undefined) return
-    wanted.add(id)
+    wanted.set(id, scope)
     timer ??= setTimeout(() => void read(), 30)
   }
 }
