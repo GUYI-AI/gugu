@@ -2,6 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createEgress } from '../../../packages/core/src/shared/egress'
 import { onRateLimited } from '../../../packages/core/src/shared/rateRefusal'
 
+// The configured backend, whatever the environment of the run says.
+vi.mock('../../../packages/core/src/cloud/ownServer', () => ({ ownServer: () => ({ url: 'https://backend.invalid', anonKey: 'anon' }) }))
+
 const URL_ = 'https://backend.invalid/rest/v1/rpc/send'
 const body = (seconds: unknown) => ({ code: 'PT429', message: 'rate_limited', details: `Retry after ${seconds} seconds`, hint: null })
 const refusal = (seconds: number) => Response.json(body(seconds), { status: 429 })
@@ -10,12 +13,11 @@ let told: number[]
 let stop: () => void
 const signInSignal = new AbortController().signal
 beforeEach(() => {
-  vi.stubEnv('VITE_SUPABASE_URL', 'https://backend.invalid')
   vi.useFakeTimers()
   told = []
   stop = onRateLimited((seconds) => told.push(seconds))
 })
-afterEach(() => { stop(); vi.useRealTimers(); vi.unstubAllEnvs() })
+afterEach(() => { stop(); vi.useRealTimers() })
 
 /** The real egress over a backend that answers in turn. */
 function backend(...responses: Response[]) {
