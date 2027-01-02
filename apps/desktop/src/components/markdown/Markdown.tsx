@@ -223,6 +223,10 @@ export const Markdown = memo(function Markdown({
   const root = useRef<HTMLDivElement>(null)
   // None outside the app's chats: a page there has nothing to reply to.
   const chat = useContext(ChatContext)
+  // Read when the reader confirms: a message updated in place must not redraw the pages in it.
+  const replyTo = useRef({ chat, message })
+  replyTo.current = { chat, message }
+  const canReply = !!chat && !!message
   const [slots, setSlots] = useState<Slot[]>([])
   useEffect(() => hookFilePillCopy(), [])
   useEffect(() => hookLinkIconFallback(), [])
@@ -263,13 +267,16 @@ export const Markdown = memo(function Markdown({
       expandPage: translateSessionMessage('transcript.htmlRenderExpand'),
       closePage: translateSessionMessage('transcript.htmlRenderClose'),
       svgFailed: (reason) => t(`messaging:message.svgFigure.${SVG_FAILURE[reason]}`),
-    }, chat && message ? {
+    }, canReply ? {
       label: translateSessionMessage('transcript.htmlRenderReplyAs'), send: translateSessionMessage('transcript.htmlRenderReplySend'),
       cancel: translateSessionMessage('transcript.htmlRenderReplyCancel'),
-      submit: (text) => sendPageReply(chat.store.get().sendMessageToChat, message, text),
+      submit: (text) => {
+        const { chat, message } = replyTo.current
+        if (chat && message) sendPageReply(chat.store.get().sendMessageToChat, message, text)
+      },
     } : undefined) : undefined
   // A source edit can retry a failed renderer even if the normalized markup is unchanged.
-  }, [html, content, t, shown])
+  }, [html, content, t, shown, canReply])
 
   /** A link's click: the message's chat, the host, the web-link policy, in that order; true when one of them took it. */
   const follow = (href: string, event: WebLinkClick): boolean => {
