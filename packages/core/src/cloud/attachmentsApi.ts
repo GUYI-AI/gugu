@@ -9,6 +9,7 @@
 //   urls   → signed links for items or whisper messages.
 import { EgressError, egress } from '../shared/egress'
 import { FileDownloadFailure, isDownloadConnectionError, isTransientFileReadError, retryableStatus, retryFileDownload } from './fileDownloadRetry'
+import { resourceLimitMessage } from './resourceLimit'
 import { TRANSFER_NOT_CONFIGURED } from './transferBudget'
 import { AttachmentDeadlineError, runAttachmentStage, waitForAttachmentRetry } from './attachmentDeadline'
 import { serverNow } from '../shared/serverClock'
@@ -99,7 +100,7 @@ export class AttachmentsError extends Error {
   /** `limitBytes`: only on a server's too_large — the size limit it hit, as the server names it (`limit_bytes`). */
   constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number,
     readonly currentUpdatedAt?: string, readonly limitBytes?: number) {
-    super(`attachments/${route}: ${reason}`)
+    super(resourceLimitMessage(reason) ?? `attachments/${route}: ${reason}`)
     // not_configured also covers storage failures; only the database's missing-row hint means transfer is not set up.
     if (status === 503 && code === 'not_configured' && details === TRANSFER_NOT_CONFIGURED) {
       this.code = TRANSFER_NOT_CONFIGURED

@@ -1,6 +1,4 @@
 import { inputEcho, type InputEcho } from '@gugu/core/local/agent/deliveryIdentity';
-import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
 
 import Database from 'better-sqlite3';
 
@@ -19,6 +17,7 @@ import {
   REASONING_MESSAGE_ID,
 } from './shared';
 import { SqlitePollSource, openSessionDb } from './sqlite-db';
+import { OPENCODE_TABLES, channelDbPaths } from './opencode-store';
 
 
 type MessageRow = { id: string; time_created: number; time_updated: number; data: string };
@@ -85,10 +84,10 @@ class OpencodeSqliteSource extends SqlitePollSource<SessionRecordLocator> {
     const opened = openSessionDb({
       name: 'opencode',
       dbPaths: [...this.locator.roots, ...channelDbPaths(this.locator.channelDbs)],
-      tables: ['session_v2', 'session'],
+      tables: [OPENCODE_TABLES.v2.sessions, OPENCODE_TABLES.v1.sessions],
       sessionId: this.locator.providerSessionId
     });
-    this.generation = opened.table === 'session_v2' ? 'v2' : 'v1';
+    this.generation = opened.table === OPENCODE_TABLES.v2.sessions ? 'v2' : 'v1';
     if (this.generation === 'v2' && this.locator.agentId) {
       throw new Error(`opencode 2.x tables carry no agent_id; cannot read only agent ${this.locator.agentId}`);
     }
@@ -177,7 +176,7 @@ class OpencodeSqliteSource extends SqlitePollSource<SessionRecordLocator> {
 
   private readRevertMarker(): string | null {
     // The column is the one opencode itself writes; a database without it has never been reverted.
-    const table = this.generation === 'v2' ? 'session_v2' : 'session';
+    const table = OPENCODE_TABLES[this.generation].sessions;
     this.hasRevertColumn ??= (this.db!.prepare(`pragma table_info(${table})`).all() as Array<{ name: string }>).some(column => column.name === 'revert');
     if (!this.hasRevertColumn) return null;
     const row = this.db!.prepare(`select revert from ${table} where id = ?`).get(this.locator.providerSessionId) as { revert?: string | null } | undefined;
@@ -436,21 +435,6 @@ function withBoundaries(
   }
   for (const item of atEnd) out.push(boundaryOf(item));
   return out;
-}
-
-/** 目录里按通道分的库 `<app>-<通道>.db`(不含 `-wal` / `-shm`)。目录不在就是没有。 */
-function channelDbPaths(channelDbs: SessionRecordLocator['channelDbs']): string[] {
-  if (!channelDbs) return [];
-  const prefix = `${channelDbs.app}-`;
-  return channelDbs.dirs.flatMap((dir) => {
-    let names: string[];
-    try {
-      names = readdirSync(dir);
-    } catch {
-      return [];
-    }
-    return names.filter((name) => name.startsWith(prefix) && name.endsWith('.db')).sort().map((name) => join(dir, name));
-  });
 }
 
 function mapToolStatus(status: unknown): NormalizedToolStatus {

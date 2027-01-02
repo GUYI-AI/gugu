@@ -101,6 +101,13 @@ export const activityEvents = sqliteTable('activity_events', {
   session: index('activity_events_session').on(table.sessionId, table.seq),
   project: index('activity_events_project').on(table.projectId, table.seq) }));
 
+export const notificationFeed = sqliteTable('notification_feed', {
+  seq: integer('seq').primaryKey({ autoIncrement: true }),
+  eventId: text('event_id').notNull().unique(),
+  at: integer('at').notNull(),
+  data: text('data').notNull(),
+});
+
 export const activityCoverage = sqliteTable('activity_coverage', {
   id: text('id').primaryKey(),
   startedAt: integer('started_at').notNull(),

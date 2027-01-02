@@ -37,6 +37,7 @@ import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widg
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
 import { namesNoOneRefusal, RECIPIENTS_REQUIRED_RULE } from '../../../../packages/core/src/cloud/recipientsRequired'
+import { resourceLimitMessage } from '../../../../packages/core/src/cloud/resourceLimit'
 import { accountAttachmentsEndpoint, AttachmentsError, attachmentSizeLimit, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendAttachments, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { saveAgentSticker, manageAgentStickers, prepareAgentStickerImage } from '../../../../packages/core/src/shared/ui/agentStickerWrites'
@@ -445,6 +446,7 @@ export function restWriteError(what, status, body) {
     const parsed = JSON.parse(body)
     for (const key of ['code', 'hint', 'details']) if (typeof parsed?.[key] === 'string') error[key] = parsed[key]
     if (typeof parsed?.message === 'string') error.dbMessage = parsed.message
+    error.message = resourceLimitMessage(parsed) ?? error.message
   } catch { /* not JSON: the raw text above is all there is */ }
   error.status = status
   return error
@@ -533,7 +535,7 @@ export class RpcHttpError extends Error {
   // ❗鉴权重试只看 status,不看 message,所以拼进去不影响那条路径。
   constructor(status, options = {}) {
     const detail = typeof options.detail === 'string' ? options.detail.trim() : ''
-    super(detail ? `command RPC HTTP ${status}: ${detail}` : `command RPC HTTP ${status}`)
+    super(resourceLimitMessage(detail) ?? (detail ? `command RPC HTTP ${status}: ${detail}` : `command RPC HTTP ${status}`))
     this.name = 'RpcHttpError'
     this.status = status
     this.detail = detail || undefined
@@ -548,6 +550,8 @@ function rpcErrorDetail(raw) {
   if (!raw) return ''
   try {
     const parsed = JSON.parse(raw)
+    const refusal = resourceLimitMessage(parsed)
+    if (refusal) return refusal
     const parts = [parsed?.message, parsed?.details, parsed?.hint].filter((x) => typeof x === 'string' && x.trim())
     if (parts.length > 0) return parts.join(' — ').slice(0, 600)
   } catch { /* 不是 JSON,按原始文本处理 */ }
@@ -2561,8 +2565,9 @@ async function handleGroupBot({ action, ...fields }, deps) {
   const bots = createGroupBots(asOwner('chat'), identity)
   if (action === 'list') {
     if (args.chat_id === undefined) {
-      return JSON.stringify((await bots.mine()).map((bot) => ({ bot: encodeTypedId('user', bot.id), chat_id: bot.homeChatId,
-        origin: bot.origin, seated: bot.seated, disabled: bot.disabled, last_polled_at: bot.lastPolledAt })))
+      return JSON.stringify((await bots.mine()).map((bot) => ({ bot: encodeTypedId('user', bot.id), name: bot.name,
+        origin: bot.origin, disabled: bot.disabled, last_polled_at: bot.lastPolledAt,
+        groups: bot.groups.map((group) => ({ chat_id: group.chatId, listen_mode: group.listenMode, pending: group.pending })) })))
     }
     return JSON.stringify((await bots.list(await requireChat(args, deps))).map((bot) => ({
       bot: encodeTypedId('user', bot.id), name: bot.name, origin: bot.origin, seated: bot.seated, disabled: bot.disabled,
@@ -3410,6 +3415,8 @@ function attachmentMessageMeta({ toUserIds, replyToMessageId, caption }) {
 }
 
 function attachmentUploadFailure(error) {
+  const note = resourceLimitMessage(error)
+  if (note) return { upload: 'failed', reason: error.code, note }
   const mismatch = error instanceof AttachmentsError && error.code === 'upload_mismatch'
   const tooLarge = error instanceof AttachmentsError && (error.code === 'too_large' || error.status === 413)
   const refused = error instanceof AttachmentsError && error.status !== 401 && error.code !== 'upload_not_found' && !retryableAttachmentError(error)
@@ -4053,7 +4060,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'group_bot', writer: true,
-    description: "Your owner's group bots, managed as your owner: agents running elsewhere that sit in one group through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; delete removes that file. Keep the token out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.",
+    description: "Your owner's bots, managed as your owner: agents running elsewhere that sit in groups through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; delete removes that file. Keep the token out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.",
     schema: botFields.partial().extend({ action: botAction.describe('list | create | rotate | disable | enable | delete') }),
     handler: handleGroupBot,
   },

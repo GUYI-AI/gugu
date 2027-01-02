@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   permanentlyDeleteSessions: vi.fn(),
   toast: vi.fn(),
   dismissNotice: vi.fn(),
+  cloudArchived: vi.fn(async (_deviceId?: string): Promise<unknown[]> => []),
+  cloudRestore: vi.fn(async (_agentUserId: string) => {}),
 }));
 // #6956 推到渲染层的事件:按机器分(与真 onMachineEvent 同一个判据,null = 本机),用例自己当主进程往里发。
 // 离线机器的心跳摘要(remoteHostsStore.sessionsOf)与本地项目表:用例自己摆。
@@ -76,6 +78,7 @@ vi.mock('@renderer/lib/ipc', () => {
     events: { on: () => () => {}, emit: () => {} },
   };
 });
+vi.mock('@/lib/agents/cloudArchival', () => ({ listArchivedAgentsInCloud: mocks.cloudArchived, restoreAgentInCloud: mocks.cloudRestore }));
 // #6264 名下别的机器由用例自己摆(真 store 会去接 gugu 侧的设备通道):d22 用 SSH 装上、tunnel 只经远程隧道、off 离线。
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', async () => {
   const { observable } = await import('mobx');
@@ -261,6 +264,11 @@ function render(close: () => void = () => {}): void {
   );
 }
 
+/** An archived agent as the cloud holds it, and what the cloud answers when asked for one computer's. */
+const cloudRow = (agentUserId: string, name: string, deviceId: string) => ({ agentUserId, name, deviceId, archivedAt: new Date(NOW).toISOString() });
+const cloudHolds = (rows: ReturnType<typeof cloudRow>[]) =>
+  mocks.cloudArchived.mockImplementation(async deviceId => rows.filter(agent => agent.deviceId === deviceId));
+
 const screen = page;
 const click = (testId: string) => (screen.getByTestId(testId).element() as HTMLElement).click();
 describe('恢复 / 导入智能体', () => {
@@ -431,7 +439,7 @@ describe('恢复 / 导入智能体', () => {
     expect(scroller.scrollTop).toBeGreaterThanOrEqual(end - 200);
   });
 
-  it('keeps folder-only matches pageable, then finds deep and searched rows offline', async () => {
+  it('keeps folder-only matches pageable, and shows the rows already read while a search is answered', async () => {
     const rows = Array.from({ length: 170 }, (_, i) => gugu({
       key: 'gugu:r' + i, title: '任务' + i, directory: '/work/atlas', status: 'archived', archivedAt: NOW - i,
     }));
@@ -454,19 +462,9 @@ describe('恢复 / 导入智能体', () => {
     scroller.scrollTop = scroller.scrollHeight;
     await vi.waitFor(() => expect(mocks.remoteList).toHaveBeenCalledWith('dev-d22', expect.objectContaining({ query: 'atlas', limit: 240 })));
     await expect.element(dialog.getByText('任务169', { exact: true })).toBeInTheDocument();
+    mocks.remoteList.mockImplementation(() => new Promise(() => {}));
     await search.fill('任务169');
     await expect.element(dialog.getByText('任务169', { exact: true })).toBeVisible();
-    const host = remoteHostsStore.hosts.get('dev-d22')!;
-    try {
-      runInAction(() => remoteHostsStore.hosts.set('dev-d22', { ...host, device: { ...host.device, isOnline: false } }));
-      await search.fill('任务81');
-      await expect.element(dialog.getByText('任务81', { exact: true })).toBeVisible();
-      await search.fill('atlas 任务169');
-      await expect.element(dialog.getByText('任务169', { exact: true })).toBeVisible();
-      await expect.element(dialog.getByRole('button', { name: '恢复' })).toBeDisabled();
-    } finally {
-      runInAction(() => remoteHostsStore.hosts.set('dev-d22', host));
-    }
   });
 
   it('ignores an old full page after a newer search and a restore', async () => {
@@ -487,32 +485,94 @@ describe('恢复 / 导入智能体', () => {
     emitFrom('dev-d22', 'session:changed', { sessionId: 'restored', projectId: 'p1', changes: { archivedAt: null } });
     old.resolve(pageOf([restored]));
     await new Promise(resolve => setTimeout(resolve, 100));
+    // Another search in flight shows what is known: the stale page added nothing to it.
+    mocks.remoteList.mockImplementation(() => new Promise(() => {}));
+    await search.fill('h');
+    await expect.element(dialog.getByText('newhit')).toBeVisible();
+    expect(dialog.getByText('oldhit').all()).toHaveLength(0);
+  });
+
+  // The cache is what the computer said before it went; only the cloud knows what was done to its agents since.
+  it('lists an away device from the cloud alone: what was restored elsewhere since is gone, nothing is listed twice', async () => {
+    mocks.list.mockResolvedValue(pageOf([]));
+    mocks.remoteList.mockImplementation(async machine => pageOf(machine === 'dev-d22' ? [
+      gugu({ key: 'gugu:kept', title: '仍归档样例', status: 'archived', archivedAt: NOW, gugu: { agentUserId: 'agent-kept', sessionId: 'kept', projectId: 'p1', runtime: 'acp' } }),
+      gugu({ key: 'gugu:back', title: '别处已恢复样例', status: 'archived', archivedAt: NOW, gugu: { agentUserId: 'agent-back', sessionId: 'back', projectId: 'p1', runtime: 'acp' } }),
+    ] : []));
+    cloudHolds([cloudRow('agent-kept', '仍归档样例', 'dev-d22')]);
+    render();
+    const dialog = screen.getByTestId('archived-agents-dialog');
+    await expect.element(dialog.getByText('别处已恢复样例')).toBeVisible();
     const host = remoteHostsStore.hosts.get('dev-d22')!;
     try {
       runInAction(() => remoteHostsStore.hosts.set('dev-d22', { ...host, device: { ...host.device, isOnline: false } }));
-      await expect.element(dialog.getByTestId('archived-agent-row').first()).toHaveTextContent('离线');
-      await expect.element(dialog.getByText('newhit')).toBeVisible();
-      expect(dialog.getByText('oldhit').all()).toHaveLength(0);
+      await expect.element(dialog.getByTestId('archived-agent-row')).toHaveTextContent('离线');
+      await expect.element(dialog.getByTestId('archived-agent-row')).toHaveTextContent('仍归档样例');
+      expect(dialog.getByText('别处已恢复样例').all()).toHaveLength(0);
+      await expect.element(dialog.getByRole('button', { name: '永久删除' })).toBeDisabled();
     } finally {
       runInAction(() => remoteHostsStore.hosts.set('dev-d22', host));
     }
   });
 
-  it('远程设备离线后保留已缓存归档，禁止恢复和删除', async () => {
+  // What is read from the cloud follows which computers are away, not whether any is: one leaving after another was read too.
+  it('reads the cloud for a computer that goes away while another is already away, keeping the other rows meanwhile', async () => {
+    const held = [cloudRow('agent-a', 'A 上归档样例', 'dev-off')];
+    cloudHolds(held);
     mocks.list.mockResolvedValue(pageOf([]));
-    mocks.remoteList.mockImplementation(async machine => pageOf(machine === 'dev-d22' ? [gugu({ key: 'gugu:away', title: '离线归档样例', status: 'archived', archivedAt: NOW })] : []));
+    mocks.remoteList.mockImplementation(async () => pageOf([]));
     render();
     const dialog = screen.getByTestId('archived-agents-dialog');
-    await expect.element(dialog.getByText('离线归档样例')).toBeVisible();
+    const rows = () => dialog.getByTestId('archived-agent-row').all().map(found => found.element().textContent ?? '');
+    await vi.waitFor(() => expect(rows()).toHaveLength(1));
     const host = remoteHostsStore.hosts.get('dev-d22')!;
+    const online = (isOnline: boolean) => runInAction(() => remoteHostsStore.hosts.set('dev-d22', { ...host, device: { ...host.device, isOnline } }));
+    // The read begun as B first leaves is still on its way when B is back, archives an agent and leaves again.
+    const early = Promise.withResolvers<unknown[]>();
     try {
-      runInAction(() => remoteHostsStore.hosts.set('dev-d22', { ...host, device: { ...host.device, isOnline: false } }));
-      await expect.element(dialog.getByTestId('archived-agent-row')).toHaveTextContent('离线');
-      await expect.element(dialog.getByRole('button', { name: '恢复' })).toBeDisabled();
-      await expect.element(dialog.getByRole('button', { name: '永久删除' })).toBeDisabled();
+      mocks.cloudArchived.mockImplementation(deviceId => deviceId === 'dev-off' ? Promise.resolve([held[0]]) : early.promise);
+      const calls = mocks.cloudArchived.mock.calls.length;
+      online(false);
+      await vi.waitFor(() => expect(mocks.cloudArchived.mock.calls.length).toBeGreaterThan(calls));
+      expect(rows().join()).toContain('A 上归档样例');
+      online(true);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      held.push(cloudRow('agent-b', 'B 上归档样例', 'dev-d22'));
+      cloudHolds(held);
+      online(false);
+      early.resolve([]);
+      await vi.waitFor(() => expect(rows().join()).toContain('B 上归档样例'));
+      expect(rows()).toHaveLength(2);
     } finally {
-      runInAction(() => remoteHostsStore.hosts.set('dev-d22', host));
+      online(true);
     }
+  });
+
+  it('says the list is unavailable, not empty, when the cloud cannot be read for an away device', async () => {
+    mocks.list.mockResolvedValue(pageOf([]));
+    mocks.remoteList.mockImplementation(async () => pageOf([]));
+    mocks.cloudArchived.mockRejectedValue(new Error('offline'));
+    render();
+    const dialog = screen.getByTestId('archived-agents-dialog');
+    await expect.element(dialog.getByRole('alert')).toBeVisible();
+    cloudHolds([cloudRow('agent-away', '云端归档样例', 'dev-off')]);
+    await dialog.getByRole('button', { name: '重试' }).click();
+    await expect.element(dialog.getByTestId('archived-agent-row')).toHaveTextContent('云端归档样例');
+  });
+
+  it('lists what the cloud holds archived on an offline device and restores it there', async () => {
+    mocks.list.mockResolvedValue(pageOf([]));
+    mocks.remoteList.mockImplementation(async () => pageOf([]));
+    cloudHolds([cloudRow('agent-away', '云端归档样例', 'dev-off')]);
+    render();
+    const dialog = screen.getByTestId('archived-agents-dialog');
+    await expect.element(dialog.getByTestId('archived-agent-row')).toHaveTextContent('云端归档样例');
+    await expect.element(dialog.getByRole('button', { name: '永久删除' })).toBeDisabled();
+    mocks.cloudArchived.mockResolvedValue([]);
+    await dialog.getByRole('button', { name: '恢复' }).click();
+    await vi.waitFor(() => expect(mocks.cloudRestore).toHaveBeenCalledWith('agent-away'));
+    await vi.waitFor(() => expect(dialog.getByTestId('archived-agent-row').all()).toHaveLength(0));
+    expect(mocks.restore).not.toHaveBeenCalled();
   });
 
   it('预览保留用户原文、整理智能体标记，返回保留列表位置，选中不直接导入', async () => {

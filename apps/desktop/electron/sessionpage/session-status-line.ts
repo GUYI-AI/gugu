@@ -103,6 +103,7 @@ function sessionStatusLineDeps(
 export function installSessionStatusLines(desktopAuthProvider: () => RuntimeAuthProvider | null): { follow: () => void } {
   if (!edition.statusLines) return { follow: () => {} }
   const lines = createSessionStatusLines(sessionStatusLineDeps(edition.statusLines, desktopAuthProvider))
+  edition.statusLines.onAccessChange?.(lines.follow)
   appSettingsService.onChange((key) => {
     if (key !== 'sessions') return
     void lines.settingsChanged().catch((error: unknown) => log.warn({ err: error }, 'session status: could not take the lines down'))

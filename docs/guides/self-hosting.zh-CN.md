@@ -86,6 +86,8 @@ macOS 需要 Xcode 命令行工具，用于编译原生模块。Linux 需要 `ma
 
 ## 你的网站(分享链接、Google 登录、条款页)
 
+从登录页连到你后端的官方 App 向后端询问:在后端函数的环境变量里设 `GUGU_SITE_ORIGIN`(https 的源)、`GUGU_PUBLIC_RELAY_URL` 和 `GUGU_SERVER_DOWNLOAD_BASE`,`server-info` 就会声明它们。**设了 `GUGU_PUBLIC_RELAY_URL` 就是把这个值对外公开:** `server-info` 免登录可读,能访问你后端的任何人都读得到,包括地址里的令牌。它和出包用的 `GUGU_RELAY_URL` 是两个变量。后端声明了网站并开启了 Google,App 才提供 Google 登录。没设的功能不提供。本节余下内容针对你自己构建的客户端。
+
 分享与二维码链接、Google 登录的回跳页、服务条款与隐私政策、发布说明和计费面板都在同一个网站上,构建时用 `GUGU_SITE_ORIGIN` 设定,和后端地址放在一起。不设就是官方网站。后端没有自己的网站时,在 `.envs/local.env` 里把它设成空:
 
 ```sh

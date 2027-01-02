@@ -5,7 +5,10 @@ import { withMountedSession } from './with-mounted-session';
 
 const f = vi.hoisted(() => ({
   registry: new Map(), projects: new Map(), read: vi.fn(), toast: vi.fn(), mount: vi.fn(), pin: vi.fn(),
+  link: 'open', linkListeners: new Set<() => void>(), dismiss: vi.fn(),
+  cloudScope: vi.fn(), wake: vi.fn(), wakeFailure: vi.fn(), ready: vi.fn(),
 }));
+vi.mock('../remote-hosts/ensure-cloud-host-ready', () => ({ ensureProjectHostReady: f.ready }));
 vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
   getProjectManagerStore: () => ({ projects: f.projects, ensureMounted: f.mount }),
 }));
@@ -24,10 +27,18 @@ vi.mock('../sessions/workspace-backend/workspace-backend', () => ({ workspaceEve
 vi.mock('../sessions/stores/workspace-registry', () => ({}));
 vi.mock('../sessions/stores/terminal-registry', () => ({}));
 vi.mock('../sessions/machine-unavailable-label', () => ({ machineUnavailableLabel: () => null }));
-vi.mock('../remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { device: () => null } }));
+vi.mock('../remote-hosts/remote-hosts-store', () => ({
+  remoteHostsStore: { device: () => null, cloudScope: f.cloudScope, wakeCloudComputer: f.wake, wakeFailure: f.wakeFailure },
+}));
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => 'device' } }));
-vi.mock('@renderer/lib/machine-clients', () => ({ machineLinkState: () => 'open' }));
-vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: f.toast }));
+vi.mock('@renderer/lib/machine-clients', () => ({
+  machineLinkState: () => f.link,
+  subscribeMachineLink: (_machine: string, listener: () => void) => {
+    f.linkListeners.add(listener);
+    return () => f.linkListeners.delete(listener);
+  },
+}));
+vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: f.toast, dismissNotice: f.dismiss }));
 vi.mock('@renderer/localization/locale-store', () => ({ translateSessionMessage: (key: string) => key }));
 vi.mock('@renderer/utils/logger', () => ({ log: { warn: vi.fn(), error: vi.fn() } }));
 
@@ -52,6 +63,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  f.link = 'open';
+  f.linkListeners.clear();
   manager.dispose();
   f.projects.clear();
   f.registry.clear();
@@ -132,4 +145,60 @@ it('does not schedule another read after a successful first mount', async () => 
   expect(action).toHaveBeenCalledOnce();
   expect(f.read).toHaveBeenCalledOnce();
   expect(f.toast).not.toHaveBeenCalled();
+});
+
+const linkBecomes = (link: string) => {
+  f.link = link;
+  for (const listener of [...f.linkListeners]) listener();
+};
+
+function asleep(listed: boolean) {
+  f.link = 'closed';
+  f.cloudScope.mockReturnValue({ state: 'asleep', failure: null });
+  f.ready.mockResolvedValue(undefined);
+  if (listed) f.registry.set('task', { sessions: new Map([['task', { data: { id: 'task' } }]]) });
+  else f.read.mockReset().mockResolvedValue([{ id: 'task' }]);
+}
+
+it.each([false, true])('wakes a sleeping cloud computer, says so, then acts once the link is open (listed: %s)', async (listed) => {
+  asleep(listed);
+  let woke!: (value: boolean) => void;
+  f.wake.mockReturnValue(new Promise((resolve) => { woke = resolve; }));
+  withMountedSession('p', 'task', action);
+  withMountedSession('p', 'task', action);
+  await flush();
+  expect(f.wake).toHaveBeenCalledExactlyOnceWith('device');
+  expect(f.toast).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'remoteHost.status.waking', waiting: true }));
+  expect(action).not.toHaveBeenCalled();
+  f.link = 'connecting';
+  woke(true);
+  await flush();
+  expect(f.dismiss).toHaveBeenCalledOnce();
+  expect(action).not.toHaveBeenCalled();
+  linkBecomes('open');
+  await flush();
+  expect(action).toHaveBeenCalledOnce();
+  expect(f.toast).toHaveBeenCalledOnce();
+});
+
+it('says why the wake failed and does not act; the next click can try again', async () => {
+  asleep(true);
+  f.wake.mockResolvedValue(false);
+  f.wakeFailure.mockReturnValue({ reason: 'timeout', code: null });
+  withMountedSession('p', 'task', action);
+  await flush();
+  expect(f.toast).toHaveBeenLastCalledWith({ title: 'remoteHost.wake.timeout', variant: 'destructive' });
+  expect(action).not.toHaveBeenCalled();
+  withMountedSession('p', 'task', action);
+  await flush();
+  expect(f.wake).toHaveBeenCalledTimes(2);
+});
+
+it('refuses an ordinary offline computer without asking to wake it', async () => {
+  f.link = 'closed';
+  withMountedSession('p', 'task', action);
+  await flush();
+  expect(f.wake).not.toHaveBeenCalled();
+  expect(action).not.toHaveBeenCalled();
+  expect(f.toast).toHaveBeenCalledExactlyOnceWith({ title: 'remoteHost.status.offlineNever', variant: 'destructive' });
 });

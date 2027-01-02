@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -200,14 +201,18 @@ describe('验收线:扫描不冻主线程', () => {
   it('真 worker 线程:同一个靶子,主线程最长一块 < 100 ms,结果正确', async () => {
     const root = writeHugeSession();
     // 与产品同形:把 worker 入口打成一个独立文件再起线程(产品里是 vite 的 lib 构建入口 usage-token-scan.js)。
-    const bundle = join(dir, 'usage-token-scan.mjs');
+    const bundle = join(dir, 'usage-token-scan.cjs');
     await build({
       entryPoints: [fileURLToPath(new URL('./token-scan-worker/entry.ts', import.meta.url))],
       bundle: true,
       platform: 'node',
-      format: 'esm',
+      format: 'cjs',
       outfile: bundle,
       logLevel: 'silent',
+      // 原生模块不内联(与产品构建一致);包在临时目录里,给它绝对路径才找得到。
+      plugins: [{ name: 'native-sqlite', setup: (esbuild) => {
+        esbuild.onResolve({ filter: /^better-sqlite3$/ }, () => ({ path: createRequire(import.meta.url).resolve('better-sqlite3'), external: true }));
+      } }],
     });
     const client = createTokenScanClient({
       spawn: () => new Worker(bundle) as unknown as TokenScanWorkerLike,

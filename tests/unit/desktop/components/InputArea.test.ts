@@ -15,7 +15,7 @@ import type { GroupRosterCandidate } from '../../../../apps/desktop/src/lib/ment
 // Opt-in contract for the follow-up rollout; production defaults are covered separately.
 vi.mock('../../../../apps/desktop/src/components/markdown/Markdown', () => ({ Markdown: ({ content }: { content: string }) => createElement('span', null, content) }))
 const { noticeMock } = vi.hoisted(() => ({ noticeMock: vi.fn() }))
-vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify: noticeMock, dismissNotice: vi.fn() }))
+vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify: noticeMock, dismissNotice: vi.fn(), useNotice: vi.fn() }))
 const { toastMock } = vi.hoisted(() => ({
   toastMock: vi.fn(),
 }))

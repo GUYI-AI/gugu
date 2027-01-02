@@ -18,14 +18,18 @@ import type { UpdateChannel } from '../shared/update-policy'
  * acceptance-<tag> 每个 tag 一个独立 appId、没有任何人给它发包,所以它没有通道。
  */
 export function resolveUpdateChannel(tier: string): UpdateChannel {
-  if (tier === 'production') return 'stable'
+  if (tier === 'production' || tier === 'global') return 'stable'
   if (tier === 'beta') return 'beta'
   return 'none'
 }
 
+/** vite define;单测里没有。The global app's stable channel is published on its own site. */
+declare const __GUGU_TIER__: string | undefined
+const stableFeeds = () => typeof __GUGU_TIER__ === 'string' && __GUGU_TIER__ === 'global' ? feeds.global : feeds
+
 /** 通道的 feed 地址。none 没有地址 —— 调用方必须先关掉更新器,不是拿个空串去查。 */
 export function updateFeedUrl(channel: UpdateChannel): string | null {
-  if (channel === 'stable') return feeds.stable
+  if (channel === 'stable') return stableFeeds().stable
   if (channel === 'beta') return feeds.beta
   return null
 }
@@ -75,7 +79,7 @@ type FeedOptions = NonNullable<ReturnType<typeof updateFeedOptions>>
  * pass `version` (shared/update-policy.ts @@@client-limit).
  */
 export function releaseFeedOptions(platform: NodeJS.Platform, version: string): FeedOptions {
-  const url = feeds.stableRelease.replace('{platform}', platform === 'darwin' ? 'mac' : platform === 'win32' ? 'windows' : 'linux')
+  const url = stableFeeds().stableRelease.replace('{platform}', platform === 'darwin' ? 'mac' : platform === 'win32' ? 'windows' : 'linux')
     .replace('{version}', version)
   return { ...updateFeedOptions('stable', platform)!, url }
 }

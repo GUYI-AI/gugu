@@ -1,3 +1,4 @@
+import { IdentityDetailSlot } from '@/components/IdentityDetailSlot';
 import { observer } from 'mobx-react-lite';
 import { useShownAgentName } from '@/hooks/useShownAgentName';
 import { useRowContextMenu } from '@/hooks/useRowContextMenu';
@@ -15,7 +16,7 @@ import { innerSidebarChat } from './inner-sidebar-anchor';
 import { OneListRow } from './project-row-parts';
 import { openSidebarSession } from './sidebar-session-item';
 import { setPinnedToSidebar } from './sidebar-pin-actions';
-import { withMountedSession } from './with-mounted-session';
+import { archiveListedSession } from '@renderer/features/sessions/listed-session-actions';
 
 /**
  * #2548 a top-level task outside every project whose session has no 咕咕 identity (sidebarStore.tasksWithoutAgent): no
@@ -43,7 +44,7 @@ export const OneListSessionRow = observer(function OneListSessionRow({ projectId
     <div onContextMenu={menu.onContextMenu}>
       <OneListRow
         leading={<SessionAvatar agentId={agentId} sessionId={sessionId} presentation={entry.presentation ?? null} size={ONE_LIST_AVATAR_PX} />}
-        name={name}
+        name={<>{name}<IdentityDetailSlot id={agentId} placement="list" /></>}
         preview=""
         selected={oneListSessionLit(sessionId)}
         onOpen={(beside) => openSidebarSession(projectId, sessionId, beside)}
@@ -60,7 +61,7 @@ export const OneListSessionMenu = observer(function OneListSessionMenu({ project
 }) {
   const run: Partial<Record<SessionMenuAction, () => void>> = {
     rename: () => commandRegistry.dispatch('session.rename', { projectId, sessionId }),
-    archive: () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ sessionId })),
+    archive: () => archiveListedSession(projectId, sessionId, () => requestArchiveSession({ sessionId })),
     'copy-id': () => void copySessionId(sessionId),
     'open-window': () => openInWindow({ kind: 'session', projectId, sessionId }),
     ...(agentId ? { 'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, false) } : {}),

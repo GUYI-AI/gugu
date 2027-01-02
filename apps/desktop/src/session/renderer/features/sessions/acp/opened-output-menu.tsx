@@ -6,7 +6,7 @@ import { openedFilePath } from '@gugu/session-chat-ui/opened-outputs';
 import type { ChatCommands } from '@renderer/lib/chat/chat-transcript';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
-import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
+import { DropdownMenu } from '@/components/ui/Menu';
 import { DesktopFileMenu } from '@/components/chat/DesktopFileMenu';
 import { platform } from '@/platform';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -96,9 +96,7 @@ export function useOpenedOutputMenu({ projectId, sessionId }: { projectId: strin
   const menu = (
     <DropdownMenu.Root open onOpenChange={trigger.onOpenChange}>
       <DropdownMenu.Content anchor={anchor} align="end" data-testid="opened-output-menu">
-        <DesktopFileMenu source={fileOf(output)} items={rows} close={() => trigger.onOpenChange(false)}>
-          {items => items.map((item) => <MenuItem key={item.key} onClick={item.onSelect}>{item.label}</MenuItem>)}
-        </DesktopFileMenu>
+        <DesktopFileMenu source={fileOf(output)} items={rows} close={() => trigger.onOpenChange(false)} />
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   );

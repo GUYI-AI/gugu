@@ -33,7 +33,11 @@ export const toolRunUnitDef = defineUnit<ToolRunItem, { extraH: number }>({
   margin: { top: 2, bottom: 2 },
   vars: { extraH: HEADER_ROW_EXTRA_H },
 
-  measure(data, ctx) { return summaryLayout(data, ctx).rowHeight; },
+  measure(data, ctx) {
+    // The tally's own switch: a composite holding it grows by the steps it opens.
+    ctx.expanded(data.id);
+    return summaryLayout(data, ctx).rowHeight;
+  },
 
   Render(props) {
     const layout = () => summaryLayout(props.data, props.ctx.measureCtx!());

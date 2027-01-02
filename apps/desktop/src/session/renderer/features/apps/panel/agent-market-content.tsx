@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { vendorName } from '@/i18n/vendorName';
 import { CircleAlert } from '@/lib/icons';
 import { AppIcon } from '@renderer/lib/components/app-icon';
@@ -15,6 +16,7 @@ import { MarketRow, MarketCategoryBar, MarketList, type MarketCategoryChoice } f
 import { ShelfSkeleton } from './app-skeletons';
 import { marketAgentDescription } from './market-agent-description';
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
+import { MarketBotProducts } from '@/components/bots/MarketBots';
 
 export type AgentMarketFilter = 'all' | AgentMarketCategory;
 
@@ -27,6 +29,7 @@ export function AgentMarketContent({
   onOpenAgentDetail: (agentId: string) => void;
 }) {
   const { translate, locale } = useSessionMessages();
+  const { t: tBots } = useTranslation('messaging');
   const reading = useManagementAgents();
   const data = reading.state === 'value' ? reading.value : null;
   const isPending = reading.state === 'unknown';
@@ -77,7 +80,7 @@ export function AgentMarketContent({
         </div>
       )}
       {matching.length > 0 ? (
-        <MarketList title={title} heading={!!search} testId="agent-market-grid">
+        <MarketList title={activeCategory === 'all' && !search ? tBots('group.bots.localAgents') : title} heading={!!search || activeCategory === 'all'} testId="agent-market-grid">
           {matching.map((item) => agentCard(item))}
         </MarketList>
       ) : isPending ? (
@@ -85,6 +88,8 @@ export function AgentMarketContent({
       ) : !isError ? (
         <div className="mk-empty">{search ? translate('agentsPage.noMatch', { query: search }) : translate('agentsPage.emptyAll')}</div>
       ) : null}
+      {/* Bots run elsewhere: they are no device's, and the device's categories do not sort them. */}
+      {activeCategory === 'all' ? <MarketBotProducts query={search} /> : null}
     </>
   );
 }

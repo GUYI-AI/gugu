@@ -73,24 +73,8 @@
 [data-message-bubbleless] .msg-star-slot:empty,
 :where(:root[data-phone-root]) .msg-star-slot:empty { display: none; }
 
-/* 组尾那条(或单独一条)的小尾巴,长在头像那一侧的下角(照 Telegram)。底色跟气泡走(inherit 到气泡的内联 background)。
-   尾巴只画气泡外面那 8px 弯角,贴着气泡边、不与气泡重叠;那一角改成直角接上它。
-   ❌ 别让尾巴伸进气泡里盖圆角:半透明气泡(助理页的玻璃底)重叠处会画两遍,露出一块深色方块。我方气泡镜像到右侧。 */
-[data-bubble-tail='other'] { border-bottom-left-radius: 0 !important; }
-[data-bubble-tail='mine'] { border-bottom-right-radius: 0 !important; }
-[data-bubble-tail]::before {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: -8px;
-  width: 8px;
-  height: 17px;
-  background: inherit;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 17'%3E%3Cpath d='M8 0C8 9 5 14 0 17H14V0Z'/%3E%3C/svg%3E") no-repeat left bottom / 14px 17px;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 17'%3E%3Cpath d='M8 0C8 9 5 14 0 17H14V0Z'/%3E%3C/svg%3E") no-repeat left bottom / 14px 17px;
-  pointer-events: none;
-}
-[data-bubble-tail='mine']::before { left: auto; right: -8px; transform: scaleX(-1); }
+/* 头像底边和气泡底边齐:行内按钮按文字基线排,会在下面多留一道缝。 */
+[data-avatar-track] > [data-chat-dock-reads] > button { vertical-align: bottom; }
 
 /* @@@message-actions 按钮条那一格(MessageActionBar.tsx):别人的在气泡右边,我的在左边、和气泡之间让出已读圈。
    格子一直占着,宽度写成 --gg-msg-actions-w:消息列(MessageBubble 的 data-message-bubble-column)宽出这一格,气泡(和气泡里的图)最宽让出它,
@@ -181,7 +165,7 @@
   translate: 0 calc((var(--msg-avatar-gutter-touch) - var(--msg-avatar-gutter)) / 2);
 }
 
-/* The sticky portrait is its own layer: give its round edge the page to blend into, as it has in the row. */
+/* The sticky portrait is its own layer: give its edge the page to blend into, as it has in the row. */
 [data-phone-chat-list] [data-avatar-track] [data-profile-member-id] > div { background: var(--bg); }
 
 /* Ordinary phone prose follows the fitted text column; code and other block renderers retain their own alignment. */
@@ -251,12 +235,8 @@
 [data-phone-chat-bubble] .msg-sender { color: var(--phone-member-ink, oklch(var(--member-ink-l) var(--member-ink-c) var(--member-hue))); }
 [data-phone-chat-bubble] .msg-time { color: var(--muted-fg); }
 [data-phone-chat-bubble] .msg-time[data-inline] { right: 10px; bottom: 4px; }
-/* The signed tail is drawn as a path (BubbleTime), not the desktop mask: the two do not share one antialiased edge. */
-/* No box, and nothing inherited by it either: a rule that inherits has everything in the bubble styled again with the bubble. */
-[data-phone-chat-bubble][data-bubble-tail]::before { content: none; background: none; }
-.phone-bubble-tail { position: absolute; bottom: 0; left: -6px; width: 6px; height: 10px; display: block; color: var(--bubble-agent); pointer-events: none; }
-.phone-bubble-tail path { fill: currentColor; }
-[data-bubble-tail='mine'] > .phone-bubble-tail { left: auto; right: -6px; color: var(--bubble-own); transform: scaleX(-1); }
+/* Bubbles have no tail: the corner by the avatar is the joined one (@@@bubble-radius). */
+.phone-bubble-tail { display: none; }
 /* The name's ellipsis box ends on its text advance and cut the last glyph's edge; give the ink 1px. */
 [data-phone-chat-bubble] .msg-sender > .msg-sender-name { padding-inline-end: 1px; margin-inline-end: -1px; }
 

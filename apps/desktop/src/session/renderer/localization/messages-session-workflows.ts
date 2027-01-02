@@ -125,7 +125,7 @@ export const enUSSessionWorkflowMessages = {
   'sessionHistory.restoredToast': 'Restored to the agent list',
   'sessionHistory.localUnavailable': 'Agent sessions on this computer cannot be read',
 
-  'session.newTask': 'New agent',
+  'session.newTask': 'New member',
   'firstScreen.resumeTitle': 'Pick up where you left off?',
   'firstScreen.exampleTitle': 'Start with an example',
   'firstScreen.failed': 'Could not open it',
@@ -673,6 +673,7 @@ export const enUSSessionWorkflowMessages = {
   'sessionError.codexUpgrade': 'Codex could not start. Update Codex, then retry.',
   'sessionError.startFailedRetry': 'The agent could not start. Try again.',
   'sessionError.chatgptUnreachable': 'Could not connect to ChatGPT. Check your network and try again.',
+  'sessionError.chatgptReachableStartFailed': 'ChatGPT is reachable, but the session did not start. See details.',
   'sessionError.routingDiscoveryFailed': 'Could not start the session. Try again.',
   'sessionError.createFailedRetry': 'The agent could not be created. The host gave no reason.',
   'sessionError.createProjectMissing': 'This folder is unavailable. Choose another one, then resend.',
@@ -853,7 +854,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionHistory.restoredToast': '已恢复到智能体列表',
   'sessionHistory.localUnavailable': '无法读取这台电脑上各类智能体的会话',
 
-  'session.newTask': '新建智能体',
+  'session.newTask': '新建成员',
   'firstScreen.resumeTitle': '接着上次做？',
   'firstScreen.exampleTitle': '从一个例子开始',
   'firstScreen.failed': '没打开成',
@@ -1361,6 +1362,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionError.codexUpgrade': 'Codex 无法启动，请升级 Codex 后重试。',
   'sessionError.startFailedRetry': '智能体无法启动，请重试。',
   'sessionError.chatgptUnreachable': '无法连接 ChatGPT，请检查网络后重试',
+  'sessionError.chatgptReachableStartFailed': 'ChatGPT 能连上，但会话没启动，原因见详情',
   'sessionError.routingDiscoveryFailed': '无法启动会话，请重试',
   'sessionError.createFailedRetry': '智能体未能创建。设备未返回原因。',
   'sessionError.createProjectMissing': '文件夹不可用，请换一个后重新发送。',

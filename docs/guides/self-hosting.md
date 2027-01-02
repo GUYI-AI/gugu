@@ -84,6 +84,8 @@ To approve `gugu-server-beta login`, copy the complete link from the terminal. I
 
 ## Your website (share links, Google sign-in, legal pages)
 
+An official app connected to your backend from the sign-in screen asks the backend: set `GUGU_SITE_ORIGIN` (an https origin), `GUGU_PUBLIC_RELAY_URL` and `GUGU_SERVER_DOWNLOAD_BASE` in the environment of its functions, and `server-info` declares them. **Setting `GUGU_PUBLIC_RELAY_URL` makes the value public:** `server-info` needs no sign-in, so anyone who can reach your backend reads it, including any token in the address. It is separate from the `GUGU_RELAY_URL` you build with. It offers Google sign-in when the backend declares a site and has Google enabled. What is unset is not offered. The rest of this section is about a client you build.
+
 Share and QR links, the Google sign-in return page, the terms and privacy pages, release notes and the billing dashboard all live on one website, set at build time with `GUGU_SITE_ORIGIN`, next to your backend URL. Unset, it is the official site. For a backend without a website of its own, set it to empty in `.envs/local.env`:
 
 ```sh

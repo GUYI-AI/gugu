@@ -12,6 +12,7 @@ import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/libr
 import { orderMachines, type MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
 import { AppsSettingsCard } from '@renderer/features/settings/components/AppsSettingsCard'
+import { InstalledBots } from '@/components/bots/MarketBots'
 import { InstalledAgents } from './InstalledAgents'
 import { InstalledConnectors } from './InstalledConnectors'
 import { FolderInstallations } from './FolderInstallations'
@@ -112,6 +113,7 @@ export const InstalledManager = observer(function InstalledManager({
         ) : (
           <AppsSettingsCard renderInstalledApps={renderItems} onOpenInstalledApp={openApp} />
         )}
+        {section === 'agents' && <InstalledBots query={place.query ?? ''} />}
       </LibraryHostProvider>
     </div>
   )

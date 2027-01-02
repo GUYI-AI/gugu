@@ -5,13 +5,51 @@ import type { CatalogTool } from '../../electron/mcp/gugu-catalog-tools'
  * What the product asks of an edition in the Electron main process. No `electron` import may be reachable from the
  * main entry: processes without a window load it. Window wiring is the `window` entry (contract/window.ts).
  */
+export type AgentPolicy = { accountId: string; sandbox: boolean; network?: 'ask'|'deny'|'allow'; commandRules?: import('../lib/commandRules').CommandRule[]; beforeCommand?: boolean; afterCommand?: boolean; deniedPrograms: string[]; deniedFolders?: string[]; writableMounts?: string[]; skillSources?: string[] | null; integrations: string[] | null }
 export interface MainEdition {
+  /** Absent: starts follow no rules. */
+  readonly agentPolicy?: EditionAgentPolicy
+  /** Whether this account's organization lets this computer's location be read. Throws when that cannot be told. */
+  readonly locationAllowed?: (auth: RuntimeAuth) => Promise<boolean>
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
   readonly id: string
   readonly funding: EditionFunding
   readonly tools: EditionTools
+  /** Obtain a fixed archive as the signed-in user after checking its current audience. */
+  readonly readShelfPackage?: (token: string, listing: string) => Promise<{
+    team: string; name: string; app: string; version: string; archive: string; digest: string; preinstall: boolean
+  }>
+  /** Optional restricted host protocol. Its installation must separately advertise managed_host. */
+  readonly managedHost?: { readonly schema: string; readonly memberCapability: string }
   /** Absent: this edition's Agents say nothing about what they are busy with. */
   readonly statusLines?: EditionStatusLines
+}
+
+/**
+ * What an organization lets the Agents of its accounts do. A start takes what this computer holds and asks nothing; the
+ * edition keeps that current apart from any start.
+ */
+export interface EditionAgentPolicy {
+  /** The rules a start follows now. Throws, in words for the person, when this account's were never read here. */
+  current(): AgentPolicy | undefined
+  /** Keeps them for whoever is signed in. Called as the process starts and each time the device lease is renewed. */
+  follow(account: EditionAccount): void
+}
+
+/** The signed-in account, as a process that hosts sessions gives it to its edition. */
+export interface EditionAccount {
+  /**
+   * Who is signed in, known without waiting; null: nobody. Its token may have run out, so ask nothing with it: what it
+   * says of the account has not.
+   */
+  signedIn(): RuntimeAuth | null
+  /** The sign-in to ask the server with. Waits for a renewal; null: nobody. Rejects when that cannot be told now. */
+  auth(): Promise<RuntimeAuth | null>
+  /**
+   * Hears one event of a private topic until the returned stop is called. `joined` each time the channel stands, since
+   * what was said while it did not is lost; `lost` when it stops standing.
+   */
+  listen(topic: string, event: string, on: { heard(): void; joined(): void; lost(): void }): () => void
 }
 
 /** A line per Agent saying what it is doing, written when somebody looks and kept where they can read it. */
@@ -20,6 +58,8 @@ export interface EditionStatusLines {
   wanted(accessToken: string): boolean
   /** The event on the owner's own topic (`gugu:user:<id>:events`) that says lines are asked for. */
   readonly event: string
+  /** Re-evaluate subscriptions when a previously granted window ends. */
+  onAccessChange?(follow: () => void): void
   /** Of these Agents of this account, which all run here: those whose line is asked for. Each ask is handed out once. */
   take(input: {
     supabaseUrl: string

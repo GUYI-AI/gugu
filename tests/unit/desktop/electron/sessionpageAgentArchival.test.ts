@@ -27,6 +27,7 @@ beforeEach(async () => {
   deps = { env: { GUGU_HOME: home }, getAuth: async () => ({ userId: 'owner', accessToken: 'fixture' }),
     resolveDeviceId: async () => 'device', inventory: async () => ({ archival: [local] }), subscribe: () => () => {},
     bindings: async () => [{ ownerUserId: 'owner', agentUserId: 'agent', sessionId: 's' }],
+    adoptCloud: vi.fn(async () => {}), readIntervals: vi.fn(async () => []),
     readRevision: vi.fn(async () => remoteRevision), synchronize: vi.fn(async (_id, _device, _token, operation) => {
       sent.push(structuredClone(operation)); remoteRevision = operation.revision
     }) }
@@ -45,7 +46,8 @@ it('retries a durable detach before taking the inventory snapshot, only when sig
     inventory: async () => { order.push('snapshot'); return { archival: [local] } },
   })
   await sync.flush()
-  expect(order).toEqual(['detach', 'snapshot'])
+  // The first pass reads the journal twice: once to adopt, outside the outbox lock, and once to push.
+  expect(order).toEqual(['detach', 'snapshot', 'snapshot'])
   await new SessionpageAgentArchivalSync({
     ...deps, getAuth: async () => null, retryDetachedArchives: async () => { order.push('signed-out') },
   }).flush()
@@ -74,7 +76,136 @@ describe('roster projection of session archival', () => {
   })
 })
 
+describe('archival done elsewhere, adopted by the host', () => {
+  const cloudRow = (id: string, restoredAt: string | null = null) => ({ id, agentUserId: 'agent', archivedAt: '2026-10-28T10:00:00Z', restoredAt })
+  const live = () => { local = { sessionId: 's', archivedAt: null, revision: 0, intervals: [] } }
+
+  it('archives a session whose agent the cloud holds archived, before pushing, and does not send it back', async () => {
+    live()
+    deps.readIntervals = vi.fn(async () => [cloudRow('elsewhere')])
+    deps.adoptCloud = vi.fn(async (_sessionId, interval) => {
+      expect(sent).toEqual([])
+      local = { sessionId: 's', archivedAt: interval.archivedAt, revision: 1, intervals: [interval] }
+    })
+    await new SessionpageAgentArchivalSync(deps).flush()
+    expect(deps.adoptCloud).toHaveBeenCalledWith('s', { id: 'elsewhere', archivedAt: '2026-10-28T10:00:00Z', restoredAt: null })
+    expect(sent).toEqual([])
+    expect((await stored()).agents.agent).toMatchObject({ archivedAt: '2026-10-28T10:00:00Z', intervals: { elsewhere: null } })
+  })
+
+  it('restores a session the cloud restored, and reads again only on news', async () => {
+    deps.readIntervals = vi.fn(async () => [cloudRow('interval', '2026-10-28T11:00:00Z')])
+    deps.adoptCloud = vi.fn(async () => { local = { ...local, revision: 2, archivedAt: null,
+      intervals: [{ ...local.intervals[0], restoredAt: '2026-10-28T11:00:00Z' }] } })
+    const sync = new SessionpageAgentArchivalSync(deps)
+    await sync.flush()
+    await sync.flush()
+    expect(deps.adoptCloud).toHaveBeenCalledTimes(1)
+    expect(deps.readIntervals).toHaveBeenCalledTimes(1)
+    expect(sent).toEqual([])
+    await sync.adopt()
+    expect(deps.readIntervals).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves what only this journal knows to be pushed', async () => {
+    restore()
+    deps.readIntervals = vi.fn(async () => [cloudRow('interval')])
+    await new SessionpageAgentArchivalSync(deps).flush()
+    expect(deps.adoptCloud).not.toHaveBeenCalled()
+    expect(sent).toHaveLength(1)
+  })
+
+  it('asks again after a failed adoption', async () => {
+    live()
+    deps.readIntervals = vi.fn(async () => [cloudRow('elsewhere')])
+    deps.adoptCloud = vi.fn(async () => { throw new Error('session busy') })
+    const sync = new SessionpageAgentArchivalSync(deps)
+    await expect(sync.flush()).rejects.toThrow('read again')
+    await expect(sync.flush()).rejects.toThrow('read again')
+    expect(deps.adoptCloud).toHaveBeenCalledTimes(2)
+  })
+
+  // Adopting waits for the session's lock, and a restore holding that lock waits for the outbox.
+  it('does not hold the outbox while adopting, and keeps a restore pushed meanwhile', async () => {
+    live()
+    deps.readIntervals = vi.fn(async () => [cloudRow('elsewhere')])
+    deps.adoptCloud = vi.fn(async (_sessionId, { id, archivedAt }) => {
+      const restoredAt = '2026-10-28T10:01:00Z'
+      const next = { sessionId: 's', archivedAt: null, revision: 2, intervals: [{ id, archivedAt, restoredAt }] }
+      await sync.restoreRetained(next, async () => { local = next })
+    })
+    const sync: SessionpageAgentArchivalSync = new SessionpageAgentArchivalSync(deps)
+    await sync.flush()
+    expect((await stored()).agents.agent).toMatchObject({ archivedAt: null, intervals: { elsewhere: '2026-10-28T10:01:00Z' } })
+    expect(sent).toHaveLength(1)
+  })
+})
+
 describe('durable background session archival synchronization', () => {
+  const limit = '团队智能体已到上限（137/137）。请管理员归档不用的智能体。'
+
+  it('checks the live restore before publishing it and drops a refused operation, even after restart', async () => {
+    const sync = new SessionpageAgentArchivalSync(deps)
+    await sync.flush(local)
+    const archived = local
+    restore()
+    const proposed = local
+    local = archived
+    const commit = vi.fn(async () => { local = proposed })
+    vi.mocked(deps.synchronize!).mockRejectedValueOnce(Object.assign(new Error(limit), { code: 'P0001' }))
+    await expect(sync.restoreRetained(proposed, commit)).rejects.toThrow(limit)
+    expect(commit).not.toHaveBeenCalled()
+    expect(vi.mocked(deps.synchronize!).mock.lastCall?.[4]).toEqual({ id: 'interval', edge: 'restored_at' })
+    expect((await stored()).agents.agent.pending).toBeUndefined()
+    const restarted = new SessionpageAgentArchivalSync(deps)
+    await restarted.flush()
+    expect(deps.synchronize).toHaveBeenCalledTimes(2)
+    await restarted.restoreRetained(proposed, commit)
+    await restarted.flush(local)
+    expect(commit).toHaveBeenCalledOnce()
+    expect(deps.synchronize).toHaveBeenCalledTimes(3)
+    expect(restarted.confirmedRevision('agent', local)).toBe(proposed.revision)
+  })
+
+  it('keeps offline use, replays the uncertain write, and returns only that refusal to the host', async () => {
+    const sync = new SessionpageAgentArchivalSync(deps)
+    await sync.flush()
+    restore()
+    const proposed = local
+    const commit = vi.fn(async () => {})
+    vi.mocked(deps.synchronize!).mockRejectedValueOnce(new Error('network unavailable'))
+    await sync.restoreRetained(proposed, commit)
+    expect(commit).toHaveBeenCalledOnce()
+    const pending = (await stored()).agents.agent.pending
+    vi.mocked(deps.synchronize!).mockRejectedValueOnce(new Error(limit))
+    deps.rejectOfflineRestore = vi.fn(async () => {
+      const archivedAt = '2026-10-28T09:02:00Z'
+      local = { ...proposed, archivedAt, revision: 3, intervals: [...proposed.intervals, { id: 'rollback', archivedAt, restoredAt: null }] }
+    })
+    const restarted = new SessionpageAgentArchivalSync(deps)
+    await restarted.flush()
+    expect(vi.mocked(deps.synchronize!).mock.lastCall?.[3]).toEqual(pending)
+    await restarted.flush()
+    expect(deps.rejectOfflineRestore).toHaveBeenCalledExactlyOnceWith(proposed, limit)
+    expect(sent.at(-1)?.archivedAt).toBe(local.archivedAt)
+    expect((await stored()).agents.agent.pending).toBeUndefined()
+  })
+
+  it('does not attribute an older queued rejection to a later restore', async () => {
+    restore()
+    vi.mocked(deps.synchronize!).mockRejectedValueOnce(new Error('timeout'))
+    await expect(new SessionpageAgentArchivalSync(deps).flush()).rejects.toThrow('pending')
+    local = { ...local, revision: 4, intervals: [...local.intervals, {
+      id: 'later', archivedAt: '2026-10-28T09:02:00Z', restoredAt: '2026-10-28T09:03:00Z',
+    }] }
+    vi.mocked(deps.synchronize!).mockRejectedValueOnce(new Error(limit))
+    deps.rejectOfflineRestore = vi.fn()
+    const sync = new SessionpageAgentArchivalSync(deps)
+    await sync.flush()
+    expect(deps.rejectOfflineRestore).not.toHaveBeenCalled()
+    expect(sync.confirmedRevision('agent', local)).toBe(4)
+  })
+
   it('refuses direct delivery and every automatic wake while archived', async () => {
     const wake = vi.fn(async () => {})
     const router = new SessionpageLocalDeliveryRouter([], { archivalState: () => local, wakeSession: wake })

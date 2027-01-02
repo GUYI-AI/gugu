@@ -31,7 +31,7 @@ import { deviceKind } from '../../shared/device-kind'
 import { setEmdashIdentityProvisioner, setEmdashMcpInjector } from '../session/main/core/acp/emdash-mcp-injector'
 import { startSessionpageAgentArchivalSync } from './sessionpage-agent-archival'
 import { emdashSessionpageInventory, onEmdashSessionpageArchivalTrigger } from '../session/main/core/sessions/host-inventory'
-import { retryDetachedArchives } from '../session/main/core/sessions/archiveSession'
+import { adoptCloudArchival, rejectOfflineRestore, retryDetachedArchives } from '../session/main/core/sessions/archiveSession'
 import { sessionArchivalState } from '../session/main/core/sessions/session-archival'
 import { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 import {
@@ -196,8 +196,9 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       archival?.stop()
       archival = next ? startSessionpageAgentArchivalSync({
         getAuth: auth.get, resolveDeviceId, inventory: emdashSessionpageInventory,
-        liveState: sessionArchivalState, retryDetachedArchives, subscribe: onEmdashSessionpageArchivalTrigger,
+        liveState: sessionArchivalState, retryDetachedArchives, rejectOfflineRestore, adoptCloud: adoptCloudArchival, subscribe: onEmdashSessionpageArchivalTrigger,
       }) : undefined
+      identity.restoreRetained = (state, commit) => archival ? archival.sync.restoreRetained(state, commit) : commit()
       await setSessionNameOwner(next?.userId ?? null)
       // The browser pushes auth when it reconnects: names renamed meanwhile are published now.
       if (next) await identity.publishPendingNames()

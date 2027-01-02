@@ -26,7 +26,7 @@ const EMPTY_TABLES = new Set([
 ])
 /** Read-only functions that answer rows, answered with none. */
 const EMPTY_RPCS = new Set(['message_search_as', 'my_app_agent', 'list_my_mounts', 'get_agent_presence_batch', 'list_topics_of_chat',
-  'group_bots', 'my_bots', 'my_blocks', 'my_report_results'])
+  'group_bots', 'my_bots_v2', 'my_blocks', 'my_report_results'])
 /** Read-only functions that answer one value, answered with none. */
 const NULL_RPCS = new Set(['ip_region_of'])
 
@@ -46,7 +46,7 @@ function noRows(request: Request, path: string): Response | null {
     }
     return json(200, [])
   }
-  const rpc = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(path)?.[1]
+  const rpc = /^\/rest\/v1\/rpc\/([a-z0-9_]+)$/.exec(path)?.[1]
   if (rpc && EMPTY_RPCS.has(rpc) && request.method === 'POST') return json(200, [])
   if (rpc && NULL_RPCS.has(rpc) && request.method === 'POST') return json(200, null)
   // The account's uploads still on their way: none.
@@ -64,6 +64,17 @@ if (!current[guarded]) {
     const url = new URL(typeof input === 'string' ? input : 'url' in input ? input.url : input.href)
     if (!backend().includes(url.origin)) return real(input, init)
     const request = new Request(input, init)
+    // Visible controls read only their own meters on mount. Give the empty
+    // test account no ceilings; tests of capacity supply their own results.
+    if (url.pathname === '/rest/v1/rpc/resource_usage' && request.method === 'POST') {
+      const body = await request.json() as { p_group?: string; p_keys?: string[]; p_scope?: string }
+      const keys = body.p_keys ?? (body.p_group ? ['group_members', 'group_bots'] : ['agent_total'])
+      const items = keys.map(key => ({
+        key, label: key, unit: key.endsWith('_bytes') ? 'bytes' : 'count', used: 0, reserved: 0, limit: null,
+        shared: body.p_scope === 'shared', observe_only: false, overage: 0, resets_at: null, warning: false, message: null,
+      }))
+      return Response.json({ group_id: body.p_group ?? null, evaluated_at: new Date().toISOString(), expires_at: null, items })
+    }
     const answer = noRows(request, url.pathname)
     if (answer) return answer
     const before = worker.files.slice(-11, -1)

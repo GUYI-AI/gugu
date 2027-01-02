@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useState } from 'react';
+import { NotificationSlot } from '@/components/needsYou/NotificationSlot';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { ChevronDown, ListTree, X } from '@/lib/icons';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuGroup, DropdownMenuSeparator, MenuSearch, useMenuSearch, searchableMenuClassName } from '@/components/ui/Menu';
 import { Button } from '@/components/ui/Button';
@@ -23,13 +24,13 @@ export function SidebarConversationFilters() {
   return (
     <div ref={rowRef} className="grid shrink-0" data-sidebar-filters="">
       <div className="min-h-0">
-        <FilterControls />
+        <FilterControls extra={<NotificationSlot part="toggle" location="filters" tone="strong" />} />
       </div>
     </div>
   );
 }
 
-export function FilterControls({ phone = false, chipsOnly = false }: { phone?: boolean; chipsOnly?: boolean }) {
+export function FilterControls({ phone = false, chipsOnly = false, extra }: { phone?: boolean; chipsOnly?: boolean; extra?: ReactNode }) {
   const { translate } = useSessionMessages();
   const filters = useSidebarFilters();
   const label = translate('sidebar.filterTypes');
@@ -67,6 +68,7 @@ export function FilterControls({ phone = false, chipsOnly = false }: { phone?: b
           ))}
         </DropdownMenu.Content>
       </DropdownMenu.Root>}
+      {extra}
       {(!phone || chipsOnly) && activeOptions.map(option => <FilterChip key={option.key} option={option} phone={phone}
         label={translate('sidebar.removeFilter', { name: option.label })} />)}
       {!phone && filters.includes('agent') && <BirthGroupPicker />}

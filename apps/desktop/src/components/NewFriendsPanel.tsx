@@ -48,7 +48,7 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
       <AwaitingNetwork><div aria-busy="true" data-testid="new-requests-pending" className="!mt-4 flex max-w-[560px] flex-col gap-4">
         {['w-[38%]', 'w-[30%]', 'w-[44%]'].map((width) => (
           <div key={width} className="flex items-center gap-3">
-            <div className="size-[var(--avatar-sm)] shrink-0 rounded-full bg-[var(--muted)]" />
+            <div className="gg-avatar-shape size-[var(--avatar-sm)] shrink-0 bg-[var(--muted)]" />
             <div className="flex flex-1 flex-col gap-2"><div className={`h-2.5 rounded-full bg-[var(--muted)] ${width}`} /><div className="h-2 w-1/5 rounded-full bg-[var(--muted)]" /></div>
           </div>
         ))}

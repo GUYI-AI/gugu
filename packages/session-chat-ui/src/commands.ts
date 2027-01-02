@@ -209,7 +209,7 @@ export type ChatCommands = {
    * (与起任务那一页同一张表),❌ 在这个包里另抄一份。给了按钮就不再摆「取回指令」—— 一句话一个按钮。
    * 宿主不注入 ⇒ 那一行照常说「回合未能完成」。
    */
-  describeRefusal?: (guguReason: string) => { text: string; action?: { label: string; run: () => void } };
+  describeRefusal?: (guguReason: string, guguDetail?: string) => { text: string; action?: { label: string; run: () => void } };
 
   /**
    * #1878 「这个模型不支持 Auto」那一行上的按钮:打开输入框的权限档菜单(与模型菜单的 `openRequest` 同一种开法)。

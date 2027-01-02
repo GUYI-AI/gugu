@@ -35,17 +35,22 @@ function actor(address: string, ctx: ActivityContext, fallback?: string | null):
       : match[1] === 'session' ? { kind: 'session', sessionId: match[2] } : { kind: 'sender', userId: match[2] } }, 'name', actorName, [address, fallback, (ctx.rowPresentation ?? ctx).actor, (ctx.rowPresentation ?? ctx).translate]);
 }
 
+const NEEDS_PERSON: ReadonlySet<string> = new Set(['failed', 'unknown', 'awaiting-choice']);
+
 /** Identity comes from the authenticated envelope, never names or message prose. Mixed batches stay visible. */
 export function incomingActivity(item: ChatMessage, ctx: ActivityContext, live = false): AgentActivityEvent | null {
-  // Host custody must not expose a proven Agent input before its native echo arrives.
-  if (item.role !== 'user' || (item.sendStatus && item.sendStatus.state !== 'receiving')) return null;
+  // Host custody must not expose a proven Agent input before its native echo arrives: whatever stage it is at, it is
+  // activity from its first frame. Only one that needs the person (to retry it or choose) is drawn as their card.
+  if (item.role !== 'user' || (item.sendStatus && NEEDS_PERSON.has(item.sendStatus.state))) return null;
   const segments = (item.guguDelivery ?? readDeliveryEnvelope(item.text))?.segments;
   if (!segments?.length || segments.some(part => {
     const facts = part.facts;
     if (!facts?.fromId) return true;
-    // Legacy session-direct envelopes omit from_type. The existing identity directory/roster
-    // may still prove the sender is an agent; absence of both facts remains unknown and visible.
-    return facts.fromType ? facts.fromType !== 'agent' : ctx.actor?.(facts.fromId)?.type !== 'agent';
+    // Session-direct envelopes omit from_type, and only an agent's session sends on that route: the delivery says what
+    // it is, so it never lands as a person's bubble and turns into activity once a directory answers.
+    // Elsewhere the identity directory may prove it; absence of both facts remains unknown and visible.
+    return facts.fromType ? facts.fromType !== 'agent'
+      : facts.route !== 'session-direct' && ctx.actor?.(facts.fromId)?.type !== 'agent';
   })) return null;
   const actors = segments.map(part => actor(part.facts!.fromId!, ctx, part.facts!.from));
   if (actors.some(value => !value)) return null;
@@ -186,11 +191,11 @@ export function trailingActivity(units: readonly RenderUnit[]): AgentActivityGro
 /** The preceding tier owns the only header. Its summary changes in place, not its DOM identity. */
 const tailHeaderIndices = new WeakMap<readonly RenderUnit[], { id: string; index: number } | null>();
 export function continuedActivityHeader(prefix: readonly RenderUnit[], tail: readonly RenderUnit[]): { index: number; unit: RenderUnit } | null {
-  const first = tail.at(0);
+  const first = tail.find(unit => !unit.leaving);
   if (!first?.activityFold || first.kind === 'agent-activity') return null;
   let data = first.activityGroup!;
   for (const child of tail) {
-    if (child.activityPinned) continue;
+    if (child.activityPinned || child.leaving) continue;
     if (child.activityFold !== data.id) break;
     data = child.activityGroup!;
   }

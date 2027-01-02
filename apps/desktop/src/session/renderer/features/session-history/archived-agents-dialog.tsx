@@ -4,6 +4,7 @@ import { observer } from 'mobx-react-lite';
 import { Archive, ArrowLeft, Trash2 } from '@/lib/icons';
 import { SessionAvatar } from '@/components/session-watch/StatusGlyph';
 import { replica, useReplica } from '@/lib/replica';
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit';
 import { messageForUser } from '@/lib/userFacingError';
 import { rpcOn } from '@renderer/lib/ipc';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -33,7 +34,7 @@ const previews = replica({
 function Identity({ agent, time }: { agent: ArchivedAgent; time: string }) {
   const { translate } = useSessionMessages();
   return <>
-    <SessionAvatar sessionId={agent.sessionId} agentId={agent.agentUserId} presentation={null} size={42} />
+    <SessionAvatar sessionId={agent.sessionId ?? agent.agentUserId} agentId={agent.agentUserId} presentation={null} size={42} />
     <span className="grid min-w-0 gap-1 text-left">
       <span className="truncate text-sm font-medium" title={agent.title}>{agent.title}</span>
       <span className="truncate text-xs text-foreground-muted">{agent.device}{agent.offline && ' · ' + translate('archive.offline')} · {time}</span>
@@ -43,7 +44,7 @@ function Identity({ agent, time }: { agent: ArchivedAgent; time: string }) {
 
 function Preview({ agent }: { agent: ArchivedAgent }) {
   const { translate, locale } = useSessionMessages();
-  const read = useReplica(previews, agent.offline ? null : [agent.machine, agent.sessionId]);
+  const read = useReplica(previews, agent.offline || !agent.sessionId ? null : [agent.machine, agent.sessionId]);
   const text = agent.offline ? translate('sessionHistory.whyOffline', { device: agent.device })
     : read.state === 'unknown' ? translate('sessionImport.loading')
     : read.state === 'error' ? translate(machineArg(agent.machine) ? 'archive.remotePreviewFailed' : 'archive.previewFailed') : translate('archive.noMessages');
@@ -100,6 +101,7 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
   const [query, setQuery] = useState('');
   const [selected, select] = useState<string | null>(null);
   const [removing, remove] = useState<ArchivedAgent | null>(null);
+  const [denial, setDenial] = useState<{ key: string; message: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const search = useDebounce(query.trim(), 180);
   const model = useArchivedAgents(translate('session.deviceLocal'), search);
@@ -107,22 +109,30 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
   const shown = model.agents.filter(agent => !hidden.has(agent.key));
   const current = shown.find(agent => agent.key === selected);
   const restore = async (agent: ArchivedAgent) => {
+    setDenial(null);
     setBusy(agent.key);
     try {
-      const device = machineArg(agent.machine);
-      if (device) await remoteHostsStore.syncProjects(device);
-      await restoreArchivedSession({ projectId: agent.projectId, sessionId: agent.sessionId });
-      recordRestore(agent);
+      if (agent.offline || !agent.sessionId) {
+        const { restoreAgentInCloud } = await import('@/lib/agents/cloudArchival');
+        await restoreAgentInCloud(agent.agentUserId!);
+      } else {
+        const device = machineArg(agent.machine);
+        if (device) await remoteHostsStore.syncProjects(device);
+        await restoreArchivedSession({ projectId: agent.projectId, sessionId: agent.sessionId });
+      }
+      if (agent.sessionId) recordRestore(agent);
       select(null);
       toast({ title: translate('sessionHistory.restoredToast') });
       await model.afterRestore(agent);
     } catch (error) {
-      toast({ title: messageForUser(error) });
+      const message = resourceLimitMessage(error);
+      if (message) setDenial({ key: agent.key, message });
+      else toast({ title: messageForUser(error) });
     } finally {
       setBusy(null);
     }
   };
-  const restoreButton = (agent: ArchivedAgent) => <Button variant="outline" size="sm" disabled={!!busy || agent.offline}
+  const restoreButton = (agent: ArchivedAgent) => <Button variant="outline" size="sm" disabled={!!busy || (agent.offline && !agent.agentUserId)}
     onClick={() => void restore(agent)}>{translate('sessionHistory.restore')}</Button>;
   return <div className="relative flex min-h-0 flex-col" style={{ height: 'min(680px, 85dvh)' }} data-testid="archived-agents-dialog">
     {current ? <DialogHeader className="pb-4">
@@ -143,6 +153,8 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
       </div>
     </HistoryPicker>
     {current && <><Preview agent={current} /><div className="flex justify-end border-t border-border px-6 py-4">{restoreButton(current)}</div></>}
+    {denial && (current ? current.key === denial.key : shown.some(agent => agent.key === denial.key)) &&
+      <div role="alert" className="px-6 py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{denial.message}</div>}
     {removing && <Dialog open onOpenChange={open => { if (!open) remove(null); }}>
       <DialogContent className="sm:max-w-[400px]">
         <PermanentDeleteDialog title={translate('archive.delete', { name: removing.title })}

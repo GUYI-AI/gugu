@@ -25,8 +25,8 @@ describe('defaultGroupFaceSvg', () => {
     expect(defaultGroupFaceSvg({ id: 'group-7', name: 'Alpha' }, 'light')).not.toContain('var(')
   })
 
-  it('sits on a solid disc of the theme so the OS can draw it over any background', () => {
-    expect(defaultGroupFaceSvg({ id: 'group-7', name: 'Alpha' }, 'light')).toContain('<circle cx="104" cy="104" r="100.75" fill="#fff"')
+  it('sits on a solid avatar shape of the theme so the OS can draw it over any background', () => {
+    expect(defaultGroupFaceSvg({ id: 'group-7', name: 'Alpha' }, 'light')).toMatch(/<path [^>]*d="[^"]+"[^>]* fill="#fff"/)
     const dark = defaultGroupFaceSvg({ id: 'group-7', name: 'Alpha' }, 'dark')
     expect(dark).toContain('fill="#1b202b"')
     expect(dark).toContain(`stroke="${shades.dark.groupStroke}"`)

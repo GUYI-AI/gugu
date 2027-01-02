@@ -66,7 +66,7 @@ vi.mock('@main/core/workspaces/workspace-runtime', () => ({
   },
 }));
 
-const { removeAppFile, forwardTargets, downloadAppFile, saveBytesAs, entryPath, revealAppFile, listAppFiles, writeAppFileChunk, readAppFileText, appOpenInApps, openAppFileIn, appFileHerePath, openWithTarget, watchAppFile, watchAppFolder, FORWARD_MAX_BYTES } = await import('./app-files');
+const { removeAppFile, forwardTargets, downloadAppFile, saveBytesAs, entryPath, revealAppFile, listAppFiles, writeAppFileChunk, readAppFile, readAppFileText, appOpenInApps, openAppFileIn, appFileHerePath, openWithTarget, watchAppFile, watchAppFolder, FORWARD_MAX_BYTES } = await import('./app-files');
 const { appFileDraft, draftHere } = await import('./app-files');
 const { setFolderFileActions } = await import('./folder-file-actions');
 const { setWindowWorkspaceRequest } = await import('./app-workspace-account');
@@ -707,6 +707,26 @@ describe('one draft for a file, in the Files tab and in the changes view', () =>
 });
 
 describe('reading a file outside the working copy', () => {
+  it('previews both figures in an opened Markdown file, including a reference and a space in its name', async () => {
+    f.capabilities.add('files:read');
+    const file = path.join(outside, 'paper.md');
+    const figures = path.join(outside, 'figures');
+    fs.mkdirSync(figures);
+    for (const name of ['test.png', 'a b.png', 'other.png']) fs.writeFileSync(path.join(figures, name), name);
+    fs.writeFileSync(file, '![one](figures/test.png)\n\n![two][b]\n\n[b]: figures/a%20b.png\n\n[other](figures/other.png)');
+    const preview = { pageId: 7, extensionId: 'workspace', handed: { workspace, id: file }, personOpened: true } as const;
+    const read = (name: string) => readAppFile(preview, { ref: { workspace, id: path.join(figures, name).replaceAll('\\', '/') }, length: 100 });
+    expect((await readAppFileText(preview, { ref: preview.handed })).entry.readOnly).toBe(true);
+    for (const name of ['test.png', 'a b.png']) expect(Buffer.from((await read(name)).data).toString()).toBe(name);
+    await expect(read('other.png')).rejects.toThrow(DENIED);
+    fs.writeFileSync(file, '![three](figures/other.png)\n' + 'x'.repeat(300_000) + '\n![one](figures/test.png)');
+    await readAppFileText(preview, { ref: preview.handed });
+    await expect(read('test.png')).rejects.toThrow(DENIED);
+    expect(Buffer.from((await read('other.png')).data).toString()).toBe('other.png');
+    releaseWorkingCopies(preview.pageId);
+    await expect(read('other.png')).rejects.toThrow(DENIED);
+  });
+
   it('a page, or the agent working it, reads no absolute path it was not handed; the handed one reads, through a link too', async () => {
     f.capabilities.add('files:read');
     const file = path.join(outside, 'notes.md');

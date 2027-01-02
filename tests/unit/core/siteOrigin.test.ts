@@ -7,10 +7,10 @@ import { releaseNotesPageUrl } from '../../../apps/desktop/electron/updateFeeds'
 import { siteOriginSetting } from '../../../scripts/build/site-origin.mts'
 import { loginErrorParts } from '../../../apps/desktop/src/pages/login/loginErrorLinks'
 
-// The build replaces __GUGU_SITE_ORIGIN__ (vite.config.mts); here the identifier reads the global, so a stub is a build.
+// The build replaces __GUGU_BACKEND__ (vite.config.mts); here the identifier reads the global, so a stub is a build.
 const build = (origin: string | undefined) => {
   if (origin === undefined) vi.unstubAllGlobals()
-  else vi.stubGlobal('__GUGU_SITE_ORIGIN__', origin)
+  else vi.stubGlobal('__GUGU_BACKEND__', origin ? { site: origin } : {})
 }
 // A group join token is 32 hex digits; any value of that shape will do.
 const JOIN = 'a'.repeat(32)

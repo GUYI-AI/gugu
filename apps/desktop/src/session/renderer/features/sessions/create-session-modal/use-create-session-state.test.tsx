@@ -61,7 +61,7 @@ describe('useCreateSessionState — the task name', () => {
     expect(current!.isValid).toBe(false);
   });
 
-  it('the 新建智能体 box (no name field) can send while the host cannot be reached: its name needs no host', async () => {
+  it('the 新建成员 box (no name field) can send while the host cannot be reached: its name needs no host', async () => {
     io.settings = { autoGenerateName: false };
     await render(<Probe require />);
     await settle();

@@ -22,6 +22,7 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { useChatStore } from '../store/chatContext'
 import { chatPreviewText } from '../lib/systemNoticeText'
 import { CreateGroupChatSheet } from './CreateGroupChatModal'
+import { PhoneHomeWarning } from './usage/AgentCapacity'
 import { clearUnreadReminder } from '@/lib/messages/unreadReminder'
 import { chatLineCalls, chatLineIsUnread, chatLinesWithExplicitCalls, latestLineCalls } from '@/lib/chatLineUnread'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
@@ -728,6 +729,7 @@ export function ChatListPanel({
 
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
+      {mobile && !listAway && !showGroupModal && !showAddFriendModal && <PhoneHomeWarning />}
       {selectionTitle ?? <PaneHeader
         title={mobile ? <PhoneInboxTitle runningFilter={<PhoneRunningFilter count={running?.count ?? 0} pressed={runningOnly}
           onToggle={() => setRunningOnly(value => !value)} />} /> : tMain('shell.chats')}

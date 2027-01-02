@@ -1,6 +1,7 @@
 # Findings of scripts/checks/effect-fetch-state.mts that are not a read put into component state, one line each:
 # `<path under apps/desktop/src>: <kind>(<category>) - <reason>`. Per file and kind there are as many lines as findings.
 # The categories are EXEMPTIONS in effect-fetch-state.mts. Generated from the old markers by convert-markers.py; edit by hand.
+components/billing/Checkout.tsx: effect-flow(command) - makes the chosen method's payment order once, when the method is first shown
 components/FeedbackHost.tsx: effect-flow(command) - each feedback event gathers that report's attachments on this machine once (main: screenshot, records, logs) and opens the form with that result; nothing is polled or re-read
 components/FeedbackModal.tsx: effect-flow(view-state) - restores the unsent draft into the editable form (③ draft: the form owns it afterwards)
 components/ImagePreviewProvider.tsx: effect-flow(input) - listens to the standalone window’s native beforecopy and copy events; state tracks the user’s clipboard write and its confirmation, not a fetched reading
@@ -61,3 +62,4 @@ store/contacts.tsx: reading-default(paired) - the context pairs each list with i
 store/contacts.tsx: reading-default(paired) - the context pairs each list with its status (#2118: `contactsStatus`, `requestsStatus`, the join requests' `groupJoinRequestsError`): an empty list while it loads is never drawn as "none"
 store/contacts.tsx: reading-default(paired) - the context pairs each list with its status (#2118: `contactsStatus`, `requestsStatus`, the join requests' `groupJoinRequestsError`): an empty list while it loads is never drawn as "none"
 store/devicesCache.ts: reading-default(moment) - only callers outside rendering (a protocol check, a poll interval): a device not found is a device not known, read or not
+components/WorkspacePanel.tsx: effect-flow(lifecycle) - owns a prepared child window until the panel returns or closes. Failure to show it releases the window handle and reattaches the same page.

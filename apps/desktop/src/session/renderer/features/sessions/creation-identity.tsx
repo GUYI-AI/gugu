@@ -62,10 +62,10 @@ export function useCreationIdentity(phone = false) {
   const editor = (
     <div className="flex w-full min-w-40 max-w-full flex-col items-center gap-[7px]" data-testid="creation-identity">
       <AgentAvatarPicker testId="creation-avatar" phone={phone} face={picture ? undefined : face}
-        className="relative grid size-[94px] cursor-pointer place-items-center rounded-full border border-[var(--border)] p-1"
+        className="relative grid size-[94px] cursor-pointer place-items-center rounded-[var(--radius-avatar-ring)] border border-[var(--border)] p-1"
         onFace={index => { setPicture(undefined); setFace(index); }}
         onFile={file => setPicture({ file, url: URL.createObjectURL(file) })}>
-        <img src={picture?.url ?? agentFaceChoices[face]} alt="" className="size-[84px] rounded-full object-cover" />
+        <img src={picture?.url ?? agentFaceChoices[face]} alt="" className="gg-avatar-shape size-[84px] object-cover" />
       </AgentAvatarPicker>
       <div className="agent-creation-name flex min-w-0 max-w-full items-center justify-center rounded-2xl border border-transparent ps-[21px] pe-[15px] py-1">
         <input aria-label={t('agentName.label', { ns: 'contacts' })} value={typed ?? suggestion} placeholder={suggestion}

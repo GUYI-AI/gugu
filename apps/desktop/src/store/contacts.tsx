@@ -1,3 +1,4 @@
+import { resourceUsage } from '@/lib/usage/resources'
 import { useContactVisibility } from '@/lib/messages/conversationPeer'
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react'
 import type { GroupInvitation } from '../lib/groupInvitations'
@@ -23,6 +24,7 @@ import { recordContactsRender } from '../lib/perfCounters'
 import type { AccountRevisionOperation } from '@gugu/core/shared/accountLog'
 import { readAliasChange } from '../lib/account/accountEvents'
 import { renameOwnedAgent } from '../lib/archiveOwnedAgent'
+import { rereadBots } from '../components/chat/useGroupBots'
 import { i18n } from '../i18n'
 import { useTranslation } from 'react-i18next'
 import { requestItems, requestNotifications, type RequestItem, type RequestSource } from '../lib/requests/requestItems'
@@ -168,6 +170,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const acceptRequest = useCallback(
     async (requestId: string) => {
       const result = await contactsService.acceptRequest(requestId)
+      void resourceUsage.refresh(null)
       await Promise.all([
         loadFriends(),
         loadRequests(),
@@ -221,6 +224,8 @@ export function ContactsProvider({ children, active = true }: { children: React.
     const updated = Object.keys(identityFields).length > 0 ? await contactsService.updateOwnedAgentProfile(agentId, identityFields) : null
     if (updated) await applyAgentProfileUpdate(updated)
     else await readPerson(agentId)
+    // The agent may be a bot: the held bot lists keep their own copy of it.
+    void rereadBots()
   }, [applyAgentProfileUpdate, readPerson])
 
   const uploadAgentAvatar = useCallback(async (agentId: string, file: File, profile?: { name?: string; bio?: string }) => {
@@ -230,6 +235,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
       ...(profile?.bio !== undefined ? { bio: profile.bio } : {}),
     })
     await applyAgentProfileUpdate(updated)
+    void rereadBots()
   }, [applyAgentProfileUpdate, updateAgentProfile])
 
   /** 删掉一个好友:云端确认后,本地先拿掉它(落在发起删除的那个账号,❌ 换号后的下一个),再按权威数据重读。 */
@@ -237,6 +243,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     async (contactId: string) => {
       const held = [friendIds.at(), friends.at()]
       await contactsService.removeContact(contactId)
+      void resourceUsage.refresh(null)
       for (const entry of held) entry.set((current) => current?.filter((id) => id !== contactId))
       await Promise.all([
         loadFriends(),
@@ -251,6 +258,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
       // The archive reports its authoritative receipt before views reload. A failed re-read
       // cannot turn a confirmed archive into a failure.
       await contactsService.removeOwnedAgent(agentId, options)
+      void rereadBots()
       try {
         const rows = await readPerson(agentId)
         if (userId) placeOwnedAgents(userId, [agentId], rows)

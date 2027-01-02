@@ -147,7 +147,7 @@ describe('Agent card in a chat (gugu-dev#181)', () => {
       id: 'card-1', is_mine: true, content_type: 'card', content: serializeComposerCard(CARD), created_at: '2026-10-22T15:26:00.000Z',
     })))
     const card = harness.container.querySelector('[data-testid="composer-card"]')!
-    expect(card.textContent).toContain('新建智能体')
+    expect(card.textContent).toContain('新建成员')
     expect(card.textContent).toMatch(/\d{1,2}:\d{2}/)
     expect(card.textContent).toContain('Codex 1')
     expect(card.querySelector('[data-agent-harness]'), 'the card head is the agent engine mark').not.toBeNull()
@@ -198,7 +198,7 @@ describe('Agent card in a chat (gugu-dev#181)', () => {
       reply_to_message_id: 'card-1', reply_to_sender_user_id: 'owner', reply_to_content: serializeComposerCard(CARD),
     })))
     const quote = harness.container.querySelector('[data-testid="message-reply-quote"]')!
-    expect(quote.querySelector('.gg-one-line-quote-name')!.textContent, 'the card head stands where a sender would').toBe('新建智能体')
+    expect(quote.querySelector('.gg-one-line-quote-name')!.textContent, 'the card head stands where a sender would').toBe('新建成员')
     expect(quote.querySelector('.gg-one-line-quote-words')!.textContent).toContain('用一句话介绍你自己')
     expect(quote.textContent).not.toContain('Owner')
   })

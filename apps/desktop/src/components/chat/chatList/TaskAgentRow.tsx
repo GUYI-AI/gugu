@@ -1,3 +1,4 @@
+import { IdentityDetail } from '@/components/IdentityDetail'
 import { AgentFace } from '@/components/AgentFace'
 import { ListRow } from '@/components/ui/ListRow'
 import { useRowContextMenu } from '@/hooks/useRowContextMenu'
@@ -36,7 +37,7 @@ export function TaskAgentRow({ agent }: { agent: SidebarTask }) {
           }
         }}
         leading={<AgentFace agentUserId={agent.agentUserId} name={name} size={ONE_LIST_AVATAR_PX} status={agent.status} />}
-        title={name}
+        title={<>{name}<IdentityDetail id={agent.agentUserId} placement="list" /></>}
         // Two lines like every conversation row, nothing said yet: the second line stays, empty (OneListRow).
         subtitle=""
       />

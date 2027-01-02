@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import '@/i18n/registerCloudComputersCatalog'
 import { useCloudComputersTab, useMyCloudComputer, type MyCloudComputer } from '@/lib/billing/myCloudComputer'
 import { valueOf } from '@/lib/replica'
-import { billingLinksAvailable } from '@/lib/session/appLinks'
+import { offersComputerPurchase } from '@/lib/billing/cloudComputerCheckout'
 import { createSelectStore } from '@/lib/selectStore'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { platform } from '@/platform'
@@ -25,8 +25,9 @@ export function useCloudComputerEntry(): { label: string; hint?: string } | null
   if (mine?.state === 'expired') return entry(t('entry.expired'))
   if (mine?.state === 'active') return null
   if (trialOffer(billing)) return entry()
-  if (!billingLinksAvailable() || !onSale.length) return null
-  return entry(t('entry.from', { price: Math.min(...onSale.map((offer) => offer.priceCny)) }))
+  if (!offersComputerPurchase(billing)) return null
+  const least = Math.min(...onSale.map((offer) => offer.price))
+  return entry(billing.ownerKind === 'shared' ? t('entry.fromCredits', { amount: least }) : t('entry.from', { price: least }))
 }
 
 /** 手机的市场开在哪一栏由它自己定;从别处过来要「云电脑」这一栏时,记在这里等它挂上来取。 */

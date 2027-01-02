@@ -1,3 +1,4 @@
+import { ShelfInstalls } from './components/appSlot/ShelfInstalls'
 import { SupportProvider } from './features/support/SupportProvider'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -15,6 +16,7 @@ import { ChatProvider } from './store/chat'
 import { setPresenceBusContext } from './lib/agentPresenceStore'
 import { ToastProvider } from './components/Toast'
 import { InviteConfirmHost } from './components/InviteConfirmHost'
+import { PurchaseHost } from './components/billing/PurchaseHost'
 import { Tooltip } from './components/ui/Tooltip'
 import { ShareIntakeHost } from './mobile/share-intake/ShareIntakeHost'
 import { AgentStatusFeedBridge } from './components/AgentStatusFeedBridge'
@@ -165,6 +167,24 @@ function AppScreens() {
   useEffect(startAuthCallbackRouting, [])
   useEffect(() => watchReferralLinks(platform.watchOpenedLinks), [])
   useEffect(() => edition.shell.start(), [])
+  useEffect(() => {
+    const attach = edition.shell.connectShelf
+    if (!attach) return
+    let active = true, detach: (() => void) | undefined
+    void import('./components/appSlot/shelfCatalog').then(({shelfCatalog}) => {
+      if (active) detach = attach(shelfCatalog)
+    })
+    return () => { active = false; detach?.() }
+  }, [])
+  useEffect(() => {
+    const attach = edition.shell.connectDirectory
+    if (!attach) return
+    let active = true, detach: (() => void) | undefined
+    void import('./lib/files/pickedDirectory').then(({pickedDirectory}) => {
+      if (active) detach = attach(pickedDirectory)
+    })
+    return () => { active = false; detach?.() }
+  }, [])
   useEffect(() => { authCallbacks.setAuthenticated(Boolean(session.session)) }, [session.session])
   useEffect(() => { googleLogin.initialize() }, [])
 
@@ -205,12 +225,14 @@ function AppScreens() {
             <edition.shell.Overlays />
             <IOSHostRoot />
             <InviteConfirmHost />
+            <PurchaseHost key={`purchase:${user.id}`} />
             <ReferralLinkPrompt />
             {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
             {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}
             {session.status === 'authenticated' && !AccountFrame && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
             <ViewStateGate key={user.id} account={user.id}>
               {AccountFrame ? <AccountFrame user={user} aside={platform.kind === 'electron' && <AgentInstallHost />}>
+                {edition.shell.useMarketShelf && <ShelfInstalls useShelf={edition.shell.useMarketShelf} />}
                 <AuthenticatedProduct user={user} />
               </AccountFrame> : <FirstRunGate user={user}>
                 <AuthenticatedProduct user={user} />

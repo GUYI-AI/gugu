@@ -39,6 +39,7 @@ import { localDate, localDayStartMs } from './phoneTime'
 import { localIso, pad, utcOffsetOf } from './phoneTime'
 import { phoneCalendarEventView } from './phoneCalendarView'
 import { normalizePhoneActionArguments } from './phoneActionArguments'
+import { edition } from '@gugu/edition/renderer'
 import { hostText, type HostCatalog } from '../../../shared/host-localization'
 import type { DeviceActionOutcome } from '@gugu/core/cloud/deviceActionHost'
 
@@ -425,6 +426,10 @@ const PHONE_ACTION_DEFINITIONS: readonly PhoneActionDefinition[] = [
     confirmQuestion: (_args, text) => ({ question: text.location }),
     run: async (args) => {
       const timeout = optionalInt(args, 'timeout_ms', 2000, 60000) ?? 15000
+      // Asked each time, right before the phone is. An answer that cannot be had is a refusal.
+      if (await edition.shell.locationAllowed?.().catch(() => false) === false) {
+        throw new PhoneActionFailure('not_granted', '团队没有开放获取设备位置，或者现在查不到团队的设置，这次没有取位置。要用的话请团队管理员打开。')
+      }
       const fix = await callNative(() => nativePhoneActions.locationCurrent({ timeout_ms: timeout }))
       return {
         latitude: fix.latitude,

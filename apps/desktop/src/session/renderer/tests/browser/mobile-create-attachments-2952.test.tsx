@@ -38,10 +38,14 @@ const fixture = vi.hoisted(() => ({
   owner: 'attachment-page-owner', empty: false, offline: false, onPhone: false, photos: false, photo: vi.fn(), mount: vi.fn(), registerProject: vi.fn(), inspectProject: vi.fn(),
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
   phone: { device_id: 'phone-install-owner', label: 'Pixel', hostname: 'phone', platform: 'android', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['pi'], host_kind: 'phone', host_runtime_capability: 1 } },
-  create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), reread: vi.fn(async () => {}), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
+  create: vi.fn(), saveAvatar: vi.fn(async () => {}), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), reread: vi.fn(async () => {}), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
 }))
 // A first turn with files on a host whose configuration is already ready: create, then send it, its files going into its DM.
 
+vi.mock('@/lib/shellStores', async original => {
+  const real = await original<typeof import('@/lib/shellStores')>()
+  return { ...real, useShellStores: () => ({ ...real.useShellStores(), contacts: { get: () => ({ uploadAgentAvatar: fixture.saveAvatar }) } }) }
+})
 // The page reads the remembered folder from the account's own settings: none here. A read refused at the network is a
 // failed read, which the page says and chooses nothing for.
 vi.mock('@/lib/groups/inviteConfirm', async original => ({ ...await original<object>(), confirmNewAgent: async () => ({ confirmed: false }) }))
@@ -140,7 +144,7 @@ beforeEach(() => {
   fixture.empty = false; fixture.offline = false; fixture.onPhone = false; fixture.phone.platform = 'android'; Reflect.deleteProperty(fixture.phone.capabilities, 'text_attachments'); fixture.photos = false
   fixture.photo.mockReset().mockImplementation(async () => new File(['recent photo bytes'], 'recent.png', { type: 'image/png' }))
   fixture.mount.mockReset().mockResolvedValue(undefined)
-  for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.reread, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
+  for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.reread, fixture.place, fixture.enqueue, fixture.capture, fixture.saveAvatar]) mock.mockReset()
   fixture.inspectProject.mockReset().mockImplementation(async ({ path }) => ({
     isDirectory: true, isGitRepo: false,
     ...(path === '/fixture' ? { existingProject: { id: 'fixture-project' }, existingFolderPath: path } : {}),
@@ -249,9 +253,23 @@ it('submits the edited identity separately from the phone prompt', async () => {
   expect(fixture.create.mock.calls[0]![1]).toMatchObject({ title: '山月', prompt: '整理资料' })
 })
 
+it('saves the introduction when a phone create succeeds on the second send', async () => {
+  fixture.onPhone = true; fixture.empty = true
+  const surface = await mount('light')
+  fixture.create.mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'host_call_timeout' }))
+    .mockResolvedValue({ ...created, session: { ...created.session, agent: { userId: 'new-agent' } } })
+  await page.getByTestId('creation-bio').fill('帮团队整理资料')
+  await page.elementLocator(surface.querySelector<HTMLElement>('[contenteditable]')!).fill('整理资料')
+  await send()
+  await expect.element(page.getByTestId('agent-watch-create-error')).toBeVisible()
+  await send()
+  await until('the introduction is saved', () => fixture.saveAvatar.mock.calls.length === 1)
+  expect(fixture.saveAvatar.mock.calls[0]).toMatchObject(['new-agent', expect.anything(), { bio: '帮团队整理资料' }])
+})
+
 it.each(['light', 'dark'] as const)('%s: the phone omits starter chips and names the computer and folder', async theme => {
   const surface = await mount(theme)
-  expect(surface.querySelector('.gg-pane-title')?.textContent).toBe('新建智能体')
+  expect(surface.querySelector('.gg-pane-title')?.textContent).toBe('新建成员')
   const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
   expect(hero.querySelector('[data-testid="creation-avatar"]')).not.toBeNull()
   expect(hero.querySelector('[data-slot="composer-empty-starters"]')).toBeNull()
@@ -707,7 +725,7 @@ it.each([false, true])('uses one title, a row each for place and model, and the 
   // In a group the page is a sheet: measure once it has slid in (mid-slide its offset is fractional).
   const sheet = surface.closest('.gg-sheet-content')
   if (sheet) await waitForEntranceSettled(sheet)
-  expect(surface.querySelector('.gg-pane-title,[role="heading"],h2')?.textContent).toBe('新建智能体')
+  expect(surface.querySelector('.gg-pane-title,[role="heading"],h2')?.textContent).toBe('新建成员')
   const place = surface.querySelector('[data-testid="phone-task-target-place"]')!.getBoundingClientRect()
   const model = surface.querySelector('[data-testid="phone-task-target-model"]')!.getBoundingClientRect()
   expect([place.height, model.height]).toEqual([44, 44])

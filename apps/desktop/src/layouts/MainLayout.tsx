@@ -27,6 +27,7 @@ import { UpdateBanner } from '../components/UpdateBanner'
 import { WindowControls } from '../components/WindowControls'
 import { MOBILE_TABS, SIDEBAR_TABS, type SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import { edition } from '@gugu/edition/renderer'
+import { WorkspacePanel } from '@/components/WorkspacePanel'
 import { AgentWatchPage, AgentWatchRoot } from '@/mobile/agent-watch/AgentWatchPage'
 import { PhoneDeviceRoot } from '@/mobile/phone-device/PhoneDeviceRoot'
 import { PhoneShownSpace } from '@/components/me/PhoneSpaceRows'
@@ -1185,7 +1186,7 @@ function renderMainShell(view: ShellView) {
           layers stack in commit order: mounted after the page, search lands above the page's own layers. */}
       {(mobile || !sessionHostAvailable) && <PhoneMessageSearch />}
 
-      {!mobile && <edition.shell.LayoutPages />}
+      {!mobile && <edition.shell.LayoutPages Panel={WorkspacePanel} />}
       <ResourceMonitorHost />
       <CustomModelRouteRepairHost />
       {renderDirectChatPicker(view)}

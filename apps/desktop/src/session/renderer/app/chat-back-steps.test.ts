@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { autorun } from 'mobx';
+import { UI_EVENTS } from '@/lib/uiEvents';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '@/lib/chatRemovalBridge';
 import { navigateBack, navigateForward } from '@renderer/lib/components/nav-buttons';
@@ -32,6 +33,25 @@ describe('each chat is a step of the back stack', () => {
     ensureScreenLayoutSync();
   });
   afterAll(clearChatRemovalFacts);
+
+  it('reveals each committed page and the same conversation on re-entry', () => {
+    const reveal = vi.fn();
+    window.addEventListener(UI_EVENTS.revealWorkspace, reveal);
+    try {
+      open('group');
+      open('topic');
+      open('topic');
+      expect(reveal).toHaveBeenCalledTimes(3);
+      navigation.updateViewParams('chat', { chatId: 'topic' });
+      expect(reveal).toHaveBeenCalledTimes(3);
+      navigation.navigate('new-session');
+      navigation.navigate('automations');
+      back();
+      expect(reveal).toHaveBeenCalledTimes(6);
+    } finally {
+      window.removeEventListener(UI_EVENTS.revealWorkspace, reveal);
+    }
+  });
 
   it('one group, another, the new-agent page: Back goes to the second, then the first', () => {
     open('a');
@@ -202,6 +222,26 @@ describe('the window following what is on screen is no step', () => {
     expect(shown()).toEqual([inside]);
     navigateForward(history.canGoForward);
     expect(shown()).toEqual([{ kind: 'chat', chatId: 'elsewhere' }]);
+  });
+
+  it('keeps the main panel when a native task window gains and loses focus, until an explicit visit', () => {
+    open('main');
+    openInWindow({ kind: 'session', ...session('child') });
+    const id = auxWindows.windowOfSession('child')!.id;
+    const reveal = vi.fn();
+    window.addEventListener(UI_EVENTS.revealWorkspace, reveal);
+    try {
+      windowFocused(id);
+      expect(sessionAt()).toBe('child');
+      window.dispatchEvent(new Event('focus'));
+      expect(at()).toBe('main');
+      expect(reveal).not.toHaveBeenCalled();
+      open('main');
+      expect(reveal).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener(UI_EVENTS.revealWorkspace, reveal);
+      auxWindows.remove(id);
+    }
   });
 
   it('a session in a window of its own: going to it and back any number of times adds no step', () => {

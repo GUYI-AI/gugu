@@ -1,3 +1,4 @@
+import { IdentityDetailSlot } from '@/components/IdentityDetailSlot'
 import { act } from 'react'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -183,4 +184,16 @@ it('uses the same eligible agents from either model entry and keeps archive conf
   expect(actions.confirm.mock.calls.map(([targets]) => targets.map(t => t.id).sort())).toEqual([['a', 'b', 'c']])
   expect(removeOwnedAgent).not.toHaveBeenCalled()
   expect(chosen()).toEqual(ids)
+})
+
+it('mounts no identity targets without a directory detail provider', async () => {
+  const rows = createReactHarness()
+  const slots = readShellSlots()!
+  const snapshot = slots.getSlots()
+  try {
+    await rows.render(<IdentityDetailSlot id="agent" placement="list" />)
+    expect(rows.container.childElementCount).toBe(0)
+    expect(slots.identityDetails).toBeUndefined()
+    expect(slots.getSlots()).toBe(snapshot)
+  } finally { rows.cleanup() }
 })

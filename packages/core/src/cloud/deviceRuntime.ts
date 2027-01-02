@@ -399,7 +399,8 @@ async function resolveLocalDeviceIdentity(
 // from its build-time __GUGU_TIER__ (default 'production'); CLI/host launches leave it unset → production.
 export function resolveTier(env: NodeJS.ProcessEnv = process.env): string {
   const tier = env.GUGU_TIER?.trim().toLowerCase()
-  return tier && tier !== 'production' ? tier : 'production'
+  // The global app is the production app of its own backend: its devices are production ones there.
+  return tier && tier !== 'global' ? tier : 'production'
 }
 
 // @@@fleet-version (#663) - mirrors the GUGU_TIER pattern: electron main sets GUGU_APP_VERSION from

@@ -2,7 +2,7 @@ import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { botApiRoot, type GroupBot } from '@gugu/core/cloud/groupBots'
 import { formatRelativeTime } from '@/i18n/format'
 
-export { GROUP_BOT_LIMIT, GROUP_BOT_NAME_MAX, GROUP_BOT_ORIGIN_MAX, type GroupBot, type MyBot } from '@gugu/core/cloud/groupBots'
+export { GROUP_BOT_NAME_MAX, GROUP_BOT_ORIGIN_MAX, type GroupBot, type MyBot } from '@gugu/core/cloud/groupBots'
 
 // gugu-dev#2745 群机器人在 App 里怎么说:接通状态、最近连接那一行、接入说明。读写在 components/chat/useGroupBots。
 

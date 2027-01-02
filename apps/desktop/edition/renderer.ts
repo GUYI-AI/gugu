@@ -5,7 +5,10 @@ const noMembers: DirectoryMembers = { people: [], section: null, notice: null }
 const ownSpace = { kind: 'personal', name: null } as const
 const noRequests: EditionRequests = { rows: [], status: 'ready', error: null, refresh: async () => {} }
 
-/** The personal edition: every account is its own, so each surface adds nothing. */
+/**
+ * The personal edition: every account is its own, so each surface adds nothing.
+ * Team organization accounts are not implemented in these two repositories.
+ */
 export const edition: RendererEdition = {
   id: 'personal',
   shell: {

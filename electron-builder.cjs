@@ -51,6 +51,18 @@ const TIERS = {
     // @@@5737 起 beta 也有自己的 feed,所以它也出。acceptance 仍然不出 —— 它谁也不追。
     macZip: true
   },
+  // The product for the other backend (api.guguwork.ai): same code, installed beside the domestic app. Stable only.
+  global: {
+    appId: 'com.gugu.app.global',
+    macAppId: 'nextmind.gugu.global',
+    macChannel: 'nextmind',
+    productName: 'Gugu',
+    channel: 'latest',
+    artifactPrefix: 'gugu-global',
+    nsisInclude: 'build-resources/nsis/production-installer.nsh',
+    feedUrl: FEEDS.global.stable,
+    macZip: true
+  },
   beta: {
     appId: 'com.gugu.app.beta',
     macAppId: 'nextmind.gugu.beta',

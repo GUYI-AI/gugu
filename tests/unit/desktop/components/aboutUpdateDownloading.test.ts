@@ -258,7 +258,7 @@ describe('按下重启更新:宿主查 feed 那段时间横幅照实说在检查
 
 describe('release notes live on the build’s site', () => {
   it('shows no release-notes entry on a build without a site (siteOrigin.ts)', async () => {
-    vi.stubGlobal('__GUGU_SITE_ORIGIN__', '')
+    vi.stubGlobal('__GUGU_BACKEND__', {})
     try {
       await harness.render(createElement(AboutSection))
       expect(harness.container.querySelector('[data-testid="about-release-notes"]')).toBeNull()

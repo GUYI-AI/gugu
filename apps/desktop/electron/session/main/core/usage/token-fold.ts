@@ -17,9 +17,9 @@ export type TokenDayRow = {
 
 const QUARTER_HOUR_MS = 15 * 60_000;
 
-/** Prefer one actual Claude snapshot, rather than manufacturing a request from bucket maxima. */
+/** Where entries say how complete they are (Claude), prefer one actual snapshot rather than manufacturing a request from bucket maxima. */
 function preferSnapshot(candidate: ProviderTokenEntry, current: ProviderTokenEntry): boolean {
-  if (candidate.provider !== 'claude' || !candidate.quality || !current.quality) return false;
+  if (!candidate.quality || !current.quality) return false;
   if (candidate.quality.complete !== current.quality.complete) return candidate.quality.complete;
   if (candidate.output !== current.output) return candidate.output > current.output;
   if (candidate.quality.fields !== current.quality.fields) return candidate.quality.fields > current.quality.fields;

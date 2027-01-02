@@ -1,6 +1,6 @@
 import { RuntimeAuthError } from '@gugu/core'
 import type { HostCatalog } from '../../shared/host-localization'
-import { modelAccessFailureReason, type ModelAccessFailureReason } from '../model-access'
+import { modelAccessFailureReason, modelAccessRefusalDetail, type ModelAccessFailureReason } from '../model-access'
 import { platformCatalogStaleChannel } from '../../src/session/shared/core/agents/platform-model'
 import { events } from '../session/main/lib/events'
 import { edition } from '@gugu/edition/main'
@@ -15,6 +15,9 @@ const CREDENTIAL_UNAVAILABLE_COPY: Record<ModelAccessFailureReason, PlatformCred
   'model-unavailable': 'modelUnavailable',
   'unreachable': 'unreachable',
   'service-unavailable': 'serviceUnavailable',
+  'refused': 'refused',
+  'local-failure': 'localFailure',
+  'host-failure': 'hostFailure',
   // The edition that stopped the allowance says why (`funding.stop`); this is only what is left without it.
   'team-monthly-cap-reached': 'serviceUnavailable',
   'team-credits-exhausted': 'serviceUnavailable',
@@ -27,12 +30,14 @@ function unavailableKind(reason: ModelAccessFailureReason, cause: unknown): Plat
 
 export class PlatformCredentialUnavailableError extends Error {
   readonly kind: PlatformCredentialUnavailableKind
+  readonly detail?: string
   readonly code?: 'credits_exhausted'
   readonly reason_code?: string
   constructor(readonly reason: ModelAccessFailureReason, cause: unknown) {
     super(`platform runtime credential could not be reissued: ${reason}`, { cause })
     this.name = 'PlatformCredentialUnavailableError'
     this.kind = unavailableKind(reason, cause)
+    this.detail = reason === 'refused' ? modelAccessRefusalDetail(cause) : undefined
     const stop = edition.funding.stop(cause)
     if (stop) { this.code = 'credits_exhausted'; this.reason_code = stop.reasonCode }
   }

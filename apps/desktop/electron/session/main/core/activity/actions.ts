@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { ActivityEvent, ActivityQuery } from '../../../../foundation/activity-contract';
 import { activityJournal } from './collector';
+import { activityCaptureAllowed } from './capture';
 
 export type ActivityAction = ({ action: 'activity_list' } & ActivityQuery)
   | { action: 'activity_context'; event_id: string; before_seq?: number };
@@ -9,6 +10,7 @@ export function isActivityAction(action: { action: string }): action is Activity
   return action.action === 'activity_list' || action.action === 'activity_context';
 }
 export async function runActivityAction(action: ActivityAction) {
+  if (!activityCaptureAllowed()) throw new Error('Activity access is unavailable for this account');
   const journal = activityJournal();
   if (action.action === 'activity_list') {
     const { action: _, ...query } = action;

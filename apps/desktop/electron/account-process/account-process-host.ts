@@ -16,6 +16,7 @@ import type { WindowAppearance } from '../foundation/window-appearance'
 import { answerWindowKeys } from './window-keys-host'
 import { VOICE_CALL_LEASE_MS } from '../agent-voice-call/one-call'
 import type { ConfirmedSleep } from '../session/main/core/activity/confirmed-sleep'
+import type { Contribution, ContributionResult } from '../../shared/asset-handoff'
 
 /**
  * How long after its end, or a start that failed, an account's process is started again: the n-th time in a row, the last
@@ -253,6 +254,10 @@ export function createAccountProcessHost(
       if (taken === 'replaced') calls.delete(callId)
       else if (active && taken) for (const id of calls.keys()) if (id !== callId) calls.delete(id)
       return taken
+    },
+    async handoff(request: Contribution): Promise<ContributionResult> {
+      if (current !== request.accountId || processes.device(current) !== request.deviceId) return 'stale'
+      return processes.handoff(request)
     },
     /** The sessions leaving the account on screen (or quitting) would interrupt: the working ones, and one on a call. */
     async busySessions(): Promise<string[]> {

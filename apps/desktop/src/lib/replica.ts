@@ -800,6 +800,17 @@ export async function refreshTag(tag: string, ...args: unknown[]): Promise<void>
   await Promise.all([...models.values()].filter((model) => definitions.get(model.name)?.tags?.includes(tag)).map((model) => model.refresh(...args)))
 }
 
+/**
+ * Forget a scoped set of readings when authority changes. Reset also cancels in-flight
+ * reads and lets the surfaces still mounted read with their new permissions.
+ */
+export function resetTag(tag: string, ...args: unknown[]): void {
+  for (const model of models.values()) {
+    if (!definitions.get(model.name)?.tags?.includes(tag)) continue
+    for (const entry of model.entries(...args)) void model.reset(...entry.args)
+  }
+}
+
 /** The models defined, by name (the latest definition of a name serves, as `definitions`). */
 const models = new Map<string, Replica<unknown[], unknown>>()
 

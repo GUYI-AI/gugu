@@ -11,7 +11,7 @@ const toast = vi.hoisted(() => vi.fn())
 vi.mock('@gugu/core/cloud/billingSchema', () => ({ billingSchema: async () => ({ rpc }) }))
 vi.mock('@/lib/installationCapabilities', () => ({ useCapability: () => true }))
 vi.mock('@/platform', () => ({ platform: host }))
-vi.mock('@/lib/session/appLinks', () => ({ billingLinksAvailable: () => links.available }))
+vi.mock('@/lib/session/appLinks', () => ({ canPurchaseHere: () => links.available }))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => false }))
 vi.mock('@/components/toastContext', () => ({ useToast: () => ({ toast }) }))
 vi.mock('@/lib/devices/cloudComputer', () => ({ cloudComputer: { refresh: vi.fn() } }))
@@ -24,9 +24,11 @@ import { parseMyCloudComputer } from '@/lib/billing/myCloudComputer'
 import { queryClient } from '@/lib/replica'
 import { publishRendererSession } from '@/lib/sessionPublication'
 
-const offer = { plan_id: 'standard', price_cny: 69, period_days: 30, included_hours: 60, overage_credits_per_hour: 1, cpu_cores: 2, memory_gb: 4, disk_gb: 12 }
-const period = (state: string) => ({ plan_id: 'standard', state, cpu_cores: 2, memory_gb: 4, disk_gb: 12, trial: true })
-const offered = { on_sale: [offer], mine: null, trial: { plan_id: 'standard', hours: 24 } }
+const offer = { plan_id: 'standard', price_cny: 69, price_credits: 69, period_days: 30, included_hours: 60, overage_credits_per_hour: 1, cpu_cores: 2, memory_gb: 4, disk_gb: 12 }
+const period = (state: string) => ({ plan_id: 'standard', state, cpu_cores: 2, memory_gb: 4, disk_gb: 12,
+  machine_id: null, ends_at: null, files_until: null, can_reopen: false, trial: true })
+const account = { owner_kind: 'personal', payer_id: null, purchase_blocked: null, members: [], on_sale: [offer] }
+const offered = { ...account, mine: null, trial: { plan_id: 'standard', hours: 24 } }
 const hash = 'a'.repeat(64)
 const find = (testId: string) => document.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)
 
@@ -38,19 +40,19 @@ beforeEach(() => {
 })
 
 describe('buying page with a trial to claim', () => {
-  async function page(onPaying = vi.fn(), answer: unknown = offered) {
+  async function page(onPurchased = vi.fn(), answer: unknown = offered) {
     const harness = createReactHarness()
-    await harness.render(createElement(BuyPage, { billing: parseMyCloudComputer(answer), onBack: () => {}, onPaying }))
-    return { harness, onPaying }
+    await harness.render(createElement(BuyPage, { billing: parseMyCloudComputer(answer), renewOwn: false, onBack: () => {}, onPurchased }))
+    return { harness, onPurchased }
   }
 
   it('claims with this device’s hash, then shows the delivery', async () => {
     rpc.mockImplementation(async (name: string) => name === 'claim_cloud_computer_trial'
-      ? { error: null } : { data: { on_sale: [offer], mine: period('being_delivered'), trial: null }, error: null })
-    const { harness, onPaying } = await page()
+      ? { error: null } : { data: { ...account, mine: period('being_delivered'), trial: null }, error: null })
+    const { harness, onPurchased } = await page()
     try {
       await act(async () => { find('cloud-computer-trial')!.click() })
-      await vi.waitFor(() => expect(onPaying).toHaveBeenCalledOnce())
+      await vi.waitFor(() => expect(onPurchased).toHaveBeenCalledOnce())
       expect(rpc).toHaveBeenCalledWith('claim_cloud_computer_trial', { p_device_hash: hash })
     } finally { harness.cleanup() }
   })
@@ -58,18 +60,18 @@ describe('buying page with a trial to claim', () => {
   it('says why the database refused', async () => {
     rpc.mockImplementation(async (name: string) => name === 'claim_cloud_computer_trial'
       ? { error: { message: 'trial_device_used' } } : { data: offered, error: null })
-    const { harness, onPaying } = await page()
+    const { harness, onPurchased } = await page()
     try {
       await act(async () => { find('cloud-computer-trial')!.click() })
       await vi.waitFor(() => expect(toast).toHaveBeenCalled())
       expect(toast.mock.calls[0]![2]).toMatch(/已经领过|already claimed/)
-      expect(onPaying).not.toHaveBeenCalled()
+      expect(onPurchased).not.toHaveBeenCalled()
     } finally { harness.cleanup() }
   })
 
   it('offers no purchase where this build cannot sell, and no trial without a device hash', async () => {
     links.available = false
-    let shown = await page(vi.fn(), { ...offered, on_sale: [offer, { ...offer, plan_id: 'power', price_cny: 199 }] })
+    let shown = await page(vi.fn(), { ...offered, on_sale: [offer, { ...offer, plan_id: 'power', price_cny: 199, price_credits: 199 }] })
     expect(find('cloud-computer-trial')).not.toBeNull()
     expect(find('cloud-computer-pay')).toBeNull()
     // No price, no words about buying, and no other configuration to switch to.
@@ -101,12 +103,12 @@ describe('the entry beside the folder pickers', () => {
 
   it('says what this account can do now, and goes away once it has one', async () => {
     expect(await hint(offered)).toBeUndefined()
-    expect(await hint({ on_sale: [offer], mine: null, trial: null })).toMatch(/69/)
-    expect(await hint({ on_sale: [offer], mine: period('being_delivered'), trial: null })).toMatch(/开通|Setting up/)
-    expect(await hint({ on_sale: [offer], mine: period('expired'), trial: null })).toMatch(/到期|Expired/)
-    expect(await hint({ on_sale: [offer], mine: period('active'), trial: null })).toBeNull()
-    expect(await hint({ on_sale: [], mine: null, trial: null })).toBeNull()
+    expect(await hint({ ...account, mine: null, trial: null })).toMatch(/69/)
+    expect(await hint({ ...account, mine: period('being_delivered'), trial: null })).toMatch(/开通|Setting up/)
+    expect(await hint({ ...account, mine: period('expired'), trial: null })).toMatch(/到期|Expired/)
+    expect(await hint({ ...account, mine: period('active'), trial: null })).toBeNull()
+    expect(await hint({ ...account, on_sale: [], mine: null, trial: null })).toBeNull()
     links.available = false
-    expect(await hint({ on_sale: [offer], mine: null, trial: null })).toBeNull()
+    expect(await hint({ ...account, mine: null, trial: null })).toBeNull()
   })
 })

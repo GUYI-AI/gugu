@@ -1,11 +1,11 @@
-import type { UsageDay } from '@gugu/core/shared/usage/dailyUsage'
+import { TOKEN_USAGE_ENGINES, type UsageDay } from '@gugu/core/shared/usage/dailyUsage'
 import { addDays, type DayRange } from './derive'
 
 export type InputTokenBuckets = Pick<UsageDay, 'inputTokens' | 'cacheReadTokens' | 'cacheWriteTokens'>
 
-/** Only these existing local log readers report disjoint cache/input buckets. */
+/** Every engine with a local token reader reports disjoint cache/input buckets. */
 export function isInputCacheTracked(engine: string): boolean {
-  return engine === 'claude' || engine === 'codex'
+  return (TOKEN_USAGE_ENGINES as readonly string[]).includes(engine)
 }
 
 /** Output tokens never belong in the denominator. No input is not a measured zero. */

@@ -142,7 +142,19 @@ function registerOwnServerIpc(
     }
   }
   const probe = (url: string) => probeOwnServer(url, (input, init) => egress.fetch(input, init))
-  ipcMain.on(OWN_SERVER_CURRENT_CHANNEL, (event: IpcMainEvent) => { event.returnValue = current })
+  // What a server declares can change: asked again once the first page is up, saved for the next launch.
+  let asked = false
+  ipcMain.on(OWN_SERVER_CURRENT_CHANNEL, (event: IpcMainEvent) => {
+    event.returnValue = current
+    if (!current || asked) return
+    asked = true
+    void probe(current.url).then(answer => {
+      // The person may have moved on while it was answering.
+      if (answer.ok && existsSync(file) && parseOwnServer(readFileSync(file, 'utf8'))!.url === current.url) {
+        writeFileSync(file, JSON.stringify(answer.server), { mode: 0o600 })
+      }
+    }).catch((error: unknown) => { createLogger('own-server').warn({ error: String(error) }, 'the server was not asked again') })
+  })
   // The first page to ask gets it; every window of this launch shares the storage it goes into.
   let handed = brought
   ipcMain.on(OWN_SERVER_LOOK_CHANNEL, (event: IpcMainEvent) => { event.returnValue = handed ?? null; handed = undefined })

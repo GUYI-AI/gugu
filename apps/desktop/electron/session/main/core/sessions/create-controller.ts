@@ -1,4 +1,5 @@
 import type { CreateSessionParams } from '@shared/core/sessions/create-session';
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { getProjectWorkspaces } from './operations/getProjectWorkspaces';
 import { sessionService } from './session-service';
@@ -35,6 +36,12 @@ export async function createAndProvision(params: CreateSessionParams) {
   if (!admitted.success) {
     await withdrawRefusedCreation(params.projectId, sessionId);
     return { stage: 'create' as const, result: admitted };
+  }
+  // Outside a chat the first start itself mints the identity. Only this new row is provisional.
+  const message = resourceLimitMessage(unbound);
+  if (message) {
+    await withdrawRefusedCreation(params.projectId, sessionId);
+    return { stage: 'create', result: { success: false, error: { type: 'provision-failed', message } } } as const;
   }
   return unbound ? { stage: 'provision-error' as const, message: unbound } : provisioned;
 }

@@ -211,6 +211,7 @@
 [data-contacts-modal] [data-contacts-page] {
   --settings-col-w: 640px;
   background: var(--sidebar);
+  --avatar-ground: var(--sidebar);
 }
 [data-contacts-modal] [data-contacts-page] > .gg-pane-header {
   border-bottom: 0;

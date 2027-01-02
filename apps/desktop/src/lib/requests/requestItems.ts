@@ -32,6 +32,8 @@ export interface RequestAction {
 
 export interface RequestItem {
   source: RequestSource
+  /** Only human-to-human requests create a friendship. */
+  addsFriend?: boolean
   /** `<source>:<id>`: the same key on the page and in the bell (the bell keeps its read mark under it). */
   key: string
   createdAt: string | null
@@ -111,6 +113,7 @@ function friendRequestItem(entry: FriendRequestEntry, context: RequestContext): 
   const line = receivedFriendRequestNotification(req, asICallThem, t)
   return {
     source: 'friend-request',
+    addsFriend: req.sender?.type === 'human' && req.receiver?.type === 'human',
     key: line.key,
     createdAt: req.created_at,
     pending: direction === 'received' && req.status === 'pending',

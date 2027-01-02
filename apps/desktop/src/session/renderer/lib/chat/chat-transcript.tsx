@@ -24,7 +24,7 @@
 
 import { metadataSeparator } from '@/i18n/format'
 import { openCreditSettings } from '@/lib/billing/settingsDestination';
-import { billingLinksAvailable } from '@/lib/appLinks';
+import { canPurchaseHere } from '@/lib/appLinks';
 import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
 import type {
   ChatCommands,
@@ -292,10 +292,10 @@ function transcriptCommands(mountCommands: TranscriptMountCommands, commands: Ch
   return {
     onCopyError,
     // Read-only transcripts also receive typed refusals. Interactive sessions supply their actions below.
-    describeRefusal: reason => ({ text: guguReasonText(guguReasonOf(reason), translateSessionMessage) }),
+    describeRefusal: (reason, detail) => ({ text: guguReasonText(guguReasonOf(reason), translateSessionMessage, null, detail) }),
     ...mountCommands,
     ...commands,
-    onRechargeCredits: billingLinksAvailable() ? commands?.onRechargeCredits ?? openCreditSettings : undefined,
+    onRechargeCredits: canPurchaseHere() ? commands?.onRechargeCredits ?? openCreditSettings : undefined,
     writeClipboardText,
   };
 }

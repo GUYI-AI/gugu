@@ -1,4 +1,5 @@
 export const UI_EVENTS = {
+  revealWorkspace: 'gugu:reveal-workspace',
   closeContextMenus: '__close_context_menus',
   updateReady: '__update_ready',
   updateStatus: '__update_status',
@@ -27,6 +28,8 @@ export const UI_EVENTS = {
   // detail = { section?: ActiveSection },缺省落在「账户」。
   openSettings: '__open_settings',
   repairCustomModelRoute: '__repair_custom_model_route',
+  /** The payment sheet (lib/billing/openPurchase): `detail` is a PurchaseTarget. */
+  openPurchase: '__open_purchase',
   // 设置弹窗里开出去的东西要带人去别的页(搬家结果页「去资源库重新连接」):先收起设置弹窗,不然盖在新页上面。
   closeSettings: '__close_settings',
   // 手机的全局设置与资料页打开同一份连接应用流程。

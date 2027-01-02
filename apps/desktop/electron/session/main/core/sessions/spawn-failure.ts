@@ -22,6 +22,24 @@ export function getRuntimeUpgradeRequirement(sessionId: string): RuntimeUpgradeR
   return runtimeUpgradeRequirements.get(sessionId) ?? null;
 }
 
+/** Files, processes and the local database. Network codes are left out: they do not say which side failed. */
+const LOCAL_FAULT_CODE = /^(E(ACCES|PERM|NOENT|NOSPC|ROFS|MFILE|NFILE|BUSY|EXIST|NOTDIR|ISDIR|DQUOT|IO|NOMEM|ADDRINUSE)|SQLITE_\w+|ERR_SQLITE\w*)$/;
+
+/** Whether the error, or anything it wraps, matches. */
+function inChain(error: unknown, matches: (one: { code?: unknown; status?: unknown }) => boolean): boolean {
+  const seen = new Set<unknown>();
+  const queue: unknown[] = [error];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+    if (matches(current as { code?: unknown; status?: unknown })) return true;
+    queue.push((current as { cause?: unknown }).cause);
+    if (current instanceof AggregateError) queue.push(...current.errors);
+  }
+  return false;
+}
+
 /** 沿 `cause` / `AggregateError.errors` 找「版本低于下界」那一个;启动失败被包过几层(describeCodexStartFailure)。 */
 function findRuntimeVersionUnsupported(error: unknown): SessionRuntimeCompatibilityError | null {
   const seen = new Set<unknown>();
@@ -42,8 +60,7 @@ function findRuntimeVersionUnsupported(error: unknown): SessionRuntimeCompatibil
 
 /**
  * 起任务失败交给界面之前按层分(#7103 谁拒绝谁说话):已经带原因码的(平台那一层)、harness 自己说的
- * (`HarnessStartupError`、版本 / 运行时不兼容)递那一句;其余都是咕咕这一侧的故障 —— 会话页宿主、推理进程的传输、
- * 本机库 —— 只交「咕咕这边出错了」的码,原文挂在 cause 上,进日志。沿 `cause` / `AggregateError.errors` 找,
+ * (`HarnessStartupError`、版本 / 运行时不兼容)递那一句;其余只交一个原因码(本机故障 / 咕咕 5xx / 原因未知),原文挂在 cause 上,进日志。沿 `cause` / `AggregateError.errors` 找,
  * 收尾失败包过一层的照样认得出。
  * 交出去的一律是普通 Error:Electron 按 `error.toString()` 把错交回渲染层,别的类名会跟着上屏。
  */
@@ -66,10 +83,14 @@ export function startupFailureForUser(error: unknown): unknown {
     queue.push((current as { cause?: unknown }).cause);
     if (current instanceof AggregateError) queue.push(...current.errors);
   }
-  log.error('SessionSpawn: 咕咕这一侧的启动故障,界面只说「咕咕这边出错了」', {
+  log.error('SessionSpawn: 认不出的启动故障,界面只交原因码', {
     error: error instanceof Error ? error.message : String(error),
   });
-  return new Error(guguCatalogReasonCode('service-unavailable'), { cause: error });
+  // Cloud calls fail through here too: this machine is named only when the operating system or the local database did,
+  // Gugu only when a 5xx came back. Anything else is not known.
+  const reason = inChain(error, ({ code }) => typeof code === 'string' && LOCAL_FAULT_CODE.test(code)) ? 'host-failure'
+    : inChain(error, ({ status }) => typeof status === 'number' && status >= 500 && status < 600) ? 'service-unavailable' : 'unknown';
+  return new Error(guguCatalogReasonCode(reason), { cause: error });
 }
 
 function toRuntimeUpgradeRequirement(error: SessionRuntimeCompatibilityError): RuntimeUpgradeRequirement | null {

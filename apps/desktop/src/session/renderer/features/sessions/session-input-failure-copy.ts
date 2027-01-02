@@ -17,7 +17,7 @@ export function sessionStartupFailureCopy(reason: unknown, translate: SessionTra
   const copy = { version: 'sessionError.codexUpgrade', missing: 'taskError.codexMissing',
     permission: 'taskError.codexPermission', configuration: 'taskError.codexConfiguration',
     protocol: 'taskError.codexProtocol', exited: 'taskError.codexExited', timeout: 'taskError.codexTimeout',
-    unreachable: 'sessionError.chatgptUnreachable', unknown: 'taskError.codexStartFailed',
+    unreachable: 'sessionError.chatgptUnreachable', 'discovery-failed': 'sessionError.chatgptReachableStartFailed', unknown: 'taskError.codexStartFailed',
     'provider-missing': 'sessionError.codexProviderMissing',
     'provider-mismatch': 'sessionError.codexProviderMismatch',
     'provider-policy': 'sessionError.codexProviderPolicy' } as const;
@@ -38,7 +38,7 @@ export function sessionStartSummary(error: { message: string; startupReason?: un
 ): { text: string; details: string } | null {
   const details = error.message.trim();
   const kind = codexStartupKind(error);
-  if (kind === 'unreachable') return { text: sessionStartupFailureCopy(error, translate), details };
+  if (kind === 'unreachable' || kind === 'discovery-failed') return { text: sessionStartupFailureCopy(error, translate), details };
   if ((kind === null || kind === 'unknown') && /(?:^|:\s)workspace routing discovery failed\s+code=-32603(?:, codexStartupKind=unknown)?$/.test(details)) {
     return { text: translate('sessionError.routingDiscoveryFailed'), details };
   }

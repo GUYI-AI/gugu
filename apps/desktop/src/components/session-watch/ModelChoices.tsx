@@ -1,7 +1,7 @@
 import { modelMatchesSearch, type ComposerModelOption } from '@gugu/session-ui/react/components'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { guguCatalogReasonKind, type SessionpageSessionCreateModels } from '@gugu/session-core/session-record/contract'
+import { guguCatalogReasonKind, guguReasonDetailInText, type SessionpageSessionCreateModels } from '@gugu/session-core/session-record/contract'
 import { SearchField } from '@/components/ui/SearchField'
 import type { CreateSelection } from './create-session-form'
 import { createModelOptions } from './session-model-menu'
@@ -73,7 +73,7 @@ export function ModelChoices({
   }
   const guguEmptyText = (raw: string | null | undefined): string | null => {
     const kind = guguCatalogReasonKind(raw)
-    return kind ? guguReasonText(kind, translateSessionMessage) : null
+    return kind ? guguReasonText(kind, translateSessionMessage, null, guguReasonDetailInText(raw)) : null
   }
   const groups: Array<{ source?: 'harness' | 'gugu'; reason: string | null }> = sessionOptions ? [{ reason: null }] : models ? [
     { source: 'harness', reason: harnessEmptyText(models) },

@@ -154,7 +154,9 @@ describe('更新源 — 打包期与运行期读同一真源', () => {
     // @@@android-app-update androidStable / androidBeta = 安卓壳的更新清单,由 build.gradle 按 tier 烘进包里
     // (tests/unit/mobile/androidAppUpdate.test.ts 钉那一侧)。
     // market = App 市场在下载站上的根(market-catalog-root.ts 读它;索引仓 GUYI-AI/gugu-apps 的 CI 往那儿同步)。
-    expect(Object.keys(feeds).sort()).toEqual(['androidBeta', 'androidStable', 'androidStableRelease', 'beta', 'market', 'stable', 'stableRelease'])
+    expect(Object.keys(feeds).sort()).toEqual(['androidBeta', 'androidStable', 'androidStableRelease', 'beta', 'global', 'market', 'stable', 'stableRelease'])
+    // The global edition has its own download site; none of its feeds is the stable one.
+    for (const url of Object.values((feeds as unknown as { global: Record<string, string> }).global)) expect(Object.values(feeds)).not.toContain(url)
     const builderConfig = require_('../../../../electron-builder.cjs') as { publish: { url: string; channel: string } }
     expect(builderConfig.publish.url).toBe(feeds.stable)
     expect(builderConfig.publish.channel).toBe('latest')

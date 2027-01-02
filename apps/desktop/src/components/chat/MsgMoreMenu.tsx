@@ -1,11 +1,10 @@
 import { useRef, useState, type RefObject } from 'react'
 import { DesktopFileMenu } from './DesktopFileMenu'
-import { MoreHorizontal } from '@/lib/icons'
 import { useTranslation } from 'react-i18next'
 import { messageMenuModel, type MessageMenuCapabilities } from '@gugu/core/shared/ui/messageMenuModel'
-import { DropdownMenu, Menu, MenuFold, MenuItem, MenuSeparator } from '../ui/Menu'
+import { DropdownMenu, Menu, MenuSeparator } from '../ui/Menu'
 import { ReactionCatalog, ReactionStrip } from './EmojiQuickPicker'
-import { messageActionItems, type MessageActionItem, type MessageActionTarget } from './messageActionItems'
+import { messageActionItems, type MessageActionTarget } from './messageActionItems'
 import { PhoneMessageMenu } from './PhoneMessageMenu'
 import { useMessageStarActions } from './useMessageStarActions'
 import type { StarMessage } from '@/lib/messages/messageStar'
@@ -42,13 +41,6 @@ export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, stickerSource
     return <PhoneMessageMenu open={lift.open} bubble={lift.bubble} touchY={lift.touchY} mine={lift.mine} top={top} more={more}
       reactionsDisabled={isRetracted || !showReactions} onReact={onReact} onClose={onClose} />
   }
-  const row = (item: MessageActionItem) => (
-    <MenuItem key={item.key} icon={<item.icon size={15} />} disabled={item.disabled} danger={item.danger}
-      data-testid={`message-action-${item.key}`}
-      onClick={item.onSelect ? () => { item.onSelect?.(); onClose() } : undefined}>
-      {item.label}
-    </MenuItem>
-  )
   const body = (
       <div className="min-w-40" data-testid="message-action-menu">
         {showReactions && !isRetracted && <>
@@ -57,10 +49,7 @@ export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, stickerSource
         </>}
         {/* ＋ swaps the rows under the strip for the catalog, and back. */}
         {expanded ? <div className="gg-reaction-menu box-border" style={{ minHeight: rowsHeight }}><ReactionCatalog menu onPick={onReact} onClose={onClose} /></div> : <div ref={rowsRef}>
-          <DesktopFileMenu source={isRetracted ? undefined : actions.fileSource} close={onClose} items={top}>{items => <>
-            {items.map(row)}
-            {more.length > 0 && <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="message-action-more">{more.map(row)}</MenuFold>}
-          </>}</DesktopFileMenu>
+          <DesktopFileMenu source={isRetracted ? undefined : actions.fileSource} close={onClose} items={items} />
         </div>}
       </div>
   )

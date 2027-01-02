@@ -4,6 +4,7 @@
 // 重试/丢弃 popover。重试/丢弃经 useChatStore 直连 outbox(无 props 钻孔,冻结调用方零增行)。
 // @@@1460 sent/delivered/read 仍归读回执圆环表达,本组件只管 sending/failed,返回 null 以外不重叠。
 
+import { isFileLimit, resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { useContactAliases } from '../../hooks/useContactAliases'
 import { shownAs } from '../../lib/contactDisplayName'
 import type { CSSProperties } from 'react'
@@ -39,7 +40,7 @@ const NAMED_TEXT: Record<DeliveryReason, string> = {
  * ("A, B, C: instance not running, not delivered"), names wrapping in full (a phone has no hover). It never sits
  * beside the bubble, so it never narrows or moves it.
  */
-export function MessageDeliveryNotice({ blocks, undeliveredTo }: { blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[] }) {
+export function MessageDeliveryNotice({ blocks, undeliveredTo, failure }: { failure?: string | null; blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[] }) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
   const aliases = useContactAliases()
@@ -47,8 +48,11 @@ export function MessageDeliveryNotice({ blocks, undeliveredTo }: { blocks?: Mess
   const add = (reason: DeliveryReason, agentId: string) => lines.set(reason, [...lines.get(reason) ?? [], agentId])
   for (const agentId of undeliveredTo ?? []) add('undelivered', agentId)
   for (const block of blocks ?? []) add(block.reason === 'agent_archived' ? 'archived' : block.reason === 'identity_removed' ? 'removed' : 'refused', block.agent_user_id)
-  if (lines.size === 0) return null
+  const limit = resourceLimitMessage(failure)
+  const refusal = limit && !isFileLimit(limit) ? limit : null
+  if (lines.size === 0 && !refusal) return null
   return <div data-message-delivery-notice="" className="flex flex-col items-end text-end text-[length:var(--font-caption)] text-[var(--text-secondary)]">
+    {refusal && <span role="alert" className="text-[var(--danger-fg)]">{refusal}</span>}
     {[...lines].map(([reason, agentIds]) => {
       const names = agentIds.map(agentId => shownAs(identitiesById[agentId]?.display_name ?? '', aliases[agentId])).filter(Boolean).join(t('shareIntake.listSeparator'))
       return <span key={reason} data-send-state={reason === 'undelivered' ? 'undelivered' : undefined} data-agent-delivery-block={reason === 'undelivered' ? undefined : reason}

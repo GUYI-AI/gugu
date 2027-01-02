@@ -10,10 +10,10 @@ export function MessageSenderAvatar({ senderUserId, webhook, ...props }: AvatarP
 
 const sizeOf = (size: number) => ({ width: size, height: size })
 
-/** A webhook is no person: the neutral disc of a sender-less row (IdentityPlaceholder) with the connection glyph. */
+/** A webhook is no person: the neutral shape of a sender-less row (IdentityPlaceholder) with the connection glyph. */
 export function WebhookAvatar({ size }: { size: number }) {
   return (
-    <span aria-hidden="true" data-webhook-avatar="true" className="grid shrink-0 place-items-center rounded-full bg-foreground/[0.07] text-foreground/55"
+    <span aria-hidden="true" data-webhook-avatar="true" className="gg-avatar-shape grid shrink-0 place-items-center bg-foreground/[0.07] text-foreground/55"
       style={sizeOf(size)}>
       <Plug size={Math.round(size * 0.55)} />
     </span>

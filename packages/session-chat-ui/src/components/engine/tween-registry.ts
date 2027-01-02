@@ -1,10 +1,18 @@
+/*
+ * PERFORMANCE RULE. NO FUCKING SHORTCUTS.
+ *
+ * DO NOT MAKE A NUMBER LOOK GOOD BY SKIPPING THE DAMN WORK WHEN NOBODY IS LOOKING (WINDOW MINIMIZED,
+ * COVERED, TRAYED, WHATEVER). THAT HIDES THE SHITTY COST, IT DOES NOT REMOVE IT.
+ * ALWAYS DESIGN AND MEASURE FOR THE GODDAMN WORST CASE: VISIBLE, STREAMING, LONG CONVERSATION, SLOW MACHINE.
+ * IF THE WORST CASE IS TOO SLOW, MAKE THE FUCKING WORK ITSELF CHEAPER.
+ */
 /**
  * createTweenRegistry — central height-tween store advanced by the frame scheduler.
  *
  * Replaces per-row createHeightTween rAF loops with a single registry that is
  * advanced once per frame in the scheduler's animate phase. All tween logic
- * (easing, shouldAnimate gate, reduced-motion snap, retarget mid-flight) is
- * preserved from create-height-tween.ts.
+ * (easing, shouldAnimate gate, reduced-motion snap, retarget mid-flight) lives
+ * here, and a row never runs its own loop.
  *
  * Key design points:
  * - Entries are keyed by the **unique unit key** — `unit.id`, not the row index
@@ -30,8 +38,7 @@
 import type { Virtualizer } from '@session-chat/core/virtualizer';
 import { createRoot, createSignal, untrack } from 'solid-js';
 import type { Accessor, Setter } from 'solid-js';
-import { collapseAnimationDefaults } from './create-height-tween';
-import { defaultReducedMotion, easeOutCubic } from './tween-defaults';
+import { collapseAnimationDefaults, defaultReducedMotion, easeOutCubic } from './tween-defaults';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -115,6 +122,14 @@ export type TweenRegistry = {
    * re-seed keep the height a mounted row already reported (#6578).
    */
   heightOf(key: string): number | undefined;
+  /** True while the row registered under `key` is mid-tween. */
+  animating(key: string): boolean;
+  /** A row not yet registered starts from `from`: its first `set` opens from there, whoever calls it. */
+  arrive(key: string, from: number): void;
+  /** The start heights no `set` has taken yet. */
+  arrivals: ReadonlyMap<string, number>;
+  /** Changes each time a row comes to rest at no height. Tracked. */
+  closed: Accessor<number>;
 };
 
 // ── createTweenRegistry ───────────────────────────────────────────────────────
@@ -155,6 +170,9 @@ export function createTweenRegistry(
     });
 
   const entries = new Map<string, TweenEntry>();
+  const arrivals = new Map<string, number>();
+  const [closed, setClosed] = createSignal(0);
+  const rest = (height: number) => { if (height === 0) setClosed(count => count + 1); };
 
   // Cache reduced-motion per-advance to avoid repeated matchMedia queries.
   let reducedMotionCache = reducedMotion();
@@ -166,9 +184,13 @@ export function createTweenRegistry(
     shouldAnim: boolean,
     owner?: object
   ): TweenHandle => {
-    const existing = entries.get(key);
+    let existing = entries.get(key);
 
     if (!existing) {
+      const from = arrivals.get(key);
+      arrivals.delete(key);
+      const start = from ?? target;
+
       // First registration: create the isolated owner + signals.
       let height!: Accessor<number>;
       let setHeight!: Setter<number>;
@@ -178,13 +200,13 @@ export function createTweenRegistry(
 
       createRoot((dispose) => {
         disposeOwner = dispose;
-        [height, setHeight] = createSignal(target);
+        [height, setHeight] = createSignal(start);
         [animating, setAnimating] = createSignal(false);
       });
 
       const entry: TweenEntry = {
-        from: target,
-        to: target,
+        from: start,
+        to: start,
         startTime: 0,
         active: false,
         getIndex,
@@ -199,10 +221,12 @@ export function createTweenRegistry(
 
       // Register the initial size in the virtualizer so its internal state
       // matches the row's known height from the start.
-      const initialDelta = virt.setSize(getIndex(), target);
+      const initialDelta = virt.setSize(getIndex(), start);
       if (initialDelta !== 0) onHeightChanged(getIndex(), initialDelta);
 
-      return makeHandle(entry);
+      if (from === undefined) return makeHandle(entry);
+      existing = entry;
+      shouldAnim = true;
     }
 
     // Existing entry: update getIndex in case the row shifted due to prepend/re-flatten.
@@ -244,7 +268,8 @@ export function createTweenRegistry(
     // a duplicated key into a renderer-killing recursion (#5332), so the writer
     // must not hand out subscriptions at all.
     const currentH = untrack(() => existing.height());
-    const noMotion = reducedMotionCache || !shouldAnim;
+    // A tween in flight keeps going when its target is measured again: the row is still arriving or leaving.
+    const noMotion = reducedMotionCache || !(shouldAnim || existing.active);
 
     if (noMotion || currentH === target) {
       // Snap immediately.
@@ -255,6 +280,7 @@ export function createTweenRegistry(
       existing.setAnimating(false);
       const delta = virt.setSize(getIndex(), target);
       if (delta !== 0) onHeightChanged(getIndex(), delta);
+      rest(target);
     } else {
       // Kick off a tween from the current animated height.
       // Capture startTime immediately so elapsed is correct on the first advance.
@@ -273,6 +299,7 @@ export function createTweenRegistry(
   const unregister = (key: string, owner?: object) => {
     const entry = entries.get(key);
     if (entry && owner && entry.claimant && entry.claimant !== owner) return;
+    arrivals.delete(key);
     if (entry) {
       entry.disposeOwner();
       entries.delete(key);
@@ -284,7 +311,7 @@ export function createTweenRegistry(
     reducedMotionCache = reducedMotion();
 
     const durationMs = collapseAnimationDefaults.durationMs;
-    let anyActive = false;
+    let anyActive = false, closing = false;
 
     for (const [, entry] of entries) {
       if (!entry.active) continue;
@@ -305,10 +332,14 @@ export function createTweenRegistry(
         entry.setHeight(entry.to);
         entry.active = false;
         entry.setAnimating(false);
+        closing ||= entry.to === 0;
       } else {
         anyActive = true;
       }
     }
+
+    // After the loop: whoever drops the row registers and unregisters others.
+    if (closing) rest(0);
 
     return anyActive;
   };
@@ -318,7 +349,11 @@ export function createTweenRegistry(
     return entry ? untrack(entry.height) : undefined;
   };
 
-  return { set, unregister, advance, heightOf };
+  const animating = (key: string): boolean => entries.get(key)?.active === true;
+
+  const arrive = (key: string, from: number) => { if (!entries.has(key)) arrivals.set(key, from); };
+
+  return { set, unregister, advance, heightOf, animating, arrive, arrivals, closed };
 }
 
 // ── makeHandle — reactive accessor bundle for UnitRow ─────────────────────────

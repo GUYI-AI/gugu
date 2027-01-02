@@ -3,10 +3,13 @@
 // and directly for groups — it only picks the group face's theme and rasterizes what the OS cannot read (SVG).
 import type { AvatarTheme } from '@gugu/core/shared/ui/avatarPalette.mjs'
 import { groupAvatarColors, groupAvatarSvg, topicBadgeMarkup } from '@gugu/core/shared/ui/groupAvatar'
+import { GROUP_MOSAIC_FROM, groupMosaicSvg } from '@gugu/core/shared/ui/groupMosaic'
 import { readAvatarTheme } from '../avatarTheme'
 import { readChatSummaries, topicSourceOf } from '../chatSummariesBridge'
 import type { PresentationSources } from '../chatNotificationPresentation'
-import { faceImageUrl, identityFace } from '../identityFace'
+import { groupFirstSeats } from '../groups/groupFirstSeats'
+import { groupMosaicTile } from '../groups/groupMosaic'
+import { faceImageUrl, identityFace, svgImageUrl } from '../identityFace'
 import type { Identity } from '../displayIdentity'
 import { readIdentityDirectoryBridge } from '../identityDirectoryBridge'
 import { memberFace } from '../memberFaces'
@@ -18,7 +21,26 @@ const FACE_PX = 192
 const IDENTITY_WAIT_MS = 4000
 
 /**
- * The default group face, its colours written into the SVG: a notification is drawn by the OS, and an SVG loaded as an
+ * The members' mosaic the app draws for this group (@@@group-mosaic), from what is held: a notification waits for no read.
+ * An SVG loaded as an image loads nothing else, so each picture goes in as a bitmap.
+ */
+async function groupMosaicFaceSvg(group: { id: string; name: string }, theme: AvatarTheme): Promise<string | null> {
+  const people = readIdentityDirectoryBridge()?.getSnapshot()
+  const seats = groupFirstSeats.peekValue(group.id) ?? []
+  if (seats.length < GROUP_MOSAIC_FROM) return null
+  const tiles = await Promise.all(seats.map(async (id) => {
+    const member = people?.[id]
+    const tile = member ? groupMosaicTile(member, theme) : null
+    if (!member || !tile || 'text' in tile) return tile
+    const picture = await memberFace(id, member.avatar)
+    return picture === null ? null : { picture }
+  }))
+  const known = tiles.flatMap(tile => tile ?? [])
+  return known.length === seats.length ? groupMosaicSvg({ tiles: known, px: FACE_PX, label: group.name }) : null
+}
+
+/**
+ * The default group face while its members are not known, its colours written into the SVG: a notification is drawn by the OS, and an SVG loaded as an
  * image cannot see the page's CSS. Seeded by the group's id and named by its first characters, exactly as
  * `Avatar variant="group"` draws it.
  */
@@ -27,7 +49,6 @@ export function defaultGroupFaceSvg(group: { id: string; name: string }, theme: 
 }
 
 const rasterize = (src: string) => redrawImage(src, { size: FACE_PX, fit: 'cover', type: 'image/png' })
-const svgUri = (svg: string) => `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
 
 /** An identity from the host's directory: at hand, else asked for and awaited (bounded). No directory = not known. */
 function identityFromDirectory(id: string): Promise<Identity | null> {
@@ -68,7 +89,8 @@ async function roomFace({ id, name, avatar }: { id: string; name: string; avatar
     const url = faceImageUrl(face, 'chat notification')
     return url ? rasterize(url) : null
   }
-  return rasterize(svgUri(defaultGroupFaceSvg({ id, name }, readAvatarTheme())))
+  const theme = readAvatarTheme()
+  return rasterize(svgImageUrl(await groupMosaicFaceSvg({ id, name }, theme) ?? defaultGroupFaceSvg({ id, name }, theme)))
 }
 
 /** A room's face; a topic has none of its own and wears the conversation it came from: a group, or a 1:1's peer. */
@@ -84,7 +106,7 @@ async function groupFace(chat: { id: string; name: string; avatar: string | null
     ? identity && await userFace(identity)
     : await roomFace({ id: sourceId, name: source.alias || source.name || '', avatar: source.avatar })
   const drawn = face && (face.startsWith('data:') ? face : await rasterize(face))
-  return drawn ? rasterize(svgUri(topicFaceSvg(drawn, groupAvatarColors(peer ?? sourceId, readAvatarTheme()).badge))) : null
+  return drawn ? rasterize(svgImageUrl(topicFaceSvg(drawn, groupAvatarColors(peer ?? sourceId, readAvatarTheme()).badge))) : null
 }
 
 export function createNotificationFaceSources(): PresentationSources {

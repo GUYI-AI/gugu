@@ -5,4 +5,4 @@ import { readEffectiveHostTheme, subscribeToHostTheme } from '../../session/rend
 export function useAvatarTheme() {
   return useSyncExternalStore(subscribeToHostTheme, readEffectiveHostTheme, () => 'light' as const)
 }
-export { readEffectiveHostTheme as readAvatarTheme } from '../../session/renderer/lib/theme/host-theme'
+export { readEffectiveHostTheme as readAvatarTheme, subscribeToHostTheme as subscribeAvatarTheme } from '../../session/renderer/lib/theme/host-theme'

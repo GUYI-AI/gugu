@@ -1,3 +1,4 @@
+import { notify } from '@/lib/notices';
 import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { events } from '@renderer/lib/ipc';
@@ -86,6 +87,8 @@ vi.mock('@/lib/workspace/workspace', () => ({
 }));
 
 vi.mock('@renderer/lib/pty/pty-session', () => ({ PtySession: class {} }));
+
+vi.mock('@/lib/notices', () => ({ notify: vi.fn() }));
 
 vi.mock('sonner', () => ({
   toast: {
@@ -409,7 +412,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     const viewModel = mocks.viewModels[0];
     manager.sessions.set(session.id, store);
     const subscriptions = vi.mocked(events.on).mock.calls as unknown as Array<
-      [unknown, (payload: { sessionId: string; projectId: string; changes: { archivedAt?: string | null } }) => void]
+      [unknown, (payload: { sessionId: string; projectId: string; changes: { archivedAt?: string | null; restoreRefusal?: string } }) => void]
     >;
     const onChanged = subscriptions.find(([channel]) => channel === sessionChangedChannel)?.[1];
     expect(onChanged).toBeDefined();
@@ -419,15 +422,37 @@ describe('ProjectSessionsStore session lifecycle', () => {
     expect(manager.sessions.has('session-1')).toBe(true);
     expect(mocks.leaveSessionView).not.toHaveBeenCalled();
 
-    onChanged!({ sessionId: 'session-1', projectId: 'project-1', changes: { archivedAt: '2026-01-02 00:00:00' } });
+    const restoreRefusal = '智能体已到上限（17/17）。归档不用的就能再建。';
+    onChanged!({ sessionId: 'session-1', projectId: 'project-1', changes: { archivedAt: '2026-01-02 00:00:00', restoreRefusal } });
+    expect(notify).toHaveBeenCalledWith({ tier: 'error', title: restoreRefusal });
 
     expect(manager.sessions.has('session-1')).toBe(false);
     expect(mocks.sessionRelease).toHaveBeenCalledWith('session-1');
     expect(mocks.terminalRelease).toHaveBeenCalledWith('session-1');
     expect(viewModel.dispose).toHaveBeenCalledOnce();
-    expect(mocks.leaveSessionView).toHaveBeenCalledExactlyOnceWith('session-1');
+    expect(mocks.leaveSessionView).toHaveBeenCalledExactlyOnceWith('session-1', 'screen');
     expect(mocks.leaveSessionView.mock.invocationCallOrder[0]).toBeLessThan(viewModel.dispose.mock.invocationCallOrder[0]);
 
+    manager.dispose();
+  });
+
+  it('takes a creation the host withdraws back to the new-session page, not to an empty screen', async () => {
+    const manager = makeSessionManager();
+    const onChanged = (vi.mocked(events.on).mock.calls as unknown as Array<[unknown, (payload: unknown) => void]>)
+      .find(([channel]) => channel === sessionChangedChannel)![1];
+    // The host archives what its chat refused, then answers the creation with the reason.
+    mocks.createAndProvisionSession.mockImplementation(async () => {
+      onChanged({ sessionId: 'session-refused', projectId: 'project-1', changes: { archivedAt: '2026-01-02 00:00:00' } });
+      throw new Error('refused');
+    });
+
+    await expect(manager.createSession({
+      projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'refused', initialSession: { id: 'session-refused', provider: 'claude' } },
+      workspaceConfig: { workspace: { kind: 'worktree' } },
+    } as never)).rejects.toThrow('refused');
+
+    expect(mocks.leaveSessionView).toHaveBeenCalledExactlyOnceWith('session-refused', 'new-session');
     manager.dispose();
   });
 

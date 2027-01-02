@@ -286,11 +286,11 @@ export interface AppPlatform {
    * Moves the app to the server a kept account is on (`server`; null = the official one) and shows that account there
    * (@@@kept-server): the page reloads or the app restarts. Returns unmoved when the person stays.
    */
-  moveToPageSignIn?: (accountId: string, server: string | null) => Promise<void>
+  moveToPageSignIn?: (accountId: string, server: string | null, reviewed?: number | null) => Promise<void>
   /** The account the app was just moved to this server to show; answered once. */
   arrivingPageSignIn?: () => string | null
   /** The account shown is about to be left for `next` and stays signed in; false when it is not left (desktop: tasks are running). */
-  leavePageSignIn?: (shown: import('@supabase/supabase-js').Session, next: HumanAuthSession) => Promise<boolean>
+  leavePageSignIn?: (shown: import('@supabase/supabase-js').Session, next: HumanAuthSession, reviewed?: number | null) => Promise<boolean>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

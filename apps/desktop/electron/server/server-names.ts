@@ -51,7 +51,9 @@ declare const __GUGU_TIER__: string | undefined
  * `service install` 写的是 `gugu-server.service` 并立刻重启:同一用户下在跑的正式版会被改指到 `-beta` 目录、停掉,也不再自启。
  */
 export function ownServerNames(): ServerNames {
-  return serverNames(typeof __GUGU_TIER__ === 'string' ? __GUGU_TIER__ : 'production')
+  const tier = typeof __GUGU_TIER__ === 'string' ? __GUGU_TIER__ : 'production'
+  // A server is named by its channel (install.sh): the global app's server is the stable one of its backend.
+  return serverNames(tier === 'global' ? 'stable' : tier)
 }
 
 

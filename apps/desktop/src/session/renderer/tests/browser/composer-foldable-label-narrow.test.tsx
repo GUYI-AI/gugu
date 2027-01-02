@@ -84,7 +84,7 @@ async function renderComposer(width: number, { tag }: { tag: boolean }) {
         agentLocked={!tag}
         permissionModeOptions={{ full: { name: '完全访问', destructive: true } }}
         selectedPermissionMode="full"
-        leading={tag ? composerVerbLook('task', { label: '新建智能体', onCancel: () => {}, testId: 'tag' }).tag('codex') : undefined}
+        leading={tag ? composerVerbLook('task', { label: '新建成员', onCancel: () => {}, testId: 'tag' }).tag('codex') : undefined}
         onAttach={() => {}}
         onSubmit={() => {}}
         onStop={() => {}}
@@ -144,10 +144,10 @@ describe('session composer in a narrow pane', () => {
     expect(shown(document.querySelector(`${TOOLBAR} button[disabled][aria-label]:has(svg)`))).toBe(false)
   })
 
-  it('输入行最前那枚「新建智能体 ×」在窄框里只剩标和 ×,编辑区不被挤没', async () => {
+  it('输入行最前那枚「新建成员 ×」在窄框里只剩标和 ×,编辑区不被挤没', async () => {
     await renderComposer(192, { tag: true })
     const tag = document.querySelector('[data-testid="tag-verb"]')!
-    expect(tag.getAttribute('title')).toBe('新建智能体')
+    expect(tag.getAttribute('title')).toBe('新建成员')
     expect(shown(tag.querySelector('[data-slot="composer-foldable-label"]'))).toBe(false)
     expect(shown(document.querySelector('[data-testid="tag-cancel"]'))).toBe(true)
     expect(tag.firstElementChild!.getBoundingClientRect().left - tag.getBoundingClientRect().left).toBe(6)
