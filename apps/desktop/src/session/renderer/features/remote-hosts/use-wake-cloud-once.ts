@@ -30,7 +30,11 @@ export function useWakeCloudOnInput(deviceId: string | null, input: string): voi
     const previous = last.current;
     last.current = input;
     if (previous === null || previous === input) return;
-    if (!deviceId || remoteHostsStore.connectionState(deviceId) !== 'asleep') return;
-    void remoteHostsStore.wakeCloudComputer(deviceId);
+    wakeCloudOnEdit(deviceId);
   }, [deviceId, input]);
+}
+
+/** 开着的会话:人打了字 / 贴了附件就叫。只由真的输入处调 —— 恢复出来的草稿不是人打的。 */
+export function wakeCloudOnEdit(deviceId: string | null | undefined): void {
+  if (deviceId && remoteHostsStore.connectionState(deviceId) === 'asleep') void remoteHostsStore.wakeCloudComputer(deviceId);
 }

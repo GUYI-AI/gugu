@@ -4,7 +4,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../../support/testHarness'
 import { OutboxHost as SessionInputOutboxHost } from '../../../../apps/desktop/src/hooks/useOutboxHost'
-import { enqueueSessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
+import { enqueueSessionInput, retrySessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
 import { installOutboxCore, memoryOutboxStorage, settle } from '../../../helpers/sessionInputOutbox'
 import { SessionInputQueue } from '../../../../apps/desktop/src/components/chat/SessionInputQueue'
 import { updateDeviceSessions } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
@@ -34,6 +34,8 @@ vi.mock('../../../../apps/desktop/src/mobile/local-agent/phoneHostRpc', () => ({
 } }))
 // This computer's own session list sync is another subject; these cases read only what the outbox sends.
 vi.mock('../../../../apps/desktop/src/hooks/useLocalSessionDirectory', () => ({ useLocalSessionDirectory: () => undefined }))
+const wakeCloud = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('../../../../apps/desktop/src/lib/cloudComputer', async original => ({ ...await original<object>(), wakeCloudComputer: wakeCloud }))
 // The host also registers the App-notice kind; its cloud client is another subject.
 vi.mock('../../../../apps/desktop/src/session/renderer/localization/locale-store', async original => ({ ...await original<object>(), translateSessionMessage: (key: string) => key === 'composer.attachmentHostUpdateRequired' ? 'Update the task host to send attachments' : key === 'composer.annotationHostUpdateRequired' ? 'Update the task host to send comments' : 'Waiting for host; sends automatically' }))
 let harness: ReturnType<typeof createReactHarness>
@@ -43,7 +45,7 @@ const signIn = (owner: string) => { core?.dispose(); scope.owner = owner; core =
 const rows = () => state().rows
 /** What used to be a flush: a host or the network came back, everything waiting goes now. */
 const kick = async () => { await retrySessionInputs(); await settle() }
-beforeEach(() => { toast.mockClear(); notices.show.mockClear(); notices.dismiss.mockClear(); harness = createReactHarness(); signIn('account-a') })
+beforeEach(() => { wakeCloud.mockClear(); toast.mockClear(); notices.show.mockClear(); notices.dismiss.mockClear(); harness = createReactHarness(); signIn('account-a') })
 afterEach(() => { harness.cleanup(); core?.dispose(); core = undefined; scope.owner = 'account-a'; scope.platform = 'electron'; scope.phones = []; scope.devices = [{ device_id: 'host-a', is_online: false, capabilities: {} }]; scope.received.clear(); scope.send.mockReset(); scope.machines = [] })
 
 describe('native input shell lifecycle', () => {
@@ -170,6 +172,24 @@ describe('native input shell lifecycle', () => {
     await act(async () => { await kick() })
     expect(scope.send).toHaveBeenCalledTimes(1)
     expect(rows()).toMatchObject([{ id: inputId, text: 'keep this text for me' }])
+  })
+
+  it.each([false, true])('wakes a sleeping cloud computer for what a person sends, not for its own resends (still online: %s)', async online => {
+    signIn(`asleep-cloud-${online}`)
+    scope.devices = [{ device_id: 'host-a', is_online: online, capabilities: {}, cloud_computer: 'asleep' } as never]
+    updateDeviceSessions('host-a', { cached: false, connected: true, sessions: [{ conversationId: 'voice-task', nativeInputVersion: 2 } as never] })
+    scope.send.mockResolvedValue({ ok: false, error: { code: 'send_failed', message: 'offline', admission: 'uncertain' } })
+    await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
+    let id = ''
+    await act(async () => {
+      id = (await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'voice-task', text: 'spoken, not typed', queued: false })).id
+      await vi.waitFor(() => expect(rows()[0]?.failure).toBeDefined())
+    })
+    expect(wakeCloud).toHaveBeenCalledTimes(1)
+    for (let count = 0; count < 4; count++) await act(kick)
+    expect(wakeCloud).toHaveBeenCalledTimes(1)
+    await act(async () => { await retrySessionInput(id); await settle() })
+    expect(wakeCloud).toHaveBeenCalledTimes(2)
   })
 
   it('names attached files in the sender queue instead of printing their link syntax', async () => {

@@ -17,7 +17,7 @@ type CloudComputerWakeIssue = { kind: CloudComputerFailureKind }
  * `dropped` = 睡着时可以手动重连:打开时还没读到它的状态,或看到它起来过、又被收回了。
  * 后续刷新不自动再叫(那样页面开着它就永远收不回)。刚叫醒成功、管家那一格还没翻过来时也不让人再叫。
  */
-export function useCloudComputerWake(device: Pick<Device, 'device_id' | 'cloud_computer'> | null): { issue: CloudComputerWakeIssue | null; dropped: boolean; retry: () => void } {
+export function useCloudComputerWake(device: Pick<Device, 'device_id' | 'cloud_computer'> | null): { issue: CloudComputerWakeIssue | null; dropped: boolean; retry: () => void; wakeOnEdit: () => void } {
   const [issue, setIssue] = useState<{ deviceId: string; issue: CloudComputerWakeIssue } | null>(null)
   const [inFlight, setInFlight] = useState(false)
   const deviceId = device?.device_id ?? null
@@ -73,7 +73,11 @@ export function useCloudComputerWake(device: Pick<Device, 'device_id' | 'cloud_c
     if (deviceId) void wakeDevice(deviceId)
   }, [deviceId, wakeDevice])
   const shownIssue = issue && issue.deviceId === device?.device_id ? issue.issue : null
+  // 开着这一页时它睡下了,人又开始打字 / 贴附件:再叫一次(叫醒没成之后不每敲一个字再叫)。
+  const wakeOnEdit = useCallback(() => {
+    if (deviceId && presence === 'asleep' && !shownIssue) void wakeDevice(deviceId)
+  }, [deviceId, presence, shownIssue, wakeDevice])
   const dropped =
     !shownIssue && !inFlight && presence === 'asleep' && deviceId !== null && seenFor.current === deviceId && retryIfAsleep.current
-  return { issue: shownIssue, dropped, retry }
+  return { issue: shownIssue, dropped, retry, wakeOnEdit }
 }

@@ -1,4 +1,4 @@
-import { state, changed, EMPTY, publishRows, sessionInputKind, type SessionSend, setSessionInputEnqueueCheck, SESSION_INPUT } from '@/lib/outbox/kinds/sessionInput'
+import { state, changed, EMPTY, publishRows, sessionInputKind, type SessionSend, setSessionInputEnqueueCheck, setSessionInputPersonSendListener, retrySessionInput, SESSION_INPUT } from '@/lib/outbox/kinds/sessionInput'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { NativeConversationReadHost } from '@/components/chat/NativeConversationReadHost'
 import { ChatSummariesHost } from '@/components/chat/ChatSummariesHost'
@@ -21,6 +21,8 @@ import { readOutboxKind } from '@/lib/outbox/kinds/read'
 import { nativeInputFailureNotice, runNativeInputAction } from '@/lib/nativeInputFailureNotice'
 import { sessionInputFailureText } from '@/lib/pendingSessionInput'
 import { linkedPictureSizes } from '@/components/markdown/pictureBox'
+import { wakeCloudComputer } from '@/lib/cloudComputer'
+import { rendererLogger } from '@/lib/log'
 
 function wireRequest(input: SessionInput) {
   const extras = (['attachments', 'annotations'] as const)
@@ -32,6 +34,15 @@ function wireRequest(input: SessionInput) {
   const pictureSizes = linkedPictureSizes(input.text)
   return { conversationId: input.sessionId, text: input.text, ...(legacyFiles?.length ? { files: legacyFiles } : {}), ...Object.fromEntries(extras),
     ...(pictureSizes ? { pictureSizes } : {}), ...(input.steerIfBusy ? { steerIfBusy: true as const } : {}) }
+}
+
+/**
+ * A person sent something to a sleeping cloud computer (typed, spoken or a saved draft): wake it. The message goes once
+ * it is back. A row may still read online for a while after its computer sleeps, so only the sleep state counts.
+ */
+function wakeForSend(device: Device | undefined) {
+  if (device?.cloud_computer !== 'asleep') return
+  void wakeCloudComputer().catch((error: unknown) => rendererLogger('session-input').warn({ error }, 'wake for a waiting message failed'))
 }
 
 /** The signed-in account's outbox owns delivery of inputs, read positions and App notices even for unmounted conversations. */
@@ -89,7 +100,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           failures.set(id, { description, notice })
           notice.begin().failed({ title: translateSessionMessage('acpFailure.sendMessage'), description, tier: 'error',
             action: input.failure.code === 'send-failed' && input.failure.needsFile ? undefined : { label: translateSessionMessage('transcript.retrySend'), onClick: () => {
-              if (own.valid()) void runNativeInputAction(sessionId, id, deviceId, () => box.retry(id))
+              if (own.valid()) void runNativeInputAction(sessionId, id, deviceId, () => retrySessionInput(id))
             } },
           })
         },
@@ -129,6 +140,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           throw new Error(translateSessionMessage('composer.annotationHostUpdateRequired'))
         }
       }),
+      setSessionInputPersonSendListener(deviceId => wakeForSend(hosts.current.find(row => row.device_id === deviceId))),
       box.subscribe(publishRows),
       subscribeDeviceSessions(checkHosts.current),
     ]

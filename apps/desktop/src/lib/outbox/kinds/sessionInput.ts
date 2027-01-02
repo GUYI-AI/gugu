@@ -201,6 +201,13 @@ export function setSessionInputEnqueueCheck(check: typeof beforeEnqueue): () => 
   return () => { if (beforeEnqueue === check) beforeEnqueue = () => {} }
 }
 
+/** Told when a person sends or resends an input to a host. The outbox's own resends never come here. */
+let personSends: (deviceId: string | null) => void = () => {}
+export function setSessionInputPersonSendListener(listener: typeof personSends): () => void {
+  personSends = listener
+  return () => { if (personSends === listener) personSends = () => {} }
+}
+
 /**
  * One session's inputs go in their lane's order; `queued` says only where its copy is drawn until its host holds it: the
  * queue above the composer (sent while the agent worked) or the transcript (`false`), every caller says which.
@@ -220,6 +227,7 @@ export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'ses
       { id, beforePublish: onAccepted })
     for (const file of heldFiles) unclaimed.delete(file.id)
     publishRows()
+    personSends(send.deviceId)
     return inputOf(item)
   })
 }
@@ -232,17 +240,24 @@ export async function retrySessionInputs(): Promise<void> {
 
 /** The clicked input only: a refused or undelivered one goes again with a fresh budget. */
 export function retrySessionInput(id: string): Promise<void> {
-  return write(() => outbox().retry(id))
+  return write(() => resend(id))
+}
+
+async function resend(id: string): Promise<void> {
+  const input = state().rows.find(row => row.id === id)
+  await outbox().retry(id)
+  if (input) personSends(input.deviceId)
 }
 
 export function changeRejectedSessionInput(id: string, action: { kind: 'retry' } | { kind: 'edit'; text: string } | { kind: 'discard' }): Promise<void> {
   return write(async () => {
     const input = state().rows.find(row => row.id === id)
     if (!input || input.admission !== 'rejected') throw new Error('Session input is not awaiting a manual decision')
-    if (action.kind === 'retry') return outbox().retry(id)
+    if (action.kind === 'retry') return resend(id)
     if (action.kind === 'edit') {
       if (!action.text.trim()) throw new Error('Session input is empty')
       await outbox().edit(id, { ...sendOf(input), text: action.text })
+      personSends(input.deviceId)
       return
     }
     await outbox().discard(id)

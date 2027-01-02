@@ -110,7 +110,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const reachable = networkOnline && device.is_online && (!phoneHost || isAgentHostDevice(device))
   const online = local || reachable
   // #7199 打开睡着的云电脑上的会话 = 叫醒它的三件事之一;醒了时间线照常连上。
-  const { issue: wakeIssue, dropped: wakeDropped, retry: retryWake } = useCloudComputerWake(device)
+  const { issue: wakeIssue, dropped: wakeDropped, retry: retryWake, wakeOnEdit } = useCloudComputerWake(device)
   const cloudAsleep = device.cloud_computer === 'asleep' || device.cloud_computer === 'waking'
   const [appliedDraft, setAppliedDraft] = useState<typeof draft>(undefined)
   const [sessionMenu] = useState(() => DropdownMenu.createHandle<SessionMenuTarget>())
@@ -322,6 +322,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           projectId={session.projectId ?? null}
           draft={draft === appliedDraft ? undefined : draft}
           onDraftApplied={() => setAppliedDraft(draft)}
+          onDraftEdit={wakeOnEdit}
           phoneHost={phoneHost} opensFiles={agentOpensFiles(device)} local={local} nativeRecord={native} hostReachable={answering}
           unseen={session.unseen === true}
           machineLabel={machineLabel(device)}
