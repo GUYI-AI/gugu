@@ -6,6 +6,7 @@ import { withoutLibraryRetry } from './account/withoutLibraryRetry'
 import { getRendererAccessToken, getRendererSession } from './sessionPublication'
 import { MAIN_AUTH_STORAGE_KEY, isAuthTemporaryStorageKey, phoneSignInStorageKey } from '../../shared/auth-storage-keys'
 export { MAIN_AUTH_STORAGE_KEY } from '../../shared/auth-storage-keys'
+import { clearOpening, markOpeningPending } from './opening-flag'
 
 const mainAuthStorage = window.localStorage
 type NativeAuthStorage = {
@@ -75,6 +76,7 @@ async function readNativeStorage(): Promise<string | null> {
       cleanLegacyStorage(legacy)
       return legacy
     }
+    markOpeningPending()
     await nativeAuthStorage.write({ key: MAIN_AUTH_STORAGE_KEY, value: JSON.stringify({ state: 'RETIRED_EMPTY' }) }).then(() => { bootCandidate = readEnvelope(JSON.stringify({ state: 'RETIRED_EMPTY' })).session })
     return null
   }
@@ -122,6 +124,7 @@ export const mainAuthSessionStorage = {
   commit(session: Session, signal: AbortSignal): Promise<void> {
     return ordered(async () => {
       if (signal.aborted) return
+      clearOpening()
       const raw = JSON.stringify(session)
       if (Capacitor.isNativePlatform()) {
         await nativeAuthStorage.write({ key: MAIN_AUTH_STORAGE_KEY, value: JSON.stringify({ state: 'SESSION', raw }) })
