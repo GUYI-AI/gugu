@@ -9,15 +9,14 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { rendererLogger } from '@/lib/log';
 import { cn } from '@renderer/utils/utils';
 import { annotationAboveClass, AnnotationEditor } from '../sessions/annotations/annotation-editor';
-import { sessionAnnotations } from '../sessions/annotations/session-annotations';
-import { PageHighlight, PageMarkers, pageBox, samePageView } from './page-annotation-marks';
+import { sessionAnnotations, type PageComment } from '../sessions/annotations/session-annotations';
+import { PageHighlight, PageMarkers, pageBox, pageProbe, samePageTarget, samePageView } from './page-annotation-marks';
 import { markedAnnotationScreenshot } from './annotation-screenshot';
 import { isImeComposing } from '@/lib/ime';
 import { isDom } from '@shared/dom-realm';
 
 const log = rendererLogger('browser/annotations');
 export type InspectAnnotation = (query: BrowserAnnotationQuery, capture: boolean) => Promise<BrowserAnnotationInspection>;
-const center = { x: 0.5, y: 0.5, width: 0, height: 0 };
 type PageJump = { id: string; target: BrowserAnnotationTarget; done: () => void };
 type Point = { x: number; y: number };
 type SubscribeSpaceRelease = (released: () => void) => () => void;
@@ -30,15 +29,15 @@ export function useBrowserAnnotations({ conversation, browserId, visible, availa
   const [jump, setJump] = useState<PageJump | null>(null);
   const exit = useCallback(() => { setJump(null); setActive(false); }, []);
   const draft = conversation && sessionAnnotations.forConversation(conversation);
-  const readPage = useEffectEvent(() => inspect(center, false));
+  const readPage = useEffectEvent((item: PageComment) => inspect(pageProbe(item), false));
   useEffect(() => {
     if (!visible || !available || !draft) return;
     let current = true;
     const unbind = draft.bindPage(browserId, async (item, button) => {
-      const result = await readPage().catch(error => {
+      const result = await readPage(item).catch(error => {
         log.error({ error, browserId }, 'Could not locate the commented page');
       });
-      if (!current || !result || !samePageView(item, result.target)) return false;
+      if (!current || !result || !samePageTarget(item, result.target)) return false;
       if (button.ownerDocument.activeElement !== button || !draft.items.some(row => row.id === item.id)) return false;
       setJump({ id: item.id, target: result.target, done: () => setJump(null) });
       setActive(true);
@@ -67,7 +66,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
   const editor = useRef<{ cancel: () => void }>(null);
   const [browsing, setBrowsing] = useState(false);
   const [hover, setHover] = useState<BrowserAnnotationTarget | null>(null);
-  const [selection, setSelection] = useState<BrowserAnnotationInspection | null>(null);
+  const [selection, setSelection] = useState<(BrowserAnnotationInspection & { pick: BrowserAnnotationQuery }) | null>(null);
   const [drag, setDrag] = useState<BrowserAnnotationQuery | null>(null);
   const start = useRef<Point | null>(null);
   const request = useRef(0);
@@ -78,7 +77,8 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
   const busyRef = useRef(false);
   const [error, setError] = useState(false);
   const [page, setPage] = useState<BrowserAnnotationTarget | null>(null);
-  const browserItems = draft.items.filter(item => item.kind === 'browser');
+  const [verified, setVerified] = useState<ReadonlySet<string>>(new Set());
+  const browserItems = draft.items.filter(item => item.kind === 'browser').filter(item => item.browserId === browserId);
   const editing = editingId ? browserItems.find(item => item.id === editingId) : undefined;
   const editorTarget = editing ?? selection?.target;
   const editorOpen = Boolean(editorTarget);
@@ -91,6 +91,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
     if (!jump) return;
     setMarkersHidden(false);
     setPage(jump.target);
+    setVerified(ids => new Set(ids).add(jump.id));
     const layer = root.current;
     const win = layer?.ownerDocument.defaultView;
     if (!win) return;
@@ -141,7 +142,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
         void setBrowseFocus(true).then(({ success }) => {
           if (!held || own !== browseRequest) return;
           if (!success) { stopBrowsing(); setError(true); return; }
-          setBrowsing(true); setHover(null); setPage(null);
+          setBrowsing(true); setHover(null); setPage(null); setVerified(new Set());
         }, error => {
           if (!held || own !== browseRequest) return;
           stopBrowsing(); setError(true);
@@ -170,14 +171,24 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
     return () => { request.current++; stopBrowsing(); stop(); stopPreview?.(); win.removeEventListener('keydown', down); win.removeEventListener('keyup', up); win.removeEventListener('blur', blur); };
   }, [browserId, editorOpen, onExit, subscribeSpaceRelease]);
 
-  // Focusing the annotation surface resolves the visible page before any pointer move.
-  const readViewport = () => {
-    if (busyRef.current) return;
-    const own = ++request.current;
-    void inspect(center, false).then(result => {
-      if (request.current === own) setPage(result.target);
-    }, () => {});
-  };
+  // On entry and after browsing, only restore marks verified in this view.
+  const restore = useEffectEvent(async (item: PageComment) => {
+    const result = await inspect(pageProbe(item), false).catch(() => null);
+    return result && samePageTarget(item, result.target) ? item : null;
+  });
+  const saved = useEffectEvent(() => browserItems);
+  useEffect(() => {
+    if (browsing) return;
+    let current = true;
+    void Promise.all(saved().map(restore)).then(items => {
+      if (!current) return;
+      const matched = items.filter(item => item !== null);
+      if (!matched.length) return;
+      setPage(matched[0]!);
+      setVerified(ids => new Set([...ids, ...matched.map(item => item.id)]));
+    });
+    return () => { current = false; };
+  }, [browsing]);
 
   const point = (event: PointerEvent<HTMLDivElement>): Point => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -193,7 +204,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
       const result = await inspect(query, true);
       if (own !== request.current) return;
       if (!result.screenshot) throw new Error('The selected page has no screenshot');
-      setSelection(result); setPage(result.target);
+      setSelection({ ...result, pick: query }); setPage(result.target);
     } catch (error) { if (own === request.current) fail(error); }
     finally {
       busyRef.current = false;
@@ -213,13 +224,13 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
     try {
       const number = draft.reserveNumber();
       const screenshot = await markedAnnotationScreenshot(selection.screenshot, selection.target, number);
-      draft.add({ kind: 'browser', browserId, ...selection.target, annotation: text, screenshot, ...(filePath ? { filePath } : {}) }, number);
+      const item = draft.add({ kind: 'browser', browserId, ...selection.target, pick: selection.pick, annotation: text, screenshot, ...(filePath ? { filePath } : {}) }, number);
+      setVerified(ids => new Set(ids).add(item.id));
       closeEditor();
     } catch (error) { fail(error); } finally { busyRef.current = false; setBusy(false); }
   };
   return <>
     {!browsing && <div ref={root} tabIndex={-1} data-occludes-browser-page data-browser-annotation-layer className="absolute inset-0 z-10 touch-none cursor-crosshair overflow-hidden outline-none"
-      onFocus={event => { if (event.target === event.currentTarget) readViewport(); }}
       onPointerDown={event => { if (editorOpen || busy || event.button !== 0) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); start.current = point(event); setDrag(null); setHover(null); }}
       onPointerMove={event => {
         if (editorOpen || busy) return;
@@ -240,7 +251,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
         setDrag(null);
         void select(query.width * size.width > 4 || query.height * size.height > 4 ? query : { ...from, width: 0, height: 0 });
       }} onPointerCancel={() => { start.current = null; setDrag(null); }}>
-      {!markersHidden && <PageMarkers items={browserItems.filter(item => item.browserId === browserId && samePageView(item, page) && item.id !== editingId)}
+      {!markersHidden && <PageMarkers items={browserItems.filter(item => verified.has(item.id) && samePageView(item, page) && item.id !== editingId)}
         edit={item => { if (!busy) { setHover(null); setSelection(null); setEditingId(item.id); } }} />}
       {editorTarget ? <PageHighlight item={editorTarget} />
         : hover && <div className="gg-comment-area" style={pageBox(hover)} />}

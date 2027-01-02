@@ -1,7 +1,7 @@
 import { action, makeAutoObservable, observable } from 'mobx';
 import type { SupportedLocale } from '@gugu/session-shared/format';
 import { enUSAnnotationMessages, zhCNAnnotationMessages } from '../../../localization/messages-annotations';
-import { annotationConversationKey, type AnnotationConversation, type BrowserAnnotationTarget } from '@shared/browser-annotation';
+import { annotationConversationKey, type AnnotationConversation, type BrowserAnnotationTarget, type BrowserAnnotationQuery } from '@shared/browser-annotation';
 import { ANNOTATION_EXCERPT_CHARS, annotationFitsMessage, type AnnotationSource, type TurnAnnotation } from '@gugu/core/shared/turnAnnotations';
 import type { ReplySource } from '@gugu/core/shared/replyDelivery';
 import type { MessageQuoteSource } from '@gugu/core/shared/ui/messageQuote';
@@ -13,6 +13,7 @@ import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 export type BrowserAnnotationSelection = BrowserAnnotationTarget & {
   kind: 'browser';
   browserId: string;
+  pick?: BrowserAnnotationQuery;
   filePath?: string;
   annotation: string;
   /** The actual page capture, with this selection's number drawn on it. */

@@ -33,7 +33,7 @@ function BrowserPage({ sessionId, inspect, html }: { sessionId: string; inspect:
   </div></>;
 }
 
-it.each(['HTML', 'browser'])('links each %s comment to its captured text and preserves screenshot numbers', async kind => {
+it.each(['HTML', 'browser', 'inner scroll'])('links each %s comment to its captured text and preserves screenshot numbers', async kind => {
   await page.viewport(800, 700);
   const sessionId = crypto.randomUUID();
   const draft = sessionAnnotations.forSession(sessionId);
@@ -50,7 +50,7 @@ it.each(['HTML', 'browser'])('links each %s comment to its captured text and pre
   let moved = false;
   const inspect: InspectAnnotation = async (query, capture) => {
     const row = rows[query.y > 0.5 ? 1 : 0]!;
-    const target = { ...row, ...(moved && kind === 'HTML' ? { documentTime: 1 } : {}),
+    const target = { ...row, ...(moved && kind === 'inner scroll' ? { text: 'different' } : {}), ...(moved && kind === 'HTML' ? { documentTime: 1 } : {}),
       viewport: { ...row.viewport, scrollY: moved && kind === 'browser' ? 500 : 0 } };
     return { target, ...(capture ? { screenshot: png } : {}) };
   };
@@ -109,6 +109,10 @@ it.each(['HTML', 'browser'])('links each %s comment to its captured text and pre
   await act(async () => { await userEvent.click(chips()[0]!); });
   await until('a reload or scroll shows the saved crop instead of a stale marker', () => !!document.querySelector('[data-located] canvas'));
   expect(canvas()).toBeNull();
+  await act(async () => { await userEvent.keyboard('{Escape}'); });
+  await act(async () => { await userEvent.click(toolbar); });
+  await until('the comment controls have reopened', () => !!canvas());
+  expect(markers()).toHaveLength(0);
   await act(async () => { draft.submitted(draft.items); });
   expect(chips()).toHaveLength(0);
 });

@@ -14,7 +14,7 @@ export function annotationConversationKey(at: AnnotationConversation): string {
 }
 
 /** Coordinates normalized to the picture the person selected, independent of zoom or screen density. */
-export type BrowserAnnotationQuery = { x: number; y: number; width: number; height: number };
+export type BrowserAnnotationQuery = { x: number; y: number; width: number; height: number; measure?: boolean };
 export type AnnotationBox = { x: number; y: number; width: number; height: number };
 export type BrowserAnnotationTarget = {
   url: string;
@@ -39,7 +39,7 @@ export function isBrowserAnnotationQuery(value: unknown): value is BrowserAnnota
 }
 
 /** Runs in the selected page. It reads DOM evidence only and never acts on that evidence. */
-function inspectTarget(query: BrowserAnnotationQuery, capture: boolean): BrowserAnnotationTarget {
+function inspectTarget(query: BrowserAnnotationQuery, measureText: boolean): BrowserAnnotationTarget {
   const viewport = { width: innerWidth, height: innerHeight, scrollX, scrollY };
   const region = query.width > 0 || query.height > 0;
   let rect = { x: query.x * innerWidth, y: query.y * innerHeight, width: query.width * innerWidth, height: query.height * innerHeight };
@@ -59,7 +59,7 @@ function inspectTarget(query: BrowserAnnotationQuery, capture: boolean): Browser
   }
   const selected: string[] = [], lines: AnnotationBox[] = [];
   // Keep hover a single hit-test. For a capture use text runs rather than underlining a whole block's padding.
-  if (region || capture) measure(region ? document.body : element);
+  if (region || measureText) measure(region ? document.body : element);
   function measure(root: Element) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
@@ -75,7 +75,7 @@ function inspectTarget(query: BrowserAnnotationQuery, capture: boolean): Browser
         const height = Math.min(innerHeight, rect.y + rect.height, box.bottom) - y;
         if (width <= 0 || height <= 0) continue;
         found = true;
-        if (capture && lines.length < 256) lines.push({ x, y, width, height });
+        if (measureText && lines.length < 256) lines.push({ x, y, width, height });
       }
       if (region && found) selected.push(node.textContent);
     }
@@ -86,5 +86,5 @@ function inspectTarget(query: BrowserAnnotationQuery, capture: boolean): Browser
 
 export function browserAnnotationScript(query: BrowserAnnotationQuery, capture = false): string {
   if (!isBrowserAnnotationQuery(query)) throw new Error('Invalid page selection');
-  return `(${inspectTarget.toString()})(${JSON.stringify(query)}, ${capture === true})`;
+  return `(${inspectTarget.toString()})(${JSON.stringify(query)}, ${capture === true || query.measure === true})`;
 }

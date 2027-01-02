@@ -9,6 +9,24 @@ export function samePageView(at: BrowserAnnotationTarget, page: BrowserAnnotatio
     && at.viewport.height === page.viewport.height;
 }
 
+// A scrolling panel changes the words under a point without moving the window. Reinspect the
+// exact point or drag, without taking a screenshot, before trusting saved coordinates.
+export function pageProbe(item: PageComment) {
+  if (item.pick) return { ...item.pick, measure: true };
+  const { rect, viewport } = item;
+  return { x: (rect.x + rect.width / 2) / viewport.width, y: (rect.y + rect.height / 2) / viewport.height, width: 0, height: 0, measure: true };
+}
+
+function sameBox(a: AnnotationBox, b: AnnotationBox) {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+
+export function samePageTarget(at: BrowserAnnotationTarget, now: BrowserAnnotationTarget) {
+  return samePageView(at, now) && at.selector === now.selector && at.targetPath === now.targetPath
+    && at.text === now.text && sameBox(at.rect, now.rect) && at.lines?.length === now.lines?.length
+    && (at.lines ?? []).every((line, i) => sameBox(line, now.lines![i]!));
+}
+
 export function pageBox({ viewport: view, rect }: BrowserAnnotationTarget, box: AnnotationBox = rect) {
   return { left: `${box.x / view.width * 100}%`, top: `${box.y / view.height * 100}%`,
     width: `${box.width / view.width * 100}%`, height: `${box.height / view.height * 100}%` };
