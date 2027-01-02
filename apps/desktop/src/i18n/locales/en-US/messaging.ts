@@ -639,7 +639,7 @@ export default {
       "titleTopic": "Topic members"
     },
     "inviteConfirm": {
-      "release": "Drop to invite “{{agent}}” to this group",
+      "release": "Drop to invite",
       "drop": "Add “{{agent}}” to “{{group}}”?",
       "joined": "“{{agent}}” joined “{{group}}”",
       "already": "“{{agent}}” is already in the group",

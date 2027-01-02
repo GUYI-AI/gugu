@@ -636,7 +636,7 @@ export default {
       "titleTopic": "话题成员"
     },
     "inviteConfirm": {
-      "release": "松开以邀请「{{agent}}」加入本群",
+      "release": "松开以邀请",
       "drop": "将「{{agent}}」加入「{{group}}」？",
       "joined": "「{{agent}}」已加入「{{group}}」",
       "already": "「{{agent}}」已在群里",

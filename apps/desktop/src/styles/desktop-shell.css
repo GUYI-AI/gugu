@@ -273,20 +273,6 @@
 }
 .gg-list-row[data-drag-agent] img { -webkit-user-drag: none; }
 
-/* Keep the live subtitle (including drafts) intact underneath the temporary invitation. */
-.gg-list-row [data-invite-preview] .gg-list-row-subtitle { display: none; }
-.gg-list-row [data-invite-preview]::before {
-  content: attr(data-invite-preview);
-  flex: 1;
-  min-width: 0;
-  font-size: var(--font-body);
-  line-height: var(--lh-body);
-  color: var(--primary);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .gg-agent-drag-preview {
   position: fixed;
   top: 0;
@@ -316,4 +302,20 @@
   color: var(--primary-fg);
   box-shadow: 0 0 0 2px var(--card);
   font: 600 14px/1 system-ui;
+}
+.gg-agent-drag-hint {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 0;
+  padding: 0 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: var(--shadow-lift);
+  font-size: var(--font-body);
+}
+.gg-agent-drag-preview[data-left] .gg-agent-drag-hint {
+  left: auto;
+  right: calc(100% + 10px);
 }
