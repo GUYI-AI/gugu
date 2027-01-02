@@ -129,9 +129,50 @@ it('prepares an installation before the service command and propagates a failed 
   const result = await invoke('service', 'install')
   expect(result.stderr).toBe('')
   expect(result.code).toBe(1)
-  expect(mocks.prepareInstallation).toHaveBeenCalledExactlyOnceWith(home, mocks.identity, { updateOwner: undefined })
+  expect(mocks.prepareInstallation).toHaveBeenCalledExactlyOnceWith(home, mocks.identity, { updateOwner: undefined, takesServer: true })
   expect(mocks.installService).toHaveBeenCalledTimes(1)
   expect(mocks.prepareInstallation.mock.invocationCallOrder[0]).toBeLessThan(mocks.installService.mock.invocationCallOrder[0])
+})
+
+it.each([
+  ['records', { url: 'https://own.example.test', anonKey: 'fixture' }],
+  ['records no', undefined],
+])('is on the server its installation %s, whatever the environment was left with', async (_, server) => {
+  fs.writeFileSync(path.join(home, 'installation.json'), JSON.stringify({
+    schema: 1, backendUrl: server?.url ?? 'https://built.example.test', channel: 'beta', updateOwner: 'server', server,
+  }))
+  vi.stubEnv('GUGU_OWN_SERVER', JSON.stringify({ url: 'https://left.example.test', anonKey: 'left' }))
+  let used: string | undefined = 'not run'
+  mocks.installService.mockImplementation(async () => { used = process.env.GUGU_OWN_SERVER; return true })
+
+  await invoke('service', 'install')
+
+  expect(used && JSON.parse(used)).toEqual(server)
+})
+
+it('writes the server the installer hands over, and is still on it after a restart with none', async () => {
+  const actual = await vi.importActual<typeof import('../../../../apps/desktop/electron/server/server-package-environment.mts')>(
+    '../../../../apps/desktop/electron/server/server-package-environment.mts')
+  mocks.prepareInstallation.mockImplementation(actual.prepareInstallation)
+  const server = { url: 'https://own.example.test', anonKey: 'fixture' }
+  vi.stubEnv('GUGU_SERVER_BACKEND', server.url)
+  vi.stubEnv('GUGU_OWN_SERVER', JSON.stringify(server))
+
+  expect((await invoke('prepare-install')).code).toBe(0)
+
+  expect(JSON.parse(fs.readFileSync(path.join(home, 'installation.json'), 'utf8')))
+    .toMatchObject({ backendUrl: server.url, server })
+
+  vi.resetModules()
+  vi.stubEnv('GUGU_SERVER_BACKEND', undefined)
+  vi.stubEnv('GUGU_OWN_SERVER', undefined)
+  vi.mocked(process.exit).mockClear()
+  let used: string | undefined
+  mocks.installService.mockImplementation(async () => { used = process.env.GUGU_OWN_SERVER; return true })
+
+  await invoke('service', 'install')
+
+  expect(JSON.parse(used!)).toEqual(server)
 })
 
 it('reports the prepared installation for the controller without launching a candidate', async () => {
@@ -141,7 +182,7 @@ it('reports the prepared installation for the controller without launching a can
   const result = await invoke('prepare-install', '--update-owner', 'controller')
 
   expect(result).toEqual({ code: 0, stdout: `${JSON.stringify(installation)}\n`, stderr: '' })
-  expect(mocks.prepareInstallation).toHaveBeenCalledExactlyOnceWith(home, mocks.identity, { updateOwner: 'controller', migrateFrom: undefined })
+  expect(mocks.prepareInstallation).toHaveBeenCalledExactlyOnceWith(home, mocks.identity, { updateOwner: 'controller', migrateFrom: undefined, wanted: undefined, takesServer: true })
 })
 
 // 0.3.26 on Linux: `gugu-server login` wrote its session through the account's data directory, which reads the device

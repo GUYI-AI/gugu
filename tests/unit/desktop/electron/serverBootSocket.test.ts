@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import http from 'node:http'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -37,6 +38,43 @@ startPtyAttachServer(data, { warn() {} }).then(async server => {
     expect(socket).toBe(path.join(data, 'run', 'pty-attach.sock'))
   } finally {
     vi.unstubAllEnvs()
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+it.skipIf(process.platform === 'win32')('boots the trial account on the server the installation recorded, not the built one', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'boot-backend-'))
+  const requests = { own: 0, built: 0 }
+  const listen = async (name: keyof typeof requests) => {
+    const server = http.createServer((_request, response) => { requests[name]++; response.end() })
+    await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+    return { server, url: `http://127.0.0.1:${(server.address() as { port: number }).port}` }
+  }
+  const own = await listen('own'), built = await listen('built')
+  try {
+    const record = { schema: 1, backendUrl: own.url, channel: 'beta', updateOwner: 'server', server: { url: own.url, anonKey: 'fixture' } }
+    fs.writeFileSync(path.join(tmp, 'installation.json'), JSON.stringify(record))
+    vi.stubEnv('GUGU_SERVER_HOME', tmp)
+    // The account's choice of backend (server-entry applyInstalledServer, tested there) over the record it finds.
+    const binary = path.join(tmp, 'gugu-server')
+    fs.writeFileSync(binary, `#!/usr/bin/env node
+const fs = require('node:fs')
+const { GUGU_USER_DATA_DIR: data, GUGU_SERVER_HOME: home } = process.env
+let url = ${JSON.stringify(built.url)}
+try { url = JSON.parse(fs.readFileSync(home + '/installation.json', 'utf8')).server.url } catch {}
+fetch(url).then(() => {
+  process.on('SIGTERM', () => process.exit(0))
+  const at = Date.now()
+  fs.writeFileSync(data + '/activity.json', JSON.stringify({ at, startedAt: at, pid: process.pid }))
+  setInterval(() => {}, 1000)
+})
+`, { mode: 0o700 })
+    await checkAccountBoot(binary)
+    expect(requests).toEqual({ own: 1, built: 0 })
+  } finally {
+    vi.unstubAllEnvs()
+    own.server.closeAllConnections(); built.server.closeAllConnections()
+    own.server.close(); built.server.close()
     fs.rmSync(tmp, { recursive: true, force: true })
   }
 })

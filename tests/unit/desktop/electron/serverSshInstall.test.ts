@@ -389,6 +389,23 @@ describe('远端脚本', () => {
     expect(oneLineInstallCommand(base, BACKEND, 'beta', 'wget')).toBe(`wget -qO- ${url} | ${env} sh -s -- --channel beta`)
   })
 
+  it('hands a person\'s own server to the installer, and offers the official packages for it', () => {
+    const server = { url: OTHER_BACKEND, anonKey: "it's-public" }
+    vi.stubEnv('GUGU_SERVER_HOME', '')
+    vi.stubEnv('GUGU_SERVER_DOWNLOAD_BASE', '')
+    vi.stubEnv('GUGU_OWN_SERVER', JSON.stringify({ ...server, relay: 'frp://token@relay.test:7000' }))
+    vi.stubGlobal('__GUGU_BACKEND__', { url: BACKEND, serverDownload: OFFICIAL_SERVER_DOWNLOAD_BASE })
+    vi.stubGlobal('__GUGU_SERVER_CHANNEL__', 'stable')
+    try {
+      expect(serverInstallTarget()).toEqual({ backend: OTHER_BACKEND, downloadBase: OFFICIAL_SERVER_DOWNLOAD_BASE, server })
+      expect(oneLineInstallCommand(OFFICIAL_SERVER_DOWNLOAD_BASE, OTHER_BACKEND, 'stable', 'curl', server))
+        .toContain(`GUGU_OWN_SERVER=${shQuote(JSON.stringify(server))} sh`)
+    } finally {
+      vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('requires a custom site unless the active backend matches the official build', () => {
     vi.stubEnv('GUGU_SUPABASE_URL', BACKEND + '/')
     vi.stubEnv('GUGU_SERVER_HOME', '')
@@ -515,6 +532,21 @@ describe.skipIf(!hasCurl)('远端脚本真跑(file:// 假下载站)', () => {
       fs.rmSync(site.root, { recursive: true, force: true })
     }
   })
+  it('installs a package built for another backend when the app hands over its own server', () => {
+    // Keeps what prepare-install was handed: serverEntryCommands takes the same through the real command.
+    const site = fakeReleaseSite(OTHER_BACKEND, 'case "$1" in help) echo "help prepare-install --grant-stdin";; prepare-install) printf \'%s\\n\' "$GUGU_SERVER_BACKEND" "$GUGU_OWN_SERVER" > "$GUGU_SERVER_HOME/handed";; esac')
+    try {
+      const command = oneLineInstallCommand(site.base, BACKEND, 'stable', 'curl', { url: BACKEND, anonKey: 'fixture-public-key' })
+      const run = runScript(command, { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '' })
+      expect(run.status, run.stderr).toBe(0)
+      expect(fs.existsSync(path.join(site.home, '.gugu-server', 'current'))).toBe(true)
+      expect(fs.readFileSync(path.join(site.home, '.gugu-server', 'handed'), 'utf8'))
+        .toBe(`${BACKEND}\n${JSON.stringify({ url: BACKEND, anonKey: 'fixture-public-key' })}\n`)
+    } finally {
+      fs.rmSync(site.root, { recursive: true, force: true })
+    }
+  })
+
   // A self-hosted desktop on the official download site got the official package, built for the official backend:
   // it installed, then sign-in failed with an unrelated message. The package is now refused before activation.
   it.each(['download', 'upload', 'manual'] as const)('包连的是另一个后端:不装、不切 current,说清原因(%s)', via => {
@@ -824,7 +856,7 @@ describe('读远端输出', () => {
     const out = probeLines(['distro=Ubuntu 22.04.4 LTS', 'libc=glibc 2.35', 'installed=0.2.49', 'grant=1', 'running=1', 'account=u1 a@b.c', 'account=u2 ', 'fetcher=curl', 'freekb=1048576', 'exec=1'])
     expect(parseProbeOutput(out)).toEqual({
       os: 'Linux', arch: 'aarch64', user: 'alice', hostname: 'ip-172-31-1-2', distro: 'Ubuntu 22.04.4 LTS', libc: 'glibc 2.35',
-      installedVersion: '0.2.49', supportsGrant: true, installedProtocol: null, protocolCheck: 'failed', protocolError: 'exit ?:', running: true, fetcher: 'curl', freeKb: 1048576, writable: true, exec: true,
+      installedVersion: '0.2.49', supportsGrant: true, backend: null, installedProtocol: null, protocolCheck: 'failed', protocolError: 'exit ?:', running: true, fetcher: 'curl', freeKb: 1048576, writable: true, exec: true,
       accounts: [{ userId: 'u1', email: 'a@b.c' }, { userId: 'u2', email: null }], statusError: null,
     })
     expect(parseProbeOutput('no markers')).toBeNull()
@@ -940,6 +972,10 @@ describe('读远端输出', () => {
 type Machine = {
   installed: boolean
   grant: boolean
+  /** 装着的那份连的后端(默认就是桌面的);null = 读不到。 */
+  backend?: string | null
+  /** 装完之后那份报的后端(默认就是桌面的)。 */
+  installedBackend?: string | null
   /** 装着的版本号(默认 0.2.50);装上新的之后变成 0.2.99。 */
   version?: string
   /** 装着的那份说的协议版本:缺省 = REMOTE_PROTOCOL_VERSION(这台桌面说得上话);null = 不认 `protocol`(太旧);crash = 那条命令崩了。 */
@@ -988,6 +1024,7 @@ function fakeSsh(machine: Machine, seen: string[], calls: string[][] = []): Spaw
         'distro=Ubuntu 22.04.4 LTS', `libc=${machine.libc ?? 'glibc 2.35'}`,
         ...(machine.installed ? [`installed=${machine.version ?? '0.2.50'}`] : []),
         ...(machine.installed && machine.grant ? ['grant=1'] : []),
+        ...(machine.installed && machine.backend !== null ? [`backend=${machine.backend ?? BACKEND}`] : []),
         ...(!machine.installed
           ? []
           : machine.protocol === null
@@ -1010,6 +1047,7 @@ function fakeSsh(machine: Machine, seen: string[], calls: string[][] = []): Spaw
       machine.grant = true
       machine.version = '0.2.99'
       machine.protocol = REMOTE_PROTOCOL_VERSION
+      machine.backend = machine.installedBackend
       return { code: 0, stdout: '已安装\n', stderr: '' }
     }
     if (text.includes('--no-service --no-login')) {
@@ -1021,6 +1059,7 @@ function fakeSsh(machine: Machine, seen: string[], calls: string[][] = []): Spaw
       machine.grant = true
       machine.version = '0.2.99'
       machine.protocol = REMOTE_PROTOCOL_VERSION
+      machine.backend = machine.installedBackend
       return { code: 0, stdout: '已安装\n', stderr: '' }
     }
     if (text.includes('service install')) {
@@ -1111,7 +1150,7 @@ describe('runSshInstall', () => {
       userId: 'u1', email: 'me@x.y', signedIn: true, running: false,
       signedOut: { reason: 'removed', at: '2026-11-03T04:02:00Z' },
     }] })
-    const probeRaw = `${PROBE_BEGIN}\nos=Linux\narch=x86_64\nuser=alice\nhostname=box\nlibc=glibc 2.35\ninstalled=1136\ngrant=1\nprotocol_exit=0\nprotocol=${REMOTE_PROTOCOL_VERSION}\nstatus_exit=0\n${report}\n${PROBE_END}\n`
+    const probeRaw = `${PROBE_BEGIN}\nos=Linux\narch=x86_64\nuser=alice\nhostname=box\nlibc=glibc 2.35\ninstalled=1136\nbackend=${BACKEND}\ngrant=1\nprotocol_exit=0\nprotocol=${REMOTE_PROTOCOL_VERSION}\nstatus_exit=0\n${report}\n${PROBE_END}\n`
     const { final, seen } = await install({ installed: true, grant: true, running: true, probeRaw }, { mintGrant })
     expect(mintGrant).toHaveBeenCalledTimes(1)
     expect(seen.filter(script => script.includes('login --grant-stdin'))).toHaveLength(1)
@@ -1137,6 +1176,35 @@ describe('runSshInstall', () => {
     const order = seen.map((stdin) => (stdin.includes('--no-login') ? 'install' : stdin.includes('service install') ? 'service' : stdin.includes('login --grant-stdin') ? 'login' : null)).filter(Boolean)
     expect(order).toEqual(['install', 'service', 'login'])
     expect(final.failure).toBeNull()
+  })
+
+  it.each([[[] as string[]], [['u1 me@x.y']]])('reuses nothing and issues no grant for a server installed on another backend (accounts: %s)', async accounts => {
+    const mintGrant = vi.fn(async () => ({ deviceCode: 'ZGV2aWNlY29kZTEyMzQ1Njc4' }))
+    const { final, seen } = await install({ installed: true, grant: true, running: false, backend: OTHER_BACKEND, accounts }, { mintGrant })
+    expect(final.failure).toMatchObject({ reason: 'installedOtherBackend', detail: expect.stringContaining(OTHER_BACKEND) })
+    expect(mintGrant).not.toHaveBeenCalled()
+    // The look at the machine is all that ran there.
+    expect(seen).toHaveLength(1)
+  })
+
+  it('upgrades an installation that does not say its backend, and signs it in once it says this one', async () => {
+    const mintGrant = vi.fn(async () => ({ deviceCode: 'ZGV2aWNlY29kZTEyMzQ1Njc4' }))
+    const { final, seen } = await install({ installed: true, grant: true, running: true, backend: null }, { mintGrant })
+    expect(seen.some(script => script.includes('--no-login'))).toBe(true)
+    expect(mintGrant).toHaveBeenCalledTimes(1)
+    expect(final.failure).toBeNull()
+  })
+
+  it.each([
+    ['another backend', OTHER_BACKEND, 'installedOtherBackend'], ['nothing', null, 'installedBackendUnknown'],
+  ])('goes no further when what was just installed says %s', async (_, installedBackend, reason) => {
+    for (const installed of [false, true]) {
+      const mintGrant = vi.fn(async () => ({ deviceCode: 'ZGV2aWNlY29kZTEyMzQ1Njc4' }))
+      const { final, seen } = await install({ installed, grant: installed, running: false, backend: null, installedBackend }, { mintGrant })
+      expect(final.failure).toMatchObject({ reason })
+      expect(mintGrant).not.toHaveBeenCalled()
+      expect(seen.filter(script => script.includes('service install') || script.includes('login --grant-stdin'))).toEqual([])
+    }
   })
 
   it('装着的说得上话但不是最新:照旧跳过,交给那台机器空闲时自己升(不当场切)', async () => {

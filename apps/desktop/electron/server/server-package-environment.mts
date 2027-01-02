@@ -1,13 +1,17 @@
-/** One installation keeps its backend across every package transition. No account credentials are read here. */
+/**
+ * One installation keeps its backend across every package transition: the one its package was built for, or the server
+ * the installing app is connected to, recorded when first installed. No account credentials are read here.
+ */
 import { currentDirectory } from './server-boot.cjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { backendIdentity, builtBackend } from '../../../../packages/core/src/cloud/backend.ts'
+import { parseOwnServer, type OwnServer } from '../../../../packages/core/src/cloud/ownServer.ts'
 
 export { backendIdentity }
 
 type ServerPackageIdentity = { schema: 1; backendUrl: string; channel: string }
-type ServerInstallation = ServerPackageIdentity & { updateOwner: 'controller' | 'server' }
+type ServerInstallation = ServerPackageIdentity & { updateOwner: 'controller' | 'server'; server?: OwnServer }
 export const SERVER_PACKAGE_IDENTITY = 'server-build.json'
 export const SERVER_INSTALLATION = 'installation.json'
 
@@ -23,6 +27,12 @@ export function ownPackageIdentity(): ServerPackageIdentity {
   return packageIdentity({ schema: 1,
     backendUrl: builtBackend().url,
     channel: typeof __GUGU_SERVER_CHANNEL__ === 'string' ? __GUGU_SERVER_CHANNEL__ : undefined })
+}
+
+/** Whether the package runs on a server recorded with its installation. Older ones only run on the backend they were built for. */
+export function takesServer(directory: string): boolean {
+  const metadata = path.join(directory, 'app', 'dist-electron', SERVER_PACKAGE_IDENTITY)
+  return fs.existsSync(metadata) && (JSON.parse(fs.readFileSync(metadata, 'utf8')) as { takesServer?: unknown }).takesServer === true
 }
 
 /** Older packages already contain Vite's compiled backend metadata. Inspect it without executing the package. */
@@ -51,7 +61,8 @@ export function readInstallation(home: string): ServerInstallation | null {
   if (!fs.existsSync(file)) return null
   const value = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<ServerInstallation>
   if (value.updateOwner !== 'controller' && value.updateOwner !== 'server') throw new Error('Invalid server update owner')
-  return { ...packageIdentity(value), updateOwner: value.updateOwner }
+  const server = value.server ? parseOwnServer(JSON.stringify(value.server))! : undefined
+  return { ...packageIdentity(value), updateOwner: value.updateOwner, ...(server ? { server } : {}) }
 }
 
 function sameBackend(expected: string, actual: string): void {
@@ -66,7 +77,9 @@ export function assertRuntimeBackend(identity: ServerPackageIdentity, configured
 /** All package selectors, including rollback, enter this boundary before activation. */
 export function assertPackageEnvironment(home: string, directory: string): void {
   const installation = readInstallation(home)
-  if (installation) sameBackend(installation.backendUrl, packageBackend(directory))
+  if (installation && !(installation.server && takesServer(directory))) {
+    sameBackend(installation.backendUrl, packageBackend(directory))
+  }
 }
 
 function legacyBackend(home: string, migrateFrom?: string): string | null {
@@ -111,9 +124,31 @@ function unusedAccountHome(home: string, accounts: string): boolean {
   })
 }
 
+type InstallationOptions = {
+  updateOwner?: ServerInstallation['updateOwner']
+  migrateFrom?: string
+  /** The installing app's server. Only a first installation takes it. */
+  server?: OwnServer
+  /** The backend the installing app signs in to: an installation on another one is refused. */
+  wanted?: string
+  takesServer?: boolean
+}
+
+/** The backend this installation is on, and the server it records when that is not the package's own. */
+function installationBackend(home: string, existing: ServerInstallation | null | undefined,
+  candidate: ServerPackageIdentity, options: InstallationOptions) {
+  const backend = existing?.backendUrl ?? legacyBackend(home, options.migrateFrom)
+  const offered = !backend && options.server && backendIdentity(options.server.url) !== candidate.backendUrl ? options.server : undefined
+  const server = existing ? existing.server : offered
+  const backendUrl = backend ?? (server ? backendIdentity(server.url) : candidate.backendUrl)
+  if (!(server && options.takesServer)) sameBackend(backendUrl, candidate.backendUrl)
+  if (options.wanted) sameBackend(backendIdentity(options.wanted), backendUrl)
+  return { backendUrl, server }
+}
+
 /** Bootstrap and startup share the same contract. Explicit legacy migration names a verified old package. */
 export function prepareInstallation(home: string, identity: ServerPackageIdentity,
-  options: { updateOwner?: ServerInstallation['updateOwner']; migrateFrom?: string } = {}): ServerInstallation {
+  options: InstallationOptions = {}): ServerInstallation {
   const candidate = packageIdentity(identity)
   const existing = readInstallation(home)
   // A legacy managed supervisor may already have crossed backends. Neither its current package
@@ -123,11 +158,10 @@ export function prepareInstallation(home: string, identity: ServerPackageIdentit
     && hasAccountData(home, accounts)) {
     throw new Error('Legacy managed server requires an explicit verified migration source')
   }
-  const backend = existing?.backendUrl ?? legacyBackend(home, options.migrateFrom)
-  if (backend) sameBackend(backend, candidate.backendUrl)
+  const { backendUrl, server } = installationBackend(home, existing, candidate, options)
   // Controller ownership is durable: a systemd restart with a smaller environment cannot re-enable self-upgrades.
   const updateOwner = existing?.updateOwner === 'controller' || options.updateOwner === 'controller' ? 'controller' : 'server'
-  const installation: ServerInstallation = { ...candidate, updateOwner }
+  const installation: ServerInstallation = { ...candidate, backendUrl, updateOwner, ...(server ? { server } : {}) }
   if (existing && JSON.stringify(existing) === JSON.stringify(installation)) return existing
   fs.mkdirSync(home, { recursive: true })
   const file = path.join(home, SERVER_INSTALLATION)

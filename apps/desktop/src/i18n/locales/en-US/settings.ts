@@ -786,6 +786,8 @@ export default {
         "noPermission": "No write access to the home folder. Use another user or ask an admin.",
         "noExec": "The home folder's disk is mounted noexec. Ask an admin, or use another machine.",
         "noDownloadSite": "Build Gugu server for your backend and set GUGU_SERVER_DOWNLOAD_BASE to your download site when building the desktop app.",
+        "installedOtherBackend": "The Gugu server on this device is connected to a different backend. Uninstall it there, or use another system user.",
+        "installedBackendUnknown": "Could not tell which backend the Gugu server on this device is connected to, so it was not started or signed in. See details.",
         "otherBackend": "The server package is for a different backend. Publish a package built for this backend.",
         "installerOutdated": "The install script on the download site is out of date. Update install.sh there first, then try again.",
         "desktopDownloadFailed": "Could not download Gugu server. Check this computer's network.",

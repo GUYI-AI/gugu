@@ -337,6 +337,44 @@ describe('installation backend and package ownership', () => {
   })
 })
 
+describe('a server recorded by the app that installed it', () => {
+  const server = { url: B, anonKey: 'fixture-public-key' }
+  const takes = (version: string) => {
+    const directory = candidate(version)
+    fs.writeFileSync(path.join(directory, 'app', 'dist-electron', 'server-build.json'), JSON.stringify({ ...identity(), takesServer: true }))
+    return directory
+  }
+
+  it('keeps it across restarts and package changes, whatever a later run is handed', () => {
+    const first = prepareInstallation(home, identity(), { server, wanted: B, takesServer: true })
+    expect(first).toEqual({ ...identity(B), updateOwner: 'server', server })
+    expect(prepareInstallation(home, identity(), { takesServer: true })).toEqual(first)
+    expect(prepareInstallation(home, identity(), { server: { url: A, anonKey: 'other' }, takesServer: true })).toEqual(first)
+    expect(readInstallation(home)).toEqual(first)
+    expect(() => assertPackageEnvironment(home, takes('2.0.0'))).not.toThrow()
+    expect(() => assertPackageEnvironment(home, candidate('1.0.0'))).toThrow('another backend')
+    expect(() => assertRuntimeBackend(first, A)).toThrow('another backend')
+  })
+
+  it('refuses a package that cannot take it, and an app on another backend', () => {
+    expect(() => prepareInstallation(home, identity(), { server, wanted: B })).toThrow('another backend')
+    expect(fs.existsSync(path.join(home, SERVER_INSTALLATION))).toBe(false)
+    prepareInstallation(home, identity(), { server, wanted: B, takesServer: true })
+    expect(() => prepareInstallation(home, identity(), { wanted: A, takesServer: true })).toThrow('another backend')
+  })
+
+  it('never moves an installation that is already on its package backend', () => {
+    const first = prepareInstallation(home, identity(), { takesServer: true })
+    expect(() => prepareInstallation(home, identity(), { server, wanted: B, takesServer: true })).toThrow('another backend')
+    expect(readInstallation(home)).toEqual(first)
+  })
+
+  it('records nothing for the backend the package was built for', () => {
+    expect(prepareInstallation(home, identity(), { server: { url: A, anonKey: 'k' }, wanted: A, takesServer: true }))
+      .toEqual({ ...identity(), updateOwner: 'server' })
+  })
+})
+
 describe('one package selector for a managed installation', () => {
   it.each(['record', 'legacy environment'])('never polls the release feed with controller ownership from %s', async source => {
     vi.useFakeTimers()

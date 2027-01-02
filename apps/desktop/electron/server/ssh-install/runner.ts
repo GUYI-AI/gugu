@@ -11,7 +11,7 @@
  *
  * 依赖全部注入(spawn ssh、向云端要登录凭证、本机下载),单测里换成假的就能把整条状态机走一遍。
  */
-import { ownServer } from '@gugu/core/cloud/ownServer'
+import type { OwnServer } from '@gugu/core/cloud/ownServer'
 import type {
   ServerSshInstallFailure,
   ServerSshInstallFailureReason,
@@ -115,6 +115,8 @@ export type SshInstallDeps = {
   downloadBase: string | null
   /** 桌面登着的后端(backendIdentity 形式):那台机器只装连这个后端的包。 */
   backend: string
+  /** 桌面连的是自己的服务器时:那台机器首次安装记下它。 */
+  server?: OwnServer
   channel: 'stable' | 'beta'
   signal: AbortSignal
   /** 超时(毫秒);单测里调小。 */
@@ -379,11 +381,16 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       throw new StepFailure('accountMismatch', `This system user is already signed in to another Gugu account (${server}). Sign out on that server or use another system user.`, { accountMismatch: { server } })
     }
 
+    // An installation already on another backend is left as it is; one that does not say is checked after the download.
+    if (found.backend && found.backend !== deps.backend) {
+      throw new StepFailure('installedOtherBackend', `The Gugu server installed here is on ${found.backend}, not ${deps.backend}. It was left as it is.`)
+    }
+
     // A version signal is not consent to restart work through the fallback installer.
     if (upgradeOnly && !deps.now) {
       if (found.protocolCheck === 'unknownCommand') {
         if (!deps.downloadBase) throw new StepFailure('noDownloadSite')
-        throw new StepFailure('serverTooOld', oneLineInstallCommand(deps.downloadBase, deps.backend, deps.channel, found.fetcher === 'wget' ? 'wget' : 'curl'))
+        throw new StepFailure('serverTooOld', oneLineInstallCommand(deps.downloadBase, deps.backend, deps.channel, found.fetcher === 'wget' ? 'wget' : 'curl', deps.server))
       }
       run.update(draft => { draft.finished = true })
       return { ...run.snapshot(), awaitingConfirmation: true }
@@ -396,7 +403,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     current = 'download'
     const tooOld = installedServerTooOld(found)
     const replacing = tooOld && found.running ? found.installedVersion : null
-    if (found.installedVersion && found.supportsGrant && !tooOld && !ownServer()) {
+    if (found.installedVersion && found.backend && found.supportsGrant && !tooOld) {
       run.setStep('download', {
         status: 'skipped',
         skippedBecause: 'alreadyInstalled',
@@ -420,7 +427,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
         run.appendLog(hostText(hostCopy().sshInstall.logDownload, { machine: target.display }))
         let total: number | null = null
         const installed = await ssh(
-          installScript({ installUrl, manifestUrl: manifest, channel: deps.channel, backend: deps.backend, downloadBase: customBase, locale: hostLocaleStore().current() }),
+          installScript({ installUrl, manifestUrl: manifest, channel: deps.channel, backend: deps.backend, server: deps.server, downloadBase: customBase, locale: hostLocaleStore().current() }),
           {
             limit: { kind: 'idle', ms: timeouts.idle },
             timeoutReason: 'timeout',
@@ -473,7 +480,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
           throw new StepFailure(reason === 'installFailed' ? 'uploadFailed' : reason, lastLines(`${uploaded.stdout}\n${uploaded.stderr}`))
         }
         const installed = await ssh(
-          installFromUploadScript({ installSh: pkg.installSh, channel: deps.channel, version: pkg.version, sha256: pkg.sha256, backend: deps.backend, downloadBase: customBase, locale: hostLocaleStore().current() }),
+          installFromUploadScript({ installSh: pkg.installSh, channel: deps.channel, version: pkg.version, sha256: pkg.sha256, backend: deps.backend, server: deps.server, downloadBase: customBase, locale: hostLocaleStore().current() }),
           {
             limit: { kind: 'idle', ms: timeouts.idle },
             timeoutReason: 'timeout',
@@ -491,6 +498,14 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       didInstall = true
       found = await probe({ kind: 'total', ms: timeouts.step }, 'timeout')
       run.setStep('download', { status: 'done', ...(found.installedVersion && found.installedVersion !== 'unknown' ? { version: found.installedVersion } : {}) })
+    }
+
+    // Registering the service and signing in need what is installed now to say it is on this desktop's backend.
+    if (!found.backend) {
+      throw new StepFailure('installedBackendUnknown', `The Gugu server installed here does not say which backend it is on (expected ${deps.backend}).`)
+    }
+    if (found.backend !== deps.backend) {
+      throw new StepFailure('installedOtherBackend', `The Gugu server installed here is on ${found.backend}, not ${deps.backend}.`)
     }
 
     // ④ 注册常驻:已经在跑就不动它 —— 重新注册会重启 server,顶掉这台机器上别人正在跑的 agent(behavior 第 7 条)。

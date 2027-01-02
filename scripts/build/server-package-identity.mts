@@ -3,7 +3,7 @@ import { packageIdentity, SERVER_PACKAGE_IDENTITY } from '../../apps/desktop/ele
 
 /** The identity file's content (scripts/gugu-server/install.sh check_backend parses this exact form). */
 export function serverPackageIdentityFile(backendUrl: string, channel: string): string {
-  return `${JSON.stringify(packageIdentity({ schema: 1, backendUrl, channel }))}\n`
+  return `${JSON.stringify({ ...packageIdentity({ schema: 1, backendUrl, channel }), takesServer: true })}\n`
 }
 
 /** Emitted by the same build and inputs that bake the server's backend, never reconstructed at packaging time. */

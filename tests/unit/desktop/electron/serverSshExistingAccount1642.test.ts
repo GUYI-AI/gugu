@@ -32,7 +32,7 @@ function fixture(options: { accounts?: typeof account[]; id?: string | null; sta
       const script = String(stdin)
       seen.push(script)
       let stdout: string
-      if (script.includes(PROBE_BEGIN)) stdout = `${PROBE_BEGIN}\nos=Linux\narch=x86_64\nuser=linux-user\nhostname=box\nlibc=glibc 2.35\ninstalled=1149\ngrant=1\nprotocol=${REMOTE_PROTOCOL_VERSION}\nstatus_exit=0\n${options.statusOutput ?? status((options.accounts ?? [account]).map(a => ({ ...a, running: options.running ?? a.running })))}\n${PROBE_END}\n`
+      if (script.includes(PROBE_BEGIN)) stdout = `${PROBE_BEGIN}\nos=Linux\narch=x86_64\nuser=linux-user\nhostname=box\nlibc=glibc 2.35\ninstalled=1149\nbackend=https://backend.example.test\ngrant=1\nprotocol=${REMOTE_PROTOCOL_VERSION}\nstatus_exit=0\n${options.statusOutput ?? status((options.accounts ?? [account]).map(a => ({ ...a, running: options.running ?? a.running })))}\n${PROBE_END}\n`
       else if (script.includes(EXISTING_IDENTITY_BEGIN)) {
         stdout = options.identityErrorOutput ?? readIdentity()
         onStdout?.(stdout.slice(0, 70)); onStdout?.(stdout.slice(70))

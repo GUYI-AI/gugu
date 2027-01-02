@@ -73,11 +73,11 @@ export function registerServerSshInstallIpc(options: {
 
   // 连不上 SSH 的机器用一行安装命令，按桌面自己的通道拼好。
   ipcMain.handle('server-ssh-install:info', (): ServerSshInstallInfo => {
-    const { backend, downloadBase } = serverInstallTarget()
+    const { backend, downloadBase, server } = serverInstallTarget()
     if (!downloadBase) return null
     return {
-      installCommand: oneLineInstallCommand(downloadBase, backend, options.channel),
-      installCommandWget: oneLineInstallCommand(downloadBase, backend, options.channel, 'wget'),
+      installCommand: oneLineInstallCommand(downloadBase, backend, options.channel, 'curl', server),
+      installCommandWget: oneLineInstallCommand(downloadBase, backend, options.channel, 'wget', server),
       selfHosted: downloadBase !== OFFICIAL_SERVER_DOWNLOAD_BASE,
     }
   })

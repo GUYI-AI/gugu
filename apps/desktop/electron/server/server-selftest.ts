@@ -13,7 +13,7 @@ import { execFileSync } from '@gugu/core/local/childProcess'
 import fs from 'node:fs'
 import path from 'node:path'
 import { WINDOWS_ACCOUNT_BOOT_TIMEOUT_MS } from './server-health'
-import { packageIdentity, prepareInstallation, SERVER_PACKAGE_IDENTITY } from './server-package-environment.mts'
+import { packageIdentity, prepareInstallation, SERVER_INSTALLATION, SERVER_PACKAGE_IDENTITY } from './server-package-environment.mts'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { spawnOwnedChild } from '@gugu/session-core/exec'
@@ -37,7 +37,10 @@ export async function checkAccountBoot(binary: string): Promise<void> {
   let timeout: ReturnType<typeof setTimeout> | undefined
   try {
     const identityFile = path.resolve(path.dirname(binary), '..', 'app', 'dist-electron', SERVER_PACKAGE_IDENTITY)
-    if (fs.existsSync(identityFile)) prepareInstallation(home, packageIdentity(JSON.parse(fs.readFileSync(identityFile, 'utf8'))))
+    // The trial boots on the installation's own record, so it reaches the same backend the account does.
+    const own = process.env.GUGU_SERVER_HOME && path.join(process.env.GUGU_SERVER_HOME, SERVER_INSTALLATION)
+    if (own && fs.existsSync(own)) fs.copyFileSync(own, path.join(home, SERVER_INSTALLATION))
+    else if (fs.existsSync(identityFile)) prepareInstallation(home, packageIdentity(JSON.parse(fs.readFileSync(identityFile, 'utf8'))))
     fs.mkdirSync(data, { recursive: true, mode: 0o700 })
     fs.writeFileSync(path.join(account, 'account.json'), '{}', { mode: 0o600 })
     const checkReady = () => {

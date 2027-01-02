@@ -20,8 +20,10 @@ import {
 import * as serverShim from './server/server-electron-shim'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import { ensurePrivateDir, requirePrivateDir, summarizeChanges, tightenServerTree } from './server/server-permissions'
-import { assertRuntimeBackend, ownPackageIdentity, packageBackend, packageIdentity, prepareInstallation } from './server/server-package-environment.mts'
+import { assertRuntimeBackend, ownPackageIdentity, packageBackend, packageIdentity, prepareInstallation, readInstallation, takesServer } from './server/server-package-environment.mts'
+import { OWN_SERVER_ENV, ownServer } from '@gugu/core/cloud/ownServer'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
+import { backendIdentity } from '@gugu/core/cloud/backend'
 import { resolveServerHome } from './server/server-installation'
 import { SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server/server-names'
 import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
@@ -176,11 +178,20 @@ function tightenOwnTree(): void {
   }
 }
 
+/** The installation says which server it is on; nothing left in the environment moves it. */
+function applyInstalledServer(): void {
+  const server = readInstallation(serverHome)?.server
+  if (server) process.env[OWN_SERVER_ENV] = JSON.stringify(server)
+  else delete process.env[OWN_SERVER_ENV]
+}
+
 function prepareRuntimeInstallation(): void {
   const identity = ownPackageIdentity()
-  assertRuntimeBackend(identity, getSupabaseUrl())
+  const installed = readInstallation(serverHome)
+  assertRuntimeBackend(installed?.server ? installed : identity, getSupabaseUrl())
   prepareInstallation(serverHome, identity, {
     updateOwner: process.env.GUGU_CLOUD_COMPUTER === '1' ? 'controller' : undefined,
+    takesServer: true,
   })
 }
 
@@ -192,6 +203,13 @@ async function runAccount(userId: string, directory: string, dataDir = path.join
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_PENDING), { force: true })
   ensureCaBundleForChildren(dataDir)
   await import('./main')
+}
+
+/** The app's install command names its backend in both; a server left in the environment names none. */
+function namedByApp() {
+  const wanted = process.env.GUGU_SERVER_BACKEND || undefined
+  const offered = wanted ? ownServer() : null
+  return { wanted, ...(offered && backendIdentity(offered.url) === backendIdentity(wanted!) ? { server: offered } : {}) }
 }
 
 async function prepareServerInstall(args: string[]): Promise<void> {
@@ -213,7 +231,10 @@ async function prepareServerInstall(args: string[]): Promise<void> {
   }
   if (channel !== identity.channel) throw new Error('Requested update channel does not match the compiled server package')
   const migrateFrom = argument('--migrate-from')
-  const installation = prepareInstallation(serverHome, identity, { updateOwner: owner, migrateFrom })
+  const installation = prepareInstallation(serverHome, identity, {
+    updateOwner: owner, migrateFrom, ...namedByApp(),
+    takesServer: directory ? takesServer(directory) : true,
+  })
   if ((owner === 'controller' || process.platform === 'win32') && directory) {
     if (args.includes('--activate')) {
       const { activateServerPackage, ServerPackageDeferredError } = await import('./server/server-version-lifecycle')
@@ -547,6 +568,8 @@ async function runCommand(command: string | undefined, args: string[]): Promise<
     delete process.env.GUGU_CLAUDE_HOME_ERROR
     delete process.env.GUGU_TOOLS_HOME
   }
+  // `desktop-account` keeps the window's server; `prepare-install` is handed the installing app's.
+  if (command !== 'desktop-account' && command !== 'prepare-install') applyInstalledServer()
   if (['start', 'run-account', 'login', 'managed-host', 'logout', 'unregister', 'revoke-login', 'resume', 'match-version'].includes(command ?? '')
     || (command === 'service' && args[0] === 'install')) {
     prepareRuntimeInstallation()
