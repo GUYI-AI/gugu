@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
-import { myAgents } from '@/components/contacts/contactSelectors'
+import { ownedAgents } from '@/components/contacts/contactSelectors'
 import { useContactsSections } from '@/components/contacts/contactsSections'
 import { sortGroupsByActivity } from '@/components/contacts/groupRowFacts'
 import { useChatStore } from '@/store/chatContext'
@@ -20,7 +20,7 @@ export function usePartnerDirectory(active: boolean, contacts: ContactUser[], ro
     const pinsFirst = (a: ContactUser, b: ContactUser) => Number(pinned.has(b.id)) - Number(pinned.has(a.id))
     return {
       pinned,
-      agents: myAgents(contacts, owner).filter(agent => agent.owner_user_id === owner).sort(pinsFirst),
+      agents: ownedAgents(contacts, owner).sort(pinsFirst),
       friends: partnerFriends(contacts).sort(pinsFirst),
     }
   }, [chats, contacts, owner])

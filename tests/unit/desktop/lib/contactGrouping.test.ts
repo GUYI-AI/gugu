@@ -22,6 +22,16 @@ describe('private contact groups', () => {
     expect(editCategories(groups, { kind: 'delete', id: 'other' })).toEqual([project])
   })
 
+  it('shares one person key across agent sessions and preserves it through an older client edit', () => {
+    const agent = { id: 'garden-bot' }
+    const ref = personKey(agent.id)
+    const saved = editCategories([project], { kind: 'members', id: project.id, add: [ref, ref], remove: [] })
+    const [edited] = editCategories(readCategories(saved), { kind: 'members', id: project.id, add: [personKey('bob')], remove: [] })
+    expect(edited!.members).toEqual([...project.members, 'person:garden-bot', 'person:bob'])
+    expect(categoryRows(edited!, [], [], [agent]).agents).toEqual([agent])
+    expect(categoryRows(edited!, [], [], []).agents).toEqual([])
+  })
+
   it('replays just the local checks on top of another device’s rename and additions', () => {
     const local = { kind: 'members' as const, id: project.id, add: [chatKey('new')], remove: [person] }
     const added = editCategories([project], { kind: 'members', id: project.id, add: [personKey('remote')], remove: [] })

@@ -10,6 +10,7 @@ import { SectionLabel } from '../ui/SectionLabel'
 import type { ContactsSection } from './contactsSections'
 import { useContactRowRenderers, type ContactsRowHandlers } from './ContactRows'
 import { agentFamiliesUnnest, buildAgentForest, useAgentParents } from './contactsAgentTree'
+import { canSelectContact } from './useDirectorySelection'
 import { AgentFamilies } from './AgentFamilies'
 import { ContactsGrid } from './ContactsGrid'
 import { DropHighlightLayer } from '@renderer/lib/drop-highlight'
@@ -41,6 +42,8 @@ export function ContactsSectionPane({ section, rows, detail, onCloseDetail, onCr
   // 身份稳定:agent 节点是 memo 的(@@@map-node-memo),换了函数身份等于每次重画所有节点。
   const onSelectAgent = useStableHandler(rows.onSelectContact)
   const agentMenu = useStableHandler(render.agentMenu)
+  const agentRows = <AgentFamilies allowNesting={section.kind === 'device'} forest={forest} selectedId={rows.selectedContactId} onSelect={onSelectAgent} menuFor={agentMenu}
+    pick={rows.selectionMode ? { ids: rows.selectedContactIds, can: (c) => c.owner_user_id === rows.currentUserId && canSelectContact(c) } : undefined} />
   const empty = section.agents.length + section.groups.length + section.people.length === 0
   const theme = useSyncExternalStore(subscribeToHostTheme, readEffectiveHostTheme)
   return (
@@ -59,8 +62,7 @@ export function ContactsSectionPane({ section, rows, detail, onCloseDetail, onCr
             {/* 标题连同 agent 区是一块「回到顶层」的落点;经过节点的拖放归节点(agentNodeDrag),❌ 冒到这里。 */}
             <div data-agent-families-drop {...agentFamiliesUnnest}>
               {section.agents.length > 0 ? <SectionLabel className="!mt-4">{t('sectionPane.counted', { label: t('sectionPane.agents'), count: section.agents.length })}</SectionLabel> : null}
-              <AgentFamilies forest={forest} selectedId={rows.selectedContactId} onSelect={onSelectAgent} menuFor={agentMenu}
-                pick={rows.selectionMode ? { ids: rows.selectedContactIds, can: (c) => c.owner_user_id === rows.currentUserId } : undefined} />
+              {agentRows}
               {/* 落点高亮那一层另画一份:会话页那份(workspace)在这一页时藏着(content-visibility hidden),画了也看不见。
                   它是会话页的组件,穿会话页的皮(同 SessionModalHost):拒收的红色来自会话页的 token,皮外不生效。 */}
               <div className={sessionSkinClassName(theme)}><DropHighlightLayer /></div>
@@ -72,7 +74,7 @@ export function ContactsSectionPane({ section, rows, detail, onCloseDetail, onCr
         ) : section.kind === 'organization' ? (
           <MemberGrid people={section.people} renderMember={render.renderMember} />
         ) : section.category ? (
-          <CategoryContents section={section} person={render.renderPerson} chat={render.renderGroup} />
+          <CategoryContents section={section} agents={agentRows} person={render.renderPerson} chat={render.renderGroup} />
         ) : section.kind === 'people' ? (
           <>
             <DirectoryLetters items={section.people} name={displayName} render={render.renderPerson} pinned={row => !!rows.contactPinned?.get(row.id)} />

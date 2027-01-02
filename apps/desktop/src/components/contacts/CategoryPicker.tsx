@@ -15,7 +15,8 @@ import { RefreshFailed } from '../ui/RefreshFailed'
 import { SearchField } from '../ui/SearchField'
 import { SectionLabel } from '../ui/SectionLabel'
 import { CategoryName } from './CategoryName'
-import { peopleContacts } from './contactSelectors'
+import { useAuth } from '@/store/auth'
+import { ownedAgents, peopleContacts } from './contactSelectors'
 import { ContactGroupAvatar, SelectionCheckbox } from './ContactSearch'
 import { ct, rowKeyActivate } from './contactsPanelStyles'
 
@@ -93,13 +94,18 @@ export function CategoryPicker({ members, heading, ...completion }: Completion &
   </Picker>
 }
 
-/** From a category, choose friends and group chats, including the chats listed under devices. */
+/** From a category, choose friends, my agents and group chats, including the chats listed under devices. */
 export function CategoryMembers({ category, onClose }: { category: ContactCategory; onClose: () => void }) {
   const { contacts, groupChats, contactsStatus, groupChatsStatus } = useContactsStore()
+  const { user } = useAuth()
   const keys = new Set(category.members)
   const people = peopleContacts(contacts).map(person => ({
     id: personKey(person.id), name: displayName(person), checked: keys.has(personKey(person.id)),
     avatar: <Avatar name={displayName(person)} avatarUrl={person.avatar} seed={person.id} size="sm" />,
+  }))
+  const agents = ownedAgents(contacts, user?.id).map(agent => ({
+    id: personKey(agent.id), name: displayName(agent), checked: keys.has(personKey(agent.id)),
+    avatar: <Avatar name={displayName(agent)} avatarUrl={agent.avatar} seed={agent.id} size="sm" isAgent />,
   }))
   const groups = groupChats.map(chat => ({
     id: chatKey(chat.id), name: groupDisplayName(chat), checked: keys.has(chatKey(chat.id)),
@@ -111,9 +117,13 @@ export function CategoryMembers({ category, onClose }: { category: ContactCatego
     return changes.size ? [{ kind: 'members', id: category.id, add, remove }] : []
   }
   return <Picker title={ct('categories.members')} onClose={onClose} edits={edits}
-    sections={[{ label: ct('common.person'), options: people }, { label: ct('common.groups'), options: groups }]}>
+    sections={[
+      { label: ct('common.person'), options: people },
+      { label: ct('sectionPane.agents'), options: agents },
+      { label: ct('common.groups'), options: groups },
+    ]}>
     {contactsStatus === 'error' && <AskText tone="danger">{ct('panel.contactsUnread')}</AskText>}
     {groupChatsStatus === 'error' && <AskText tone="danger">{ct('panel.groupsUnread')}</AskText>}
-    {contactsStatus === 'ready' && groupChatsStatus === 'ready' && !people.length && !groups.length && <AskText>{ct('panel.noContacts')}</AskText>}
+    {contactsStatus === 'ready' && groupChatsStatus === 'ready' && !people.length && !agents.length && !groups.length && <AskText>{ct('panel.noContacts')}</AskText>}
   </Picker>
 }

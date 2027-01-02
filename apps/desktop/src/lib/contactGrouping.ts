@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+// Agents and people share the user id namespace, independent of any DM or session.
 export const personKey = (id: string) => 'person:' + id
 export const chatKey = (id: string) => 'chat:' + id
 
@@ -51,11 +52,12 @@ export function editCategories(current: ContactCategory[], edit: CategoryEdit): 
 }
 
 export function categoryRows<P extends { id: string }, G extends { id: string }>(
-  item: ContactCategory, people: readonly P[], chats: readonly G[],
+  item: ContactCategory, people: readonly P[], chats: readonly G[], agents: readonly P[] = [],
 ) {
   const keys = new Set(item.members)
   return {
     people: people.filter(row => keys.has(personKey(row.id))),
+    agents: agents.filter(row => keys.has(personKey(row.id))),
     groups: chats.filter(row => keys.has(chatKey(row.id))),
   }
 }

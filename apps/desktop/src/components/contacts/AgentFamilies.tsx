@@ -4,6 +4,8 @@ import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAgentDisplayStatus } from '@/hooks/useAgentDisplayStatus'
 import { useRowContextMenu } from '@/hooks/useRowContextMenu'
+import { personKey } from '@/lib/contactGrouping'
+import { CategoryPress, type CategoryGesture } from './CategoryPress'
 import { displayName } from '@/lib/contactsListSort'
 import { cn } from '@/lib/cn'
 import { useMyBot } from '../chat/useGroupBots'
@@ -72,53 +74,64 @@ type NodeProps = {
   contact: ContactUser
   selected: boolean
   onSelect: (contact: ContactUser) => void
-  menuFor: (contact: ContactUser) => ContactRowMenuActions | undefined
+  phoneOwnerId?: string
+  menuFor?: (contact: ContactUser) => ContactRowMenuActions | undefined
   /** 有右键菜单(自己的 agent)。 */
   hasMenu: boolean
+  allowNesting: boolean
   dim?: boolean
   label?: (contact: ContactUser, name: string) => ReactNode
   /** 多选建群时:true / false = 可勾选、勾没勾;缺席 = 不可勾选(别人的 agent)。 */
   picked?: boolean
 }
 
-const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor, hasMenu, dim, label, picked }: NodeProps) {
+const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor, phoneOwnerId, hasMenu, allowNesting, dim, label, picked }: NodeProps) {
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { tone } = useShownAgentContactStatus(contact.id, status, presence.presentation)
   const name = useShownAgentName({ name: displayName(contact), createdAt: contact.created_at ?? undefined })
   const origin = useMyBot(contact.id, { read: false })?.origin // gugu-dev#2745 「小M · Muse」: where the viewer's own bot runs
   const shown = origin ? `${name} · ${origin}` : name
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
+  const avatar = <Avatar name={name} avatarUrl={contact.avatar} seed={contact.id} size="sm" isAgent agentStatus={tone ?? undefined} />
+  const row = (press?: CategoryGesture) => (
+    <div
+      role="button"
+      tabIndex={0}
+      title={shown}
+      data-contact-id={contact.id}
+      data-selected={selected || undefined}
+      data-contact-option={picked === undefined ? undefined : contact.id}
+      aria-pressed={picked}
+      className={cn(ROW, 'gap-[var(--node-gap,var(--row-gap))]')}
+      onClick={() => onSelect(contact)}
+      onKeyDown={rowKeyActivate(() => onSelect(contact))}
+      onContextMenu={hasMenu ? onContextMenu : undefined}
+      {...(allowNesting && agentNodeDrag(contact.id, name, hasMenu))}
+      {...press}
+    >
+      {picked === undefined ? null : <SelectionCheckbox checked={picked} />}
+      {avatar}
+      <span data-agent-name className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--fg)]">{label ? label(contact, name) : shown}</span>
+    </div>
+  )
   return (
     <div className={cn('flex h-full w-full min-w-0 items-center', dim && 'opacity-40')}>
-      <div
-        role="button"
-        tabIndex={0}
-        title={shown}
-        data-contact-id={contact.id}
-        data-selected={selected || undefined}
-        data-contact-option={picked === undefined ? undefined : contact.id}
-        aria-pressed={picked}
-        className={cn(ROW, 'gap-[var(--node-gap,var(--row-gap))]')}
-        onClick={() => onSelect(contact)}
-        onKeyDown={rowKeyActivate(() => onSelect(contact))}
-        onContextMenu={hasMenu ? onContextMenu : undefined}
-        {...agentNodeDrag(contact.id, name, hasMenu)}
-      >
-        {picked === undefined ? null : <SelectionCheckbox checked={picked} />}
-        <Avatar name={name} avatarUrl={contact.avatar} seed={contact.id} size="sm" isAgent agentStatus={tone ?? undefined} />
-        <span data-agent-name className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--fg)]">{label ? label(contact, name) : shown}</span>
-      </div>
+      {phoneOwnerId && contact.owner_user_id === phoneOwnerId
+        ? <CategoryPress member={personKey(contact.id)} title={shown} avatar={avatar}>{row}</CategoryPress>
+        : row()}
       {menuPos ? <NodeMenu contact={contact} menuFor={menuFor} x={menuPos.x} y={menuPos.y} onClose={closeMenu} /> : null}
     </div>
   )
 })
 
 function NodeMenu({ contact, menuFor, x, y, onClose }: { contact: ContactUser; menuFor: NodeProps['menuFor']; x: number; y: number; onClose: () => void }) {
-  const menu = menuFor(contact)
+  const menu = menuFor?.(contact)
   return menu ? <ContactRowContextMenu x={x} y={y} onClose={onClose} {...menu} /> : null
 }
 
 type FamiliesProps = {
+  /** A private group shows just part of the tree. Reparent sessions from the full device list. */
+  allowNesting?: boolean
   /** 搜索时:没命中的节点淡下去(家族仍画全,看得出命中的那个在哪)。 */
   dimmed?: (contact: ContactUser) => boolean
   /** 搜索时:名字里命中的字满墨。 */
@@ -127,12 +140,13 @@ type FamiliesProps = {
   pick?: { ids: ReadonlySet<string>; can: (contact: ContactUser) => boolean }
   selectedId: string | null
   onSelect: (contact: ContactUser) => void
-  menuFor: (contact: ContactUser) => ContactRowMenuActions | undefined
+  phoneOwnerId?: string
+  menuFor?: (contact: ContactUser) => ContactRowMenuActions | undefined
 }
 
-function Node({ contact, dimmed, label, pick, selectedId, onSelect, menuFor }: FamiliesProps & { contact: ContactUser }) {
-  return <AgentNode contact={contact} dim={dimmed?.(contact)} label={label} picked={pick?.can(contact) ? pick.ids.has(contact.id) : undefined}
-    selected={contact.id === selectedId} onSelect={onSelect} menuFor={menuFor} hasMenu={!!menuFor(contact)} />
+function Node({ contact, allowNesting = true, dimmed, label, pick, selectedId, onSelect, menuFor, phoneOwnerId }: FamiliesProps & { contact: ContactUser }) {
+  return <AgentNode contact={contact} allowNesting={allowNesting} dim={dimmed?.(contact)} label={label} picked={pick?.can(contact) ? pick.ids.has(contact.id) : undefined}
+    selected={contact.id === selectedId} onSelect={onSelect} menuFor={menuFor} phoneOwnerId={phoneOwnerId} hasMenu={!!menuFor?.(contact)} />
 }
 
 /** Contacts fold large families. In a single family view keep every branch open and let names wrap. */
@@ -180,7 +194,7 @@ export function AgentFamilies({ forest, ...props }: FamiliesProps & { forest: re
       {families.length > 0 ? <ContactsGrid fill className="items-start gap-y-4">{families.map((root) => <AgentFamilyOutline key={root.contact.id} root={root} keyOf={node => node.contact.id}>{node => <Node contact={node.contact} {...props} />}</AgentFamilyOutline>)}</ContactsGrid> : null}
       {singles.length > 0 ? (
         <ContactsGrid className={cn(families.length > 0 && '!mt-4')}>
-          {singles.map((node) => <div key={node.contact.id} className="h-[var(--line-h,44px)] min-w-0" {...agentHomeLine(node.contact.id)}><Node contact={node.contact} {...props} /></div>)}
+          {singles.map((node) => <div key={node.contact.id} className="h-[var(--line-h,44px)] min-w-0" {...(props.allowNesting !== false && agentHomeLine(node.contact.id))}><Node contact={node.contact} {...props} /></div>)}
         </ContactsGrid>
       ) : null}
     </div>

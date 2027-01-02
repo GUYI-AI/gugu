@@ -170,7 +170,11 @@ export function PhonePartnersPage({
   const members = useDirectoryWithAliases()
 
   const openAgent = useStableHandler((agent: ContactUser) => push({ kind: 'friend', contactId: agent.id }))
-  const noAgentMenu = useStableHandler(() => undefined)
+  const agentRows = (agents: ContactUser[]) => (
+    <div className="gg-partners-families">
+      <AgentFamilies forest={buildAgentForest(agents, parents)} selectedId={null} onSelect={openAgent} phoneOwnerId={user.id} allowNesting={false} />
+    </div>
+  )
   const openDevice = useCallback((key: string) => push({ kind: 'device', key }), [push])
 
   const openCategory = (key: string) => push({ kind: 'category', key })
@@ -213,7 +217,7 @@ export function PhonePartnersPage({
             leading={<PaneBackButton onBack={pop} label={ct('common.back')} phonePage />}
             actions={<CategoryActions key={section.key} category={section.category} mobile />} />
           <div className="gg-partners-scroll" data-phone-nav-clearance="">
-            <div className="gg-partners-list"><CategoryContents section={section} person={person} chat={chat} mobile /></div>
+            <div className="gg-partners-list"><CategoryContents section={section} agents={agentRows(section.agents)} person={person} chat={chat} mobile /></div>
           </div>
         </Pane>
       }
@@ -226,9 +230,7 @@ export function PhonePartnersPage({
             <div className="gg-partners-scroll" data-phone-nav-clearance="">
               {section ? (
                 <div className="gg-partners-list">
-                  <div className="gg-partners-families">
-                    <AgentFamilies forest={buildAgentForest(section.agents, parents)} selectedId={null} onSelect={openAgent} menuFor={noAgentMenu} />
-                  </div>
+                  {agentRows(section.agents)}
                   {section.groups.length ? <SectionLabel>{sectionTitle(ct('common.groups'), section.groups.length)}</SectionLabel> : null}
                   {section.groups.map(room => <RoomRow key={room.id} room={room} open={onOpenGroupChat} />)}
                 </div>

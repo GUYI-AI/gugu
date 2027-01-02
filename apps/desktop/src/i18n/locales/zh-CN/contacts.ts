@@ -275,7 +275,7 @@ export default {
     "edit": "编辑分组",
     "delete": "删除分组",
     "confirm": "删除「{{name}}」？",
-    "explain": "只删除这个分组，联系人和群聊都会保留。",
+    "explain": "只删除这个分组，联系人、智能体和群聊都会保留。",
     "add": "加入分组",
     "members": "添加成员",
     "empty": "分组里还没有成员",

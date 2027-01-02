@@ -34,10 +34,10 @@ export interface ContactRowMenuActions {
   onRemove: () => void
 }
 
-// A private group can hold a person or a chat. Agents keep their session actions.
+// Agents keep their session actions and share the directory membership key.
 function rowTarget(contact: ContactRowMenuActions['contact'], group: ContactRowMenuActions['group']) {
   if (group) return { member: chatKey(group.chatId) }
-  if (contact?.type === 'agent') return { agent: contact }
+  if (contact?.type === 'agent') return { agent: contact, member: personKey(contact.id) }
   if (contact) return { person: contact, member: personKey(contact.id) }
   return {}
 }

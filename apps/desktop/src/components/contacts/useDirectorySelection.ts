@@ -3,6 +3,10 @@ import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/
 import { isCloudAgentMarked } from '@gugu/core/shared/enums/agentTypeModels'
 import { chatKey, personKey } from '@/lib/contactGrouping'
 
+export function canSelectContact(contact: ContactUser) {
+  return contact.type !== 'agent' || (hasProfile(contact) && !isCloudAgentMarked(contact))
+}
+
 // Contact ids stay the selection keys the agent tree and chat creator know.
 // A selected chat has its own key and is never offered as a person to invite.
 export function useDirectorySelection(contacts: ContactUser[], chats: ContactGroupChat[]) {
@@ -28,11 +32,10 @@ export function useDirectorySelection(contacts: ContactUser[], chats: ContactGro
     return next
   })
   const toggleContact = (contact: ContactUser) => {
-    if (contact.type === 'agent' && (!hasProfile(contact) || isCloudAgentMarked(contact))) return
-    toggle(contact.id)
+    if (canSelectContact(contact)) toggle(contact.id)
   }
   const chosen = ids.size ? contacts.filter(contact => ids.has(contact.id)) : []
-  const members = chosen.filter(row => row.type !== 'agent').map(row => personKey(row.id))
+  const members = chosen.map(row => personKey(row.id))
   if (ids.size) for (const chat of chats) if (ids.has(chatKey(chat.id))) members.push(chatKey(chat.id))
   return {
     active, ids, members, invitees: chosen.map(row => row.id), finish, toggleContact,
