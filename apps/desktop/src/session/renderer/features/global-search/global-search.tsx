@@ -104,8 +104,7 @@ function openHit(hit: SearchHit, words = '', beside = false): void {
 }
 
 function useMatchingNames({ query, unresolved, scopes }: ReturnType<typeof useGlobalSearch>) {
-  const enabled = query && !unresolved && (!scopes.length ||
-    (scopes.length === 1 && scopes[0].kind === 'in' && scopes[0].contentOnly === true))
+  const enabled = query && !unresolved && !scopes.length
   const named = useNamedItems(!!enabled)
   const matches = enabled ? pickSections([
     { id: 'chats', items: named.conversations.filter(chat => !chat.sameAs), show: NAMED_LIMIT },
@@ -210,7 +209,9 @@ function listClassName({ hasQuery, picking, phone, stale }: { hasQuery: boolean;
 }
 
 /** Search chats and local sessions. Opening a result yields focus to it instead of returning focus to the opener. */
-export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
+export function GlobalSearch({ sessions, phone = false, desktop = false, currentGroupId, onClose, onOpen }: {
+  desktop?: boolean
+  currentGroupId?: string
   sessions: boolean
   /** The host is the phone shell: this panel does not ask by itself (ui-visual-spec §2). */
   phone?: boolean
@@ -222,7 +223,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
   const { text, chips, facet, selectedId } = useSearchSession()
   const summaries = useChatSummaries()
   const aliases = useContactAliasMap()
-  const { view, hitStar, toggleStar } = useStarHold(useGlobalSearch(text, chips, facet, sessions), JSON.stringify([text, chips, facet]))
+  const { view, hitStar, toggleStar } = useStarHold(useGlobalSearch(text, chips, facet, sessions), JSON.stringify([me, text, chips, facet]))
   const starredOnly = chips.some((chip) => chip.kind === 'type' && chip.type === 'starred')
   const [composition, setComposition] = useState<string | null>(null)
   const [list, setList] = useState<HTMLDivElement | null>(null)
@@ -312,6 +313,21 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
   const setChips = (next: SearchChip[]) => updateSearchSession({ chips: next, selectedId: null })
   const countLabel = (count: number) => (view.capped && count >= SEARCH_LIMIT ? CAPPED_COUNT_LABEL : String(count))
 
+  const scopeControls = () => {
+    if (!desktop || picking || view.scopes.some(chip => chip.kind === 'in' || chip.kind === 'in-task')) return null
+    return (
+      <div className="flex shrink-0 items-center gap-1 text-sm">
+        <span data-testid="global-search-all" className="rounded-md bg-foreground/[0.06] px-2 py-1 text-foreground">{translate('globalSearch.facet.all')}</span>
+        {currentGroupId && (
+          <button type="button" data-testid="global-search-current-group" title={chatName(currentGroupId)}
+            className="rounded-md px-2 py-1 text-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground"
+            onClick={() => { setChips([...chips, { kind: 'in', chatId: currentGroupId }]); inputRef.current?.focus() }}>
+            {translate('globalSearch.currentGroup')}
+          </button>
+        )}
+      </div>
+    )
+  }
   const handleScopeKey = (event: Pick<KeyboardEvent, 'key' | 'preventDefault'>) => {
     if (!picking || !candidates.length || !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return false
     event.preventDefault()
@@ -404,7 +420,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
         {chips.map((chip, index) => (
           <span key={`${chip.kind}:${index}`} className="flex h-6 min-w-0 max-w-40 items-center gap-1 rounded-md bg-foreground/[0.06] pl-2 pr-1 text-xs text-foreground/75">
             <span className="truncate">{chipLabel(chip)}</span>
-            <button type="button" aria-label={translate('globalSearch.removeChip')} onClick={() => setChips(chips.filter((_, at) => at !== index))}
+            <button type="button" aria-label={translate('globalSearch.removeChip')} onClick={() => { setChips(chips.filter((_, at) => at !== index)); inputRef.current?.focus() }}
               className="grid h-5 w-5 place-items-center rounded text-foreground/40 hover:bg-foreground/10 hover:text-foreground"><X className="h-3 w-3" /></button>
           </span>
         ))}
@@ -430,6 +446,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
             else if (event.key === 'Backspace' && tokenChip && !tokenChip.partial) { event.preventDefault(); updateSearchSession({ text: '', selectedId: null }) }
             else if (event.key === 'Backspace' && !event.currentTarget.value && chips.length) { event.preventDefault(); setChips(chips.slice(0, -1)) }
           }} />
+        {scopeControls()}
       </SearchFieldRow>
 
       {hasQuery && (
