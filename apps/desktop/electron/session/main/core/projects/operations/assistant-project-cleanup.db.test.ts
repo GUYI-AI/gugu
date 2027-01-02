@@ -5,17 +5,22 @@ import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 
-const state = vi.hoisted(() => ({ db: undefined as AppDb | undefined, home: '', mounted: false, task: vi.fn(), emit: vi.fn() }));
+const state = vi.hoisted(() => ({ db: undefined as AppDb | undefined, home: '', mounted: false, task: vi.fn(), emit: vi.fn(), setup: vi.fn() }));
 vi.mock('@main/db/client', () => ({ get db() { if (!state.db) throw new Error('No fixture'); return state.db; } }));
 vi.mock('@gugu/core/local/state/paths', () => ({ resolveGuguHome: () => state.home }));
-vi.mock('@main/core/sessions/session-workspace-manager', () => ({ sessionWorkspaceManager: { getSession: () => state.mounted ? {} : undefined } }));
+vi.mock('@main/core/sessions/session-workspace-manager', () => ({ sessionWorkspaceManager: { getSession: () => state.mounted ? {} : undefined, getWorkspaceId: () => undefined } }));
 vi.mock('./resolve-agent-session-project', () => ({ resolveAgentSessionProject: state.task }));
 vi.mock('../project-events', () => ({ projectEvents: { _emit: state.emit } }));
+vi.mock('@main/core/workspaces/workspace-bootstrap-service', () => ({ workspaceBootstrapService: { ensureWorkspaceSetupForSession: state.setup } }));
+vi.mock('../../sessions/operations/createSession', () => ({ createSession: vi.fn(), createSessionStartingNow: vi.fn() }));
+vi.mock('@main/core/projects/project-manager', () => ({ projectManager: { getProject: vi.fn() } }));
+vi.mock('@main/core/workspaces/workspace-registry', () => ({ workspaceRegistry: { get: vi.fn() } }));
 
 import { getAssistantProjectCleanupReport, migrateAssistantProject, noteAssistantProjectCandidate, runPendingAssistantProjectCleanup, setAssistantProjectCleanupOwner } from './assistant-project-cleanup';
 import { recordProjectRegistration } from './project-registration-origin';
 import { readProjects } from './getProjects';
 import { resolveAssistantSessionWorkspace } from './session-directory-workspace';
+import { sessionService } from '../../sessions/session-service';
 import { sessionHere } from '../../apps/app-show-session';
 import { viewStateService } from '../../view-state/view-state-service';
 
@@ -75,6 +80,18 @@ describe('assistant project registration removal', () => {
     state.task.mockImplementationOnce(async () => { state.mounted = true; return { id: TASKS, type: 'local', path: join(state.home, 'task-home') }; });
     expect(await migrateAssistantProject(candidate())).toMatchObject({ status: 'retained', reason: 'pending-restart' });
     expect(readProjects().map(row => row.id).sort()).toEqual(['old', TASKS].sort());
+  });
+
+  it('defers a task whose workspace is still being prepared, and moves it once that is over', async () => {
+    origin('automatic');
+    let release!: (value: unknown) => void;
+    state.setup.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+    const opening = sessionService.provisionWorkspace('assistant');
+    await vi.waitFor(() => expect(state.setup).toHaveBeenCalled());
+    expect(await migrateAssistantProject(candidate())).toMatchObject({ status: 'retained', reason: 'pending-restart' });
+    release({ success: false, error: { type: 'setup-failed', stepKind: 'run-script', stepErrorType: 'failed' } });
+    await opening;
+    expect(await migrateAssistantProject(candidate())).toMatchObject({ status: 'removed' });
   });
 
   it('removes a proven automatic registration only after backing it up; keeps history, parents, files, buffers and workspace IDs', async () => {
