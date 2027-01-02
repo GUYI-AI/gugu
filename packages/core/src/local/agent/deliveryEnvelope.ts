@@ -1,3 +1,4 @@
+import { nameFigures } from '../../shared/markdownFigures'
 import { storedMessageLink } from '../../shared/ui/guguLink'
 import { encodeTypedId } from '../../shared/typedId.mjs'
 import { findMentionSpans } from '../../shared/mentionToken.mjs'
@@ -1072,7 +1073,8 @@ export function identityShown(guguIds: Map<string, GuguIdentity>, userId: string
 
 // @@@reply-preview - the deliver notification is the agent's only window into the replied-to message.
 function replyPreview(content: string): string {
-  const collapsed = content.replace(/\s+/g, ' ').trim()
+  // Named before the lines are joined: a joined card no longer reads as a block.
+  const collapsed = nameFigures(content, '[Chart]').replace(/\s+/g, ' ').trim()
   const chars = [...collapsed]
   return chars.length > 140 ? `${chars.slice(0, 140).join('')}…` : collapsed
 }

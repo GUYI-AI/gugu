@@ -1,3 +1,5 @@
+import { i18n } from '@/i18n'
+import { nameFigures } from '@gugu/core/shared/markdownFigures'
 import { fencedLineMask } from '@gugu/core/shared/markdownFences'
 import { linkPillReferences, type LinkPillReference } from '@gugu/session-shared/markdown/dialect'
 
@@ -11,13 +13,13 @@ const INLINE_CODE = /((`+)(?!`)[^\n]*?\2(?!`))/
  * Previews arrive cut at a length limit, so a marker can lose its partner (`**10/27 全天复盘** **凌晨…`);
  * leftover markers outside code are dropped too, not just matched pairs.
  */
-export function markdownPlainText(text: string, { chartLabel, resolveLink, chatId }: { chartLabel?: string; resolveLink?: PreviewLinkName; chatId?: string } = {}): string {
+export function markdownPlainText(text: string, { resolveLink, chatId }: { resolveLink?: PreviewLinkName; chatId?: string } = {}): string {
   if (resolveLink && /gugu-/i.test(text)) text = linkPillReferences(text, chatId).reduceRight((source, ref) => {
     const before = source.slice(0, ref.start)
     if (/\]\([ \t]*<?$/.test(before)) return source // Cut destination: let replaceInlineLinks keep the supplied label.
     return before + Array.from(resolveLink(ref), char => `&#${char.codePointAt(0)};`).join('') + source.slice(ref.end)
   }, text)
-  return withoutTableSyntax(withoutFencedBlocks(text.replace(/\r\n?/g, '\n'), chartLabel))
+  return withoutTableSyntax(withoutFencedBlocks(nameFigures(text.replace(/\r\n?/g, '\n'), i18n.t('chatPreview.chart', { ns: 'messaging' }))))
     .split(INLINE_CODE)
     .filter((_, index) => index % 3 !== 2)
     .map((part, index) => (index % 2 === 1 ? part : plainSegment(part)))
@@ -33,12 +35,9 @@ export function firstFencedLine(text: string): string {
   return lines.find((line, index) => mask[index] && line.trim() && !/^ {0,3}(`{3,}|~{3,})/.test(line))?.trim() ?? ''
 }
 
-function withoutFencedBlocks(text: string, chartLabel?: string): string {
-  const charts = new Map<number, string>();
-  const mask = fencedLineMask(text, (index, info) => {
-    if (chartLabel && /^(?:html-render|mermaid|svg)(?:\s|$)/i.test(info.trimStart())) charts.set(index, chartLabel);
-  });
-  return text.split('\n').flatMap((line, index) => charts.has(index) ? [charts.get(index)!] : mask[index] ? [] : [line]).join('\n');
+function withoutFencedBlocks(text: string): string {
+  const mask = fencedLineMask(text);
+  return text.split('\n').filter((_, index) => !mask[index]).join('\n');
 }
 
 /**

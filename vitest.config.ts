@@ -159,6 +159,11 @@ const dbAlias = [
   ...alias,
 ]
 
+// decode-named-character-reference as plain Node resolves it (its browser build reads `document` on load).
+const NODE_CHARACTER_DECODER = createRequire(
+  createRequire(resolve(__dirname, 'packages/core/package.json')).resolve('mdast-util-from-markdown'),
+).resolve('decode-named-character-reference')
+
 const SESSION_CHAT_UI = '**/packages/session-chat-ui/**'
 
 // 只给 chat-ui 那几个 project 用(见上面 plugins 的说明)。
@@ -563,6 +568,10 @@ export default defineConfig({
           name: 'session-chat-ui',
           ...unitModuleCache,
           environment: 'node',
+          // Solid resolves this project with browser conditions, but it has no DOM: take the decoder that needs none.
+          alias: { 'decode-named-character-reference': NODE_CHARACTER_DECODER },
+          // The alias reaches only what vite loads, so the parser that imports it is inlined.
+          server: { deps: { inline: [/mdast-util-from-markdown|micromark/] } },
           include: ['packages/session-chat-ui/src/**/*.test.ts'],
           // 显式给一项含 jest-dom 的 setupFiles,vite-plugin-solid 就不会再注入一个 /@fs/
           // 绝对路径(那个路径在 jsdom 环境的用例里加载不了)。
