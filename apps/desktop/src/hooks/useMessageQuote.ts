@@ -60,7 +60,7 @@ export function useMessageQuote(chatId: string | null, senderNameOf: (id: string
     ? chatPassages(previous.passages.filter(item => item.id !== id)) : previous), [setQuote])
   // A screenshot already has its number painted into its pixels. Number the movable quotes after the comments.
   const offset = useObserver(() => chatId && held?.passages
-    ? sessionAnnotations.forConversation({ kind: 'chat', chatId }).items.reduce((last, note) => Math.max(last, note.number), 0) : 0)
+    ? sessionAnnotations.forConversation({ kind: 'chat', chatId }).quoteOffset : 0)
   // An unloaded page is not a retraction. Drop only sources explicitly reported as no longer readable.
   useLayoutEffect(() => {
     const items = held?.passages

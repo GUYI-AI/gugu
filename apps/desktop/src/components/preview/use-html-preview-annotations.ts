@@ -1,4 +1,5 @@
-import { useCallback, type RefObject } from 'react';
+import { useCallback, useContext, type RefObject } from 'react';
+import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { desktopIpc } from '@/platform/desktopIpc';
 import { useBrowserAnnotations, type InspectAnnotation } from '@renderer/features/browser/browser-annotations';
 import { PREVIEW_ANNOTATION_SPACE_RELEASE } from '@shared/preview/html-preview-annotation';
@@ -43,7 +44,7 @@ export function useHtmlPreviewAnnotations({ context, root, frames, source, ready
   const annotations = useBrowserAnnotations({
     conversation: context ? { kind: 'session', sessionId: context.sessionId } : undefined,
     browserId: `html-preview:${context?.path ?? id}`,
-    visible: true,
+    visible: useContext(SurfaceShownContext),
     available: ready && !!context && !!desktopIpc(),
     inspect,
     filePath: context?.path,

@@ -1,11 +1,11 @@
 import { Check, Trash2, X } from '@/lib/icons';
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { isImeComposing } from '@/lib/ime';
 import { cn } from '@renderer/utils/utils';
 
-/** An annotation's number, the same disc on the page, beside a diff line and in the box. */
+/** The editor and diff rows use the same number as the draft. */
 export const annotationNumberClass = 'flex shrink-0 items-center justify-center rounded-full bg-[var(--live-light)] text-xs tabular-nums text-[var(--color-white)]';
 /** Where the box stands: its foot above what it is about, growing upwards; at the top of the page it grows down instead. */
 export const annotationAboveClass = 'pointer-events-none flex flex-col *:pointer-events-auto *:mt-auto *:shrink-0';
@@ -74,17 +74,4 @@ export function AnnotationEditor({ ref, number, initialValue = '', busy = false,
         aria-label={translate('annotations.save')} title={translate('annotations.save')}><Check className="size-3.5" /></Button>
     </form>
   );
-}
-
-export function AnnotationMarker({ number, onClick, style }: {
-  number: number;
-  onClick: () => void;
-  style?: CSSProperties;
-}) {
-  const { translate } = useSessionMessages();
-  return <button type="button" data-annotation-marker={number} aria-label={translate('annotations.editMarker', { number })}
-    className={cn(annotationNumberClass, 'pointer-events-auto absolute z-[1] size-6 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:after:absolute pointer-coarse:after:-inset-2')}
-    style={style} onPointerDown={event => { event.preventDefault(); event.stopPropagation(); }} onPointerUp={event => event.stopPropagation()} onClick={onClick}>
-    {number}
-  </button>;
 }
