@@ -284,7 +284,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   onAskFolder?: () => void;
   onCreated?: (result: CreatedSession) => void;
   composer?: ComposerExtras;
-  /** Takes the place of the title and the starters (the first screen), unless an expert is picked: it brings its own prompts. */
+  /** The first screen's row under the box, unless an expert is picked. */
   intro?: CreationIntro;
   testId: string;
 }) {

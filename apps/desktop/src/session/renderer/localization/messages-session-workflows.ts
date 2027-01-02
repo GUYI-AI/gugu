@@ -126,7 +126,6 @@ export const enUSSessionWorkflowMessages = {
   'sessionHistory.localUnavailable': 'Agent sessions on this computer cannot be read',
 
   'session.newTask': 'New member',
-  'firstScreen.resumeTitle': 'Pick up where you left off?',
   'firstScreen.exampleTitle': 'Start with an example',
   'firstScreen.failed': 'Could not open it',
   'firstScreen.resume.prompt': "Pick up where we left off. First say in two or three sentences how far it got and what you suggest doing next, and open the most relevant file on the right. Don't change anything until I say to start.",
@@ -855,7 +854,6 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionHistory.localUnavailable': '无法读取这台电脑上各类智能体的会话',
 
   'session.newTask': '新建成员',
-  'firstScreen.resumeTitle': '接着上次做？',
   'firstScreen.exampleTitle': '从一个例子开始',
   'firstScreen.failed': '没打开成',
   'firstScreen.resume.prompt': '接着上次做。先用两三句话说做到哪了、下一步建议做什么，把最相关的文件在右侧打开。等我说开始再动手改。',

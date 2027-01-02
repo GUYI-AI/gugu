@@ -84,6 +84,5 @@ export function useFirstScreen({ enabled, draftKey, askedDeviceId }: { enabled: 
       setPicking(null);
     });
   };
-  const resuming = cards.some((card) => 'project' in card);
-  return { title: translate(resuming ? 'firstScreen.resumeTitle' : 'firstScreen.exampleTitle'), cards, picking, hidden: draft.hasOwnInput, pick };
+  return { cards, picking, hidden: draft.hasOwnInput, pick };
 }

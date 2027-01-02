@@ -12,7 +12,6 @@ vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 const { resumeProjects, listResumeProjects } = await import('./resume-projects');
 
 const user = (content: string): LocalSessionTurn => ({ role: 'user', content, createdAt: null });
-const agent = (content: string): LocalSessionTurn => ({ role: 'assistant', content, createdAt: null });
 
 function session(id: string, cwd: string | null, updatedAt = 1): LocalSessionRow {
   return { engine: 'claude-code', providerSessionId: id, title: `title of ${id}`, cwd, filePath: `/records/${id}.jsonl`, updatedAt, sizeBytes: 1 };
@@ -49,8 +48,8 @@ describe('resumeProjects', () => {
     const page = await ask();
     expect(page.pending).toBe(7);
     expect(page.projects).toEqual([
-      { directory: '/work/site', name: 'site', updatedAt: 9, lastPrompt: 'words of new', lastReply: null, sessionCount: 15, session: session('new', '/work/site/web', 9) },
-      { directory: '/work/paper', name: 'paper', updatedAt: 3, lastPrompt: 'words of p', lastReply: null, sessionCount: 1, session: session('p', '/work/paper', 3) },
+      { directory: '/work/site', name: 'site', sessionCount: 15, session: session('new', '/work/site/web', 9) },
+      { directory: '/work/paper', name: 'paper', sessionCount: 1, session: session('p', '/work/paper', 3) },
     ]);
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ status: 'not-imported', sort: 'updated' }));
   });
@@ -70,16 +69,6 @@ describe('resumeProjects', () => {
       folder('/work/none', [session('broken', '/work/none')]),
     ];
     expect((await ask()).projects.map(({ session: one }) => one.providerSessionId)).toEqual(['good']);
-  });
-
-  it('says the last thing the person said, lines kept, without bare commands', async () => {
-    said.s = { head: [user('first')], tail: [user('the menu is done,\n\n  shops next'), agent('ok'), user('/compact')] };
-    said.none = { head: [agent('hello')], tail: [] };
-    said.long = { head: [user('咖'.repeat(700))], tail: [] };
-    rows = [folder('/w/a', [session('s', '/w/a')]), folder('/w/b', [session('none', '/w/b')]), folder('/w/c', [session('long', '/w/c')])];
-    const { projects } = await ask();
-    expect(projects.map(({ lastPrompt }) => lastPrompt)).toEqual(['the menu is done,\n\n  shops next', 'title of none', `${'咖'.repeat(600)}…`]);
-    expect(projects.map(({ lastReply }) => lastReply)).toEqual(['ok', 'hello', null]);
   });
 
   it('stops reading at the number asked for', async () => {

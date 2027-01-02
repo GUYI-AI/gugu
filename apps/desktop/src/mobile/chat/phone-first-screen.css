@@ -1,0 +1,10 @@
+/* Title, pictures and icons start at the same 16px. */
+.gg-phone-first-screen { padding: 24px 16px; }
+.gg-phone-first-screen-cards { display: flex; flex-direction: column; margin-top: 12px; gap: 28px; }
+.gg-phone-first-screen-card { display: flex; flex-direction: column; min-width: 0; border: 0; padding: 0; text-align: left; cursor: pointer; color: var(--fg); background: transparent; border-radius: var(--radius-surface); font-size: var(--font-body); line-height: var(--lh-body); }
+.gg-phone-first-screen-card:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--fg); outline-offset: 2px; }
+.gg-phone-first-screen-picture { display: block; box-sizing: border-box; width: 100%; height: 136px; padding: 16px 16px 0; overflow: hidden; border-radius: var(--radius-surface); background: color-mix(in oklab, var(--fg) 5%, transparent); transition: background-color var(--dur-fast) var(--ease); }
+.gg-phone-first-screen-card:hover .gg-phone-first-screen-picture { background: color-mix(in oklab, var(--fg) 9%, transparent); }
+.gg-phone-first-screen-picture > img { display: block; width: 100%; height: 120px; object-fit: cover; object-position: top; border-radius: 8px 8px 0 0; box-shadow: 0 0 0 1px color-mix(in oklab, var(--fg) 8%, transparent); }
+.gg-phone-first-screen-line { display: flex; align-items: center; gap: 8px; padding-top: 12px; }
+.gg-phone-first-screen-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-medium); }

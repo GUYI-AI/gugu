@@ -15,21 +15,21 @@ import {
   type SessionHistoryDirectoryPage,
   type SessionHistoryDirectoryParams,
 } from '@shared/core/session-history/session-history';
-import type { LocalSessionPreview, LocalSessionRow } from '@shared/core/session-import/session-import';
+import type { LocalSessionRow } from '@shared/core/session-import/session-import';
 import { listSessionHistoryDirectories } from './list-session-history';
 
 /** Folders looked at for one answer: most of a long history is folders that are gone, or never were a project. */
 const FOLDERS = 40;
 /** Sessions tried in one folder before the folder is passed over. */
 const SESSIONS = 3;
-const PROMPT_CHARS = 600;
 /** The first answer is drawn while the person looks at the page: the newest transcripts are read first, the rest on the next ask. */
 const HYDRATE_BUDGET_MS = 800;
 
 export type ResumeProjectsDeps = {
   path: Pick<typeof nodePath, 'isAbsolute' | 'basename' | 'dirname'>;
   list(params: SessionHistoryDirectoryParams): Promise<Pick<SessionHistoryDirectoryPage, 'rows' | 'local'>>;
-  preview(session: LocalSessionRow): Promise<Pick<LocalSessionPreview, 'head' | 'tail'>>;
+  /** Fails for a transcript that cannot be read. */
+  preview(session: LocalSessionRow): Promise<unknown>;
   /** Whether pressing the card could bring this session in. A transcript alone does not say so for Codex. */
   isImportable(session: LocalSessionRow): Promise<boolean>;
   isDirectory(path: string): Promise<boolean>;
@@ -56,27 +56,22 @@ export async function resumeProjects(
     for (const { local } of sessions) {
       // It goes on in its own folder (bind-local-session.ts), which may be gone while the repository is still there.
       if (!local?.cwd || !(await deps.isDirectory(local.cwd))) continue;
-      const said = await lastWordsOf(local, deps);
-      if (said === null) continue;
-      projects.push({ directory, name: deps.path.basename(directory), updatedAt: local.updatedAt, ...said, sessionCount, session: local });
+      if (!(await canGoOn(local, deps))) continue;
+      projects.push({ directory, name: deps.path.basename(directory), sessionCount, session: local });
       break;
     }
   }
   return { projects, pending: page.local?.pending ?? 0 };
 }
 
-/** What the card says of a session, or null when the session cannot be gone on with. */
-async function lastWordsOf(
-  session: LocalSessionRow,
-  deps: Pick<ResumeProjectsDeps, 'preview' | 'isImportable'>,
-): Promise<Pick<ResumeProject, 'lastPrompt' | 'lastReply'> | null> {
+async function canGoOn(session: LocalSessionRow, deps: Pick<ResumeProjectsDeps, 'preview' | 'isImportable'>): Promise<boolean> {
   try {
-    if (!(await deps.isImportable(session))) return null;
-    const preview = await deps.preview(session);
-    return { lastPrompt: lastWords(preview, 'user') ?? session.title, lastReply: lastWords(preview, 'assistant') };
+    if (!(await deps.isImportable(session))) return false;
+    await deps.preview(session);
+    return true;
   } catch (error) {
     log.warn('[resume-projects] session passed over: it cannot be read', { filePath: session.filePath, error: String(error) });
-    return null;
+    return false;
   }
 }
 
@@ -85,18 +80,6 @@ async function isImportable({ engine, filePath, providerSessionId, cwd, title }:
   if (engine !== 'codex' || !cwd) return true;
   const scan = await readCodexTasks(dirname(codexRolloutRoot(filePath)), appShutdownSignal, { id: providerSessionId, cwd, title, filePath });
   return scan.status === 'ready' && scan.rows.length > 0;
-}
-
-function lastWords({ head, tail }: Pick<LocalSessionPreview, 'head' | 'tail'>, by: 'user' | 'assistant'): string | null {
-  const said = [...head, ...tail]
-    .filter(({ role }) => role === by)
-    .map(({ content }) => content.trim())
-    // A bare command (`/compact`, `/exit`) says nothing about the work.
-    .filter((content) => content && !/^\/[\w:-]+$/.test(content))
-    .at(-1);
-  if (!said) return null;
-  const characters = [...said];
-  return characters.length > PROMPT_CHARS ? `${characters.slice(0, PROMPT_CHARS).join('')}…` : said;
 }
 
 export async function listResumeProjects(params: { limit: number; mode?: 'cached' | 'fresh' }): Promise<ResumeProjectsPage> {

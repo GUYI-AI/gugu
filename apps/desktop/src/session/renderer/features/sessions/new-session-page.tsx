@@ -47,7 +47,7 @@ export const NewSessionPage = observer(function NewSessionPage({
         lastUsedLabel={translate('session.lastUsed')}
         initialDeviceId={asked ?? undefined}
         composer={agentSelection ? { preferredProvider: agentSelection.agentId } : undefined}
-        intro={first === 'pending' ? first : first ? { title: first.title, hidden: first.hidden, body: <FirstScreenCards cards={first.cards} picking={first.picking} onPick={first.pick} /> } : undefined}
+        intro={first === 'pending' ? first : first ? { hidden: first.hidden, body: <FirstScreenCards cards={first.cards} picking={first.picking} onPick={first.pick} /> } : undefined}
         onAskFolder={first && first !== 'pending' ? () => reportFirstScreenStep('folder') : undefined}
         onCreated={onSessionCreated}
       />

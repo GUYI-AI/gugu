@@ -1,29 +1,37 @@
 // @vitest-environment jsdom
-// A card says what was said as plain text, by the chat list's rule: pipes the writer typed stay.
+// The first screen's row: an icon and a name each, whether a project to go on with or an example.
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
+import { FIRST_SCREEN_EXAMPLES } from './examples';
+import type { FirstScreenCard } from './first-screen-model';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
-vi.mock('@renderer/lib/components/agent-icon', () => ({ AgentIcon: () => null }));
-vi.mock('@renderer/lib/ui/relative-time', () => ({ RelativeTime: () => null }));
-vi.mock('@renderer/lib/components/cliSpinner', () => ({ CLISpinner: () => null }));
+vi.mock('@renderer/lib/components/agent-icon', () => ({ AgentIcon: ({ id }: { id: string }) => <i data-agent={id} /> }));
+vi.mock('@renderer/lib/components/cliSpinner', () => ({ CLISpinner: () => <i data-spinner /> }));
 
 const { FirstScreenCards } = await import('./first-screen-cards');
 
-it('drops Markdown marks and link targets, keeps a leading pipe and a pipe in code', async () => {
-  const project = (directory: string, lastPrompt: string, lastReply: string) =>
-    ({ project: { directory, name: directory, updatedAt: 0, lastPrompt, lastReply, sessionCount: 1, session: { engine: 'codex' } } }) as never;
+const project = { project: { directory: '/work/site', name: 'site', sessionCount: 1, session: { engine: 'codex' } } } as FirstScreenCard;
+const example = { example: FIRST_SCREEN_EXAMPLES[0]! };
+
+it('names each card without a picture, and holds them all while one opens', async () => {
   const host = document.createElement('div');
   const root = createRoot(host);
-  await act(async () => root.render(<FirstScreenCards picking={null} onPick={() => {}} cards={[
-    project('a', '|x| = 1', '## Done\n\nSee [index.html](/Users/me/index.html), **three** sizes.'),
-    project('b', 'filter with `a | b`', '| size | price |\n|---|---|\n| small | 18 |'),
-  ]} />));
-  expect([...host.querySelectorAll('.gg-first-screen-ask')].map((one) => one.textContent)).toEqual(['|x| = 1', 'filter with `a | b`']);
-  expect([...host.querySelectorAll('.gg-first-screen-reply')].map((one) => one.textContent))
-    .toEqual(['Done See index.html, three sizes.', 'size price small 18']);
+  const pick = vi.fn();
+  const show = (picking: string | null) => act(async () => root.render(<FirstScreenCards cards={[project, example]} picking={picking} onPick={pick} />));
+  const buttons = () => [...host.querySelectorAll('button')];
+  await show(null);
+  expect(buttons().map((one) => one.textContent)).toEqual(['site', example.example.name]);
+  expect(host.querySelector('img')).toBeNull();
+  expect(buttons()[0]!.querySelector('[data-agent=codex]')).not.toBeNull();
+  act(() => buttons()[1]!.click());
+  expect(pick).toHaveBeenCalledWith(example);
+  await show('/work/site');
+  expect(buttons().every((one) => one.disabled)).toBe(true);
+  expect(buttons()[0]!.getAttribute('aria-busy')).toBe('true');
+  expect(buttons()[0]!.querySelector('[data-spinner]')).not.toBeNull();
   act(() => root.unmount());
 });
