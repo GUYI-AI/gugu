@@ -374,6 +374,18 @@ describe('importLocalSession', () => {
       expect(mocks.createSession).not.toHaveBeenCalled();
     });
 
+    it('只记在原生记录里的 id 也算已导入', async () => {
+      fixture.sqlite.exec(`
+        INSERT INTO projects (id, name, path) VALUES ('project-1', 'webapp', '/work/webapp');
+        INSERT INTO sessions (id, project_id, provider, runtime, config)
+          VALUES ('conv-1', 'project-1', 'claude', 'pty', '{"nativeRecord":{"providerSessionId":"${CLAUDE_SESSION}"}}');
+      `);
+      expect(await importLocalSession({ engine: 'claude-code', providerSessionId: CLAUDE_SESSION,
+        filePath: '/f.jsonl', title: '标题', cwd: '/work/webapp' }))
+        .toMatchObject({ alreadyImported: true, sessionId: 'conv-1', projectId: 'project-1' });
+      expect(mocks.createSession).not.toHaveBeenCalled();
+    });
+
     it('同一条会话再导入一次就回到已有的那个，不建第二个', async () => {
       fixture.sqlite.exec(`
         INSERT INTO projects (id, name, path) VALUES ('project-1', 'webapp', '/work/webapp');

@@ -15,13 +15,16 @@ import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList'
  * Its name reads 「Generating name…」 until the host names the agent (`useShownAgentName`); its face arrives where its
  * placeholder stood (`AgentFace`).
  */
-export function TaskAgentRow({ agent }: { agent: SidebarTask }) {
+export function TaskAgentRow({ agent, draggableAgent }: { agent: SidebarTask; draggableAgent?: boolean }) {
   const identity = useAvatarIdentity(agent.agentUserId ?? '')
   const name = useShownAgentName({ name: identity?.display_name || agent.title, createdAt: new Date(agent.time).toISOString() })
   const menu = useRowContextMenu()
   return (
     <div onContextMenu={menu.onContextMenu}>
       <ListRow
+        draggable={draggableAgent || undefined}
+        data-drag-agent={draggableAgent ? agent.agentUserId : undefined}
+        data-drag-name={draggableAgent ? name : undefined}
         role="option"
         aria-selected={agent.lit}
         tabIndex={-1}
