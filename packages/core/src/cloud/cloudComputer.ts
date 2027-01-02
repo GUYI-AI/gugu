@@ -57,15 +57,6 @@ export type CloudComputerSnapshot = {
   archivedAt?: string | null
 }
 
-/** 唤醒等待屏上的三步,按先后。 */
-export const CLOUD_WAKE_STEPS = ['machine', 'service', 'connect'] as const
-
-/** 唤醒此刻走到哪一步:管家还没说醒 = 恢复机器 / 检查服务;说醒了、人还在等 = 连接它上面的 server。 */
-export function cloudWakeStep(snapshot: CloudComputerSnapshot): (typeof CLOUD_WAKE_STEPS)[number] {
-  if (snapshot.state === 'awake') return 'connect'
-  return snapshot.wakeStep ?? 'machine'
-}
-
 const PROGRESS_STEPS = ['machine', 'install', 'sign_in', 'connect'] as const
 export type CloudComputerProgress = {
   step: (typeof PROGRESS_STEPS)[number]

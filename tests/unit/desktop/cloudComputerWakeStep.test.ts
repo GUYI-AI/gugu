@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { cloudWakeStep, createCloudComputerClient } from '../../../packages/core/src/cloud/cloudComputer'
+import { createCloudComputerClient } from '../../../packages/core/src/cloud/cloudComputer'
+import { cloudWakeStep } from '../../../apps/desktop/src/components/cloudComputer/view'
 
 const snapshotOf = (body: object) => createCloudComputerClient({
   baseUrl: 'https://example.invalid/control', accessToken: async () => 'fixture',
