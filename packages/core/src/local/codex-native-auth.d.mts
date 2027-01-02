@@ -21,7 +21,7 @@ export function refreshNativeCodexThroughCli(
   source: { read(): Promise<unknown>; identity: string; accessToken: string },
 ): Promise<void>;
 export function requestNativeCodexAccess(env: Record<string, string | undefined>, request?: CodexNativeAccessRequest, timeoutMs?: number): Promise<CodexNativeAccess | null>;
-export function nativeCodexSessionArgs(env: Record<string, string | undefined>, extraArgs?: readonly string[]): string[];
+export function nativeCodexSessionArgs(env: Record<string, string | undefined>, args?: readonly string[]): string[];
 export function initializeNativeCodexSession(
   env: Record<string, string | undefined>, request: (method: string, params: unknown) => Promise<unknown>,
   options?: { platform?: boolean; setRefresh?: (handler: ((params: { previousAccountId?: string | null }) => Promise<unknown>) | null) => void },

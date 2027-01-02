@@ -192,7 +192,7 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
   const env: Partial<AgentAuthContext['env']> = ctx.env;
   const binary = env.GUGU_CODEX_BIN?.trim() || ctx.cli;
   let failure: Error | null = null;
-  const owned = spawnOwnedChild(binary, [...options.args ?? [], ...nativeCodexSessionArgs(env, options.args), 'app-server'], { env, stdio: 'pipe', onError: error => { failure = error; } });
+  const owned = spawnOwnedChild(binary, [...nativeCodexSessionArgs(env, options.args), 'app-server'], { env, stdio: 'pipe', onError: error => { failure = error; } });
   const child = owned.child;
   let stderrTail = '';
   child.stderr?.on('data', (chunk: Buffer) => {

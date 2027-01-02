@@ -40,8 +40,8 @@ it('installs access-only ephemeral auth and a callback before the login RPC', as
 it('selects the built-in OpenAI provider for a Gugu subscription even when the managed home defaults to a relay', () => {
   const env = { GUGU_CODEX_MANAGED_SUBSCRIPTION: '1', [CODEX_NATIVE_AUTH_ROOT]: '/managed', [CODEX_NATIVE_AUTH_ENDPOINT]: 'http://localhost/native/fixture' };
   expect(nativeCodexSessionArgs(env)).toEqual([
-    '-c', 'cli_auth_credentials_store="ephemeral"', '-c', 'model_provider="openai"',
-    '-c', 'openai_base_url="https://chatgpt.com/backend-api/codex"',
+    '-c', 'model_provider="openai"', '-c', 'openai_base_url="https://chatgpt.com/backend-api/codex"',
+    '-c', 'cli_auth_credentials_store="ephemeral"',
   ]);
 });
 
@@ -50,22 +50,18 @@ it('leaves a terminal login on the provider in config.toml', () => {
   expect(nativeCodexSessionArgs(env)).toEqual(['-c', 'cli_auth_credentials_store="ephemeral"']);
 });
 
-it('respects explicit provider arguments on a managed subscription', () => {
-  const env = { GUGU_CODEX_MANAGED_SUBSCRIPTION: '1', [CODEX_NATIVE_AUTH_ROOT]: '/managed', [CODEX_NATIVE_AUTH_ENDPOINT]: 'http://localhost/native/fixture' };
-  for (const args of [['-c', 'model_provider="relay"'], ['--config', 'model_provider = "relay"'], ['--config=model_provider="relay"'], ['-cmodel_provider="relay"']]) {
-    expect(nativeCodexSessionArgs(env, args)).toEqual(['-c', 'cli_auth_credentials_store="ephemeral"']);
-  }
-  expect(nativeCodexSessionArgs(env, ['-c', 'model_providers.other.name="relay"'])).toContain('model_provider="openai"');
-});
+/** What Codex reads of each key: the last `-c` wins. */
+const inEffect = (argv: readonly string[]) => Object.fromEntries(argv.flatMap((arg, index) => {
+  const pair = argv[index - 1] === '-c' ? /^(\w+)=(.*)$/.exec(arg) : null;
+  return pair ? [[pair[1], pair[2]]] : [];
+}));
 
-it('preserves explicit addresses and does not override a user-selected provider', () => {
+it('lets the caller’s own provider and address win over a managed subscription’s, and keeps its own credential store', () => {
   const env = { GUGU_CODEX_MANAGED_SUBSCRIPTION: '1', [CODEX_NATIVE_AUTH_ROOT]: '/managed', [CODEX_NATIVE_AUTH_ENDPOINT]: 'http://localhost/native/fixture' };
-  const address = 'openai_base_url = "http://127.0.0.1:1234/local"';
-  for (const args of [['-c', address], ['--config', address], ['--config=' + address], ['-c' + address], ['-c=' + address]]) {
-    expect(nativeCodexSessionArgs(env, args)).toEqual(['-c', 'cli_auth_credentials_store="ephemeral"', '-c', 'model_provider="openai"']);
-  }
-  expect(nativeCodexSessionArgs(env, ['-c', 'model_provider="relay"', '--config', address])).toEqual(['-c', 'cli_auth_credentials_store="ephemeral"']);
-  expect(nativeCodexSessionArgs(env, ['-c', 'model_providers.relay.base_url="http://localhost"'])).toContain('openai_base_url="https://chatgpt.com/backend-api/codex"');
+  const args = ['-c', 'model_provider="relay"', '-c', 'openai_base_url="http://127.0.0.1:1234/local"', '-c', 'cli_auth_credentials_store="file"'];
+  expect(inEffect(nativeCodexSessionArgs(env, args))).toEqual({
+    model_provider: '"relay"', openai_base_url: '"http://127.0.0.1:1234/local"', cli_auth_credentials_store: '"ephemeral"',
+  });
 });
 
 it('keeps explicit API and platform routes and leaves standalone Codex alone', () => {
