@@ -3,13 +3,16 @@
 // installation answers no capabilities and the official one names each service it runs. Feature names decide
 // visibility only: the server still checks every operation.
 //
-// Until the first answer arrives nothing optional is offered, except on a typed server, where its last answer stands
-// in (@@@server-answer); a failed read is logged by its caller and retried, never replaced by a guess.
+// Until the first answer arrives a window draws from the installation's last one (@@@server-answer); where it keeps none,
+// nothing optional is offered. A failed read is logged by its caller and retried, never replaced by a guess.
 // An answer is kept for the life of the process. What can change while it runs is asked for again where it is shown.
 import { getSupabaseAnonKey, getSupabaseUrl } from './config'
-import { ownServer, type OwnServer } from './ownServer'
+import { type OwnServer } from './ownServer'
 import { keepServerAnswer, keptServerAnswer, type ServerAnswer } from './serverAnswer'
 import { egress } from '../shared/egress'
+import { coreLogger } from '../log'
+
+const log = coreLogger('installation-capabilities')
 
 export const INSTALLATION_CAPABILITIES = [
   'billing', 'support', 'feedback', 'mobile_push', 'hosted_agents', 'cloud_computer', 'platform_models', 'collab_files',
@@ -78,8 +81,13 @@ export async function readMaxClientVersion(onError: (error: unknown) => void, fe
 function publishCapabilities(value: InstallationCapabilities): void {
   known = value
   // @@@kept answer - a window that takes the host's snapshot never loads itself, so it is recorded here
-  const server = ownServer(), storage = pageStorage()
-  if (server && storage) keepServerAnswer(storage, server.url, answerOf(value))
+  try {
+    const storage = pageStorage()
+    if (storage) keepServerAnswer(storage, getSupabaseUrl(), answerOf(value))
+  } catch (err) {
+    // A full or closed store costs the next start its head start, not this one its answer.
+    log.warn({ err }, 'the answer was not kept for the next start')
+  }
   for (const listener of [...listeners]) listener()
 }
 
@@ -113,9 +121,15 @@ const pageStorage = () => (globalThis as { window?: { localStorage?: Storage } }
 let kept: InstallationCapabilities | null | undefined
 function lastAnswer(): InstallationCapabilities | null {
   if (kept !== undefined) return kept
-  const server = ownServer(), storage = pageStorage()
-  const answer = server && storage ? keptServerAnswer(storage, server.url) : null
-  return kept = answer && parseInstallationCapabilities(answer)
+  try {
+    const storage = pageStorage()
+    const answer = storage ? keptServerAnswer(storage, getSupabaseUrl()) : null
+    return kept = answer && parseInstallationCapabilities(answer)
+  } catch (err) {
+    // This is read while drawing: a damaged entry counts as none kept, and the next answer is written over it.
+    log.warn({ err }, 'the kept answer does not read')
+    return kept = null
+  }
 }
 
 /** Reads this installation's capabilities once; concurrent callers share one request, a failure lets the next retry. */
@@ -152,7 +166,7 @@ export function startInstallationCapabilities(onError: (error: unknown) => void,
   return () => { stopped = true; if (timer) clearTimeout(timer) }
 }
 
-/** The installation's answer (on a typed server, its last one until it answers again), or null while there is none. */
+/** The installation's answer (in a window, its last one until it answers again), or null while there is none. */
 export function installationCapabilities(): InstallationCapabilities | null {
   return known ?? lastAnswer()
 }

@@ -1,7 +1,8 @@
 // @vitest-environment node
-// A typed server's answer is kept, so the next start there is drawn by it before the server answers again.
+// A server's answer is kept, so the next start there is drawn by it before the server answers again.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { OWN_SERVER_ENV } from '@gugu/core/cloud/ownServer'
+import { SERVER_ANSWER_KEY } from '@gugu/core/cloud/serverAnswer'
 import {
   installationCapabilities, loadInstallationCapabilities, refreshInstallationCapabilities, resetInstallationCapabilitiesForTest, subscribeInstallationCapabilities,
 } from '@gugu/core/cloud/optionalServices'
@@ -29,7 +30,39 @@ it('draws a start on a typed server from what that server last answered, until i
   expect([...installationCapabilities()!.capabilities]).toEqual(['team_org'])
 })
 
-it('does not carry one server’s answer to another, and keeps none for the built-in one', async () => {
+it('keeps the built-in server’s answer too, so a start without a network is drawn by it', async () => {
+  vi.stubEnv('GUGU_SUPABASE_URL', 'https://built.example')
+  await loadInstallationCapabilities(answers('billing', 'team_org'))
+  restart()
+  expect([...installationCapabilities()!.capabilities]).toEqual(['billing', 'team_org'])
+})
+
+it('tells the window the answer even when the device will not keep it', async () => {
+  on('https://own.example')
+  vi.stubGlobal('window', { localStorage: { ...storage, setItem: () => { throw new DOMException('full', 'QuotaExceededError') } } })
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const heard = vi.fn(), stop = subscribeInstallationCapabilities(heard)
+  await loadInstallationCapabilities(answers('team_org'))
+  expect(heard).toHaveBeenCalledOnce()
+  expect([...installationCapabilities()!.capabilities]).toEqual(['team_org'])
+  expect(warned).toHaveBeenCalledOnce()
+  stop()
+  warned.mockRestore()
+})
+
+it('starts as if nothing were kept when the kept answer is damaged, and writes over it', async () => {
+  on('https://own.example')
+  stored.set(SERVER_ANSWER_KEY, '{"url":')
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  expect(installationCapabilities()).toBeNull()
+  expect(warned).toHaveBeenCalledOnce()
+  await loadInstallationCapabilities(answers('team_org'))
+  restart()
+  expect([...installationCapabilities()!.capabilities]).toEqual(['team_org'])
+  warned.mockRestore()
+})
+
+it('does not carry one server’s answer to another', async () => {
   on('https://own.example')
   await loadInstallationCapabilities(answers('single_team'))
   restart()
@@ -37,9 +70,8 @@ it('does not carry one server’s answer to another, and keeps none for the buil
   expect(installationCapabilities()).toBeNull()
   restart()
   vi.unstubAllEnvs()
-  stored.clear()
-  await loadInstallationCapabilities(answers('billing'))
-  expect(stored.size).toBe(0)
+  vi.stubEnv('GUGU_SUPABASE_URL', 'https://built.example')
+  expect(installationCapabilities()).toBeNull()
 })
 
 it('asks again when told to, and keeps the answer in hand until the new one is in', async () => {
