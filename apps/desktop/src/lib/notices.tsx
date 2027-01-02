@@ -1,5 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { toast as sonner } from 'sonner'
+import { onRateLimited } from '@gugu/core/shared/rateRefusal'
+import { i18n } from '@/i18n/runtime'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { TOAST_DWELL_MS, type ToastTier } from './messages/toastTiers'
 import { rendererLogger } from './log'
@@ -114,7 +116,24 @@ const SONNER_BY_TIER = {
   info: sonner.info,
 } as const
 
+// @@@one-rate-notice A refused request (`@@@rate-refusal`) is said here, once. A caller that then reports the same error
+// says it in `messageForUser`'s sentence for it, which is how it is known: it joins that notice instead of adding one.
+const REFUSAL_KEY = 'rate-limited'
+onRateLimited((seconds) => {
+  notify({ key: REFUSAL_KEY, tier: 'warning', title: () => i18n.t('common:toast.rateLimited', { seconds }) })
+})
+
+function reportsARefusal(notice: Notice): boolean {
+  const said = i18n.t('common:toast.rateRefused')
+  return noticeText(notice.title) === said || noticeText(notice.description) === said
+}
+
 export function notify(notice: Notice): string | number {
+  if (!notice.ongoing && notice.key !== REFUSAL_KEY && reportsARefusal(notice)) {
+    const shown = liveIds.get(REFUSAL_KEY)
+    if (shown !== undefined) return shown
+    notice = { ...notice, key: REFUSAL_KEY }
+  }
   const { key } = notice
   if (notice.ongoing) {
     if (key !== undefined) dismissToast(key)

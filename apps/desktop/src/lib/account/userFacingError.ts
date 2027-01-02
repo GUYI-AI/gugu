@@ -1,3 +1,4 @@
+import { isRateRefusal } from '@gugu/core/shared/rateRefusal'
 import { DEVICE_LIMIT_REACHED_PREFIX, machineLimitMessage, machineLimitRefusalFromError } from '@gugu/core/cloud/machineLimit'
 import { i18n } from '@/i18n/runtime'
 import { rendererLogger } from '@/lib/log'
@@ -77,11 +78,16 @@ export function safeErrorDiagnostic(error: unknown): { name: string; code?: stri
 
 type ErrorDisplay = { fallback: string; scope?: string }
 
+/** A rate refusal (the notice outlet knows this sentence, `@@@one-rate-notice`) or a used-up resource. */
+function serverLimitText(error: unknown): string | null | undefined {
+  return isRateRefusal(error) ? i18n.t('common:toast.rateRefused') : transferBudgetText(error)
+}
+
 export function messageForUser(error: unknown, display?: ErrorDisplay): string {
   const machine = machineLimitRefusalFromError(error)
   if (machine) return machineLimitMessage(machine)
-  // The server's resource sentence survives wrappers and the operation's generic fallback.
-  const full = transferBudgetText(error)
+  // The server's limit sentence survives wrappers and the operation's generic fallback.
+  const full = serverLimitText(error)
   if (full) return full
   // Malformed resource responses must not expose diagnostics or a private machine inventory.
   const { hint, message } = (error ?? {}) as { hint?: unknown; message?: unknown }

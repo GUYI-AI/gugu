@@ -157,7 +157,9 @@ export default {
     "close": "关闭"
   },
   "toast": {
-    "dismiss": "关闭提示"
+    "dismiss": "关闭提示",
+    "rateRefused": "操作太频繁，请稍后再试。",
+    "rateLimited": "操作太频繁，请 {{seconds}} 秒后再试。"
   },
   "tabs": {
     "pending": "{{label}}，{{count}} 条待处理",
