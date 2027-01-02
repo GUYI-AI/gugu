@@ -117,7 +117,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const surfaceElement = useRef<HTMLDivElement>(null)
   const [showHeaderMenu, setShowHeaderMenu] = useState(false)
   useChatSearch(activeChatId, present && !!activeChatId, surfaceElement)
-  const { quote: quoteText, setQuote: setQuoteText, onQuote: handleQuote } = useMessageQuote(activeChatId, id => identitiesById[id ?? '']?.display_name ?? '', messages)
+  const { quote: quoteText, setQuote: setQuoteText, onQuote: handleQuote, removePassage } = useMessageQuote(activeChatId, id => identitiesById[id ?? '']?.display_name ?? '', messages)
   // @@@message-forward (#899) / @@@multi-select (#988) - messages pending forward; single-forward
   // sets [msg], batch sets the selected list. Opens ForwardMessageDialog when non-empty.
   const [forwardMessages, setForwardMessages] = useState<MessageItem[]>([])
@@ -552,7 +552,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
             await sendMessage(content, opts)
           }}
           onSendAttachments={sendAttachments}
-          quoteContent={quoteText}
+          quoteContent={quoteText} onRemovePassage={removePassage} onLocatePassage={showMessage}
           onQuoteConsumed={() => setQuoteText(null)}
           mentionToInsert={mentionToInsert}
           onMentionInserted={() => setMentionToInsert(null)}

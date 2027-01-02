@@ -96,6 +96,14 @@ export function conversationMessages(turns: readonly TranscriptTurn[], cache?: C
     if (item.kind !== 'message') return item;
     const data = { ...item, sourceItemId: messageReferenceId(turn, item.id) };
     const native = readMessageQuote(data.text);
+    // Numbered selections share the transcript's existing multi-source citation layout and click targets.
+    if (native?.selections) return { ...data, text: native.body, annotations: [
+      ...native.selections.map(({ source, excerpt, sender, link }, i) => ({
+        number: i + 1, target: sender || link, comment: '', promptText: excerpt,
+        source: { ...source, excerpt: `${i + 1}. ${conversationQuoteText(excerpt)}` },
+      })),
+      ...data.annotations ?? [],
+    ] };
     if (native) return { ...data, text: native.body, conversationReply: {
       itemId: native.link, text: conversationQuoteText(native.excerpt), ...(native.sender ? { from: native.sender } : {}), unloaded: true,
     } };

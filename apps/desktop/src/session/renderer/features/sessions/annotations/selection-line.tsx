@@ -1,3 +1,4 @@
+import { markSelection } from '@/components/chat/quoteMarks';
 import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { closeOnOutsidePress } from '@gugu/session-shared/open-layer';
@@ -35,16 +36,6 @@ export function openCommentLine(conversation: AnnotationConversation, at: Range 
   changed([...lines.filter((current) => current.within !== within), { id: crypto.randomUUID(), placement,
     words, box: within.getBoundingClientRect(), marked, within, container, number: draft.nextAnnotationNumber,
     save: (text) => { if (text) draft.add({ ...selection, annotation: text }); } }]);
-}
-
-/** The one highlight every open line's words join (`::highlight(gugu-selection-line)` in tokens.css). */
-const MARK = 'gugu-selection-line';
-function mark(range: Range): () => void {
-  const view = range.startContainer.ownerDocument!.defaultView!;
-  const marks = view.CSS.highlights.get(MARK) ?? new view.Highlight();
-  marks.add(range);
-  view.CSS.highlights.set(MARK, marks);
-  return () => { marks.delete(range); if (!marks.size) view.CSS.highlights.delete(MARK); };
 }
 
 /** A preview can change files or close without a pointer event. Drop just its editor, without refocusing a removed node. */
@@ -85,7 +76,7 @@ function SelectionLine({ line }: { line: Line }) {
     return () => { cancelAnimationFrame(frame); doc.removeEventListener('scroll', read, true); };
   }, [line, inset]);
   useBackLayer(() => close(line), line.placement === 'bottom');
-  useEffect(() => line.marked && mark(line.marked), [line]);
+  useEffect(() => line.marked && markSelection(line.marked, 'gugu-selection-line'), [line]);
   useEffect(() => {
     const doc = line.within.ownerDocument;
     const inside = (event: Event) => Boolean((event.target as Element | null)?.closest?.('[data-selection-line]'));

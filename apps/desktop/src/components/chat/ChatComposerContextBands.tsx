@@ -1,3 +1,5 @@
+import type { ChatPassage } from './messageQuoteContent'
+import { SelectionChips } from './SelectionChips'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EyeOff, X } from '@/lib/icons'
@@ -19,20 +21,13 @@ function hasAttachment(messages: ChatMessageComposerProps['messages'], draft?: b
   return draft || messages?.some(row => row.content_type === 'attachment')
 }
 
-export function ChatComposerContextBands({ chatId, currentUserId, messages, hasDraftFile, isGroupChat, hidden, quoteContent, onQuoteConsumed, whisperTarget, onExitWhisper, phone }: ChatMessageComposerProps & ComposerAudience & {
+export function ChatComposerContextBands({ chatId, currentUserId, messages, hasDraftFile, isGroupChat, hidden, quoteContent, onQuoteConsumed, onRemovePassage, onLocatePassage, whisperTarget, onExitWhisper, phone }: ChatMessageComposerProps & ComposerAudience & {
   hasDraftFile?: boolean
   /** On a phone each line above the composer takes the whole width (ComposerContextRow). */
   phone?: boolean
 }) {
   const { t } = useTranslation('messaging')
-  const { identitiesById } = useChatStore('identitiesById')
-  const aliases = useContactAliases()
-  // The band shows my alias and marks a removed sender (#4028); the draft keeps the bare name, which an excerpt quote
-  // sends as text. A head that is not the sender's name (a card's, a file's) stays.
-  const quotedId = quoteContent?.source?.sender_user_id
-  const quoted = quotedId ? identitiesById[quotedId] : undefined
-  const quote = quoteContent && { ...quoteContent, senderName: shownMemberName(shownAs(quoteContent.senderName,
-    quoted && quoted.display_name === quoteContent.senderName ? aliases[quoted.id] : null), quoted?.removed_at) }
+  const quote = useWholeQuote(quoteContent?.passages ? null : quoteContent)
   return <>
     {chatId && currentUserId && !hidden && hasAttachment(messages, hasDraftFile)
       && <PersonalFileStorageNotice key={currentUserId} userId={currentUserId} />}
@@ -46,6 +41,9 @@ export function ChatComposerContextBands({ chatId, currentUserId, messages, hasD
           : <IconButton size="sm" aria-label={t('composer.exitWhisper')} title={t('composer.exitWhisper')} onClick={onExitWhisper}><X /></IconButton>)} />}
       {quote && <MessageQuotePreview quote={quote} onClear={onQuoteConsumed} testId={phone ? 'phone-composer-quote' : 'composer-quote'} />}
     </ComposerContextRow>}
+    {quoteContent?.passages && <SelectionChips<ChatPassage> items={quoteContent.passages}
+      remove={onRemovePassage && (item => onRemovePassage(item.id))}
+      reveal={onLocatePassage && (item => onLocatePassage(item.anchor.itemId))} />}
   </>
 }
 
@@ -75,4 +73,16 @@ function QuoteThumb({ attachment }: { attachment: ParsedAttachment }) {
   return <span data-testid="quote-thumb" className="gg-one-line-quote-thumb">
     {view.status === 'ready' && <img src={view.objectUrl} alt="" />}
   </span>
+}
+
+function useWholeQuote(quoteContent: ChatMessageComposerProps['quoteContent']) {
+  const { identitiesById } = useChatStore('identitiesById')
+  const aliases = useContactAliases()
+  // The band shows my alias and marks a removed sender (#4028); the draft keeps the bare name, which an excerpt quote
+  // sends as text. A head that is not the sender's name (a card's, a file's) stays.
+  const quotedId = quoteContent?.source?.sender_user_id
+  const quoted = quotedId ? identitiesById[quotedId] : undefined
+  const quote = quoteContent && { ...quoteContent, senderName: shownMemberName(shownAs(quoteContent.senderName,
+    quoted && quoted.display_name === quoteContent.senderName ? aliases[quoted.id] : null), quoted?.removed_at) }
+  return quote
 }

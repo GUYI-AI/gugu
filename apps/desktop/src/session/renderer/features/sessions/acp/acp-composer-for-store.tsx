@@ -151,6 +151,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   store,
   editorApiRef,
   composerSlot,
+  onRevealQuote,
   onViewAttachment,
   onScrollToBottom,
   modelMenuRequest,
@@ -161,6 +162,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   store: AcpChatStore;
   editorApiRef: RefObject<PromptEditorRef | null>;
   composerSlot: HTMLElement;
+  onRevealQuote?: (source: string) => void;
   /** 面板要把模型菜单打开(「这个模型要会员」那一行上的「换模型」):每变一次开一次。 */
   modelMenuRequest: number;
   onModelMenuRequest: () => void;
@@ -196,7 +198,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   const inputAccount = useSessionInputAccount();
   const draftMachine = machineRegistry.sessionOwner(store.runtimeSessionId, store.projectId);
   const sendingRef = useRef(false);
-  const promptEditor = useSessionPromptEditor(store, editorApiRef);
+  const promptEditor = useSessionPromptEditor(store, editorApiRef, onRevealQuote);
   const { value: promptLibrary, overrides: promptOverrides } = usePromptLibrary();
 
   // Autofocus when the slot becomes available — only while the session page is on screen. 宿主把它常驻挂载在

@@ -87,9 +87,14 @@
   --gg-msg-actions-w: calc(var(--gg-msg-actions-bar) + var(--gg-msg-actions-gap));
 }
 /* 我方挂着已读圈时:按钮条、已读圈(15 + 左右各 4/6)、气泡。没有圈(Agent 卡、发送中)就不给圈留位,窄聊天区里这一格最省。 */
-[data-message-bubble-column][data-actions]:has([data-testid="message-read-receipt"]) { --gg-msg-actions-gap: 25px; }
+[data-message-bubble-column][data-actions]:has([data-testid="message-read-receipt"]) { --gg-msg-actions-gap: 25px; --gg-quote-receipt-offset: -19px; }
 [data-message-actions-row] { display: flex; width: fit-content; max-width: 100%; min-width: 0; }
 [data-message-actions-row][data-mine] { flex-direction: row-reverse; margin-left: auto; }
+/* A number in the gutter must leave the reaction and reply targets usable without reflowing the bubble. */
+[data-message-bubble-column]:has(> .gg-quote-marks [data-edge]) { --gg-quote-gap: 16px; --gg-quote-gap-mine: -16px; }
+[data-message-actions-row]:not([data-mine]) > .gg-msg-actions-slot { translate: var(--gg-quote-gap, none); }
+[data-mine] > .gg-msg-actions-slot { translate: var(--gg-quote-gap-mine, none); }
+.gg-quote-marks [data-edge] { translate: var(--gg-quote-receipt-offset, 0px) 0; }
 .gg-msg-actions-slot {
   flex: none;
   box-sizing: border-box;

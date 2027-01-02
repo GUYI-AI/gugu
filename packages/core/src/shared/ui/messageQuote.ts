@@ -27,20 +27,36 @@ export function parseMessageQuoteLink(link: string): MessageQuoteSource | null {
 }
 
 /** Ordinary prompt text already survives queues and native histories; no separate transient reply state. */
-export function messageQuoteText(source: MessageQuoteSource, text: string, sender: string): string {
-  return `> [${escapeLabel(sender)}](${messageQuoteLink(source)})\n${text.split(/\r?\n/).map(line => `> ${line}`).join('\n')}\n\n`;
+export function messageQuoteText(source: MessageQuoteSource, text: string, sender: string, number?: number): string {
+  return `> ${number ? `${number}. ` : ''}[${escapeLabel(sender)}](${messageQuoteLink(source)})\n${text.split(/\r?\n/).map(line => `> ${line}`).join('\n')}\n\n`;
 }
 
-/** Only a leading, explicitly identified quote is projected. Plain blockquotes are never guessed. */
-export function readMessageQuote(text: string): { source: MessageQuoteSource; link: string; sender: string; excerpt: string; body: string } | null {
-  const lines = text.split(/\r?\n/);
-  const header = /^> \[((?:\\.|[^\]\\])*)\]\(([^\s]+)\)$/.exec(lines[0] ?? '');
-  if (!header) return null;
-  const source = parseMessageQuoteLink(header[2]!);
+type Quote = { source: MessageQuoteSource; link: string; sender: string; excerpt: string };
+
+/** Only explicitly numbered sources belong to a selection list. Never eat a blockquote from the authored body. */
+function readBlock(lines: string[], start: number, expected: number) {
+  const header = /^> (?:(\d+)\. )?\[((?:\\.|[^\]\\])*)\]\(([^\s]+)\)$/.exec(lines[start] ?? '');
+  if (!header || (header[1] ? header[1] !== String(expected) : expected !== 1)) return null;
+  const link = header[3]!, source = parseMessageQuoteLink(link);
   if (!source) return null;
   const quoted: string[] = [];
-  let index = 1;
+  let index = start + 1;
   while (index < lines.length && /^>(?: |$)/.test(lines[index]!)) quoted.push(lines[index++]!.replace(/^> ?/, ''));
   if (!quoted.length || lines[index] !== '') return null;
-  return { source, link: header[2]!, sender: readMarkdownLiteral(header[1]!), excerpt: quoted.join('\n'), body: lines.slice(index + 1).join('\n') };
+  return { quote: { source, link, sender: readMarkdownLiteral(header[2]!), excerpt: quoted.join('\n') },
+    numbered: !!header[1], next: index + 1 };
+}
+
+export function readMessageQuote(text: string): (Quote & { body: string; selections?: Quote[] }) | null {
+  if (!text.startsWith('> ')) return null;
+  const lines = text.split(/\r?\n/);
+  const first = readBlock(lines, 0, 1);
+  if (!first) return null;
+  if (!first.numbered) return { ...first.quote, body: lines.slice(first.next).join('\n') };
+  const selections = [first.quote];
+  let index = first.next;
+  for (let block; (block = readBlock(lines, index, selections.length + 1)); index = block.next) {
+    selections.push(block.quote);
+  }
+  return { ...first.quote, selections, body: lines.slice(index).join('\n') };
 }

@@ -1,4 +1,7 @@
-import { useCallback, useMemo, useRef, type SetStateAction } from 'react'
+import { useObserver } from 'mobx-react-lite'
+import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
+import { unknownMemberName } from '@/lib/memberFallbackName'
+import { useCallback, useLayoutEffect, useMemo, useRef, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
@@ -9,7 +12,7 @@ import { quoteLineText } from '../components/chat/quoteLineText'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import type { ChatMessageComposerProps } from '../components/chat/chatComposerModels'
-import type { QuoteSelection } from '../components/chat/messageQuoteContent'
+import { appendPassage, chatPassages, type QuoteSelection } from '../components/chat/messageQuoteContent'
 import { useChatStore } from '../store/chatContext'
 
 type Quote = NonNullable<ChatMessageComposerProps['quoteContent']>
@@ -44,7 +47,29 @@ export function useMessageQuote(chatId: string | null, senderNameOf: (id: string
       content: line ? line.text : msg.content ?? '',
     }
   }, [])
-  const onQuote = useCallback((msg: MessageItem, selection?: QuoteSelection) => setQuote(() => quoteOf(msg, selection)), [setQuote, quoteOf])
+  const onQuote = useCallback((msg: MessageItem, selection?: QuoteSelection) => {
+    const next = quoteOf(msg, selection)
+    const anchor = selection?.anchor
+    if (!anchor) return setQuote(next)
+    const { sender_user_id, to_user_ids, is_whisper } = msg
+    const passage = { anchor, id: crypto.randomUUID(), text: next.content, sender: next.senderName.trim() || unknownMemberName(),
+      audience: { sender_user_id, to_user_ids, is_whisper }, originalContent: selection.originalContent }
+    setQuote(previous => appendPassage(previous?.passages, passage))
+  }, [setQuote, quoteOf])
+  const removePassage = useCallback((id: string) => setQuote(previous => previous?.passages
+    ? chatPassages(previous.passages.filter(item => item.id !== id)) : previous), [setQuote])
+  // A screenshot already has its number painted into its pixels. Number the movable quotes after the comments.
+  const offset = useObserver(() => chatId && held?.passages
+    ? sessionAnnotations.forConversation({ kind: 'chat', chatId }).items.reduce((last, note) => Math.max(last, note.number), 0) : 0)
+  // An unloaded page is not a retraction. Drop only sources explicitly reported as no longer readable.
+  useLayoutEffect(() => {
+    const items = held?.passages
+    if (!items) return
+    const remaining = items.filter(item => !messages.some(row => row.id === item.anchor.itemId && (row.retracted_at || row.unreadable)))
+    if (remaining.length !== items.length || items[0]?.number !== offset + 1) {
+      setQuote(previous => previous === held ? chatPassages(remaining, offset) : previous)
+    }
+  }, [held, messages, offset, setQuote])
   // A quote restored from disk holds no words (chatDraftStorage): they are the message's own as it reads now.
   const original = held?.stored ? messages.find((message) => message.id === held.messageId) : undefined
   const senderName = held?.stored ? senderNameOf(held.source?.sender_user_id ?? null) : ''
@@ -52,5 +77,5 @@ export function useMessageQuote(chatId: string | null, senderNameOf: (id: string
     if (!held?.stored) return held
     return original ? { ...quoteOf(original), stored: true as const } : { ...held, senderName, unloaded: true as const }
   }, [held, original, senderName, quoteOf])
-  return { quote, setQuote, onQuote }
+  return { quote, setQuote, onQuote, removePassage }
 }

@@ -34,8 +34,8 @@ import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reaso
 import { messageExpression } from './messageStickerPresentation'
 import { buildBubbleStyle, messageStatusSlot, usePhoneTextBubble } from './messageBubbleStyle'
 import { MessageBody } from './MessageBody'
-import { selectionActions, type QuoteSelection } from './messageQuoteContent'
-import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
+import { citesReply, type QuoteSelection } from './messageQuoteContent'
+import { useBubbleSelection } from './useBubbleSelection'
 import { MessageQuote } from './MessageQuote'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { supportNotice } from '@/features/support/customerSupport'
@@ -145,13 +145,6 @@ export const MessageBubble = memo(function MessageBubble({
   // @@@menu-target: what the press was on and what was selected before it; the menu that opens is about one of them.
   const press = useRef<{ target: EventTarget | null; before: PressedSelection } | null>(null)
   const [menuTarget, setMenuTarget] = useState<MessageMenuTarget>(ABOUT_MESSAGE)
-  const commentOn = (at: Range | Element | DOMRect, text: string) => {
-    const bubble = bubbleRef.current!
-    openCommentLine({ kind: 'chat', chatId: msg.chat_id }, at, bubble.closest<HTMLElement>('[data-unread-stream-surface]') ?? bubble, {
-      kind: 'message', messageId: msg.id, authorId: msg.sender_user_id ?? null, authorName: avatarName, text,
-      source: { kind: 'chat', chatId: msg.chat_id, messageId: msg.id }, ...(msg.is_whisper ? { audience: { is_whisper: true, sender_user_id: msg.sender_user_id, to_user_ids: msg.to_user_ids } } : {}),
-    })
-  }
   const { user } = useAuth()
   const mediaAttachment = msg.content_type === 'attachment' && !msg.unreadable && !parseVoiceAttachmentContent(msg.content)
     ? parseAttachmentContent(msg.content, msg)
@@ -182,7 +175,7 @@ export const MessageBubble = memo(function MessageBubble({
       isRetracted: !!msg.retracted_at, content: stored, hasHoverBar: !compactMobile, about, onClose: close,
       onReply: () => { onQuote(msg); close() },
       onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },
-      ...(about === 'selection' && target.kind === 'selection' ? selectionActions(words, target.at, () => onQuote({ ...msg, content: words }, { originalContent: msg.content }), commentOn, close) : {}),
+      ...(about === 'selection' && target.kind === 'selection' ? selection.actions(target, close) : {}),
       onCopy: menuCopy(about, said, words, { picture: copyAttachment,
         ownPicture: () => mediaAttachment ? firstPictureCopy(album ?? [msg], streaming, { hasWords, mobile: compactMobile, group: isGroup, close, ...fileHandlers }, t('message.copiedFirstImage')) : undefined,
         paste: (content) => { void handleCopyText(content); close() } }),
@@ -250,6 +243,7 @@ export const MessageBubble = memo(function MessageBubble({
   const avatarIsAgent = memberProfile?.peerControls?.showAgent ?? (memberProfile?.type === 'agent' || (!msg.is_mine && isAgent))
   const senderIdentity = useAvatarIdentity(avatarIsAgent ? msg.sender_user_id ?? '' : '')
   const avatarName = useShownAgentName({ name: memberProfile?.displayName ?? msg.via_webhook_name ?? '', createdAt: avatarIsAgent ? senderIdentity?.created_at ?? undefined : undefined })
+  const selection = useBubbleSelection({ bubbleRef, msg, compactMobile, avatarName, onQuote })
   // A whisper I am neither in nor sent reached me as the owner of an agent in it: it names both sides (only its sender
   // while the recipient's profile is not known).
   const whisperBetween = msg.is_whisper && !msg.is_mine && !!user && !msg.to_user_ids?.includes(user.id)
@@ -267,7 +261,7 @@ export const MessageBubble = memo(function MessageBubble({
   const timeInline = !!failure || !!placeholder || (msg.content_type === 'text' && !emoji && !quotedReply)
   const timestamp = messageTimestamp(msg, streaming)
   // A reply that is itself retracted or unreadable shows no quote: its placeholder stands alone (owner to decide).
-  const replyQuote = msg.reply_to_message_id && showReplyQuote && !placeholder ? <MessageQuote msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : null
+  const replyQuote = msg.reply_to_message_id && showReplyQuote && !placeholder && !citesReply(msg) ? <MessageQuote msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : null
   return (
     <div
       data-kbd-scope=""
@@ -312,7 +306,7 @@ export const MessageBubble = memo(function MessageBubble({
           flexBasis: compactMobile ? `calc(100% - ${layout.column.phoneRest}px)` : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
           maxWidth: compactMobile ? `calc(100% - ${layout.column.phoneRest}px)` : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
           minWidth: 0,
-          containerType: 'inline-size',
+          containerType: 'inline-size', position: 'relative',
           gap: '3px',
         }}
       >
@@ -412,7 +406,7 @@ export const MessageBubble = memo(function MessageBubble({
       {compactMobile
         ? phone.mounted && !phone.selecting && <MsgMoreMenu lift={{ open: showMenu, bubble: bubbleRef, touchY: menuPos.y, mine: msg.is_mine }} {...messageActions(() => setShowMenu(false), menuTarget)} />
         : showMenu && <MsgMoreMenu x={menuPos.x} y={menuPos.y} {...messageActions(() => setShowMenu(false), menuTarget)} />}
-      {phone.selecting && phone.source && <PhoneTextSelection source={phone.source} onDone={() => phone.setSelecting(false)} onComment={hasWords ? (words) => commentOn(bubbleRef.current!, words) : undefined} />}
+      {phone.selecting && phone.source && <PhoneTextSelection source={phone.source} onDone={() => phone.setSelecting(false)} onComment={hasWords ? selection.comment : undefined} />}
 
     </div>
   )
