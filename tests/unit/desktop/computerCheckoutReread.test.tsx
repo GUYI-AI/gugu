@@ -6,7 +6,10 @@ import { ComputerCheckout } from '../../../apps/desktop/src/components/billing/C
 
 const fixture = vi.hoisted(() => ({ reading: {} as unknown }))
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('react-i18next', async importOriginal => ({
+  ...await importOriginal<typeof import('react-i18next')>(),
+  useTranslation: () => ({ t: (key: string) => key }),
+}))
 vi.mock('../../../apps/desktop/src/i18n/registerCloudComputersCatalog', () => ({}))
 vi.mock('../../../apps/desktop/src/components/cloudComputer/words', () => ({ usePlanWords: () => ({ name: (id: string) => id }) }))
 vi.mock('../../../apps/desktop/src/lib/billing/myCloudComputer', () => ({
