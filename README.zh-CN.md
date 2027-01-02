@@ -131,7 +131,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 | 会员、积分和支付 | 用不到 |
 | 团队组织账号（成员管理和团队额度） | 群、联系人和权限不依赖它。组织账号见[团队协作](https://gugu.nextmind.space/zh/team/) |
 | 手机推送 | 推送要用应用发布者的 Apple、Google 凭据，自建服务器没有。Android 仍能在后台自行接收，iPhone 不能 |
-| 远程终端、浏览器和端口转发的中继 | 自己运行 `frps`，并[带上它的地址构建桌面端和 server](docs/guides/self-hosting.zh-CN.md#自建远程隧道中转) |
+| 远程终端、浏览器和端口转发的中继 | 自己运行 `frps`，并[在后端声明它的地址](docs/guides/self-hosting.zh-CN.md#自建远程隧道中转) |
 | 无界面 server 安装包的下载站 | [自己构建并托管安装包](docs/guides/self-hosting.zh-CN.md#无界面-server) |
 
 配置与启动见[社区部署指南](docs/guides/self-hosting.zh-CN.md)，安装与检查见[贡献指南](docs/CONTRIBUTING.zh-CN.md)。

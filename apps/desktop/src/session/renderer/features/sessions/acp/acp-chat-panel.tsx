@@ -70,6 +70,7 @@ type PanelCondition = Omit<ChatSessionCondition, 'actions'> & {
 import { rpc } from '@renderer/lib/ipc';
 import { machineLabel } from '@renderer/lib/machine-clients';
 import { machineUnavailableLabel } from '../machine-unavailable-label';
+import { wakingMachine } from '../session-wake-steps';
 import { useCloudComputerTalk } from '@/components/cloudComputer/talk';
 import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { machineRegistry } from '@renderer/lib/machine-routing';
@@ -331,6 +332,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   // open, that is what holds the page (「正在连接 X…」, offline, sign-in, too old), not the session.
   const machineLinkLabel = store ? machineUnavailableLabel(store.projectId) : null;
   const machineOffline = !!machine && remoteHostsStore.connectionState(machine) === 'offline';
+  const machineWaking = wakingMachine(machine);
   const onHistorySyncCommit = useCallback((visible: boolean) => {
     if (machine && activeSessionId && tabKind === 'acp-chat') timelineLabelCommitted({ deviceId: machine, sessionId: activeSessionId }, visible);
   }, [machine, activeSessionId, tabKind]);
@@ -345,6 +347,16 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   useEffect(() => {
     if (store?.loadError) log.error('Session condition failure', { sessionId: store.sessionId, error: store.loadError });
   }, [store, store?.loadError]);
+  // ACP bootstrap only owns transcript readiness. Keep the composer mounted while the runtime
+  // creates the starting machine and accepts prompts into its queue.
+  // 会话永远打得开,输入框就永远在(spec `session-always-openable`)。打进去的话进队列,
+  // 引擎一好就发出去 —— ❌ 不再因为 loadError 把整个 composer 从 DOM 里摘掉,
+  // 那让「看得见但动不了」变成了另一种打不开。
+  //
+  // ⚠️ 例外只有侧边对话(`isTransient`):它是运行时视图,**自己没有一份历史**,
+  //    分叉失败时那条会话压根不存在 —— 摆一个发不出去的输入框比不摆更坏。
+  //    真实会话不适用这条:它们的记录在库里,输入进队列等引擎就绪即可。
+  const showComposer = !store?.isTransient || store.loadError === null;
   // Computed in render from what the panel holds, ❌ an effect that works it out after paint.
   const condition = useMemo((): PanelCondition | null => {
     if (!store) return null;
@@ -358,6 +370,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     if (machineLinkLabel && !store.reconcileAwaitingLink && (!error || error.kind === 'connection_lost')) {
       // 买来的那台干不了活的原因,比「连不上」说得清,也带着能办的那一件。
       if (cloudTrouble) return { code: 'machine-unreachable', label: cloudTrouble.text, detail: 'bought-computer', actions: cloudTrouble.action ? [cloudTrouble.action] : [] };
+      // A waking cloud computer is said once, with its steps, above the composer (SessionWakeSteps).
+      if (machineWaking && showComposer) return null;
       return {
         code: 'machine-unreachable',
         label: machineLinkLabel,
@@ -578,7 +592,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       }
     })();
     return condition;
-  }, [store, store?.loadError, store?.reconcileAwaitingLink, store?.historyLost, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel, machineOffline, cloudTrouble?.text, cloudTrouble?.action?.label]);
+  }, [store, store?.loadError, store?.reconcileAwaitingLink, store?.historyLost, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel, machineOffline, machineWaking, showComposer, cloudTrouble?.text, cloudTrouble?.action?.label]);
   useEffect(() => {
     if (!store) return;
     conditionRuns.current = condition?.actions?.map((action) => action.run) ?? [];
@@ -840,16 +854,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     );
   }
 
-  // ACP bootstrap only owns transcript readiness. Keep the composer mounted while the runtime
-  // creates the starting machine and accepts prompts into its queue.
-  // 会话永远打得开,输入框就永远在(spec `session-always-openable`)。打进去的话进队列,
-  // 引擎一好就发出去 —— ❌ 不再因为 loadError 把整个 composer 从 DOM 里摘掉,
-  // 那让「看得见但动不了」变成了另一种打不开。
-  //
-  // ⚠️ 例外只有侧边对话(`isTransient`):它是运行时视图,**自己没有一份历史**,
-  //    分叉失败时那条会话压根不存在 —— 摆一个发不出去的输入框比不摆更坏。
-  //    真实会话不适用这条:它们的记录在库里,输入进队列等引擎就绪即可。
-  const showComposer = !store.isTransient || store.loadError === null;
   const showHero = showComposer && showWelcome;
 
   return (

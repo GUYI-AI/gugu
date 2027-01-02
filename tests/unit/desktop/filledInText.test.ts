@@ -12,7 +12,7 @@ const expected = (sentence: (name: string) => string) => sentence('WORD').split(
 
 it.each<[string, (name: string) => string]>([
   ['a sentence of the app', name => messaging('composerExpressions.add', { name })],
-  ['a sentence that sets its own options', name => groupBotInstructions(messaging, name, 'key')],
+  ['a sentence that sets its own options', name => groupBotInstructions(messaging, { name, origin: null }, 'key')],
   ['a sentence of a conversation', name => translateSessionMessage('integrations.connectHint', { name })],
 ])('%s shows what is filled in as it was written', (_which, sentence) => {
   expect(expected(sentence)).toContain(written)

@@ -1,3 +1,4 @@
+import { isReleaseTier } from '@gugu/core/shared/releaseTier'
 import feeds from './updateFeeds.json'
 import { sitePage } from '@gugu/core/shared/siteOrigin'
 import type { UpdateChannel } from '../shared/update-policy'
@@ -18,7 +19,7 @@ import type { UpdateChannel } from '../shared/update-policy'
  * acceptance-<tag> 每个 tag 一个独立 appId、没有任何人给它发包,所以它没有通道。
  */
 export function resolveUpdateChannel(tier: string): UpdateChannel {
-  if (tier === 'production' || tier === 'global') return 'stable'
+  if (isReleaseTier(tier)) return 'stable'
   if (tier === 'beta') return 'beta'
   return 'none'
 }

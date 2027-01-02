@@ -16,8 +16,7 @@ import { useChatFolderName } from './chatFolderName'
 import { GroupAddMenu, TopicAddButton } from './GroupAddMenu'
 import { SettingsNavRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
-import { Bot, ChevronRight, Pencil, Tag } from '@/lib/icons'
-import { useGroupBotCount } from './useGroupBots'
+import { ChevronRight, Pencil, Tag } from '@/lib/icons'
 import { useAnnouncementPreview } from './useAnnouncementPreview'
 
 // 群信息主页上的行:群成员(头像、「+」、人数)、这个群的文件夹、我给它的备注。从 GroupMembersSection 拆出来,各自只做一件事。
@@ -71,21 +70,10 @@ export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen, to
   )
 }
 
-/** 手机群信息页:「设备与文件夹」和它下面的「机器人」两行。 */
-export function GroupFoldersAndBotsRows({ chatId, folderSummary, onOpenFolders, onOpenBots }: {
-  chatId: string; folderSummary: ReactNode; onOpenFolders: () => void; onOpenBots: () => void
-}) {
+/** 手机群信息页的「设备与文件夹」一行。 */
+export function GroupFoldersRow({ folderSummary, onOpenFolders }: { folderSummary: ReactNode; onOpenFolders: () => void }) {
   const { t } = useTranslation('messaging')
-  return <>
-    <SettingsNavRow title={t('group.folders.title')} testId="group-settings-devices-folders" value={folderSummary} onClick={onOpenFolders} />
-    <SettingsNavRow title={t('group.bots.title')} testId="group-settings-bots" value={useGroupBotCount(chatId)} onClick={onOpenBots} />
-  </>
-}
-
-/** 详情页的「机器人」一行,在「设备与文件夹」下面(设计稿)。 */
-export function GroupBotsRow({ chatId, onOpen }: { chatId: string; onOpen: () => void }) {
-  const { t } = useTranslation('messaging')
-  return <DetailsRow icon={<Bot />} label={t('group.bots.title')} testId="group-settings-bots" chevron end={useGroupBotCount(chatId)} onClick={onOpen} />
+  return <SettingsNavRow title={t('group.folders.title')} testId="group-settings-devices-folders" value={folderSummary} onClick={onOpenFolders} />
 }
 
 /** 手机群信息页的「群公告」,行尾和桌面一样是最新那一条的第一行。 */

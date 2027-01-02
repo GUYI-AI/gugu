@@ -1,3 +1,4 @@
+import { isReleaseTier } from '@gugu/core/shared/releaseTier'
 import { app, type MenuItemConstructorOptions, type WebContents, type WebPreferences } from 'electron'
 
 /**
@@ -47,7 +48,7 @@ type DevtoolsLockInputs = {
  */
 function resolveDevtoolsLocked({ isPackaged, tier, env }: DevtoolsLockInputs): boolean {
   if (!isPackaged) return false
-  if (tier === 'production' || tier === 'global') return true
+  if (isReleaseTier(tier)) return true
   if (env.GUGU_DEBUG_PORT) return false
   return env.GUGU_DEVTOOLS === '0'
 }

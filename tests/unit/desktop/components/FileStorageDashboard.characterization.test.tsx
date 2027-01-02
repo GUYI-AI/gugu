@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { FileStorageDashboard } from '@/components/settings/FileStorageDashboard'
 import { markFileStorage, readFileStorageOverview, type FileStorageOverview } from '@/lib/fileStorage'
 import { useMobileShell } from '@/hooks/useMobileShell'
@@ -135,4 +136,38 @@ it('shows a read failure and renders the overview after retry', async () => {
   await waitForCondition(() => element('file-storage-dashboard') !== null, 'the recovered overview')
   expect(ui.container.textContent).not.toContain('Cannot load cloud storage')
   expect(readOverview).toHaveBeenCalledTimes(2)
+})
+
+function onlyKept(gib: number, count: number): FileStorageOverview {
+  const bytes = Math.round(gib * 1024 ** 3)
+  return { ...overview, total_bytes: bytes, count, expiring: [], classes: { temporary: { bytes: 0, count: 0 }, kept: { bytes, count } } }
+}
+
+it.each(['missing', 'unlimited', 'zero'] as const)('never fills a capacity meter without a positive limit (%s)', async mode => {
+  const data = quota(0).data
+  const items = mode === 'missing' ? [] : [{ ...data.items[0]!, used: onlyKept(3.4, 2211).total_bytes, limit: mode === 'zero' ? 0 : null }]
+  rpc.mockResolvedValue({ data: { ...data, items }, error: null })
+  readOverview.mockResolvedValue(onlyKept(3.4, 2211))
+  await render()
+  await waitForCondition(() => element('file-storage-total')?.textContent?.includes('3.4 GB') === true && rpc.mock.calls.length > 0, 'storage usage')
+  if (mode !== 'missing') await waitForCondition(() => !!element('file-storage-total')?.textContent?.includes(' / '), 'quota loaded')
+  expect(element('file-storage-usage')?.querySelector('.gg-phone-file-bar')).toBeNull()
+  expect(element('file-storage-legend-kept')!.textContent).toContain('3.4 GB')
+  expect(element<HTMLButtonElement>('file-storage-clean')!.disabled).toBe(true)
+  expect(!!element('file-storage-usage')?.querySelector('[role="status"]')).toBe(mode === 'zero')
+})
+
+it('rereads file counts as well as quota on returning to a retained storage page', async () => {
+  const show = (value: boolean) => renderWithAppProviders(ui, createNode(SurfaceShownContext.Provider, { value }, createNode(FileStorageDashboard)))
+  rpc.mockResolvedValue({ data: { ...quota(0).data, items: [] }, error: null })
+  readOverview.mockResolvedValue(onlyKept(3.4, 2211))
+  await show(true)
+  await waitForCondition(() => element('file-storage-total')?.textContent?.includes('3.4 GB') === true, 'initial usage')
+  await show(false)
+  readOverview.mockResolvedValue(onlyKept(1.4, 1000))
+  await show(true)
+  await waitForCondition(() => element('file-storage-total')?.textContent?.includes('1.4 GB') === true, 'updated usage')
+  expect(element('file-storage-legend-kept')!.textContent).toContain('1.4 GB')
+  expect(element('file-storage-usage')!.textContent).toContain('1000')
+  expect(markFileStorage).not.toHaveBeenCalled()
 })

@@ -18,7 +18,7 @@ import { GroupInviteActions, GroupInviteCode } from './GroupInviteShare'
 import { groupInviteLinkFor } from '../../lib/groupInviteShareUrl'
 import { confirmInvite } from '../../lib/groups/inviteConfirm'
 import { groupBotPollLine } from '../../lib/groups/groupBots'
-import { useGroupBots } from './useGroupBots'
+import { useGroupBotList } from './useGroupBots'
 
 const reasonOf = (error: unknown) => String((error as Error)?.message ?? error)
 
@@ -72,7 +72,7 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
     if (!await sendMessageToChat(topic.id, t('topic.invitationText'), { toUserIds: seated })) throw new Error(t('outbox.sendFailed'))
   }
   // gugu-dev#2745 A bot removed from this group says when it last came on its row; one waiting for approval is not removed.
-  const { bots } = useGroupBots(chatId)
+  const bots = useGroupBotList(chatId)
   const removedBots = useMemo(() => new Map((bots ?? []).filter((bot) => !bot.seated && !bot.pending).map((bot) => [bot.id, bot])), [bots])
 
   const add = async (ids: string[]): Promise<string[] | void> => {

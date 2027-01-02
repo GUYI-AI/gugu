@@ -52,6 +52,13 @@ describe('scaleImage: the one image scaler for the renderer and for Electron mai
     expect(await sizeOf(new Blob([answer.bytes], { type: answer.type }))).toEqual([560, 373])
   })
 
+  it('draws main\'s SVG at the size asked for, however small its markup says it is', async () => {
+    const bytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 12"><rect width="24" height="12" fill="#c33"/></svg>')
+    const answer = await imageCommandHandlers.scale({ bytes, contentType: 'image/svg+xml', fit: 'edge', max: 256, type: 'image/webp' })
+    expect([answer.width, answer.height]).toEqual([256, 128])
+    expect(await sizeOf(new Blob([answer.bytes], { type: answer.type }))).toEqual([256, 128])
+  })
+
   it('rejects bytes it cannot decode', async () => {
     await expect(imageCommandHandlers.scale({ bytes: new Uint8Array([1, 2, 3]), contentType: 'image/jpeg', fit: 'width', max: 560, type: 'image/webp' })).rejects.toThrow()
   })
