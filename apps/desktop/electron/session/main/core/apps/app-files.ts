@@ -1299,12 +1299,15 @@ export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unkno
     const refs = args.refs;
     if (refs.length === 0) throw new AppFileError('invalid', 'files.download(files): give one file or more');
     let count = 0;
+    // One tap is one person's: once another account is signed in, the files left are neither read nor saved.
+    const by = (await signedIn())?.userId;
     await keepInWindow([], async () => {
       const options = { properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> };
       const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
       const folder = picked.canceled ? null : picked.filePaths[0];
       if (!folder) return { saved: false };
       for (const ref of refs) {
+        if ((await signedIn())?.userId !== by) break;
         const source = await downloadSourceOf(page, ref);
         const kept = await keepInWindow(chatFiles(source), async (leave) => {
           await atFreeName(folder, source.name, (at) => saveTo(leave, source, at, 'wx'));

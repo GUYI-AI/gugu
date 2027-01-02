@@ -318,6 +318,20 @@ describe('a name from elsewhere saved here', () => {
     expect(fs.readFileSync(path.join(f.dialogDir, 'note (2).txt'), 'utf8')).toBe('hello');
   });
 
+  it('several files are one tap of one account: signed in as another, the rest is not saved', async () => {
+    f.capabilities.add('files:read');
+    for (const name of ['one.txt', 'two.txt']) fs.writeFileSync(path.join(f.root, name), name);
+    const token = (sub: string) => `h.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.s`;
+    // The switch happens once the first file is on disk.
+    f.token.mockImplementation(async () => token(fs.existsSync(path.join(f.dialogDir, 'one.txt')) ? 'second' : 'first'));
+    try {
+      await expect(downloadAppFile(page(), { refs: ['one.txt', 'two.txt'].map((id) => ({ workspace, id })) }, null)).resolves.toBe(1);
+      expect(fs.existsSync(path.join(f.dialogDir, 'two.txt'))).toBe(false);
+    } finally {
+      f.token.mockImplementation(async () => null);
+    }
+  });
+
   it('a folder holding such names saves the rest under the folder chosen and says which were left out', async () => {
     f.capabilities.add('files:read');
     fs.mkdirSync(path.join(f.root, 'sub', '..\\up'), { recursive: true });
