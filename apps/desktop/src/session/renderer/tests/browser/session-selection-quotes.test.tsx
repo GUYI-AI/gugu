@@ -10,6 +10,7 @@ import { i18n } from '@/i18n';
 import { AgentConversationComposer, AgentConversationView } from '@renderer/lib/chat/agent-conversation-view';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { useSessionMessageQuotes } from '@renderer/features/sessions/acp/use-session-message-quotes';
+import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations';
 import { useSessionPromptEditor } from '@renderer/features/sessions/acp/use-session-prompt-editor';
 import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt, setSessionQuote } from '@renderer/features/sessions/acp/session-quote-draft';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
@@ -118,13 +119,23 @@ it('keeps numbered selections paired across the conversation and the composer un
     expect(marks()[0]!.getBoundingClientRect().top).toBeGreaterThan(marks()[1]!.getBoundingClientRect().top);
     await selectWords('留五分钟', 1);
     expect(chips()).toHaveLength(2);
+    const comments = sessionAnnotations.forSession(store.sessionId);
+    const screenshot = comments.add({ kind: 'browser', browserId: 'preview', url: 'notes.html', selector: null, targetPath: null,
+      viewport: { width: 400, height: 300, scrollX: 0, scrollY: 0 }, rect: { x: 12, y: 40, width: 110, height: 16 },
+      text: 'Plan', annotation: 'Check dates', screenshot: new File([], 'browser-comment-7.png') }, 7);
+    await until('both ends follow the immutable screenshot number', () => marks()[0]?.dataset.number === '8' && chips()[1]?.textContent === '9留五分钟');
+    comments.remove(screenshot.id);
+    await until('removing the screenshot returns the selections to one and two', () => marks()[1]?.dataset.number === '2');
+    comments.add(screenshot, 7);
+    await until('reinserted screenshot precedes both quotes', () => marks()[1]?.dataset.number === '9');
     await userEvent.keyboard('两段时间可以合并吗？{Enter}');
     await until('the composer submitted', () => !!sent);
-    expect(readMessageQuote(sent)).toMatchObject({ selections: [{ excerpt: '留五分钟' }, { excerpt: '留五分钟' }], body: '两段时间可以合并吗？' });
+    expect(readMessageQuote(sent)).toMatchObject({ selections: [{ number: 8, excerpt: '留五分钟' }, { number: 9, excerpt: '留五分钟' }], body: '两段时间可以合并吗？' });
     await ready(0);
     expect(CSS.highlights.has('gugu-quote-selection')).toBe(false);
   } finally {
     harness.cleanup();
+    sessionAnnotations.forSession(store.sessionId).clear();
     setSessionQuote(store, null);
     state.dispose();
     context.dispose();

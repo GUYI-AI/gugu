@@ -1,6 +1,8 @@
+import { Capacitor } from '@capacitor/core'
 import { startupPicture, type StartupPicture } from '@gugu/edition/boot'
 import { isAnimationWindowVisible, subscribeAnimationWindowVisibility } from '@gugu/session-shared/animation-visibility'
 import { brand } from '../brand'
+import { openingMayBeAhead } from '../opening-flag'
 import { startupWordDocument } from '../startupWord'
 import { rendererLogger } from './log'
 import { mountStartupSlogan } from './startup-slogan'
@@ -127,22 +129,9 @@ export function startStartupMotion(options: StartupMotionOptions = {}): StartupM
   const state = current()
   if (!available(state)) return null
   if (!state.frame && !state.picture) {
-    const removeSlogan = mountStartupSlogan(state.host)
-    state.onContent.add(removeSlogan)
-    state.cleanup.push(removeSlogan)
-    const palette = options.palette ?? paletteFor(state.host)
-    state.deferred = false
-    state.held = Boolean(options.hold)
-    state.attemptId = options.attemptId ?? crypto.randomUUID()
-    state.host.style.backgroundColor = palette.background
-    const picture = startupPicture()
-    state.picture = Boolean(picture)
-    if (!picture) mountDotLetters(state, options, palette)
-    else {
-      if (!(picture.moves && matchMedia('(prefers-reduced-motion: reduce)').matches))
-        void showPicture(state.host, picture).catch(error => rendererLogger('startup').warn({ error: String(error) }, 'the startup picture could not be read'))
-      reportPictureReady(state)
-    }
+    // The opening screen is its own entrance: on the open that may show it, wait on a plain ground.
+    if (Capacitor.isNativePlatform() && openingMayBeAhead()) showPlainGround(state, options)
+    else mountBrand(state, options)
   }
   return { frame: state.frame, frameReady: state.readyPromise, reveal: () => {
     if (!state.ready || state.revealed || state.discarded || !state.host.isConnected) return
@@ -150,6 +139,33 @@ export function startStartupMotion(options: StartupMotionOptions = {}): StartupM
     state.held = false
     state.frame?.contentWindow?.postMessage({ type: 'gugu-startup-reveal', attemptId: state.attemptId }, '*')
   } }
+}
+function showPlainGround(state: StartupState, options: StartupMotionOptions): void {
+  state.picture = true
+  state.deferred = false
+  state.attemptId = options.attemptId ?? crypto.randomUUID()
+  state.host.style.backgroundColor = (options.palette ?? paletteFor(state.host)).background
+  state.host.replaceChildren()
+  // No frame is reported: Android keeps its native splash until the page's content is ready (or its own
+  // startup deadline passes). Reporting this empty ground would lift the splash onto a blank screen.
+}
+function mountBrand(state: StartupState, options: StartupMotionOptions): void {
+  const removeSlogan = mountStartupSlogan(state.host)
+  state.onContent.add(removeSlogan)
+  state.cleanup.push(removeSlogan)
+  const palette = options.palette ?? paletteFor(state.host)
+  state.deferred = false
+  state.held = Boolean(options.hold)
+  state.attemptId = options.attemptId ?? crypto.randomUUID()
+  state.host.style.backgroundColor = palette.background
+  const picture = startupPicture()
+  state.picture = Boolean(picture)
+  if (!picture) mountDotLetters(state, options, palette)
+  else {
+    if (!(picture.moves && matchMedia('(prefers-reduced-motion: reduce)').matches))
+      void showPicture(state.host, picture).catch(error => rendererLogger('startup').warn({ error: String(error) }, 'the startup picture could not be read'))
+    reportPictureReady(state)
+  }
 }
 /** Android's native splash leaves only once the edition's still picture is on screen. */
 function reportPictureReady(state: StartupState): void {

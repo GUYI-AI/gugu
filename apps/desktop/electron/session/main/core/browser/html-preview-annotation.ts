@@ -10,7 +10,7 @@ export async function inspectHtmlPreviewAnnotation(args: HtmlPreviewAnnotationRe
   const contents = host.webContents;
   const frame = contents.mainFrame.frames.find(child => child.name === args.frameName && child.url === args.url);
   if (!frame || frame.detached) throw new Error('The selected HTML preview is no longer open');
-  const target = await frame.executeJavaScript(browserAnnotationScript(args.query)) as BrowserAnnotationTarget;
+  const target = await frame.executeJavaScript(browserAnnotationScript(args.query, args.capture)) as BrowserAnnotationTarget;
   if (!args.capture) return { target };
   const changed = (expected: { url: string }) => frame.detached || frame.url !== expected.url;
   if (changed(target) || frame.url !== args.url) throw new Error('The HTML preview changed during selection');

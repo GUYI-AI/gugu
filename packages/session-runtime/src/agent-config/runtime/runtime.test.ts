@@ -1320,13 +1320,27 @@ it.each(['claude', 'codex'] as const)('says %s is not installed instead of start
   await runtime.dispose();
 });
 
-it('refuses an explicit native connection login even if a stale UI claims it is signed out', async () => {
+it('refuses an explicit native Codex login even if a stale UI claims it is signed out', async () => {
+  const ptySpawner = new FakePtySpawner();
+  const check = vi.fn(async (): Promise<AgentAuthStatus> => ({ kind: 'unauthenticated' }));
+  const { runtime } = makeRuntime({ ptySpawner, authCheckStatus: check, providerId: 'codex' });
+  const result = await runtime.startLogin('codex', 'login', { ...SELECTED_CLI, connectionId: 'native' }, {}, 'native');
+  expect(result).toMatchObject({ success: false, error: { type: 'invalid-state', loginReason: 'native-login-refused' } });
+  expect(ptySpawner.processes).toHaveLength(0);
+  await runtime.dispose();
+});
+
+it('signs in to the one Claude connection when signed out, and not over a sign-in', async () => {
   const ptySpawner = new FakePtySpawner();
   const check = vi.fn(async (): Promise<AgentAuthStatus> => ({ kind: 'unauthenticated' }));
   const { runtime } = makeRuntime({ ptySpawner, authCheckStatus: check });
-  const result = await runtime.startLogin('claude', 'login', { ...SELECTED_CLI, connectionId: 'native' }, {}, 'native');
-  expect(result).toMatchObject({ success: false, error: { type: 'invalid-state', loginReason: 'native-login-refused' } });
-  expect(ptySpawner.processes).toHaveLength(0);
+  const native: AgentRunContext = { ...SELECTED_CLI, connectionId: 'native' };
+  expect(await runtime.startLogin('claude', 'login', native, {}, 'native')).toMatchObject({ success: true });
+  expect(ptySpawner.processes).toHaveLength(1);
+  await runtime.cancelLogin('claude', 'native');
+  check.mockResolvedValue({ kind: 'authenticated', credentialKind: 'subscription' });
+  expect(await runtime.startLogin('claude', 'login', native, {}, 'native')).toMatchObject({ success: false, error: { loginReason: 'already-signed-in' } });
+  expect(ptySpawner.processes).toHaveLength(1);
   await runtime.dispose();
 });
 

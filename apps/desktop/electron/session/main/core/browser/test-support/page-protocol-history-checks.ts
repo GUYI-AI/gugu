@@ -4,7 +4,6 @@ import path from 'node:path';
 import { BrowserWindow } from 'electron';
 import { createPageProtocol } from '../page-protocol';
 import { isSupportedBrowserNavigationUrl } from '../browser-navigation';
-import { withinDeadline } from './page-protocol-deadline';
 import { navigateHistoryFromScript } from './page-protocol-history-script';
 
 export async function pageProtocolHistoryChecks(url: string, check: (name: string, body: () => Promise<void>) => Promise<void>) {
@@ -14,14 +13,14 @@ export async function pageProtocolHistoryChecks(url: string, check: (name: strin
     const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
     const contents = window.webContents;
     try {
-      await withinDeadline(contents.loadURL(timing === 'current' ? 'file://' + file : url), 'history current-page fixture');
+      await contents.loadURL(timing === 'current' ? 'file://' + file : url);
       const lease = createPageProtocol(contents);
       let closed = '';
       lease.onClose(reason => { closed = reason; });
       try {
         if (timing === 'owner-navigation') {
           await lease.send('Runtime.enable');
-          await withinDeadline(contents.loadURL('file://' + file), 'owner navigation');
+          await contents.loadURL('file://' + file);
           assert.match(closed, /unsupported navigation/, 'native main navigation must revoke the borrowed connection');
         }
         await assert.rejects(lease.send('Runtime.evaluate', { expression: 'document.body.innerText' }), /unsupported navigation/);
@@ -36,7 +35,7 @@ export async function pageProtocolHistoryChecks(url: string, check: (name: strin
       const contents = window.webContents;
       try {
         for (const page of [url + 'history-safe-before', target!, url + 'history-safe-current']) {
-          await withinDeadline(contents.loadURL(page), 'history fixture navigation');
+          await contents.loadURL(page);
         }
         assert.ok(contents.navigationHistory.getAllEntries().some(entry => entry.url.startsWith(scheme + ':')), 'fixture must contain a forbidden history entry');
         const lease = createPageProtocol(contents);

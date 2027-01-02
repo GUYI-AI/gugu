@@ -34,9 +34,13 @@ export function messageQuoteText(source: MessageQuoteSource, text: string, sende
 type Quote = { source: MessageQuoteSource; link: string; sender: string; excerpt: string };
 
 /** Only explicitly numbered sources belong to a selection list. Never eat a blockquote from the authored body. */
-function readBlock(lines: string[], start: number, expected: number) {
+function readBlock(lines: string[], start: number, expected?: number) {
   const header = /^> (?:(\d+)\. )?\[((?:\\.|[^\]\\])*)\]\(([^\s]+)\)$/.exec(lines[start] ?? '');
-  if (!header || (header[1] ? header[1] !== String(expected) : expected !== 1)) return null;
+  if (!header) return null;
+  // Page screenshots can occupy the first numbers. Further selections must still be consecutive.
+  const number = header[1] ? Number(header[1]) : undefined;
+  if (number !== undefined && (!Number.isSafeInteger(number) || number < 1 || String(number) !== header[1])) return null;
+  if (expected !== undefined && number !== expected) return null;
   const link = header[3]!, source = parseMessageQuoteLink(link);
   if (!source) return null;
   const quoted: string[] = [];
@@ -44,19 +48,22 @@ function readBlock(lines: string[], start: number, expected: number) {
   while (index < lines.length && /^>(?: |$)/.test(lines[index]!)) quoted.push(lines[index++]!.replace(/^> ?/, ''));
   if (!quoted.length || lines[index] !== '') return null;
   return { quote: { source, link, sender: readMarkdownLiteral(header[2]!), excerpt: quoted.join('\n') },
-    numbered: !!header[1], next: index + 1 };
+    number, next: index + 1 };
 }
 
-export function readMessageQuote(text: string): (Quote & { body: string; selections?: Quote[] }) | null {
+export function readMessageQuote(text: string): (Quote & { body: string; selections?: (Quote & { number: number })[] }) | null {
   if (!text.startsWith('> ')) return null;
   const lines = text.split(/\r?\n/);
-  const first = readBlock(lines, 0, 1);
+  const first = readBlock(lines, 0);
   if (!first) return null;
-  if (!first.numbered) return { ...first.quote, body: lines.slice(first.next).join('\n') };
-  const selections = [first.quote];
+  if (first.number === undefined) return { ...first.quote, body: lines.slice(first.next).join('\n') };
+  const selections = [{ ...first.quote, number: first.number }];
   let index = first.next;
-  for (let block; (block = readBlock(lines, index, selections.length + 1)); index = block.next) {
-    selections.push(block.quote);
+  for (let number = first.number + 1; ; number++) {
+    const block = readBlock(lines, index, number);
+    if (!block) break;
+    selections.push({ ...block.quote, number });
+    index = block.next;
   }
   return { ...first.quote, selections, body: lines.slice(index).join('\n') };
 }

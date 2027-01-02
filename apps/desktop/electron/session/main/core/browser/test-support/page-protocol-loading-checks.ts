@@ -6,7 +6,6 @@ import { createServer } from 'node:http';
 import { BrowserWindow } from 'electron';
 import { createPageProtocol } from '../page-protocol';
 import { isSupportedBrowserNavigationUrl } from '../browser-navigation';
-import { withinDeadline } from './page-protocol-deadline';
 import { navigateHistoryFromScript } from './page-protocol-history-script';
 
 type Check = (name: string, body: () => Promise<void>) => Promise<void>;
@@ -28,11 +27,11 @@ export async function pageProtocolLoadingChecks(url: string, check: Check) {
     try {
       const loading = contents.loadURL(`http://127.0.0.1:${address.port}/`);
       void loading.catch(() => {});
-      await withinDeadline(slow, 'slow resource requested');
+      await slow;
       assert.equal(contents.isLoading(), true);
       const lease = createPageProtocol(contents);
       try {
-        await withinDeadline(lease.send('Runtime.enable'), 'HTTP page protocol attach');
+        await lease.send('Runtime.enable');
         assert.equal(lease.attached, true);
         assert.equal(contents.isLoading(), true);
       } finally { lease.close(); }
@@ -59,7 +58,7 @@ export async function pageProtocolLoadingChecks(url: string, check: Check) {
       const started = once(contents, 'did-start-navigation');
       const loading = api === 'url' ? contents.loadURL('file://' + file) : contents.loadFile(file);
       void loading.catch(() => {});
-      await withinDeadline(Promise.all([started, entered]), 'file navigation start');
+      await Promise.all([started, entered]);
       assert.equal(contents.isLoading(), true);
       assert.equal(contents.getURL(), url);
       const lease = createPageProtocol(contents), visible: unknown[] = [];
@@ -74,8 +73,8 @@ export async function pageProtocolLoadingChecks(url: string, check: Check) {
         await new Promise(resolve => setTimeout(resolve, 400));
         const attachedDuringLoad = contents.debugger.isAttached();
         release();
-        await withinDeadline(loading, 'file navigation commit');
-        const result = await withinDeadline(opening, 'pending lease opening');
+        await loading;
+        const result = await opening;
         const fileEventLeaked = JSON.stringify(visible).includes('owned-navigation-race-secret');
         const fileScriptRan = await contents.executeJavaScript('globalThis.__leaseInjected === true');
         process.stdout.write('LOADING_RACE_OBSERVATION=' + JSON.stringify({ api, attachedDuringLoad, fileEventLeaked, fileScriptRan, closed }) + '\n');
@@ -97,7 +96,7 @@ export async function pageProtocolLoadingChecks(url: string, check: Check) {
       const before = history.getAllEntries().findIndex(entry => entry.url === url + 'forward-before');
       const loadedBefore = once(contents, 'did-finish-load');
       history.goToIndex(before);
-      await withinDeadline(loadedBefore, 'forward fixture start');
+      await loadedBefore;
       assert.ok(history.getAllEntries().some((entry, index) => index > history.getActiveIndex() && entry.url.startsWith('file:')));
       const lease = createPageProtocol(contents);
       try {

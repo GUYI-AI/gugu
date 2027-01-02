@@ -270,7 +270,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(local[0].env.GUGU_CI_WORKER_BUDGET).toBeUndefined()
     expect(local[0].args.some(arg => arg.startsWith('--shard'))).toBe(false)
     expect(commands.filter(command => command.job === 'unit')).toHaveLength(3)
-    for (const target of ['deviceActions', 'claude-credential-store', 'browser-cookie-import', 'copilot/subscription', 'fs-watch']) {
+    for (const target of ['deviceActions', 'browser-cookie-import', 'copilot/subscription', 'fs-watch']) {
       expect(local[0].args.some(arg => arg.includes(target)), target).toBe(true)
     }
     expect(auditChangedSpecExecution({ ...inputs, root: process.cwd(),

@@ -27,7 +27,8 @@ export function OtherGroups({ agent }: { agent: GroupAgentRow }) {
   return count ? <span title={agent.otherGroups.join(' · ')} className="ms-auto text-[length:var(--font-caption)] whitespace-nowrap text-[var(--muted-fg)] tabular-nums">{t('chatList.otherGroupCount', { count })}</span> : null
 }
 
-export function GroupSessionRow({ agent, selection, status, focused, focus, navigate }: {
+export function GroupSessionRow({ draggableAgent, agent, selection, status, focused, focus, navigate }: {
+  draggableAgent?: boolean
   status?: AgentDisplayStatus
   agent: GroupAgentRow
   selection: ConversationSelection
@@ -46,7 +47,11 @@ export function GroupSessionRow({ agent, selection, status, focused, focus, navi
     <Avatar name={agent.title} seed={agent.agentId} avatarUrl={identity?.avatar} size={ONE_LIST_AVATAR_PX} isAgent agentStatus={status} />
   </AvatarUnread>
   return <>
-    <ListRow role="option" data-chat-row={id} selected={selected} aria-selected={selected}
+    <ListRow
+      draggable={draggableAgent || undefined}
+      data-drag-agent={draggableAgent ? agent.agentId : undefined}
+      data-drag-name={draggableAgent ? agent.title : undefined}
+      role="option" data-chat-row={id} selected={selected} aria-selected={selected}
       tabIndex={focused ? 0 : -1} onFocus={() => focus(id)} onClick={event => activate(event.ctrlKey || event.metaKey)}
       data-popup-open={menu.menuPos ? '' : undefined}
       onKeyDown={event => navigate(event, id, activate)} onContextMenu={selection.active ? undefined : menu.onContextMenu}
