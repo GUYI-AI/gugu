@@ -176,6 +176,20 @@ it('keeps the reason of a refused wake after the device stops reading as asleep'
   expect(fixture.wake).toHaveBeenCalledTimes(1)
 })
 
+it('lists the folders once a computer whose wake timed out is back, without waking it again', async () => {
+  const { CloudComputerWakeError } = await import('@gugu/core/cloud/cloudComputer')
+  fixture.wake.mockRejectedValue(new CloudComputerWakeError('timeout', 'Cloud computer did not wake'))
+  await open([{ ...computer('cloud', false), cloud_computer: 'asleep' }])
+  await openMenu()
+  await until('the failure', () => !!part('phone-task-folder-waking') && !part('cloud-wake-steps'))
+  expect(fixture.listed).toEqual([])
+  fixture.devices = [{ ...computer('cloud'), cloud_computer: 'awake' }]
+  redraw()
+  await until('its folders', () => treeRows().length === 8)
+  expect(part('phone-task-folder-waking')).toBeNull()
+  expect(fixture.wake).toHaveBeenCalledTimes(1)
+})
+
 it('with no computer online the menu does not open and the page says why', async () => {
   await open([computer('laptop (work)', false)])
   await expect.element(page.getByTestId('phone-task-folder-missing')).toHaveTextContent('No computers are online')

@@ -36,6 +36,8 @@ export function useCloudComputerWake(device: Pick<Device, 'device_id' | 'cloud_c
   }, [])
   useEffect(() => {
     if (presence === 'waking' || presence === 'awake') retryIfAsleep.current = true
+    // 它回来了:先前没叫起来的原因不再成立(只在状态变成「醒着」时清,❌ 清掉照一格过时的「醒着」叫失败的那次)。
+    if (presence === 'awake') setIssue(null)
   }, [presence])
   const wakeDevice = useCallback((target: string) => {
     setIssue(null)
