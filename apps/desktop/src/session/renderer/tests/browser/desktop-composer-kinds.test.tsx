@@ -163,6 +163,27 @@ it('pinyin being composed at the end of the line keeps the one-line composer unt
   await until('the committed words move the tools below', () => composer.hasAttribute('data-draft-stacked'))
 })
 
+it('a draft cleared while composing, with no compositionend, lays out again', async () => {
+  await page.viewport(1280, 800)
+  setLocalePreference('en-US')
+  harness = createReactHarness()
+  harness.container.style.width = '520px'
+  await renderWithAppProviders(harness, <LocalizationProvider><ChatMessageComposer chatId="desk-cleared" currentUserId="user-1" isGroupChat
+    onSend={vi.fn(async () => {})} /></LocalizationProvider>, { contacts: {} })
+  const root = harness.container
+  await until('the editor', () => !!root.querySelector('[data-slot="composer"] [contenteditable]'))
+  const composer = root.querySelector<HTMLElement>('[data-slot="composer"]')!
+  const editor = composer.querySelector<HTMLElement>('[contenteditable]')! as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }
+  const set = (html: string) => act(async () => { editor.editor.commands.setContent(html) })
+  editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+  editor.dispatchEvent(new CompositionEvent('compositionupdate', { bubbles: true, data: 'zhong' }))
+  await set('<p>zhong</p>')
+  await set('')
+  await until('the hold is gone with the draft', () => !composer.hasAttribute('data-preedit-held') && !composer.hasAttribute('data-preedit-line'))
+  await set('<p>' + 'wrapped draft '.repeat(20) + '</p>')
+  await until('the tools below the wrapped draft', () => composer.hasAttribute('data-draft-stacked'))
+})
+
 // Enter adds a line in an agent draft. Only Send submits it.
 it('agent: the desktop composer attaches, drafts and sends', async () => {
   await page.viewport(1280, 800)
