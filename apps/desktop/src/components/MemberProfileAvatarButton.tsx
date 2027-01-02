@@ -9,7 +9,7 @@ import { Popover } from './ui/Popover'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../store/auth'
 import { openMessageSender } from '../lib/openMessageSender'
-import { canOpenPrivateChat, useOpenable } from '../lib/people/privateChat'
+import { canOpenPrivateChat, heldOpenable } from '../lib/people/privateChat'
 import { useMessageSenderTarget } from './chat/MessageSenderContext'
 import { useMobileShell } from '../hooks/useMobileShell'
 
@@ -38,12 +38,10 @@ export function MemberProfileAvatarButton({
   const { t } = useTranslation('contacts')
   const identity = useAvatarIdentity(isAgent ? member.id : '')
   const name = useShownAgentName({ name: member.displayName, createdAt: isAgent ? identity?.created_at ?? undefined : undefined })
-  // A message's avatar, Ctrl/Cmd-clicked: the sender's 1:1 opens beside (as a row's does) when there is one of mine
-  // (@@@open-to-me); otherwise its card opens, as on a plain click.
+  // A message's avatar, Ctrl/Cmd-clicked: the sender's 1:1 opens beside (as a row's does) when this account may open it
+  // (@@@open-to-me); otherwise its card opens, as on a plain click. Asked at the click: drawing an avatar reads nobody.
   const sender = useMessageSenderTarget()
   const { user } = useAuth()
-  const openable = useOpenable(sender?.kind === 'sender' && isAgent ? sender.userId : '')
-  const beside = sender?.kind === 'sender' && canOpenPrivateChat({ id: sender.userId, type: member.type, openable }, user?.id) ? sender : null
   const phone = useMobileShell()
   return (
     <Popover.Trigger
@@ -63,7 +61,10 @@ export function MemberProfileAvatarButton({
       // 只开这张卡,❌ 再冒泡成点了这一行 / 这条消息。
       onClick={(event) => {
         event.stopPropagation()
-        if (beside && (event.metaKey || event.ctrlKey)) { event.preventBaseUIHandler(); openMessageSender(beside, true) }
+        if (sender?.kind !== 'sender' || !(event.metaKey || event.ctrlKey)
+          || !canOpenPrivateChat({ id: sender.userId, type: member.type, openable: heldOpenable(sender.userId) }, user?.id)) return
+        event.preventBaseUIHandler()
+        openMessageSender(sender, true)
       }}
       style={{
         width: buttonSize,
