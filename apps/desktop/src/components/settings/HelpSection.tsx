@@ -9,11 +9,12 @@ import { useOwnHelpRows } from './ownHelpRows'
 import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsPrimitives'
 import '../../i18n/registerProductTourCatalog'
 
-export function HelpSection() {
+/** `own`: rows to show instead of the account's, for a page that draws this one while they are written. */
+export function HelpSection({ own: given }: { own?: ReturnType<typeof useOwnHelpRows> }) {
   const { t } = useTranslation('productTour')
   const feedback = useCapability('feedback')
   const { user } = useAuth()
-  const own = useOwnHelpRows()
+  const mine = useOwnHelpRows(), own = given ?? mine
   const tour = useProductTourState(user?.id ?? null)
   // Progress not read yet (or unreadable): no 「继续」 entry until it is.
   const progress = tour.state === 'value' ? tour.value : null
