@@ -140,7 +140,8 @@ describe('resource usage', () => {
       group_limits: { group_members: 27, group_bots: 6 },
       upgrade: { label: 'Custom', groups_label: 'Bigger', groups_per_user: 37, cloud_computers: 9 } } })
     await render({ overview: true })
-    expect(text()).toContain('已用和上限')
+    expect(text()?.includes('已用和上限')).toBe(!mobile)
+    expect(text()).toContain('19 / 15')
     expect(text()).not.toContain('Example')
     expect(text()?.includes('比较版本')).toBe(!mobile)
     expect(text()).toContain('超出 4 个，已有的照常用')
