@@ -142,9 +142,9 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
 function FolderMachine({ collapsible, heading, children }: { collapsible: boolean; heading: ReactNode; children: ReactNode }) {
   const [expanded, setExpanded] = useState(false)
   return <section className="mt-1" data-testid="group-folder-machine">
-    {collapsible ? <button type="button" data-testid="agent-folder-toggle" aria-expanded={expanded}
-      className="flex min-h-11 w-full items-center gap-2 rounded-[var(--radius-control)] text-start hover:bg-[var(--hover)] active:bg-[var(--hover)]"
-      onClick={() => setExpanded(value => !value)}>{heading}</button>
+    {collapsible ? <Button type="button" variant="ghost" size="option" data-testid="agent-folder-toggle" aria-expanded={expanded}
+      className="w-full gap-2 rounded-[var(--radius-control)] px-0 text-start"
+      onClick={() => setExpanded(value => !value)}>{heading}</Button>
       : <div className="flex min-h-9 items-center gap-2">{heading}</div>}
     {(!collapsible || expanded) && children}
   </section>
