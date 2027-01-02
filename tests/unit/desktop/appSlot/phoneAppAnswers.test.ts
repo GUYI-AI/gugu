@@ -45,6 +45,7 @@ const peek = vi.fn()
 beforeEach(() => {
   followRendererSession('SIGNED_IN', 'me')
   applyHostAction.mockReset()
+  told.mockClear()
   openWith.mockReset()
   peek.mockReset()
   installedApps.set(['phone'], { extensions: [], invalid: [] } as never)
