@@ -86,7 +86,7 @@ it('opens the existing desktop Requests page from an outside request without cli
   await expect.element(page.getByTestId('new-requests')).toBeInTheDocument();
 });
 
-it('U10: renders the real Partners root title at 15/20/600', async () => {
+it('shows directory filters instead of a duplicate phone title', async () => {
   await page.viewport(347, 754);
   setLocalePreference('zh-CN');
   document.documentElement.setAttribute('data-phone-root', '');
@@ -95,10 +95,13 @@ it('U10: renders the real Partners root title at 15/20/600', async () => {
   harness.container.setAttribute('data-phone-shell', '');
   const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
   await renderWithAppProviders(harness, <LocalizationProvider><PhonePartnersPage user={user} active onPushedChange={vi.fn()} /></LocalizationProvider>, { auth: user, contacts: {} });
-  await expect.element(page.getByRole('heading', { name: '伙伴', exact: true })).toBeVisible();
-  const title = harness.container.querySelector('[data-phone-root-list="contacts"] > .gg-pane-header h2')!;
-  const style = getComputedStyle(title);
-  expect([style.fontSize, style.lineHeight, style.fontWeight]).toEqual(['15px', '20px', '600']);
+  expect(harness.container.querySelector('[data-phone-root-list="contacts"] > .gg-pane-header')).toBeNull();
+  const tabs = page.getByRole('tablist', { name: '通讯录' });
+  await expect.element(tabs).toBeVisible();
+  for (const name of ['全部', '好友', '群聊', '智能体']) {
+    await expect.element(tabs.getByRole('tab', { name })).toBeVisible();
+  }
+
 });
 
 it('opens the same Requests page in the phone Partners stack', async () => {

@@ -2,36 +2,26 @@ import { ownServerHost } from '@/lib/account/pageSignInServer'
 import { useCapability } from '@/lib/installationCapabilities'
 import { edition } from '@gugu/edition/renderer'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
-import { rendererLogger } from '@/lib/log'
-import { messageForUser } from '@/lib/userFacingError'
 import { observer } from 'mobx-react-lite'
 import { Fragment, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
-import { LOCAL_HOST, useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/apps/installed-apps'
-import { AppConversationUnread } from '../appBundle/AppConversationUnread'
-import { appSurfaceStore } from '../../session/renderer/features/apps/app-surface-store'
-import { appIsRunning, openApp, openAppInWindow, quitApp, unpinFromDock } from '../../session/renderer/features/apps/app-dock'
 import { appState } from '../../session/renderer/lib/stores/app-state'
-import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { ArrowLeftRight, Buildings, ChevronDown, ChevronLeft, ChevronRight, Link, LogIn, MessageSquare, Plus, Settings, UserRound, WalletCards } from '@/lib/icons'
 import { cn } from '@/lib/cn'
-import { Menu, MenuItem as DropdownMenuItem, MenuRowName, MenuSeparator, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowStateClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName, searchableMenuClassName } from '../ui/Menu'
+import { MenuRowName, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowStateClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName, searchableMenuClassName } from '../ui/Menu'
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
 import { Popover } from '../ui/Popover'
 import { Unknown } from '../ui/Unknown'
 import { Avatar } from '../Avatar'
 import { OrganizationMark } from '../OrganizationMark'
 import { NameOrNotConnected, NotConnectedDot } from '@/components/connection/LinkDown'
-import { useRowContextMenu } from '../../hooks/useRowContextMenu'
-import { followLink } from '../../lib/guguLinks'
 import { Hint } from '../ui/Tooltip'
 import { IconButton } from '../ui/IconButton'
 import { useTranslation } from 'react-i18next'
 import { useHotkeyText } from '@renderer/lib/ui/shortcut'
-import { useToast } from '../toastContext'
 import { useAuth } from '../../store/auth'
 import { useSpendingPower } from '../../lib/billing'
 import { menuCredits, menuCreditsLow } from './menuCredits'
@@ -64,136 +54,10 @@ function AppsIcon() {
 
 // ─── An icon tile (the old rail's `.ri`) ─────────────────────────────────────
 
-/** The rest of a button's props: a menu Trigger renders a RailItem and hands it its own (ref, handlers, data-popup-open). */
-interface RailItemProps extends Omit<React.ComponentPropsWithRef<'button'>, 'title' | 'onClick' | 'onContextMenu' | 'className'> {
-  icon: React.ReactNode
-  active?: boolean
-  onClick?: () => void
-  title: string
-  badge?: number | null
-  /** An App that is running: a dot below its icon, as the macOS dock marks one (#7050). */
-  running?: boolean
-  onContextMenu?: (event: React.MouseEvent) => void
-  /** Its right-click menu is open: it stays lit like under the pointer, so the menu reads as this one's. */
-  menuOpen?: boolean
-}
-
-function RailItem({
-  icon,
-  active = false,
-  onClick,
-  title,
-  badge = 0,
-  running = false,
-  onContextMenu,
-  menuOpen = false,
-  ...button
-}: RailItemProps) {
-  return (
-    <Hint label={title} side="top" withArrow>
-      <ButtonPrimitive
-        {...button}
-        type="button"
-        className="gg-sidebar-item"
-        aria-label={title}
-        aria-current={active ? 'page' : undefined}
-        data-on={active || undefined}
-        data-menu-open={menuOpen || undefined}
-        onClick={onClick}
-        onContextMenu={onContextMenu}
-      >
-        {icon}
-        {badge != null && badge > 0 && (
-          <span className="gg-sidebar-badge" aria-hidden="true" />
-        )}
-        {running && <i className="gg-sidebar-running" aria-hidden="true" />}
-      </ButtonPrimitive>
-    </Hint>
-  )
-}
-
-// ─── The Apps in my menu ──────────────────────────────────────────────────────
-// The dock's Apps are a row of icons in my menu (界面减法 #51, yangchichi msg:9fa1296d). Desktop only — Apps run in the
-// desktop app.
-
-/** Where the session page is: an App's own place lights its icon. */
-function sessionPagePlace(): 'tasks' | 'apps' | { app: string } {
-  const view = appState.navigation.currentViewId
-  if (view === 'apps') return 'apps'
-  if (view === 'app') return { app: appState.navigation.viewParamsStore.app?.appId ?? '' }
-  return 'tasks'
-}
-
-const DockItem = observer(function DockItem({ apps, app, active, onOpen, onOpenInWindow, onUnpin, onQuit }: { apps: InstalledApps; app: RailApp; active: boolean; onOpen: () => void; onOpenInWindow: () => void; onUnpin: () => void; onQuit: () => void }) {
-  const { t } = useTranslation('main')
-  const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
-  const running = appIsRunning(apps, app.extensionId)
-  return (
-    <>
-      <div data-dock-app={app.extensionId}>
-        {apps.manifestFor(app.extensionId)?.contributes.unreadSource
-          ? <AppConversationUnread extensionId={app.extensionId}>{unread => <RailItem
-              icon={<RailAppIcon app={app} />} active={active} onClick={onOpen} title={app.name}
-              badge={unread === true || appSurfaceStore.badgedAnywhere(app.kind) ? 1 : 0}
-              running={running} onContextMenu={onContextMenu} menuOpen={menuPos !== null}
-            />}</AppConversationUnread>
-          : <RailItem icon={<RailAppIcon app={app} />} active={active} onClick={onOpen} title={app.name}
-              badge={appSurfaceStore.badgedAnywhere(app.kind) ? 1 : 0}
-              running={running} onContextMenu={onContextMenu} menuOpen={menuPos !== null} />}
-      </div>
-      {menuPos && (
-        // 照 macOS 程序坞:没开着有「打开」(开着的那一下点图标就是去它那里),开着的最下面多一个「退出」(#7050)。
-        <Menu x={menuPos.x} y={menuPos.y} onClose={closeMenu}>
-          {!running && (
-            <DropdownMenuItem onClick={() => { onOpen(); closeMenu() }}>{t('shell.appOpen')}</DropdownMenuItem>
-          )}
-          <DropdownMenuItem onClick={() => { onOpenInWindow(); closeMenu() }}>{t('shell.appOpenInWindow')}</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => { void followLink({ kind: 'app-detail', extensionId: app.extensionId }); closeMenu() }} data-testid="rail-app-settings">{t('shell.appSettings')}</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => { onUnpin(); closeMenu() }}>{t('shell.appUnpin')}</DropdownMenuItem>
-          {running && <MenuSeparator />}
-          {running && (
-            <DropdownMenuItem onClick={() => { onQuit(); closeMenu() }}>{t('shell.appQuit')}</DropdownMenuItem>
-          )}
-        </Menu>
-      )}
-    </>
-  )
-})
-
-// ─── My menu ──────────────────────────────────────────────────────────────────
-
 interface MeMenuProps {
   onTabChange: (tab: SidebarTab) => void
   pendingContactsCount: number
 }
-
-/** The dock's Apps as icons under the word 市场, seven to a line, no title line above them (shuxue 12-18). */
-const MeApps = observer(function MeApps({ showSessions, close }: { showSessions: () => void; close: () => void }) {
-  const { t } = useTranslation('main')
-  const { toast } = useToast()
-  const place = sessionPagePlace()
-  const installed = useInstalledApps(LOCAL_HOST)
-  const apps = installed.state === 'value' ? installed.value : null
-  const docked = apps ? apps.dockedApps : []
-  if (!apps || docked.length === 0) return null
-  const open = (appId: string) => { showSessions(); openApp(appId); close() }
-  const dockFailed = (error: unknown) => { rendererLogger('actions/MeMenu').error({ error }, 'action failed'); toast(t('shell.appDockFailed'), 'error', messageForUser(error)) }
-  return (
-    <div data-testid={AUTOMATION_TEST_IDS.sidebarDock}>
-      <div className="gg-me-apps gg-focus-ring-ink">
-        {docked.map((app) => (
-          <DockItem key={app.extensionId} apps={apps} app={app}
-            active={typeof place === 'object' && place.app === app.extensionId}
-            onOpen={() => open(app.extensionId)}
-            onOpenInWindow={() => openAppInWindow(app.extensionId)}
-            onUnpin={() => void unpinFromDock(app.extensionId).catch(dockFailed)}
-            onQuit={() => void quitApp(app.extensionId).catch((error) => { rendererLogger('actions/MeMenu').error({ error }, 'action failed'); return toast(t('shell.appQuitFailed'), 'error', messageForUser(error)) })}
-          />
-        ))}
-      </div>
-    </div>
-  )
-})
 
 interface MeRowProps extends Omit<React.ComponentPropsWithRef<'button'>, 'className'> {
   icon: ReactNode
@@ -380,13 +244,12 @@ function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, mana
       <MeRow icon={<Settings size={22} />} label={t('shell.settings')}
         data-testid={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
     </div>
-    {feedback && <MeRow icon={<MessageSquare size={22} />} label={t('shell.feedbackShort')} aria-label={t('shell.feedback')} data-testid="me-feedback"
-      onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />}
     <MeRow icon={<UserRound size={22} />} label={t('shell.contactsMenu')} trailing={hotkeyText('app.goContacts')} badge={pendingContactsCount}
       data-testid={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
     <MeRow icon={<AppsIcon />} label={t('shell.apps')}
       data-testid={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
-    <MeApps showSessions={showSessions} close={close} />
+    {feedback && <MeRow icon={<MessageSquare size={22} />} label={t('shell.feedbackShort')} aria-label={t('shell.feedback')} data-testid="me-feedback"
+      onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />}
     {accounts && <>
       <div className={menuSeparatorClassName} role="separator" />
       {accounts}
@@ -396,7 +259,7 @@ function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, mana
 
 /**
  * 界面减法 #51: my own avatar at the foot of the sidebar (with my name when it is open) opens my menu — my
- * credits and the full usage, 联系人, 市场, the dock's Apps, 设置 and, when there is one, the update. It takes every place
+ * credits and the full usage, 通讯录, 市场, 设置 and, when there is one, the update. It takes every place
  * the far-left rail had; a dot on my avatar says a contact request waits.
  */
 const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendingContactsCount }: MeMenuProps & { rail: boolean; primary: boolean }) {

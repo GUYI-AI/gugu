@@ -140,16 +140,14 @@ describe('my menu at the foot of the sidebar', () => {
     }
   })
 
-  // shuxue 12-18: the dock's App icons stand alone, with no 应用 title or fold line above them.
-  it('draws the dock\'s Apps as icons alone, with no title line above them', async () => {
+  it('keeps the market without a dock and places feedback directly under the market', async () => {
     dock.apps = [{ extensionId: 'app.one', name: 'One', kind: 'one', iconDataUrl: null }, { extensionId: 'app.two', name: 'Two', kind: 'two', iconDataUrl: null }]
     const { harness } = await renderMe()
     try {
       await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
-      const docked = byTestId(AUTOMATION_TEST_IDS.sidebarDock)!
-      expect([...docked.querySelectorAll<HTMLElement>('[data-dock-app]')].map(item => item.dataset.dockApp)).toEqual(['app.one', 'app.two'])
-      expect(docked.querySelector('[aria-expanded]'), 'no fold line').toBeNull()
-      expect(docked.textContent, 'no title').not.toContain('应用')
+      expect(byTestId(AUTOMATION_TEST_IDS.sidebarDock)).toBeNull()
+      expect(byTestId(AUTOMATION_TEST_IDS.sidebarAppsNav)).not.toBeNull()
+      expect(byTestId('me-feedback')!.previousElementSibling).toBe(byTestId(AUTOMATION_TEST_IDS.sidebarAppsNav))
     } finally {
       harness.cleanup()
     }

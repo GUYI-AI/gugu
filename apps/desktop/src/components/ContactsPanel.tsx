@@ -435,7 +435,7 @@ export const ContactsPanel = memo(function ContactsPanel({
         onSelectAddFriend={selectAddFriendDesktop}
       />
       <ContactsSelectionBar open={contactSelectionMode} contacts={contacts} selectedIds={selectedContactIds} ownerId={user?.id} archive={removeOwnedAgent}
-        members={selection.members} canInvite={selection.invitees.length === selectedContactIds.size} onSelectionChange={selection.change} onCreateGroupFromSelection={() => setShowGroupModal(true)}>
+        canInvite={selection.invitees.length === selectedContactIds.size} onSelectionChange={selection.change} onCreateGroupFromSelection={() => setShowGroupModal(true)}>
         {cpaneRight}
       </ContactsSelectionBar>
       {groupModal}

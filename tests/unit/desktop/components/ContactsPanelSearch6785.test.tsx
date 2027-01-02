@@ -73,7 +73,7 @@ describe('contacts search (box in the left column, results in the right area)', 
     expect($('[data-testid="contacts-section-pane"]')).toBeTruthy()
 
     await typeInto(input(), 'zs')
-    expect(sections()).toEqual(['个人（1）'])
+    expect(sections()).toEqual(['好友（1）'])
     expect(titles()).toEqual(['张三'])
     expect($('[data-testid="contacts-section-pane"]')).toBeNull()
     // 左栏的分组照旧在,搜索时哪一组都不亮
@@ -117,7 +117,7 @@ describe('contacts search (box in the left column, results in the right area)', 
     await render()
     await typeInto(input(), 'al')
     // 分组次序同左栏:设备分组(没有设备表时是通用「Agent」)在前,然后个人、群聊
-    expect(sections()).toEqual(['智能体（1）', '个人（2）', '群聊（1）'])
+    expect(sections()).toEqual(['智能体（1）', '好友（2）', '群聊（1）'])
     expect(titles()).toEqual(['Albot', 'Alan', 'Alba', 'Alpha Team'])
     expect(hits()[0].hasAttribute('data-selected')).toBe(true)
     expect(drawerText()).toBe('')

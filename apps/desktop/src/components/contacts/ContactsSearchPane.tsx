@@ -142,8 +142,6 @@ function buildContactSearchSections(
   if (!result) return []
   const sectionOf = new Map<string, ContactsSection>()
   for (const section of sections) {
-    // Private groups repeat entries from the directory. A search always opens the original section.
-    if (section.kind === 'category') continue
     for (const item of [...section.agents, ...section.people, ...section.groups]) sectionOf.set(item.id, section)
   }
   const hits: Hit[] = [

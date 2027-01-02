@@ -47,15 +47,15 @@ describe('contacts page: groups on the left, the chosen group spread on the righ
     // 一列一种行:新的请求与各分组同是导航胶囊行
     const column = [$(`[data-testid="${AUTOMATION_TEST_IDS.contactsNewFriendsNav}"]`)!, ...harness.container.querySelectorAll<HTMLElement>('[data-testid="contacts-section-nav"]')]
     expect(column.map((row) => row.dataset.variant)).toEqual(['nav', 'nav', 'nav', 'nav'])
-    // 设备分组 = 它的 agent + 我的 agent 在里面的群
-    expect(nav('unknown').textContent).toContain('2')
+    // Device counts include agents only. All rooms remain under Groups.
+    expect(nav('unknown').textContent).toContain('1')
     expect(nav('unknown').hasAttribute('data-selected')).toBe(true)
-    expect(shownIds().sort()).toEqual(['arch', 'project'])
+    expect(shownIds().sort()).toEqual(['arch'])
     await clickElement(nav('people'))
     expect(nav('people').hasAttribute('data-selected')).toBe(true)
     expect(shownIds()).toEqual(['alice'])
     await clickElement(nav('groups'))
-    expect(shownIds()).toEqual(['family'])
+    expect(shownIds().sort()).toEqual(['family', 'project'])
     for (const id of [AUTOMATION_TEST_IDS.contactsPersonEmpty, AUTOMATION_TEST_IDS.contactsGroupEmpty, AUTOMATION_TEST_IDS.contactsAgentEmpty]) {
       expect($(`[data-testid="${id}"]`)).toBeNull()
     }

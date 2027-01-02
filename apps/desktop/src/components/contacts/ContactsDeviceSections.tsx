@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
 import { ListRow } from '../ui/ListRow'
 import { SectionLabel } from '../ui/SectionLabel'
-import { CategoryHeading } from './ContactCategoryActions'
-import { Tag, Monitor, Plug, Server, User, UserPlus, Users, type IconComponent } from '@/lib/icons'
+import { SegmentedTabs } from '../ui/SegmentedTabs'
+import { useState } from 'react'
+import { Monitor, Plug, Server, User, UserPlus, Users, type IconComponent } from '@/lib/icons'
 import { Chip } from '../ui/Chip'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import type { ContactsSection } from './contactsSections'
@@ -10,12 +11,22 @@ import { sidebarCountClass } from '../../session/renderer/features/sidebar/sideb
 import { ct, rowKeyActivate } from './contactsPanelStyles'
 import { cn } from '@/lib/cn'
 
-// 通讯录的分组行(分组本身见 contactsSections):一行一个、带计数,❌ 折叠展开。桌面左栏点一下,右边大区域铺开这一组
-// (ContactsSectionPane);手机「伙伴」页每台设备、每个自定义分组同样一行,点一下推入对应页面(PhonePartnersPage)。
+export type DirectoryFilter = 'all' | 'people' | 'groups' | 'agents'
+
+export function DirectoryTabs({ value, onChange }: { value: DirectoryFilter; onChange: (next: DirectoryFilter) => void }) {
+  return <div className="overflow-x-auto py-2 [&_[role=tab]]:flex-1 [&_[role=tab]]:justify-center [&_[role=tab]]:whitespace-nowrap [&_[role=tab]]:px-1">
+    <SegmentedTabs<DirectoryFilter> ariaLabel={ct('panel.title')} value={value} onChange={onChange} items={[
+      { value: 'all', label: ct('panel.directoryAll'), testId: 'directory-all' },
+      { value: 'people', label: ct('panel.directoryFriends'), testId: 'directory-people' },
+      { value: 'groups', label: ct('common.groups'), testId: 'directory-groups' },
+      { value: 'agents', label: ct('sectionPane.agents'), testId: 'directory-agents' },
+    ]} />
+  </div>
+}
 
 const REQUESTS = 'new-requests'
 const iconOf = (section: ContactsSection) =>
-  section.kind === 'category' ? Tag : section.kind === 'people' || section.kind === 'organization' ? User : section.kind === 'groups' ? Users
+  section.kind === 'people' || section.kind === 'organization' ? User : section.kind === 'groups' ? Users
     : section.scope === 'local' ? Monitor : section.scope === 'external' ? Plug : Server
 const navIcon = (Icon: IconComponent) => <span className="grid h-[var(--avatar-sm)] w-[var(--avatar-sm)] shrink-0 place-items-center text-[var(--muted-fg)]"><Icon size={18} /></span>
 
@@ -62,16 +73,22 @@ export function ContactsSectionNav({ sections, selectedKey, onSelect, requests }
   onSelect: (key: string) => void
   requests: { count: number; active: boolean; disabled: boolean; onSelect: () => void }
 }) {
-  // 设备一组带一行小标题;人 / 群紧随其后只隔一段留白(页标题已是「联系人」,❌ 再写一遍)。计数退到 --faint-fg,不和名字抢。
+  const [filter, setFilter] = useState<DirectoryFilter>('all')
+  const showDevices = filter === 'all' || filter === 'agents'
   const sectionRow = (section: ContactsSection, className?: string) => (
     <ContactsSectionRow key={section.key} section={section} className={className}
       selected={!requests.active && section.key === selectedKey} onSelect={onSelect} />
   )
   const devices = sections.filter((section) => section.kind === 'device')
-  const rest = sections.filter((section) => section.kind !== 'device' && section.kind !== 'category')
-  const categories = sections.filter((section) => section.kind === 'category')
+  const rest = sections.filter(section => section.kind !== 'device' && (filter === 'all' || (filter === 'groups' ? section.kind === 'groups' : filter === 'people' && section.kind !== 'groups')))
+  const selectFilter = (next: DirectoryFilter) => {
+    setFilter(next)
+    const target = next === 'agents' ? devices[0] : sections.find(section => section.kind === next)
+    if (target) onSelect(target.key)
+  }
   return [
-    <ListRow
+    <DirectoryTabs key="filters" value={filter} onChange={selectFilter} />,
+    (filter === 'all' || filter === 'people') && <ListRow
       key={REQUESTS}
       role="button"
       tabIndex={requests.disabled ? -1 : 0}
@@ -85,10 +102,8 @@ export function ContactsSectionNav({ sections, selectedKey, onSelect, requests }
       onClick={requests.onSelect}
       onKeyDown={rowKeyActivate(requests.onSelect)}
     />,
-    <SectionLabel key="devices-label" className="!mt-4">{ct('panel.devicesHeading')}</SectionLabel>,
-    ...devices.map((section) => sectionRow(section)),
+    showDevices && <SectionLabel key="devices-label" className="!mt-4">{ct('sectionPane.agents')}</SectionLabel>,
+    ...(showDevices ? devices : []).map((section) => sectionRow(section)),
     ...rest.map((section, index) => sectionRow(section, index === 0 ? '!mt-4' : undefined)),
-    <CategoryHeading key="category-heading" onCreated={onSelect} />,
-    ...categories.map((section) => sectionRow(section)),
   ]
 }

@@ -904,7 +904,7 @@ export default {
     "title": "设置"
   },
   "shell": {
-    "contactsMenu": "联系人",
+    "contactsMenu": "通讯录",
     "usageMenu": "用量",
     "titlebar": {
       "menubar": "应用菜单",
@@ -927,7 +927,7 @@ export default {
         "paste": "粘贴",
         "selectAll": "全选",
         "messages": "消息",
-        "contacts": "联系人",
+        "contacts": "通讯录",
         "toggleSidebar": "显示/隐藏侧栏",
         "actualSize": "实际大小",
         "zoomIn": "放大",
@@ -956,9 +956,9 @@ export default {
     "spaceSignInAnother": "登录另一个账号",
     "back": "返回",
     "chats": "对话",
-    "contacts": "联系人",
+    "contacts": "通讯录",
     "messagesMobile": "消息",
-    "partnersMobile": "伙伴",
+    "partnersMobile": "通讯录",
     "errors": {
       "taskBridgeUnavailable": "当前环境无法打开智能体页"
     },

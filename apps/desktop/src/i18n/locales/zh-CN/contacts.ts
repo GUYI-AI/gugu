@@ -294,6 +294,8 @@ export default {
     "showMore": "展开其余 {{count}} 个"
   },
   "panel": {
+    "directoryAll": "全部",
+    "directoryFriends": "好友",
     "addContact": "添加联系人",
     "agentSectionTitle": "智能体",
     "cloudDeviceSectionTitle": "咕咕云",
@@ -336,7 +338,7 @@ export default {
     "selectContactDetail": "选择联系人查看详情",
     "selectGroupDetail": "选择群聊查看详情",
     "shared": "已分享",
-    "title": "联系人"
+    "title": "通讯录"
   },
   "profile": {
     "addAlias": "添加",
