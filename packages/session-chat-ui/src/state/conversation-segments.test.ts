@@ -114,6 +114,37 @@ it('drops a line that every one of its steps left', () => {
     .toEqual(['ask', 'steer', ['slow', 'slower']]);
 });
 
+describe('words that draw a figure', () => {
+  const words = (id: string, at: number, text: string) => ({ kind: 'message', seq: at, id, role: 'assistant', text, at }) as ChatItem;
+  const page = words('page', 3, 'Progress:\n```html-render\n<p>1/2</p>\n```');
+
+  it('end their line when work follows, so they stay its reply', () => {
+    expect(lines([say('ask', 0), run('read', 1, 2), page, run('ask-card', 4, 5), words('done', 6, 'Sent.')], false, 7))
+      .toEqual(['ask', ['read', 'page'], ['ask-card', 'done']]);
+  });
+
+  it('do not split the line they close', () => {
+    expect(lines([say('ask', 0), run('read', 1, 2), page], false, 7)).toEqual(['ask', ['read', 'page']]);
+  });
+
+  it('are looked for once in each step, however long the line grows', () => {
+    const reads = (steps: number) => {
+      let count = 0;
+      const items = Array.from({ length: steps }, (_, i) => i % 2
+        ? run('tool:' + i, i, i)
+        : Object.defineProperty(words('note:' + i, i, ''), 'text', { enumerable: true, get: () => { count++; return 'note'; } }));
+      planConversationSegments({ id: 't', seq: 0, initiator: 'user', startedAt: 0, items } as TranscriptTurn, false);
+      return count;
+    };
+    expect(reads(800)).toBeLessThanOrEqual(reads(200) * 5);
+  });
+
+  it('leave other words in the line', () => {
+    expect(lines([say('ask', 0), words('note', 1, 'Run `html-render` next:\n```ts\n1\n```'), run('read', 2, 3)], false, 7))
+      .toEqual(['ask', ['note', 'read']]);
+  });
+});
+
 it('indexes only folded continuation rows and reads each process line once', () => {
   const origin: TranscriptTurn = { id: 'original', seq: 0, initiator: 'user', startedAt: 0, items: [] };
   const turns = Array.from({ length: 100 }, (_, i): TranscriptTurn => {
