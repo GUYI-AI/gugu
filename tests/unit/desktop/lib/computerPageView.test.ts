@@ -44,7 +44,7 @@ describe('working a page', () => {
     await expect(view.act(enter, signal)).rejects.toThrow('person took over')
     expect(sent('Input.dispatchKeyEvent')).toHaveLength(0)
     await view.release()
-    expect(view.page.listenerCount('before-input-event')).toBe(0)
+    expect(view.page.listenerCount('before-input-event')).toBe(1)
     expect(() => view.assertControl()).toThrow('person took over')
     for (const read of [{ kind: 'picture' }, { kind: 'ax', full: true }] as const) {
       const fresh = computerPageView(view.page as never, { ready: Promise.resolve(), capture: async () => ({}) })
@@ -55,6 +55,28 @@ describe('working a page', () => {
       await fresh.release()
     }
     expect(sent('Input.dispatchKeyEvent')).toHaveLength(0)
+  })
+
+  it.each([['before-input-event', 'keyDown'], ['before-mouse-event', 'mouseDown']])('keeps a %s between leases on that page', async (event, type) => {
+    const first = open({})
+    const borrow = () => computerPageView(first.page as never, { ready: Promise.resolve(), capture: async () => ({}) })
+    await first.release()
+    for (let i = 0; i < 3; i++) {
+      const idle = borrow()
+      expect(() => idle.assertControl()).not.toThrow()
+      await idle.release()
+    }
+    first.page.emit(event, {}, { type })
+    first.page.emit('blur')
+    const next = borrow()
+    await expect(next.act({ kind: 'key', index: null, key: 'Enter' }, signal)).rejects.toThrow('person took over')
+    expect(() => next.assertControl()).toThrow('person took over')
+    expect(sent('Input.dispatchKeyEvent')).toHaveLength(0)
+    await next.release()
+    expect(first.page.listenerCount(event)).toBe(1)
+    first.page.emit('destroyed')
+    expect(first.page.listenerCount('before-input-event')).toBe(0)
+    expect(first.page.listenerCount('before-mouse-event')).toBe(0)
   })
 
   it('does not mistake injected events or a passing cursor for a takeover', async () => {
