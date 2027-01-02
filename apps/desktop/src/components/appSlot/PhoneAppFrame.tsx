@@ -92,7 +92,7 @@ export function PhoneAppFrame({
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
 
   const { installed, app, missing, manifest } = usePhoneAppPage(appId, tabName)
-  useNoteAppOpened(manifest, i18n.language, widget, hidden)
+  useNoteAppOpened(manifest, i18n.language, installed.state === 'value' ? installed.value.origins?.[appId] : undefined, widget, hidden)
 
   // What the host is told about where it is; read when the host starts and on every change.
   const bindingRef = useRef<Omit<PhoneAppBinding, 'capabilities'>>({ extensionId: appId, tabId, tabName, chatId, locale: i18n.language, themeMode: 'light' })

@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { cleanProductEvent, productEventsDestination, productEventRequest } from '../../apps/desktop/shared/product-events'
+import { cleanProductEvent, officialAppOpened, productEventsDestination, productEventRequest } from '../../apps/desktop/shared/product-events'
 
 const KEY = `phc_${'k'.repeat(40)}`
 
 describe('product event contract', () => {
+  it('accepts only official App openings at the source and only listed ids on the wire', () => {
+    for (const origin of ['attachment', 'fork', 'folder', undefined]) expect(officialAppOpened('office', origin)).toBeNull()
+    for (const origin of ['market', 'preinstalled']) {
+      expect(officialAppOpened('private', origin)).toBeNull()
+      expect(officialAppOpened('office', origin)).toEqual({ event: 'official_app_opened', app: 'office' })
+    }
+    expect(cleanProductEvent({ event: 'official_app_opened', app: 'private' })).toBeNull()
+    expect(cleanProductEvent({ event: 'official_app_opened', app: 'office', name: 'private' })?.properties).toEqual({ app: 'office' })
+  })
+
   it('keeps only listed fields with listed values', () => {
     expect(cleanProductEvent({
       event: 'agent_create', result: 'failed', reason: 'harness-missing', engine: 'codex', duration_ms: 12.6,

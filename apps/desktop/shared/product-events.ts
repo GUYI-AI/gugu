@@ -15,6 +15,19 @@ export const surveyOptions = {
 } as const
 export type SurveyAnswers = { [K in keyof typeof surveyOptions]?: (typeof surveyOptions)[K][number] }
 
+// Published IDs in gugu-apps ae0561a3. Review new entries here and in the console before counting them.
+const officialApps = [
+  'arcade', 'code-reincarnation', 'computer-use', 'context', 'data-lens', 'dataflow', 'day-calendar', 'github-pr',
+  'gugu-contribution', 'jianghu', 'khan', 'mainline', 'office', 'omnisearch', 'paper-club', 'prompts', 'spexcode',
+  'studio', 'team-board', 'turtle-soup', 'wechat', 'weread',
+] as const
+
+export function officialAppOpened(id: string, origin: string | undefined): ProductEvent | null {
+  if (origin !== 'preinstalled' && origin !== 'market') return null
+  const app = officialApps.find(key => key === id)
+  return app ? { event: 'official_app_opened', app } : null
+}
+
 const ENGINES = ['claude', 'claude-code', 'codex', 'opencode', 'antigravity', 'gemini', 'gemini-cli', 'other'] as const
 const FAILURE_KINDS = ['platform_refused', 'sign_in_required', 'network', 'timeout', 'authentication', 'quota', 'rateLimited', 'modelUnavailable', 'generic'] as const
 const ENTRIES = ['usage', 'settings', 'session', 'cloud', 'subscription'] as const
@@ -28,6 +41,7 @@ const TURN_RESULTS = ['completed', 'failed', 'stopped'] as const
 export type ProductEvent =
   | ({ event: 'onboarding_answers' } & SurveyAnswers)
   | { event: 'app_opened' }
+  | { event: 'official_app_opened'; app: (typeof officialApps)[number] }
   | { event: 'limit_shown'; reason: string }
   | { event: 'purchase_opened'; entry: PurchaseEntry }
   | { event: 'agent_later_failed'; engine: string; reason: string }
@@ -59,6 +73,7 @@ const EVENTS: Record<ProductEvent['event'], Record<string, Field>> = {
     purpose: { read: oneOf(surveyOptions.purpose) },
   },
   app_opened: {},
+  official_app_opened: { app: result(officialApps) },
   limit_shown: { reason: result(['membership-required', 'team-monthly-cap-reached', 'team-credits-exhausted', 'agent_total', 'groups_per_user', 'storage_bytes', 'download_bytes', 'friends', 'devices', 'cloud_computers', 'tunnels']) },
   purchase_opened: { entry: result(ENTRIES) },
   agent_later_failed: { engine: result(ENGINES), reason: result(FAILURE_KINDS) },

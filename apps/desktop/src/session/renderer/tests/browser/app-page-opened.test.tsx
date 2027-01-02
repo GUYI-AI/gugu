@@ -2,6 +2,7 @@ import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { edition } from '@gugu/edition/renderer'
 import { useNoteAppOpened } from '@/components/appSlot/useNoteAppOpened'
+import { reportProductEvent } from '@/lib/diagnostics/productEvents'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { AppViewLayer } from '@renderer/features/apps/app-view-layer'
 import { appViewStore } from '@renderer/features/apps/app-view-store'
@@ -21,14 +22,33 @@ vi.mock('@renderer/features/apps/installed-apps', async original => {
 })
 
 let harness: ReturnType<typeof createReactHarness>, slot: HTMLElement
+vi.mock('@/lib/diagnostics/productEvents', async original => ({ ...await original<object>(), reportProductEvent: vi.fn() }))
 const opened = vi.fn()
+const sent = vi.mocked(reportProductEvent)
 afterEach(() => {
   harness?.cleanup()
   act(() => appViewStore.forgetOpened('win.main'))
   slot?.remove()
   delete edition.shell.noteUse
   opened.mockReset()
+  sent.mockReset()
   vi.unstubAllGlobals()
+})
+
+it('reports only a shown official page and never a local copy with the same id', async () => {
+  harness = createReactHarness()
+  const app = { ...manifest, id: 'office', name: 'private' } as ExtensionManifest
+  function Page({ origin, hidden }: { origin: string; hidden: boolean }) {
+    useNoteAppOpened(app, 'en', origin, hidden)
+    return null
+  }
+  const draw = (origin: string, hidden = false) => harness.render(<Page origin={origin} hidden={hidden} />)
+  await draw('folder')
+  await draw('market', true)
+  expect(sent).not.toHaveBeenCalled()
+  await draw('market')
+  await draw('market')
+  expect(sent.mock.calls).toEqual([[{ event: 'official_app_opened', app: 'office' }]])
 })
 
 it('a retained page says the App was opened each time a slot claims it again', async () => {
@@ -71,7 +91,7 @@ it('says an opening again after its surface was hidden or its frame was kept und
   edition.shell.noteUse = opened
   harness = createReactHarness()
   function Place({ hidden, known }: { hidden: boolean; known: boolean }) {
-    useNoteAppOpened(known ? manifest as ExtensionManifest : undefined, 'en', hidden)
+    useNoteAppOpened(known ? manifest as ExtensionManifest : undefined, 'en', undefined, hidden)
     return null
   }
   const draw = (shown: boolean, hidden = false, known = true) =>

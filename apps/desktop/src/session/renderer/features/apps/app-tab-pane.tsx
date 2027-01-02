@@ -140,7 +140,8 @@ export function AppTabPane({
 function useNoteShownApp(appId: string): void {
   const installed = useInstalledApps(LOCAL_HOST);
   const { i18n } = useTranslation();
-  useNoteAppOpened(installed.state === 'value' ? installed.value.manifestFor(appId) : undefined, i18n.language);
+  const apps = installed.state === 'value' ? installed.value : undefined;
+  useNoteAppOpened(apps?.manifestFor(appId), i18n.language, apps?.origins?.[appId]);
 }
 
 function appTabWorkspace(sessionId: string | null, fileWorkspace: string | undefined, filePath: string | undefined) {

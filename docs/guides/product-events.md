@@ -24,6 +24,7 @@ All of these must hold; otherwise there is no listener and no request:
 
 | Event | When | Properties |
 | --- | --- | --- |
+| `official_app_opened` | an official market or preinstalled App page comes into view, excluding widgets | fixed `app` code only. No page, file, title, or locally installed copy. |
 | `app_opened` | once per account per day in a run | none |
 | `onboarding_answers` | only on explicit submission from the optional first-screen survey, while reporting is enabled | one or more of `discovery`, `role`, `purpose` from fixed choices. No profile lookup, free text or event on skip. |
 | `onboarding_step` | the first time each step happens to an account in a run | `step` |
