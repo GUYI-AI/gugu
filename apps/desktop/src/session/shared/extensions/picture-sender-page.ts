@@ -18,7 +18,7 @@ export const PICTURE_SENDER_SCRIPT = `(() => {
   // that before capturing the next.
   const again = stream => {
     if (!stream.frame || ![...stream.viewers].some(viewer => viewers.get(viewer).shown < stream.frame.sequence)) return;
-    stream.context.fillStyle = 'rgba(0,0,0,0)'; stream.context.fillRect(0, 0, 1, 1); stream.track.requestFrame();
+    stream.context.globalAlpha = 0; stream.context.fillRect(0, 0, 1, 1); stream.context.globalAlpha = 1; stream.track.requestFrame();
   };
   const streamOf = id => {
     let stream = streams.get(id);
