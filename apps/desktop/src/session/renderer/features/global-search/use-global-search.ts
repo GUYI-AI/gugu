@@ -3,7 +3,7 @@ import { chatActor } from '@renderer/lib/chat/actor-identity'
 import { chatDisplayName } from '@renderer/lib/chat/chat-name'
 import { readChatSummary, resolveChatId, useChatSummaries, useContactAliasMap } from '@/lib/chatSummariesBridge'
 import { translateSessionMessage } from '../../localization/locale-store'
-import { refreshFailure, retryOf, replica, replicaAccount, useReplica, valueOf, type Reading } from '@/lib/replica'
+import { refreshFailure, retryOf, replica, replicaAccount, useReplica, valueOf, type Reading, type Replica } from '@/lib/replica'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { subscribeMessageGone } from '@/lib/messageGone'
@@ -196,6 +196,15 @@ export const inFacet = (facet: SearchFacet, kind: SearchHit['kind'], file: boole
   facet === 'all' || (facet === 'task' ? kind === 'task' : kind === 'message' && (facet === 'message' || file))
 const answered = <V>(reading: Reading<V>) => reading.state === 'value' && !reading.previous ? reading.value : null
 
+/** Keep results while typing only after this source answered in this scope. A second keystroke
+ * before the first scoped answer must not revive the last global result as a placeholder. */
+function useSearchReading<A extends unknown[], V>(model: Replica<A, V>, args: A | null, scope: string): Reading<V> {
+  const [answeredIn, setAnsweredIn] = useState<string | null>(null)
+  const reading = useReplica(model, args, { keepPrevious: answeredIn === scope })
+  if (reading.state === 'value' && !reading.previous && answeredIn !== scope) setAnsweredIn(scope)
+  return reading
+}
+
 /** Merge the cloud messages and this device's indexed session turns: by relevance when searching everywhere, else newest first. */
 export function useGlobalSearch(text: string, chips: readonly SearchChip[], facet: SearchFacet, sessions: boolean): SearchView {
   const summaries = useChatSummaries()
@@ -206,14 +215,14 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const messagesApply = runnable && !inSession
   const turnsAnswer = runnable && !!query && sessions && !from && kinds.length === 0
   const turnsApply = turnsAnswer && !inChat
-  const options = { keepPrevious: true }
+  const scope = JSON.stringify([replicaAccount().id, scopes])
   const fromId = from?.userId ?? null, starred = kinds.includes('starred')
   const kindsAsked = kinds.filter((kind) => kind !== 'starred').sort()
-  const messages = useReplica(messageSearch, messagesApply ? [query, inChat?.chatId ?? null, fromId, starred, kindsAsked] : null, options)
+  const messages = useSearchReading(messageSearch, messagesApply ? [query, inChat?.chatId ?? null, fromId, starred, kindsAsked] : null, scope)
   // Read outside in: as well so removing the chip can report what it will add.
-  const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, fromId, starred, kindsAsked] : null, options)
+  const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, fromId, starred, kindsAsked] : null)
   // Read indexed turns even inside a chat so removing the in: chip can report the newly visible turns.
-  const turns = useReplica(sessionTurnSearch, turnsAnswer ? [query] : null, options)
+  const turns = useSearchReading(sessionTurnSearch, turnsAnswer ? [query] : null, scope)
   const shownRow = (row: MessageRow) => row.content_type !== 'system'
   const shownTurn = (hit: SessionTurnHit) => !inSession || hit.sessionId === inSession.taskId
   const hiddenHits = () => {

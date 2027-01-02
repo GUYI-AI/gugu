@@ -834,6 +834,43 @@ describe('names in global search', () => {
     expect(person?.getAttribute('aria-selected')).toBe('true')
   })
 
+  it.each(['Enter', 'click'])('drops outside hits while the current group is loading, then opens its own hit by %s', async (openBy) => {
+    const response = Promise.withResolvers<{ data: typeof rows; error: null }>()
+    remote.turns.mockResolvedValue([])
+    remote.messages.mockImplementation((_rpc, args) => args.p_chat_id === GROUP
+      ? response.promise : Promise.resolve({ data: [rows[1]], error: null }))
+    await act(async () => root.render(<QueryClientProvider client={replicaClient}>
+      <GlobalSearch sessions desktop currentGroupId={GROUP} onClose={() => {}} onOpen={() => { closed++ }} /><SessionProbe />
+    </QueryClientProvider>))
+    await act(async () => updateSearchSession({ text: '回滚方案' }))
+    await settle()
+    const input = host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
+    const enter = () => act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    const outside = options()[0]!
+    expect(outside.textContent).toContain('回滚方案.pdf')
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid=global-search-current-group]')!.click())
+    expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: GROUP }])
+    await enter()
+    await act(async () => outside.click())
+    expect(remote.opened).toEqual([])
+    expect(closed).toBe(0)
+    expect(outside.isConnected).toBe(false)
+    expect(options()).toHaveLength(0)
+    // Typing again before the first scoped answer must not bring back the global placeholder.
+    await act(async () => updateSearchSession({ text: '回滚' }))
+    await settle()
+    expect(options()).toHaveLength(0)
+    await enter()
+    expect(remote.opened).toEqual([])
+    await act(async () => response.resolve({ data: [rows[0]!], error: null }))
+    await settle()
+    expect(options()).toHaveLength(1)
+    if (openBy === 'Enter') await enter()
+    else await act(async () => options()[0]!.click())
+    expect(remote.opened).toEqual([conversationLink(GROUP, NEW)])
+    expect(closed).toBe(1)
+  })
+
   it('only narrows to the current group on request and keeps the words and focus', async () => {
     await act(async () => root.render(<QueryClientProvider client={replicaClient}>
       <GlobalSearch sessions desktop currentGroupId={GROUP} onClose={() => {}} onOpen={() => {}} /><SessionProbe />
