@@ -34,18 +34,29 @@ export function useCloudComputerWake(device: Pick<Device, 'device_id' | 'cloud_c
       mounted.current = false
     }
   }, [])
+  // 它回来过几次:状态从别的变成「醒着」才算,❌ 第一眼就是「醒着」的(那一格可能过时)。
+  const lastKnown = useRef<{ deviceId: string; presence: string } | null>(null)
+  const recoveries = useRef(0)
   useEffect(() => {
     if (presence === 'waking' || presence === 'awake') retryIfAsleep.current = true
-    // 它回来了:先前没叫起来的原因不再成立(只在状态变成「醒着」时清,❌ 清掉照一格过时的「醒着」叫失败的那次)。
-    if (presence === 'awake') setIssue(null)
-  }, [presence])
+    if (!deviceId || !presence) return
+    const before = lastKnown.current
+    lastKnown.current = { deviceId, presence }
+    if (presence === 'awake' && before?.deviceId === deviceId && before.presence !== 'awake') {
+      // 先前没叫起来的原因不再成立。
+      recoveries.current += 1
+      setIssue(null)
+    }
+  }, [deviceId, presence])
   const wakeDevice = useCallback((target: string) => {
     setIssue(null)
     setInFlight(true)
     retryIfAsleep.current = false
+    const asked = recoveries.current
     return wakeCloudComputer()
       .catch((error: unknown) => {
-        if (!mounted.current) return
+        // 发出去之后它已经回来过:这次的失败过时了。
+        if (!mounted.current || recoveries.current !== asked) return
         log.warn({ err: String((error as Error)?.message ?? error) }, 'wake cloud computer failed')
         setIssue({ deviceId: target, issue: { kind: cloudComputerFailureKind(error) } })
       })
