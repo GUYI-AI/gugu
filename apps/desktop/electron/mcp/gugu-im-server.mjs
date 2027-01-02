@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { serverNow, withServerClock } from '@gugu/core/shared/serverClock'
+import { backendFetch } from '@gugu/core/shared/backendFetch'
+import { serverNow } from '@gugu/core/shared/serverClock'
 import { egress, EgressError } from '@gugu/core/shared/egress'
 import { egressErrorText } from '../foundation/egress/error-text'
 import { conversationLink, groupFileLink, parseConversationLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
@@ -627,7 +628,7 @@ function createSessionState() {
 
 function createDeps(context, injected = {}, state = createSessionState()) {
   // Its answers tune this process's `serverNow()` (`@@@server-clock`): message `created_at` is the database's clock.
-  const fetchImpl = withServerClock(injected.fetch ?? egress.fetch)
+  const fetchImpl = backendFetch(injected.fetch ?? egress.fetch)
   return {
     restGet: (path, profile) => restGet(context, path, profile, fetchImpl),
     restInsert: (table, row, profile) => restInsert(context, table, row, profile, fetchImpl),

@@ -33,7 +33,7 @@ import type { GuguCatalogReason } from '@gugu/session-core/session-record/contra
 import { createLogger } from './lib/logger'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
-import { withServerClock } from '@gugu/core/shared/serverClock'
+import { backendFetch } from '@gugu/core/shared/backendFetch'
 import { modelContextLengths } from '@gugu/session-core/models/context-threshold'
 import { parsePlatformCreditMultipliers, parsePlatformReasoningEfforts, platformDefaultReasoningEffort } from '../src/session/shared/core/agents/platform-model'
 import { homePath } from '@gugu/core/local/state/localData'
@@ -130,7 +130,7 @@ export interface IssuedModelAccess {
 }
 
 // A ticket's `expires_at` is on the backend's clock: its answers tune the main process's `serverNow()` (`@@@server-clock`).
-const modelAccessFetch = withServerClock((url: string, init: RequestInit): Promise<Response> => egress.fetch(url, init))
+const modelAccessFetch = backendFetch((url: string, init: RequestInit): Promise<Response> => egress.fetch(url, init))
 
 /**
  * model-access 的非 2xx 回应;status 让调用方分清「这张票服务端不认识」(404)与其它失败。

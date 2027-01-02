@@ -157,7 +157,8 @@ export default {
     "close": "Close"
   },
   "toast": {
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "rateLimited": "Too many requests. Try again in {{seconds}}s."
   },
   "tabs": {
     "pending": "{{label}}, {{count}} pending",

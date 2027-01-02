@@ -1,9 +1,9 @@
 import { AuthApiError, AuthRetryableFetchError, AuthUnknownError, type Session } from '@supabase/supabase-js'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
-import { withServerClock } from '@gugu/core/shared/serverClock'
+import { backendFetch } from '@gugu/core/shared/backendFetch'
 import { authBoundedFetch } from './authBoundedFetch'
 
-const fetchWithServerClock = withServerClock((input: RequestInfo | URL, init?: RequestInit) => authBoundedFetch(input, init))
+const fetchFromBackend = backendFetch((input: RequestInfo | URL, init?: RequestInit) => authBoundedFetch(input, init))
 
 /**
  * @@@one-refresh-request — one POST /auth/v1/token per call; the session coordinator owns every retry.
@@ -19,7 +19,7 @@ export async function refreshSessionOnce(refreshToken: string): Promise<{ data: 
   const anonKey = getSupabaseAnonKey()
   let response: Response
   try {
-    response = await fetchWithServerClock(`${getSupabaseUrl()}/auth/v1/token?grant_type=refresh_token`, {
+    response = await fetchFromBackend(`${getSupabaseUrl()}/auth/v1/token?grant_type=refresh_token`, {
       method: 'POST',
       headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json;charset=UTF-8', 'X-Supabase-Api-Version': '2024-01-01' },
       body: JSON.stringify({ refresh_token: refreshToken }),
