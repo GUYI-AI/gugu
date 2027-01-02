@@ -1,20 +1,15 @@
-import type { RuntimeAuthProvider } from '@gugu/core'
 import { HarnessStartupError } from '@gugu/session-core/agents/plugins'
-import type { AgentPolicy } from '../contract/main'
+import type { AgentPolicy, EditionAgentPolicy } from '../contract/main'
 
-type Reader = () => Promise<AgentPolicy | undefined>
-let read: Reader | undefined
+let rules: EditionAgentPolicy | undefined
 
-/** Installed by the account host. A community host does not read identity or policy for launches. */
-export function installAgentPolicy(provider: () => RuntimeAuthProvider | null, load: import('../contract/main').MainEdition['agentPolicy']) {
-  read = load && (async () => {
-    // A sign-in that is being renewed or cannot be reached is not a reason to refuse: the edition says what holds then.
-    const auth = await provider()?.getAuth().catch(() => null)
-    try { return await load(auth?.accessToken && auth.userId ? auth : null) }
-    catch (cause) { throw new HarnessStartupError(cause instanceof Error ? cause.message : String(cause), { cause }) }
-  })
+/** Installed by the account host. A community host holds no rules for launches. */
+export function installAgentPolicy(held: EditionAgentPolicy | undefined) { rules = held }
+/** What this computer holds: no sign-in is read and nothing is asked. */
+export async function currentAgentPolicy(): Promise<AgentPolicy | undefined> {
+  try { return rules?.current() }
+  catch (cause) { throw new HarnessStartupError(cause instanceof Error ? cause.message : String(cause), { cause }) }
 }
-export const currentAgentPolicy = () => read?.()
 export async function requiresIsolation() {
   const rule = await currentAgentPolicy()
   return !!(rule?.sandbox || rule?.deniedPrograms.length || rule?.deniedFolders?.length)

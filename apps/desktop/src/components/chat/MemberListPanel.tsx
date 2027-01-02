@@ -355,7 +355,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const toggleMyAgents = () => setView({ myAgentsExpanded: !myAgentsExpanded })
   const renderAgentRow = (member: UnifiedMember) => memberListAgentRow(member, {
     identities, currentUserId: user?.id, engineLabel, deviceLabel, agentModels, agentStatuses,
-    roleLabel, resolveEditControls, shownAgent, group, bots, t, phone: mobile,
+    roleLabel, resolveEditControls, shownAgent, group, bots, phone: mobile,
   })
 
   return (
@@ -435,11 +435,10 @@ function visibleMemberRoster(
 }
 
 function memberListAgentRow(member: UnifiedMember, {
-  identities, currentUserId, engineLabel, deviceLabel, agentModels, agentStatuses, roleLabel, resolveEditControls, shownAgent, group, bots, t, phone,
+  identities, currentUserId, engineLabel, deviceLabel, agentModels, agentStatuses, roleLabel, resolveEditControls, shownAgent, group, bots, phone,
 }: MemberRowLabels & {
   phone: boolean
   bots: ReadonlyMap<string, GroupBot>
-  t: MemberListTranslate
   agentStatuses: ReturnType<typeof useAgentDisplayStatuses>
   roleLabel: (role: GroupMemberRole) => string | null
   resolveEditControls: ReturnType<typeof useListenModeEditControls>
@@ -474,8 +473,8 @@ function memberListAgentRow(member: UnifiedMember, {
       metaCells={joinMeta([
         // 自己的 agent 已在「我的 agent」组里,不再写一遍主人。
         identity?.owner_user_id === currentUserId ? null : <span key="owner" data-agent-meta="owner"><AgentOwnerLabel ownerUserId={identity?.owner_user_id} ownerDisplayName={identity ? agentOwnerDisplayName(identity, identities) : null} /></span>,
-        // 机器人没有引擎、模型、设备:它在别处运行,写「外部接入 · 来自哪里」。
-        bot ? <span key="bot" data-agent-meta="bot-origin">{[t('group.bots.external'), bot.origin].filter(Boolean).join(' · ')}</span> : null,
+        // 机器人没有引擎、模型、设备:它在别处运行,只写来自哪里(有的话)。
+        bot?.origin ? <span key="bot" data-agent-meta="bot-origin">{bot.origin}</span> : null,
         // 取不到就整格不渲染 —— 空得看得出来,❌ 没有「未知引擎」这种占位。
         engine && !bot ? <span key="engine" data-agent-meta="engine">{engine}</span> : null,
         agentModels[agent.id] && !bot ? <span key="model" data-agent-meta="model">{agentModels[agent.id]}</span> : null,

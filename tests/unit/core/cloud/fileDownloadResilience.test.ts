@@ -352,6 +352,13 @@ it('renews an expired signed URL once while keeping an unexpired 403 as a refusa
     else expect(result).toHaveProperty('error', expect.any(Error))
   }
 })
+it('says a person is saving on the first link request only, and nothing when the file is only read', async () => {
+  for (const save of [true, undefined]) {
+    const f = fixture({ expired: true }); f.object.mockResolvedValueOnce(new Response(null, { status: 403 }))
+    value(await finish(f.cloud.managed(revision, { ...context, ...(save ? { save } : {}) })))
+    expect(f.requests.map(body => body.save)).toEqual([save, undefined])
+  }
+})
 it('does not keep renewing or retrying a denied renewed capability', async () => {
   const f = fixture({ expired: true }); f.object.mockResolvedValue(new Response(null, { status: 403 }))
   expect(await finish(f.cloud.managed(revision, context))).toHaveProperty('error', expect.any(Error))

@@ -8,7 +8,7 @@ type Client = Pick<Awaited<ReturnType<typeof getAgentConfigRuntimeClient>>, 'ref
  *
  * 判据是这条连接**此刻的登录读数**，❌ 看登录窗口是怎么关的：窗口关掉和登录成功谁先到没有保证，
  * 用户也可能在网页上点完同意才关窗。读到「未登录」才删；已登录、读不出（读失败 / unknown）留着 ——
- * 判不准的东西不删。Claude 的连接从没存过登录的，CLI 没装或答不上来时主进程也答「未登录」（`claudeConnectionSignedOut`），照删。
+ * 判不准的东西不删。
  */
 export async function dropIfNeverSignedIn(
   client: Client,

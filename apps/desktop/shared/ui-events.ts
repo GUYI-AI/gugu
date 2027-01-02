@@ -45,6 +45,8 @@ export const UI_EVENTS = {
   createAgentInGroup: '__create_agent_in_group',
   // 「添加成员」 (detail = { chatId }): the shell draws the member picker (GroupAddMembersHost).
   addGroupMembers: '__add_group_members',
+  // One of my bots' settings (detail = { botId }): MyBotDialogHost.
+  openMyBot: '__open_my_bot',
   // 「添加好友」 from a place that is not a component (detail = { id, name, avatarUrl, currentUserId }): FriendRequestHost.
   requestFriend: '__request_friend',
   // Something was asked of a chat (摩擦单 F10, 真源原则 13): a file or an App beside it (askChat, chat-tabs), a

@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { messageQuoteText } from '@gugu/core/shared/ui/messageQuote';
 import { conversationLink } from '@gugu/core/shared/ui/guguLink';
 import type { ChatMessage, TranscriptTurn } from '@session-chat/model';
 import { conversationMessages, type ConversationProjectionCache } from './conversation-messages';
@@ -55,4 +56,19 @@ it('keeps the id of a quoted message the transcript does not hold, for the host 
   const reply = { kind: 'message', seq: 0, id: 'tool:sent:reply', role: 'assistant', text: 'Reply', sentReplyTo: 'elsewhere' } satisfies ChatMessage;
   const [projected] = conversationMessages([{ id: 'turn', seq: 0, initiator: 'agent', items: [reply] }]);
   expect(projected!.items[0]).toHaveProperty('conversationReply', { itemId: 'elsewhere', messageId: 'elsewhere', text: '', unloaded: true });
+});
+
+it('shows each numbered quote at its own source and keeps the prompt and existing comments separate', () => {
+  const first = { kind: 'session', sessionId: 'task', itemId: 'a' } as const;
+  const second = { ...first, itemId: 'b' };
+  const text = messageQuoteText(first, 'same', 'Agent', 1) + messageQuoteText(second, 'same', 'Agent', 2) + 'question';
+  const note = { number: 1, target: 'file', comment: 'check this', promptText: 'check this' };
+  const [turn] = conversationMessages([{ id: 't', seq: 1, initiator: 'user', items: [
+    { kind: 'message', seq: 0, role: 'user', id: 'ask', text, annotations: [note] },
+  ] }]);
+  expect(turn!.items[0]).toMatchObject({ text: 'question', annotations: [
+    { source: { ...first, excerpt: '1. same' } },
+    { source: { ...second, excerpt: '2. same' } },
+    note,
+  ] });
 });

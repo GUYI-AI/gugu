@@ -70,6 +70,25 @@ describe('main-process owner broadcast', () => {
     stop()
   })
 
+  test('says when the subscription stops standing, and catches up when it stands again', async () => {
+    vi.useFakeTimers()
+    const { channels, supabase, changed, warn } = harness()
+    const lost = vi.fn()
+    const stop = await subscribeDesktopOwnerBroadcast({
+      supabase, warn, topic: 'gugu:team:acme:activity', event: 'vault_changed', said: 'rules', onChanged: changed, onLost: lost,
+    })
+    channels[0].status?.('SUBSCRIBED')
+    lost.mockClear()
+    channels[0].status?.('CHANNEL_ERROR', new Error('gone'))
+    expect(lost).toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    channels[1].status?.('SUBSCRIBED')
+    expect(changed).toHaveBeenCalledTimes(2)
+    lost.mockClear()
+    await stop()
+    expect(lost).not.toHaveBeenCalled()
+  })
+
   test('reports refresh rejection and keeps the managed subscription alive', async () => {
     const { channels, supabase, changed, warn } = harness()
     changed.mockRejectedValueOnce(new Error('cloud unavailable'))

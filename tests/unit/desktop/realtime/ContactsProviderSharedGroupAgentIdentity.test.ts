@@ -82,7 +82,7 @@ import { useReadContacts } from '../../../../apps/desktop/src/hooks/useReadConta
 import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
 import { ContactsProvider } from '../../../../apps/desktop/src/store/contacts'
 import { readPerfCounters } from '../../../../apps/desktop/src/lib/perfCounters'
-import { useGroupBots, useMyBots } from '../../../../apps/desktop/src/components/chat/useGroupBots'
+import { useGroupBotList, useMyBots } from '../../../../apps/desktop/src/components/chat/useGroupBots'
 import { useContactsStore, type ContactsContextValue } from '../../../../apps/desktop/src/store/contactsContext'
 import { useSharedGroupAgents } from '../../../../apps/desktop/src/store/sharedGroupAgents'
 import { bindMembers } from '../../../support/rosterCells'
@@ -229,7 +229,7 @@ describe('an agent change made from contacts reaches the held bot lists', () => 
   let group: string[] = []
   let mine: string[] = []
   function Bots() {
-    group = useGroupBots('group-1').bots?.map((bot) => bot.name) ?? []
+    group = useGroupBotList('group-1')?.map((bot) => bot.name) ?? []
     mine = useMyBots().bots?.map((bot) => bot.name) ?? []
     return null
   }

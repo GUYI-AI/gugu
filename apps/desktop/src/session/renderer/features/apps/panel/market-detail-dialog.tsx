@@ -89,8 +89,10 @@ export function MarketDetailConfirmations({ children }: { children: ReactNode })
   );
 }
 
-export function MarketDetailDialog({ onClose, titleId, finalFocus, fixed, children }: {
+export function MarketDetailDialog({ onClose, titleId, finalFocus, fixed, width = "min(704px, 100%)", children }: {
   onClose: () => void;
+  /** Narrower for a page of label and value rows: across the market's width a value sits too far from its label. */
+  width?: string;
   titleId?: string;
   finalFocus?: () => HTMLElement | false;
   fixed?: { width: string; height: string };
@@ -105,7 +107,7 @@ export function MarketDetailDialog({ onClose, titleId, finalFocus, fixed, childr
   };
   return (
     <Sheet onClose={onClose} titleId={titleId} testId="market-detail-dialog" dimNested
-      desktopWidth={fixed?.width ?? "min(704px, 100%)"} desktopHeight={fixed?.height} desktopMaxHeight="calc(100dvh - 32px)"
+      desktopWidth={fixed?.width ?? width} desktopHeight={fixed?.height} desktopMaxHeight="calc(100dvh - 32px)"
       finalFocus={finalFocus ?? returnFocus}>
       {/* A dialog asked for from this card sits on it with no backdrop of its own (it is nested): the card dims itself. */}
       <div className={`relative flex min-h-0 flex-col [[data-nested-dialog-open]>&]:after:absolute [[data-nested-dialog-open]>&]:after:inset-0 [[data-nested-dialog-open]>&]:after:z-20 [[data-nested-dialog-open]>&]:after:rounded-[var(--radius-dialog)] [[data-nested-dialog-open]>&]:after:bg-[var(--bg-overlay-modal)] ${fixed ? "h-full" : ""}`}>

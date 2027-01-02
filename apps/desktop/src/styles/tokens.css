@@ -1491,6 +1491,86 @@ body.barcode-scanner-active #root {
   inherits: true;
   initial-value: transparent;
 }
+/* Text quotations and page comments share the composer's numbers. Keep overlays out of layout and selection. */
+.gg-comment-area, .gg-comment-line {
+  pointer-events: none;
+  position: absolute;
+  background-color: var(--live-soft);
+}
+.gg-comment-area { border: 2px solid var(--live); }
+.gg-comment-line { border-bottom: 2px solid var(--live); }
+.gg-quote-marks:focus-within :is(.gg-comment-area, .gg-comment-line) {
+  background-color: var(--text-selection);
+  border-color: var(--live-fg);
+}
+::highlight(gugu-quote-selection) {
+  background-color: var(--live-soft);
+  text-decoration: underline var(--live) 2px;
+}
+::highlight(gugu-quote-focus) {
+  background-color: var(--text-selection);
+  text-decoration: underline var(--live-fg) 2px;
+}
+.gg-quote-marks {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  user-select: none;
+}
+.gg-quote-number {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 16px;
+  height: 16px;
+  padding-inline: 3px;
+  border-radius: 8px 8px 8px 2px;
+  background: var(--live-fg);
+  color: var(--bg);
+  font: 600 var(--font-caption)/1 var(--font-family-system);
+  font-variant-numeric: tabular-nums;
+}
+.gg-quote-mark {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+  border: none;
+}
+.gg-quote-mark::before { content: attr(data-number); }
+.gg-quote-mark:is(:hover, :focus-visible:not([data-pointer-focus])) { outline: 3px solid var(--text-selection); }
+.gg-quote-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 3px;
+  max-height: 108px;
+  min-width: 0;
+  overflow-y: auto;
+}
+.gg-quote-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: min(290px, 100%);
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: var(--font-body);
+}
+.gg-quote-chip:is(:hover, :focus-within), .gg-quote-chip:has(> [aria-current="true"]) { border-color: var(--live); background: var(--live-soft); }
+.gg-quote-locate {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+  color: var(--fg);
+  padding: 4px 7px 4px 9px;
+}
+.gg-quote-locate > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gg-quote-remove { margin-right: 2px; }
+
 ::highlight(gugu-search-hit) {
   background-color: var(--msg-src-flash-words);
 }

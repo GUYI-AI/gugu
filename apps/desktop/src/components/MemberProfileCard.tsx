@@ -28,7 +28,7 @@ import { FieldList } from './contactsDetailControls'
 import { cn } from '@/lib/cn'
 import { FacemaskCircle, MessageCircle, Pencil, Search, Settings, Share } from '@/lib/icons'
 import { Chip } from './ui/Chip'
-import { groupBotPollLine, type GroupBot } from '../lib/groups/groupBots'
+import { groupBotMentionHint, type GroupBot } from '../lib/groups/groupBots'
 import { ProfileCardAction } from './contacts/ProfileCardAction'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAgentSessionEntry } from '@/components/session-watch/useAgentSessionRow'
@@ -192,11 +192,10 @@ type MemberProfileCardProps = {
   aliasControls?: MemberProfileAliasControls
   fill?: boolean
   /**
-   * gugu-dev#2745 This member is a group bot: 「机器人」 by its name, where it runs instead of a device, 收到什么 instead of
-   * the listen mode; no model, folders, session, whisper or share.
+   * gugu-dev#2745 This member is a group bot: 「机器人」 by its name, whether it may not answer soon instead of a status; it has no device, and no model, folders, session, whisper or share.
    */
   bot?: GroupBot | null
-  /** Its creator's 「设置」 (the bot's settings page in the group info). */
+  /** Its creator's 「设置」 (the bot's settings, the ones the market and contacts open). */
   onOpenBotSettings?: () => void
 }
 
@@ -246,7 +245,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
     <div data-member-card="" data-phone-member-card={phone || undefined} className={cn('relative', fill ? profileFillClass : profileCardClass, isSingle && profileSingleClass)}>
       <PersonSafetyMenu className="absolute right-2 top-2" person={{ id: member.id, name: member.displayName, ownerUserId: member.ownerUserId }} />
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
-      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }), inGroup: permissions.isGroupProfile })}
+      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? groupBotMentionHint((key, options) => t(key, { ...options, ns: 'messaging' }), props.bot, Date.now()) ?? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }), inGroup: permissions.isGroupProfile })}
 
       {profileActions(props, permissions, handleOpenChat, t, user?.id)}
       {groupPhone && profileListenMode(props, permissions, listenHeading, t)}
@@ -416,14 +415,10 @@ function profileDataFields(
   t: ProfileTranslate,
 ) {
   const { ProfileLines } = edition.directory
-  return ProfileLines || member.bio || member.email || bot || !(isAgent && isGroupProfile) ? (
+  return ProfileLines || member.bio || member.email || !(isAgent && isGroupProfile) ? (
     // The organization may have nothing to say, which leaves a card without other fields an empty list.
     <FieldList className={cn(profileFieldsClass, 'empty:hidden')}>
       {member.bio ? <DataRow field="bio" label={t('profile.bio')} value={member.bio} /> : null}
-      {bot ? <DataRow field="bot-origin" label={t('group.bots.runsOn', { ns: 'messaging' })} value={<>
-        <div>{[t('group.bots.external', { ns: 'messaging' }), bot.origin].filter(Boolean).join(' · ')}</div>
-        <div>{groupBotPollLine((key, options) => t(key, { ...options, ns: 'messaging' }), bot, Date.now())}</div>
-      </>} /> : null}
       {member.email ? <DataRow field="email" label={t('profile.email')} value={member.email} /> : null}
       {region ? <DataRow field="ip-region" label={region.label} value={region.value} /> : null}
       {ProfileLines ? <ProfileLines key={member.id} id={member.id} Line={OrganizationLine} /> : null}
@@ -452,16 +447,14 @@ function profileDataFields(
 }
 
 function profileListenMode(
-  { member, editControls, bot }: MemberProfileCardProps,
+  { member, editControls }: MemberProfileCardProps,
   { showListenMode, rosterUnknown, listenMode, canEditListenMode, editBusy, showEdits }: ProfilePermissions,
   listenHeading: string, t: ProfileTranslate,
 ) {
   return showListenMode ? (
     <div className={profileListenClass}>
       <div className="flex h-8 items-center gap-3">
-        <div className={profileListenLabelClass}>{bot ? t('group.bots.receives', { ns: 'messaging' }) : listenHeading}</div>
-        {/* A bot's 收到什么 is said, not switched, on its card: whoever may change it does so on its settings page. */}
-        {bot ? <span className="ml-auto text-sm text-[var(--muted-fg)]" data-profile-bot-receives={member.id}>{rosterUnknown ? <Unknown /> : t(listenMode === 'active' ? 'group.bots.listenActive' : 'group.bots.listenPassive', { ns: 'messaging' })}</span> : (
+        <div className={profileListenLabelClass}>{listenHeading}</div>
         <div className={profileListenSegmentClass} role="group" aria-label={listenHeading}>
           {rosterUnknown ? <Unknown /> : LISTEN_MODES.map((mode) => (
             <Hint key={mode} label={t(`group.memberList.listen.${mode}Hint`, { ns: 'messaging' })} side="top">
@@ -477,7 +470,7 @@ function profileListenMode(
               </button>
             </Hint>
           ))}
-        </div>)}
+        </div>
       </div>
       {/* 只接了档位的卡(消息头像 / 话题)没有下面那块管理区,没改成的原因就写在分段下面。 */}
       {!showEdits && editControls?.editError ? (

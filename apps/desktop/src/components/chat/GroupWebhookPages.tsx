@@ -290,20 +290,21 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
 }
 
 /** The settings pages' dialog: its header and actions stay in view, the middle scrolls (webhooks, bots). */
-export function WebhookDialog({ testId, title, description, body, actions, onClose }: {
+export function WebhookDialog({ testId, title, description, body, actions, onClose, closeBesideWhenNested }: {
   testId: string
   title: string
   description?: string
   body?: ReactNode
   actions: ReactNode
   onClose: () => void
+  closeBesideWhenNested?: boolean
 }) {
   useBackLayer(onClose, true)
   // The shared dialog keeps its header and actions in view and scrolls the middle when the keyboard shrinks the screen;
   // a hairline over the actions says there is more of it below (designer 12-12), and goes once it is all read.
   return (
     <SessionDialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent data-testid={testId} className="sm:max-w-[440px]">
+      <DialogContent data-testid={testId} className="sm:max-w-[440px]" closeBesideWhenNested={closeBesideWhenNested}>
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
         <DialogContentArea>
           {description ? <DialogDescription>{description}</DialogDescription> : null}

@@ -66,8 +66,9 @@ export interface OutboxRecord {
   /** Local source dependency, preserved across restarts. */
   dependsOn?: string
   dependencyDiscarded?: boolean
-  /** A folder rule of the chat refused the file: sending it again gets the same answer, so the row offers no resend. */
-  refusedByRule?: boolean
+  /** The file was refused for what it is (a folder rule, its size): sending it again gets the same answer, so the row
+   *  offers no resend and says why beside itself. */
+  resendRefused?: boolean
   state: 'pending' | 'sending' | 'failed' | 'uploading'
   attempts: number
   lastError: string | null

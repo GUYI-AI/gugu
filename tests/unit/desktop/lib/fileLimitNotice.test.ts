@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
 import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels'
-import { fileLimitNotice, fileUsageRatio, notifyDownloadLimit } from '@/lib/files/fileLimitNotice'
+import { fileLimitNotice, fileTooLargeNotice, fileUsageRatio, notifyDownloadLimit } from '@/lib/files/fileLimitNotice'
 import { fileSendFailures } from '@/lib/files/fileSendFailure'
 import { chatSendFailureNotice } from '@/components/chat/chatSendFailureNotice'
 import { i18n, registerLocaleNamespace } from '@/i18n/runtime'
@@ -32,6 +32,15 @@ it('keeps unreturned words, removes redundant guidance, and never promotes on ph
   fixture.phone = false
   fixture.billing = false
   expect(send().action).toBeUndefined()
+})
+
+it('says which picked files are over this account’s limit, and how big a file may be', () => {
+  const sized = (name: string, size: number) => Object.defineProperty(new File([], name), 'size', { value: size })
+  const mib = 1024 * 1024
+  expect(fileTooLargeNotice([sized('clip.mov', 30 * mib)], 25 * mib)).toMatchObject({ tier: 'error',
+    title: '「clip.mov」30.0 MB，单个文件最大 25 MB。请压缩或拆分后再添加。', action: { label: '了解团队版' } })
+  expect(fileTooLargeNotice([sized('a.bin', 600 * mib), sized('b.bin', 700 * mib)], 500 * mib).title)
+    .toBe('2 个文件超过单个上限 500 MB，没有添加：a.bin、b.bin。请压缩或拆分后再添加。')
 })
 
 it('offers file management on both platforms only for the personal meter', () => {

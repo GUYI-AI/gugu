@@ -1,3 +1,4 @@
+import type { ChatPassage } from './messageQuoteContent'
 import type { ReactNode, Ref } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ReplySource } from '@gugu/core/shared/replyDelivery'
@@ -13,9 +14,11 @@ export interface ChatMessageComposerProps {
   beforeSend?: () => Promise<void>
   /** Resolves with the last file's message once they are on screen (a text sent with them waits for it); throws if none were kept. */
   onSendAttachments?: (files: File[], opts?: { toUserIds?: string[] | null; replyToMessageId?: string | null; isWhisper?: boolean; caption?: string; annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]; readOnly?: ReadonlySet<File>; smaller?: ReadonlyMap<File, () => Promise<File>>; isSticker?: true }) => Promise<string | undefined | void>
-  quoteContent?: { messageId?: string; senderName: string; content: string; originalContent?: string | null; source?: ReplySource; attachment?: ParsedAttachment
+  quoteContent?: { passages?: readonly ChatPassage[]; messageId?: string; senderName: string; content: string; originalContent?: string | null; source?: ReplySource; attachment?: ParsedAttachment
     /** Restored from disk: only the message's id and audience are held (`stored`); `unloaded` = it is not at hand. */
     stored?: true; unloaded?: true } | null
+  onRemovePassage?: (id: string) => void
+  onLocatePassage?: (messageId: string) => void
   onQuoteConsumed?: () => void
   mentionToInsert?: { id: string; name: string; keepSelection?: true } | null
   onMentionInserted?: () => void

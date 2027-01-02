@@ -6,6 +6,7 @@ import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit';
 import { useAgentLimit } from '@/lib/usage/useLimitItems';
 import { resourceUsage } from '@/lib/usage/resources';
 import { AgentCapacity } from '@/components/usage/AgentCapacity';
+import { useHomeLimitKeys } from '@/components/usage/useHomeLimitKeys';
 import { mountFolder } from '@/lib/groups/groupMounts';
 import { useThisDeviceId } from '@/store/thisDevice';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
@@ -295,7 +296,12 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   const carried = useAgentExpert(draftKey, chatId);
   const draft = composerDrafts.forKey(draftKey);
   // An unanswered creation may already exist. Leave its reconciliation path available.
-  const limit = useAgentLimit(!draft.creating && !draft.unanswered.length, !chatId);
+  const settled = !draft.creating && !draft.unanswered.length;
+  const homeKeys = useHomeLimitKeys();
+  // The home page reads the meter with its groups card whether or not a creation is settled: that read takes both
+  // warnings, so this one has to be able to show.
+  const read = useAgentLimit(settled || !chatId, !chatId, chatId ? undefined : homeKeys);
+  const limit = settled ? read : { ...read, full: false };
   const failure = draft.deliveryError;
   const refusal = failure?.kind === 'raw' ? resourceLimitMessage(failure.detail) : null;
   useEffect(() => { if (refusal) void resourceUsage.refresh(null); }, [refusal]);

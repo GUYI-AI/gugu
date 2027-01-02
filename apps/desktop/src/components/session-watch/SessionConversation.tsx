@@ -352,7 +352,8 @@ function sessionAttachmentActions({ attachmentsRef, fileSelection, setAttachment
   uploads: SessionUploads, mobile: boolean,
 ) {
   const addFiles = (files: File[], source?: 'paste' | 'drop') => {
-    for (const { id, file } of fileSelection.choose(files)) {
+    const shrinks = (file: File) => sendsCompressed('agent', source) && file.type.startsWith('image/')
+    for (const { id, file } of fileSelection.choose(files, shrinks)) {
       if (sendsCompressed('agent', source)) registerPastedScreenshot(file)
       void uploads.add({ id, name: file.name, kind: file.type.startsWith('image/') ? 'image' : 'file', mimeType: file.type, hasLocalPreview: mobile }, file)
     }

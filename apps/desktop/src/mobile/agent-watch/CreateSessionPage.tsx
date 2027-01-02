@@ -49,6 +49,7 @@ import { connectionStateOf } from '@/components/connection/connectionState'
 import { cloudComputerRetryHelps } from '@gugu/core/cloud/cloudComputer'
 import { CloudWakeAction } from '../../components/session-watch/CloudWakeAction'
 import { useCloudComputerWake } from '../../hooks/useWakeCloudComputer'
+import { CloudWakeSteps } from '../../components/cloudComputer/WakeSteps'
 import { guguReasonDetailInText, guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-record/contract'
 import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { guguReasonText } from '@renderer/features/sessions/gugu-reason'
@@ -717,6 +718,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
     {optionsNotice}
     {online && harness && listReading.state === 'value'
       ? <RefreshFailed reading={listReading} /> : null}
+    {cloudAsleep && device && !online && !wakeIssue && !wakeDropped && <CloudWakeSteps deviceId={device.device_id} />}
     {blockerNotice}
     {pendingCreationNotice}
     {lastUsedNotice}

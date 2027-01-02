@@ -86,7 +86,7 @@ const stamp = (entry: PickerEntry) => ({ id: entry.contact.id, activityMs: entry
 const byRecent = (a: PickerEntry, b: PickerEntry) => compareByRecentActivity(stamp(a), stamp(b))
 
 /**
- * gugu-dev#2745 The viewer's bots. `offered` where a group is being filled, under 外部接入; where one person is picked to
+ * gugu-dev#2745 The viewer's bots. `offered` where a group is being filled, under 机器人; where one person is picked to
  * chat with they are left out (a bot has no private chat).
  */
 export type PickerBots = { ids: ReadonlySet<string>; offered: boolean }

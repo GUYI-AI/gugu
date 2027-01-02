@@ -64,7 +64,7 @@ export function useComposerAttachActions({ store, translate, acceptsImages, edit
   const attachFiles = useCallback(async (files: File[], source?: 'paste' | 'drop') => {
     const accepted = acceptsImages ? files : files.filter((file) => !file.type.toLowerCase().startsWith('image/'));
     if (accepted.length < files.length) toast({ title: translate('customModels.imagesUnsupported'), variant: 'destructive' });
-    const selected = fileSelection.choose(accepted);
+    const selected = fileSelection.choose(accepted, (file) => sendsCompressed('agent', source) && file.type.startsWith('image/'));
     try {
       for (const { id, file } of selected) {
         // 用户读的名字是 `file.name`,❌ 不从盘上的路径反推 —— 从前正是这一步把 `gugu-drop-<uuid>-` 漏到了用户脸上。

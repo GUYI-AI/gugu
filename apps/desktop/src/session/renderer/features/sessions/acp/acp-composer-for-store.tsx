@@ -16,6 +16,7 @@ import { AnnotationTray } from '../annotations/annotation-tray';
 import { annotatedSend, sessionAnnotations } from '../annotations/session-annotations';
 import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareAnnotationImages } from '../annotations/annotation-images';
 import { useSessionInputNotice, type SessionInputNotice } from '../session-input-notice';
+import { SessionWakeSteps } from '../session-wake-steps';
 import { isCodexStartupFailure, sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { keepComposerDraft, takeComposerDraft } from './keep-composer-draft';
@@ -151,6 +152,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   store,
   editorApiRef,
   composerSlot,
+  onRevealQuote,
   onViewAttachment,
   onScrollToBottom,
   modelMenuRequest,
@@ -161,6 +163,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   store: AcpChatStore;
   editorApiRef: RefObject<PromptEditorRef | null>;
   composerSlot: HTMLElement;
+  onRevealQuote?: (source: string) => void;
   /** 面板要把模型菜单打开(「这个模型要会员」那一行上的「换模型」):每变一次开一次。 */
   modelMenuRequest: number;
   onModelMenuRequest: () => void;
@@ -196,7 +199,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   const inputAccount = useSessionInputAccount();
   const draftMachine = machineRegistry.sessionOwner(store.runtimeSessionId, store.projectId);
   const sendingRef = useRef(false);
-  const promptEditor = useSessionPromptEditor(store, editorApiRef);
+  const promptEditor = useSessionPromptEditor(store, editorApiRef, onRevealQuote);
   const { value: promptLibrary, overrides: promptOverrides } = usePromptLibrary();
 
   // Autofocus when the slot becomes available — only while the session page is on screen. 宿主把它常驻挂载在
@@ -1174,6 +1177,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} composerHolds={heldRun?.requestId} />
       <VoiceCallControl store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient)}
         reachable={callMachine === null || callMachine === thisDeviceId} anchor={composerSlot} />
+      <SessionWakeSteps projectId={store.projectId} />
       {/* The card lifts over the band's bottom edge: nothing may stand between the two, or the card covers it. */}
       {scheduleSlotShown(schedules) ? (
         <div data-composer-band data-composer-top-band="schedule" className={sessionComposerTrayClassName} style={sessionComposerTrayStyle}>

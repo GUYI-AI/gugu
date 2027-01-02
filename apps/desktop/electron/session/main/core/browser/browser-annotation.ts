@@ -5,7 +5,7 @@ import { snapshotBrowserPage } from './browser-page-views';
 export async function inspectBrowserAnnotation(args: { browserId: string; conversation: AnnotationConversation; query: BrowserAnnotationQuery; capture: boolean }): Promise<BrowserAnnotationInspection> {
   const page = browserWebContentsRegistry.browserForConversation(args.browserId, args.conversation);
   if (!page) throw new Error('This conversation has no selected browser page');
-  const target = await page.executeJavaScript(browserAnnotationScript(args.query)) as BrowserAnnotationTarget;
+  const target = await page.executeJavaScript(browserAnnotationScript(args.query, args.capture)) as BrowserAnnotationTarget;
   if (browserWebContentsRegistry.browserForConversation(args.browserId, args.conversation) !== page) throw new Error('The page changed conversations during selection');
   if (!args.capture) return { target };
   const screenshot = await snapshotBrowserPage(args.browserId);

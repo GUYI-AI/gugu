@@ -1,5 +1,4 @@
 import { edition } from '@gugu/edition/main'
-import { installAgentPolicy } from '../edition-api/lib/agentPolicy'
 import { installLocationPolicy } from '../edition-api/lib/locationPolicy'
 import { registerAgentVoiceCall } from './agent-voice-call'
 import { createVoiceCallGateway } from './agent-voice-call/gateway'
@@ -65,7 +64,7 @@ import { createBetaTypingDiagnosticsHandler } from './beta-typing-diagnostics'
 import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shared/beta-typing-diagnostics'
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
 import { registerProductEvents } from './product-events-host'
-import { accountErrorSummaryAllowed, registerErrorSummaryConsent } from './error-summary-consent-host'
+import { accountErrorSummaryAllowed, registerErrorSummaryConsent, reportsSomewhere } from './error-summary-consent-host'
 import './lib/fatal-triage' // Preserve the process-failure handler's early module evaluation.
 import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
@@ -173,6 +172,7 @@ import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessi
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { installSessionBackendRecovery } from './sessionpage/backend-outage-recovery-host'
 import { installSessionTitleNaming } from './sessionpage/session-title-naming'
+import { installAgentRules } from './sessionpage/agent-policy'
 import { installSessionStatusLines } from './sessionpage/session-status-line'
 import { registerClipboardNotificationIpcHandlers, registerDialogIpcHandlers, registerSessionpagePlatformIpcHandlers } from './sessionpage-platform-ipc'
 import './sessionpage/sessionpage-platform-search' // load order only: used by ./device-runtime-start
@@ -705,7 +705,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   setDeviceRuntimeHost: (host) => { state.deviceRuntimeHost = host },
   ensureServerTunnelEndpoint,
   watchOwnerConnections: () => state.watchOwnerConnections,
-  followStatusLines: () => statusLines.follow(),
+  followSignedIn: () => { statusLines.follow(); agentRules.follow() },
   createPrimaryDeviceRpcHandlers,
   uploadHeldFile,
   heartbeatRowSources: () => heartbeatRowSources,
@@ -898,9 +898,9 @@ const resumeAccountClosureV2 = createAccountClosureV2Recovery({
 const { bootedSessionLife, watchSessionLifeBoot } = createDesktopSessionLifeHost({
   accountHeld: ACCOUNT_HELD, readAuth, loadEmdashBridge, state,
 })
-// 「帮助改进咕咕」开关在所有桌面版上都记;发送由已发布桌面构建、接收地址和同一个本机开关共同控制。
+// 「帮助改进咕咕」开关只在后端有接收地址时才出现、才记;发送由已发布桌面构建、接收地址和同一个本机开关共同控制。
 const errorSummaryConsent = registerErrorSummaryConsent({
-  eligible: !SERVER_MODE,
+  eligible: !SERVER_MODE && reportsSomewhere(),
   owner: () => state.pushedHumanAuth === undefined ? undefined : signedIn.accountId(),
 })
 registerErrorSummaryReporting({
@@ -1257,7 +1257,7 @@ registerSessionpageAgentIpcHandlers({
 function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? [] : [T]): void {
   state.mainWindow?.webContents.send(event.name, ...payload)
 }
-installAgentPolicy(desktopAuthProvider, edition.agentPolicy)
+const agentRules = installAgentRules(state.serverAuth)
 installLocationPolicy(desktopAuthProvider, edition.locationAllowed)
 installSessionTitleNaming(desktopAuthProvider)
 const statusLines = installSessionStatusLines(desktopAuthProvider)

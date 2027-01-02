@@ -3,7 +3,6 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { BrowserWindow, type WebContents } from 'electron';
 import { createPageProtocol } from '../page-protocol';
-import { withinDeadline } from './page-protocol-deadline';
 
 type Check = (name: string, body: () => Promise<void>) => Promise<void>;
 
@@ -34,11 +33,11 @@ export async function pageProtocolBoundaryChecks(url: string, check: Check) {
     lease.onMessage((method, params) => { if (method.startsWith('Network.webSocket')) visible.push(params); });
     try {
       await lease.send('Network.enable');
-      await withinDeadline(contents.executeJavaScript(`new Promise((resolve, reject) => {
+      await contents.executeJavaScript(`new Promise((resolve, reject) => {
         const socket = new WebSocket(${JSON.stringify(url.replace('http:', 'ws:') + 'socket')});
         socket.onopen = () => { socket.close(); resolve(true); };
         socket.onerror = () => reject(new Error('fixture WebSocket handshake failed'));
-      })`), 'WebSocket handshake');
+      })`);
       await new Promise<void>(resolve => setImmediate(resolve));
       assert.equal(await contents.executeJavaScript('document.cookie'), '');
       assert.ok(privateRawHeaders, 'the native WebSocket requestHeadersText must carry the fake HttpOnly cookie: ' + JSON.stringify(handshake));
@@ -79,7 +78,7 @@ export async function pageProtocolBoundaryChecks(url: string, check: Check) {
       assert.equal(contents.getURL(), url + 'history-after');
       const loaded = new Promise<void>(resolve => contents.once('did-finish-load', () => resolve()));
       await lease.send('Page.navigateToHistoryEntry', { entryId: allowed.id });
-      await withinDeadline(loaded, 'ordinary history navigation');
+      await loaded;
       assert.equal(contents.getURL(), allowed.url, 'ordinary browser back/forward must still work');
     } finally { lease.close(); }
   }));

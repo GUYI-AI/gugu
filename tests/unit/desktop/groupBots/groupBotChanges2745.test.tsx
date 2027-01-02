@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { useGroupBots, type GroupBotsState } from '@/components/chat/useGroupBots'
+import { useGroupBotList, useMyBots, type MyBotsState } from '@/components/chat/useGroupBots'
 import { createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 const server = vi.hoisted(() => ({ disabled: false }))
@@ -15,9 +15,14 @@ vi.mock('@gugu/core/cloud/groupBots', async (original) => ({
 }))
 
 // A bot sits in several groups: what is changed on the bot itself from one of them is what the others show.
-const pages = new Map<string, GroupBotsState>()
+const pages = new Map<string, ReturnType<typeof useGroupBotList>>()
 function Page({ chatId }: { chatId: string }) {
-  pages.set(chatId, useGroupBots(chatId))
+  pages.set(chatId, useGroupBotList(chatId))
+  return null
+}
+let mine: MyBotsState
+function Mine() {
+  mine = useMyBots()
   return null
 }
 
@@ -27,13 +32,13 @@ afterEach(() => harness.cleanup())
 
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
 
-it('disabling a bot from one group shows it disabled in another group already read', async () => {
-  await renderWithAppProviders(harness, <><Page chatId="g1" /><Page chatId="g2" /></>)
+it('disabling a bot shows it disabled in every group already read', async () => {
+  await renderWithAppProviders(harness, <><Page chatId="g1" /><Page chatId="g2" /><Mine /></>)
   await settle()
-  expect(pages.get('g2')!.bots?.[0]?.disabled).toBe(false)
+  expect(pages.get('g2')?.[0]?.disabled).toBe(false)
 
-  await act(async () => { await pages.get('g1')!.setDisabled(pages.get('g1')!.bots![0]!, true) })
+  await act(async () => { await mine.setDisabled(pages.get('g1')![0]!, true) })
   await settle()
 
-  expect(pages.get('g2')!.bots?.[0]?.disabled).toBe(true)
+  expect([pages.get('g1')?.[0]?.disabled, pages.get('g2')?.[0]?.disabled]).toEqual([true, true])
 })

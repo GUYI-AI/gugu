@@ -1,7 +1,8 @@
-import { messageQuoteText, readMessageQuote, type MessageQuoteSource } from '@gugu/core/shared/ui/messageQuote';
+import { messageQuoteLink, messageQuoteText, readMessageQuote, type MessageQuoteSource } from '@gugu/core/shared/ui/messageQuote';
 import { inferAttachmentKind, resolveFileMimeType, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels';
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral';
 import { fileLinkLine, readFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
+import { samePassage, type Passage } from '@/components/chat/quoteMarks';
 import { createSelectStore, patch } from '@/lib/selectStore';
 
 /**
@@ -9,15 +10,32 @@ import { createSelectStore, patch } from '@/lib/selectStore';
  * `files` are the quoted message's own files: the card shows the first as a chat's card does (its picture, its name),
  * and the agent gets each as a link it can open.
  */
-export type SessionQuoteDraft = Readonly<{ source: MessageQuoteSource; text: string; sender: string; files?: readonly ParsedAttachment[] }>;
+type WholeQuote = Readonly<{ source: MessageQuoteSource; text: string; sender: string; files?: readonly ParsedAttachment[] }>;
+export type SessionSelection = Passage & { source: MessageQuoteSource };
+export type SessionQuoteDraft = WholeQuote | { selections: readonly SessionSelection[] };
 // Keyed by the composer's store, so a portal-mounted editor and the timeline menu reach the same quote; dropped on an
 // account change like any account-scoped value (`createSelectStore`, the one subscription primitive).
 export const sessionQuotes = createSelectStore<ReadonlyMap<object, SessionQuoteDraft>>(new Map(), { scope: 'account' });
 export const getSessionQuote = (owner: object): SessionQuoteDraft | null => sessionQuotes.get().get(owner) ?? null;
 export const setSessionQuote = (owner: object, quote: SessionQuoteDraft | null): void => patch(sessionQuotes, owner, quote ?? undefined);
+export function selectedDraft(selections: readonly SessionSelection[], offset = 0): SessionQuoteDraft | null {
+  return selections.length ? { selections: selections.map((item, index) => ({ ...item, number: offset + index + 1 })) } : null;
+}
+
+export function addSessionSelection(owner: object, quote: Omit<SessionSelection, 'id'>): void {
+  const held = getSessionQuote(owner);
+  const selections = held && 'selections' in held ? held.selections : [];
+  if (selections.some(item => samePassage(item.anchor, quote.anchor) && messageQuoteLink(item.source) === messageQuoteLink(quote.source))) return;
+  setSessionQuote(owner, selectedDraft([...selections, { ...quote, id: crypto.randomUUID() }], (selections[0]?.number ?? 1) - 1));
+}
+
 /** Finishing an older send must not erase a quote chosen while attachments were uploading. */
 export function consumeSessionQuote(owner: object, sent: SessionQuoteDraft | null): void {
-  if (getSessionQuote(owner) === sent) setSessionQuote(owner, null);
+  const held = getSessionQuote(owner);
+  if (held === sent) setSessionQuote(owner, null);
+  else if (held && sent && 'selections' in held && 'selections' in sent) {
+    setSessionQuote(owner, selectedDraft(held.selections.filter(item => !sent.selections.some(old => old.id === item.id))));
+  }
 }
 
 /** A folder file named in a task prompt's words (`fileLinkLines`), as a chat message's attachment. */
@@ -36,6 +54,8 @@ function fileLine(file: ParsedAttachment): string {
 
 export function quotedSessionPrompt(text: string, quote: SessionQuoteDraft | null): string {
   if (!quote) return text;
+  if ('selections' in quote) return quote.selections.map((item, i) =>
+    messageQuoteText(item.source, item.text, item.sender, item.number ?? i + 1)).join('') + text;
   const excerpt = [quote.text.trim(), ...(quote.files ?? []).map(fileLine)].filter(Boolean).join('\n');
   return messageQuoteText(quote.source, excerpt, quote.sender) + text;
 }
@@ -43,6 +63,8 @@ export function quotedSessionPrompt(text: string, quote: SessionQuoteDraft | nul
 export function sessionQuoteOf(text: string): SessionQuoteDraft | null {
   const quoted = readMessageQuote(text);
   if (!quoted) return null;
+  if (quoted.selections) return { selections: quoted.selections.map(({ source, excerpt, sender, number }) =>
+    ({ source, text: excerpt, sender, number, id: crypto.randomUUID() })) };
   // The folder files `quotedSessionPrompt` linked after the words come back as files, so a returned prompt shows its card.
   const read = readFileLinkLines(quoted.excerpt);
   const files = read.files.map(linkedFileAttachment);
@@ -50,7 +72,10 @@ export function sessionQuoteOf(text: string): SessionQuoteDraft | null {
 }
 /** A sent prompt back in the composer (retry, restore, a failed send): its quote returns to the card, its words to the input. */
 export function restoreSessionQuote(owner: object, text: string): string {
-  const quote = sessionQuoteOf(text);
-  if (quote) setSessionQuote(owner, quote);
-  return readMessageQuote(text)?.body ?? text;
+  const parsed = readMessageQuote(text);
+  if (!parsed) return text;
+  // An in-flight prompt returning unchanged still owns its precise, unsent DOM offsets.
+  const current = getSessionQuote(owner);
+  if (!current || quotedSessionPrompt(parsed.body, current) !== text) setSessionQuote(owner, sessionQuoteOf(text));
+  return parsed.body;
 }

@@ -7,8 +7,8 @@ import type { CatalogTool } from '../../electron/mcp/gugu-catalog-tools'
  */
 export type AgentPolicy = { accountId: string; sandbox: boolean; network?: 'ask'|'deny'|'allow'; commandRules?: import('../lib/commandRules').CommandRule[]; beforeCommand?: boolean; afterCommand?: boolean; deniedPrograms: string[]; deniedFolders?: string[]; writableMounts?: string[]; skillSources?: string[] | null; integrations: string[] | null }
 export interface MainEdition {
-  /** The rules a start follows. `null`: who is signed in cannot be told now. Throws, in words for the person, when a start must wait for them. */
-  readonly agentPolicy?: (auth: RuntimeAuth | null) => Promise<AgentPolicy | undefined>
+  /** Absent: starts follow no rules. */
+  readonly agentPolicy?: EditionAgentPolicy
   /** Whether this account's organization lets this computer's location be read. Throws when that cannot be told. */
   readonly locationAllowed?: (auth: RuntimeAuth) => Promise<boolean>
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
@@ -30,6 +30,33 @@ export interface MainEdition {
   readonly managedHost?: { readonly schema: string; readonly memberCapability: string }
   /** Absent: this edition's Agents say nothing about what they are busy with. */
   readonly statusLines?: EditionStatusLines
+}
+
+/**
+ * What an organization lets the Agents of its accounts do. A start takes what this computer holds and asks nothing; the
+ * edition keeps that current apart from any start.
+ */
+export interface EditionAgentPolicy {
+  /** The rules a start follows now. Throws, in words for the person, when this account's were never read here. */
+  current(): AgentPolicy | undefined
+  /** Keeps them for whoever is signed in. Called as the process starts and each time the device lease is renewed. */
+  follow(account: EditionAccount): void
+}
+
+/** The signed-in account, as a process that hosts sessions gives it to its edition. */
+export interface EditionAccount {
+  /**
+   * Who is signed in, known without waiting; null: nobody. Its token may have run out, so ask nothing with it: what it
+   * says of the account has not.
+   */
+  signedIn(): RuntimeAuth | null
+  /** The sign-in to ask the server with. Waits for a renewal; null: nobody. Rejects when that cannot be told now. */
+  auth(): Promise<RuntimeAuth | null>
+  /**
+   * Hears one event of a private topic until the returned stop is called. `joined` each time the channel stands, since
+   * what was said while it did not is lost; `lost` when it stops standing.
+   */
+  listen(topic: string, event: string, on: { heard(): void; joined(): void; lost(): void }): () => void
 }
 
 /** A line per Agent saying what it is doing, written when somebody looks and kept where they can read it. */

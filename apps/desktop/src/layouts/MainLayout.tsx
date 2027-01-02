@@ -59,6 +59,7 @@ import { AppConsentSheet } from '../components/appBundle/AppConsentSheet'
 import { AppForwardHost } from '../components/appBundle/AppForwardHost'
 import { ChatFileForwardHost } from '../components/chat/ChatFileForwardHost'
 import { GroupAddMembersHost } from '../components/chat/GroupAddMembersSheet'
+import { MyBotDialogHost } from '../components/bots/MyBotDialog'
 import { FriendRequestHost } from '../components/contacts/FriendRequestHost'
 import { MessageForwardHost } from '../components/chat/MessageForwardHost'
 import { SafetyHost } from '../components/safety/SafetyHost'
@@ -1199,6 +1200,7 @@ function renderMainShell(view: ShellView) {
       <AppForwardHost />
       <ChatFileForwardHost />
       <GroupAddMembersHost />
+      <MyBotDialogHost />
       <FriendRequestHost />
       <MessageForwardHost />
       <SafetyHost />

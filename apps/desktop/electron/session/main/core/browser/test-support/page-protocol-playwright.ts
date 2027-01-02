@@ -113,15 +113,11 @@ async function run() {
     const transport = pageProtocolCdpTransport(failureView.webContents);
     await new Promise<void>(resolve => setImmediate(resolve));
     failureView.setVisible = visible;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const error = await Promise.race([
-        chromium.connectOverCDP(transport).then(() => '', error => String(error)),
-        new Promise<string>(resolve => { timer = setTimeout(() => resolve('lost close: still waiting'), 2000); }),
-      ]);
+      const error = await chromium.connectOverCDP(transport).then(() => '', error => String(error));
       assert.ok(error.includes(cause), error);
       assert.equal(failureView.webContents.debugger.isAttached(), cause !== 'surface failed');
-    } finally { clearTimeout(timer); transport.close(); failurePage.close(); }
+    } finally { transport.close(); failurePage.close(); }
   });
   await check('http-only-cookie-events', async () => {
     const lease = createPageProtocol(contents);

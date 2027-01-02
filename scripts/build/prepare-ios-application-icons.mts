@@ -1,20 +1,10 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import sharp from 'sharp'
 import { isApplicationIconCommand } from './application-icon-catalog.mts'
-import { mobileApplicationIcons } from './application-icons.mts'
+import { mobileApplicationIcons, opaqueIconPng } from './application-icons.mts'
 
 const info = { author: 'xcode', version: 1 }
-
-async function iconPng(input: string | Buffer): Promise<Buffer> {
-  const bytes = typeof input === 'string' ? readFileSync(input) : input
-  const image = sharp(bytes, { limitInputPixels: 1024 * 1024 })
-  const meta = await image.metadata()
-  if (meta.format !== 'png' || meta.width !== 1024 || meta.height !== 1024) throw new Error('Expected a 1024x1024 PNG')
-  if (!(await image.stats()).isOpaque) throw new Error('Application icons must be opaque')
-  return image.removeAlpha().toColourspace('srgb').png().toBuffer()
-}
 
 /** Xcode's asset compiler supplies both phone and iPad icon dictionaries for the universal App target. */
 export async function prepareIOSApplicationIcons(root: string): Promise<void> {
@@ -27,7 +17,7 @@ export async function prepareIOSApplicationIcons(root: string): Promise<void> {
   writeFileSync(path.join(catalog, 'Contents.json'), JSON.stringify({ info }) + '\n')
   const names: string[] = []
   for (const id of ids) {
-    const png = await iconPng(image(id))
+    const png = await opaqueIconPng(image(id))
     const name = 'GuguIcon-' + id
     const folder = path.join(catalog, name + '.appiconset')
     mkdirSync(folder)

@@ -11,23 +11,17 @@ type WebhookPage = `webhook:${string}`
 /** The Webhook list and each webhook's page: under a group's management, and in a topic's details. */
 export type WebhooksPage = 'webhooks' | WebhookPage
 export type ManagePage = 'manage' | WebhooksPage
-// gugu-dev#2745 群机器人:列表('bots')、一个机器人的设置(`bot:<id>`)、它的接入页(`bot-connect:<id>`);群里的人都进得来。
-export type BotPage = 'bots' | `bot:${string}` | `bot-connect:${string}`
-type SettingsPage = 'main' | 'members' | 'announcement' | 'rules' | 'description' | 'folders' | ManagePage | BotPage
-/** Where the group info can be opened (its members' button, a webhook's message card, a bot's profile card). */
-export type OpenablePage = 'main' | 'members' | 'announcement' | WebhookPage | `bot:${string}`
+type SettingsPage = 'main' | 'members' | 'announcement' | 'rules' | 'description' | 'folders' | ManagePage
+/** Where the group info can be opened (its members' button, a webhook's message card). */
+export type OpenablePage = 'main' | 'members' | 'announcement' | WebhookPage
 
 export const webhookPage = (webhookId: string): WebhookPage => `webhook:${webhookId}`
 export const webhookIdOf = (page: SettingsPage): string | null => (page.startsWith('webhook:') ? page.slice('webhook:'.length) : null)
-export const botPage = (botId: string, connect = false): BotPage => (connect ? `bot-connect:${botId}` : `bot:${botId}`)
-export const isBotPage = (page: string): page is BotPage => page === 'bots' || page.startsWith('bot:') || page.startsWith('bot-connect:')
 export const isWebhooksPage = (page: SettingsPage): page is WebhooksPage => page === 'webhooks' || webhookIdOf(page) !== null
 export const isManagePage = (page: SettingsPage): page is ManagePage => page === 'manage' || isWebhooksPage(page)
 
 // Opened at a webhook, the way back walks its list and the group management above it.
-// Opened at a bot's settings, the way back walks the group's bots.
-const openedAt = (page: OpenablePage): SettingsPage[] => (webhookIdOf(page) ? ['main', 'manage', 'webhooks', page]
-  : page.startsWith('bot:') ? ['main', 'bots', page] : [page])
+const openedAt = (page: OpenablePage): SettingsPage[] => (webhookIdOf(page) ? ['main', 'manage', 'webhooks', page] : [page])
 
 /**
  * @@@details-pages - a chat's details as a page stack (the group info, the topic details): where it was opened, then what

@@ -531,8 +531,12 @@ function requireUploadSize(size: number, maximum: number, name = 'file'): void {
  */
 export function attachmentSizeLimit(error: unknown): string | null {
   if (!(error instanceof AttachmentsError) || error.limitBytes === undefined) return null
-  const [unit, size] = error.limitBytes >= 1024 ** 3 ? ['GB', 1024 ** 3] : error.limitBytes >= 1024 ** 2 ? ['MB', 1024 ** 2] : ['KB', 1024]
-  return `${Math.floor(error.limitBytes / size * 10) / 10} ${unit}`
+  return sizeLimitText(error.limitBytes)
+}
+
+export function sizeLimitText(bytes: number): string {
+  const [unit, size] = bytes >= 1024 ** 3 ? ['GB', 1024 ** 3] : bytes >= 1024 ** 2 ? ['MB', 1024 ** 2] : ['KB', 1024]
+  return `${Math.floor(bytes / size * 10) / 10} ${unit}`
 }
 
 /** One upload under a plan the server already gave; signing remains server-side. */

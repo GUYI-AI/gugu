@@ -7,6 +7,8 @@ import { xhrAttachmentUpload } from '../attachmentUploadTransport'
 import { failAttachmentUploadProgress, setAttachmentUploadProgress } from '../attachmentUploadProgress'
 import { noteAttachmentChanged } from '../attachmentChanges'
 import { requests } from '../connection/clock'
+import { notify } from '../notices'
+import { fileLimitNotice } from './fileLimitNotice'
 import { rendererLogger } from '../log'
 
 const log = rendererLogger('chat/attachment-uploads')
@@ -15,7 +17,7 @@ const copies = new Map<string, Blob>(), shas = new Map<string, string>()
 const warn = (error: unknown) => log.warn({ error: String(error) }, 'Attachment upload host failed')
 const native = globalThis.window?.electronAPI
 const invoke = (channel: string, messageId?: string) => native!.invoke(channel, messageId ? { messageId } : {})
-function progress(messageId: string, value?: DeclaredUploadProgress) {
+function progress(messageId: string, value?: DeclaredUploadProgress, replay?: boolean) {
   if (!native && value && !timings.has(messageId)) timings.set(messageId, attachmentSendTiming(messageId, value.chatId ?? ''))
   if (!value || value.failed) {
     timings.get(messageId)?.finish(value?.failed ? 'failed' : 'success', 'bytes')
@@ -31,8 +33,13 @@ function progress(messageId: string, value?: DeclaredUploadProgress) {
         else shas.delete(messageId)
       }).catch(error => { if (shas.get(messageId) === value.sha256) shas.delete(messageId); warn(error) })
     }
-    if (value.failed) failAttachmentUploadProgress(messageId, value.final ? undefined : () => { void retry(messageId).catch(warn) }, value.reason)
-    else setAttachmentUploadProgress(messageId, value)
+    if (!value.failed) setAttachmentUploadProgress(messageId, value)
+    else {
+      failAttachmentUploadProgress(messageId, value.final ? undefined : () => { void retry(messageId).catch(warn) }, value.reason)
+      // Said as the transfer stops, whether or not its conversation is on screen.
+      const notice = replay ? null : fileLimitNotice('send', value.name, value.reason)
+      if (notice) notify(notice)
+    }
   } else {
     copies.delete(messageId); shas.delete(messageId)
     setAttachmentUploadProgress(messageId)
@@ -45,7 +52,7 @@ const local = native ? null : createDeclaredUploads({
 })
 native?.eventOn('attachments:progress', value => {
   const event = value as AttachmentProgressEvent
-  progress(event.messageId, event.done ? undefined : event)
+  progress(event.messageId, event.done ? undefined : event, event.replay)
 })
 const retry = (messageId: string): Promise<unknown> => native ? invoke('attachments:retry', messageId) : local!.retry(messageId)
 export function beginAttachmentUpload(session: AttachmentUploadTask, file: Blob, plan: AttachmentUploadPlan | null): Promise<void> {

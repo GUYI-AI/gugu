@@ -1,30 +1,24 @@
 import { HarnessStartupError } from '@gugu/session-core/agents/plugins'
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { currentAgentPolicy, installAgentPolicy, requiresIsolation } from '../../../apps/desktop/edition-api/lib/agentPolicy'
 
-const auth = { userId: 'me', accessToken: 'token' }
-const signIn = (getAuth: () => Promise<typeof auth | null>) => () => ({ getAuth })
-
-it('reads no account without an edition that has rules', async () => {
-  const getAuth = vi.fn(async () => auth)
-  installAgentPolicy(signIn(getAuth), undefined)
+it('has no rules without an edition that holds some', async () => {
+  installAgentPolicy(undefined)
   expect(await requiresIsolation()).toBe(false)
-  expect(getAuth).not.toHaveBeenCalled()
+  expect(await currentAgentPolicy()).toBeUndefined()
 })
 
-it('starts as before while the sign-in is renewed, when no rules hold', async () => {
-  const load = vi.fn(async () => undefined)
-  installAgentPolicy(signIn(async () => { throw new Error('not renewed yet') }), load)
+it('takes what the edition holds now for each start', async () => {
+  let sandbox = false
+  installAgentPolicy({ follow: () => {}, current: () => ({ accountId: 'me', sandbox, deniedPrograms: [], integrations: null }) })
   expect(await requiresIsolation()).toBe(false)
-  installAgentPolicy(signIn(async () => null), load)
-  expect(await requiresIsolation()).toBe(false)
-  expect(load.mock.calls).toEqual([[null], [null]])
+  sandbox = true
+  expect(await requiresIsolation()).toBe(true)
 })
 
 it('says the edition’s own words when a start must wait', async () => {
-  installAgentPolicy(signIn(async () => auth), async () => { throw new Error('Read the rules first.') })
+  installAgentPolicy({ follow: () => {}, current: () => { throw new Error('Read the rules first.') } })
   const refused = await requiresIsolation().catch((error: unknown) => error)
   expect(refused).toBeInstanceOf(HarnessStartupError)
   expect(refused).toMatchObject({ message: 'Read the rules first.' })
-  await expect(currentAgentPolicy()).rejects.toThrow('Read the rules first.')
 })

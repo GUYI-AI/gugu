@@ -2,9 +2,9 @@ import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { botApiRoot, type GroupBot } from '@gugu/core/cloud/groupBots'
 import { formatRelativeTime } from '@/i18n/format'
 
-export { GROUP_BOT_NAME_MAX, GROUP_BOT_ORIGIN_MAX, type GroupBot, type MyBot } from '@gugu/core/cloud/groupBots'
+export { GROUP_BOT_NAME_MAX, type GroupBot, type MyBot } from '@gugu/core/cloud/groupBots'
 
-// gugu-dev#2745 群机器人在 App 里怎么说:接通状态、最近连接那一行、接入说明。读写在 components/chat/useGroupBots。
+// gugu-dev#2745 机器人在 App 里怎么说:接通状态、最近连接那一行、接入说明。读写在 components/chat/useGroupBots。
 
 /** 「一小时以上没连接」从这里起算(设计稿:@ 选人的提示、列表那一行)。 */
 const IDLE_MS = 60 * 60 * 1000
@@ -31,19 +31,30 @@ export function groupBotPollLine(t: MessagingT, bot: Pick<GroupBot, 'disabled' |
   return hours < 24 ? t('group.bots.idleHours', { count: hours }) : t('group.bots.idleDays', { count: Math.floor(hours / 24) })
 }
 
-/** The @ picker's line under a bot that may not answer soon: switched off, never connected, or not for over an hour. */
+/** The line under a bot that may not answer soon, in the @ picker and under its name on its cards: switched off, never connected, or not for over an hour. */
 export function groupBotMentionHint(t: MessagingT, bot: Pick<GroupBot, 'disabled' | 'lastPolledAt'>, now: number): string | null {
   const link = groupBotLink(bot, now)
   return link === 'linked' ? null : link === 'waiting' ? t('group.bots.notLinked') : groupBotPollLine(t, bot, now)
 }
 
-/** The text the creator hands to whatever runs the bot. The key is in it only when it was just shown (create, regenerate). */
-export function groupBotInstructions(t: MessagingT, name: string, token: string | null): string {
-  const root = botApiRoot(getSupabaseUrl())
-  return t('group.bots.instructions', { name, token: token ?? t('group.bots.tokenPlaceholder'), root, interpolation: { escapeValue: false } })
+/** What the market's bot products are stored as: a bot's `origin`, filled in when it is made from one. */
+export const BOT_PRODUCT_ORIGINS = { dot: 'ChatGPT dot', muse: 'Muse' } as const
+
+/**
+ * The text the creator hands to whatever runs the bot: one frame, with the part about getting the key in and staying
+ * online written for the product the bot came from, or for any platform. The key is in it only when it was just shown
+ * (create, regenerate).
+ */
+export function groupBotInstructions(t: MessagingT, bot: Pick<GroupBot, 'name' | 'origin'>, token: string | null): string {
+  const product = bot.origin === BOT_PRODUCT_ORIGINS.muse ? 'muse' : bot.origin === BOT_PRODUCT_ORIGINS.dot ? 'dot' : 'general'
+  const values = { name: bot.name, token: token ?? t('group.bots.tokenPlaceholder'), root: botApiRoot(getSupabaseUrl()), interpolation: { escapeValue: false } }
+  // A product has only the parts it needs: dot holds the key itself, and only the general text adapts to the platform.
+  const part = (key: 'vault' | 'timeout' | 'solo' | 'keep' | 'online' | 'check') => t(`group.bots.guide.${product}.${key}`, { ...values, defaultValue: '' })
+  return t('group.bots.instructions', { ...values, vault: part('vault'), timeout: part('timeout'), solo: part('solo'), keep: part('keep'),
+    online: part('online'), check: part('check') })
 }
 
-/** Bots this viewer may manage: its creator only (rename, picture, key, origin, switch, delete). */
+/** Bots this viewer may manage: its creator only (rename, picture, key, switch, delete). */
 export const isOwnBot = (bot: Pick<GroupBot, 'ownerUserId'>, viewer: string | null | undefined) => !!viewer && bot.ownerUserId === viewer
 
 /**

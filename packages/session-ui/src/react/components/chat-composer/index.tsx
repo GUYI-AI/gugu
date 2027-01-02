@@ -105,6 +105,7 @@ import {
 import { ComposerAttachmentStrip } from './composer-attachment-strip';
 import { ComposerModelMenu, resolveComposerModelPanel, type ComposerModelMenuProps } from './composer-model-menu';
 import { ComposerAgentLoading, ComposerAgentSelector } from './composer-agent-selector';
+import { holdsLayout, usePreeditHold } from './composer-preedit';
 import { usePhoneComposer } from './use-phone-composer';
 import { usePhoneCardMotion } from './use-phone-card-motion';
 import './phone-composer.css';
@@ -347,6 +348,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const phoneCapsule = mobile && phoneActions;
   const signedPhoneDraft = !!(props.phoneChatActions || props.phoneInlineTools);
   const editorRef = useRef<PromptEditorRef | null>(null);
+  usePreeditHold(rootRef);
   const phoneEditor = usePhoneComposer(phoneCapsule, rootRef, signedPhoneDraft, editorRef, attachments.length > 0 || !!props.attachmentExtra);
   usePhoneCardMotion(phoneCapsule && signedPhoneDraft, rootRef);
   const inlineImages = inlineImagesWanted && !phoneCapsule;
@@ -1268,6 +1270,13 @@ function renderComposerSendAction(state: ComposerInteraction, translate: Transla
   );
 }
 
+/** A mention is one unbreakable token: in a column too narrow for it, it clips its name and the line stays one line
+ * high. That draft does not fit beside the tools either. */
+function clipsMention(editor: HTMLElement): boolean {
+  return Array.from(editor.querySelectorAll<HTMLElement>('[data-mention-id] > span'))
+    .some(name => name.scrollWidth > name.clientWidth);
+}
+
 /** Preserve the editor and its selection when moving the toolbar below a wrapped draft. */
 function useDesktopWrap(root: React.RefObject<HTMLDivElement | null>, enabled: boolean) {
   useLayoutEffect(() => {
@@ -1281,18 +1290,20 @@ function useDesktopWrap(root: React.RefObject<HTMLDivElement | null>, enabled: b
     let frame = 0;
     const measure = () => {
       frame = 0;
-      if (!editor.clientWidth) return;
+      // Hidden composers have no width. The editor column alone can be squeezed to none by the tools, which stacks it.
+      if (!node.clientWidth || holdsLayout(node, editor)) return;
       const line = getComputedStyle(editor).lineHeight;
       const limit = parseFloat(line) + 1;
       if (!Number.isFinite(limit)) return;
       if (input.style.getPropertyValue('--draft-line') !== line) input.style.setProperty('--draft-line', line);
-      if (editor.offsetHeight > limit) {
+      const wraps = () => editor.offsetHeight > limit || clipsMention(editor);
+      if (wraps()) {
         node.toggleAttribute(stacked, true);
       } else if (node.hasAttribute(stacked)) {
         // One line at full width may still wrap beside the tools. Only this
         // ambiguous case needs a second layout at the original inline width.
         node.removeAttribute(stacked);
-        if (editor.offsetHeight > limit) node.setAttribute(stacked, '');
+        if (wraps()) node.setAttribute(stacked, '');
       }
     };
 
@@ -1303,11 +1314,13 @@ function useDesktopWrap(root: React.RefObject<HTMLDivElement | null>, enabled: b
     const edits = new MutationObserver(schedule);
     resize.observe(editor);
     edits.observe(editor, { childList: true, subtree: true, characterData: true });
+    editor.addEventListener('compositionend', schedule);
     measure();
     return () => {
       cancelAnimationFrame(frame);
       resize.disconnect();
       edits.disconnect();
+      editor.removeEventListener('compositionend', schedule);
       node.removeAttribute(stacked);
       input.style.removeProperty('--draft-line');
     };

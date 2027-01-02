@@ -7,7 +7,7 @@ import { checkAgentHomeImportSpace, copyAgentHomeHistory, streamImportFile } fro
 const disk: typeof fs = process.versions.electron
   ? (createRequire(import.meta.url)('original-fs') as typeof import('node:fs')).promises : fs;
 
-async function directory(root: string, path: string): Promise<void> {
+async function directory(root: string, path: string, shared?: { link: string; target: string }): Promise<void> {
   const rel = relative(root, path);
   if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) throw new Error('History path escapes its home');
   let current = root;
@@ -16,6 +16,7 @@ async function directory(root: string, path: string): Promise<void> {
     try { await disk.mkdir(current, { mode: 0o700 }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
     const stat = await disk.lstat(current);
+    if (stat.isSymbolicLink() && current === shared?.link && await disk.realpath(current) === await disk.realpath(shared.target)) continue;
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Invalid managed history directory');
   }
 }
@@ -101,6 +102,9 @@ export async function appendAgentHomeHistory(
   },
 ): Promise<{ added: string[]; preserved: string[]; extended: string[] }> {
   options.signal.throwIfAborted();
+  // Publishing into a root whose link could not be made would leave a real `projects` there for good.
+  if (home.unusable) throw new Error(home.unusable);
+  const shared = home.sharedProjects ? { link: join(home.configRoot, 'projects'), target: home.sharedProjects } : undefined;
   const selected = [...new Set(paths)];
   for (const path of selected) if (!isSessionPath(home, path)) throw new Error('Invalid selected history');
   await checkAgentHomeImportSpace([{ home, groups: new Set(), historyPaths: selected }]);
@@ -127,7 +131,7 @@ export async function appendAgentHomeHistory(
       if (!(await disk.lstat(source)).isFile()) throw new Error('Selected history is not a regular file');
       const action = decision.get(session.id) ?? 'add';
       if (action === 'keep') { preserved.push(path); continue; }
-      await directory(home.shadowHome, dirname(target));
+      await directory(home.shadowHome, dirname(target), shared);
       const published = await publish(source, target, action === 'extend', session.primary,
         async () => await options.mayExtend?.(session.id) ?? true);
       if (published === 'preserved') preserved.push(path);

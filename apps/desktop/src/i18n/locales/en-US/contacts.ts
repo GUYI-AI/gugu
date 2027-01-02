@@ -304,7 +304,7 @@ export default {
     "createAgent": "New member",
     "createGroup": "Create group chat",
     "groupSectionTitle": "Groups",
-    "externalSectionTitle": "External",
+    "externalSectionTitle": "Bots",
     "localDeviceSectionTitle": "This device",
     "devicesHeading": "Devices",
     "deviceOffline": "Offline",

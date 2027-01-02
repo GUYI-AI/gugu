@@ -1,3 +1,4 @@
+import { BOT_PRODUCT_ORIGINS } from '../../lib/groups/groupBots'
 import museIcon from './muse.svg'
 
 // The two agent products tested as bots, as the market offers them. Each icon is the product's own.
@@ -13,8 +14,8 @@ function DotIcon({ size }: { size: number }) {
 }
 
 export const BOT_PRODUCTS = [
-  { id: 'dot', name: 'dot', origin: 'ChatGPT dot', publisher: 'OpenAI', icon: (size: number) => <DotIcon size={size} /> },
-  { id: 'muse', name: 'Muse', origin: 'Muse', publisher: 'Meta', icon: (size: number) => <img src={museIcon} alt="" width={size} height={size} /> },
+  { id: 'dot', name: 'dot', origin: BOT_PRODUCT_ORIGINS.dot, publisher: 'OpenAI', icon: (size: number) => <DotIcon size={size} /> },
+  { id: 'muse', name: 'Muse', origin: BOT_PRODUCT_ORIGINS.muse, publisher: 'Meta', icon: (size: number) => <img src={museIcon} alt="" width={size} height={size} /> },
 ] as const
 
 export type BotProduct = typeof BOT_PRODUCTS[number]

@@ -59,7 +59,6 @@ export {
   startSessionpageSearchBackfill,
   startNativeConversationInboxHost,
   connectionLocal,
-  readCurrentActivityInput,
   readCurrentOwnerPanelInput,
   disposeEmdashModule,
   emdashRpcRouter,

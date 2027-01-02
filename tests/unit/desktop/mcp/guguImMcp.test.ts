@@ -879,7 +879,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const client = await connect(harness().deps)
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
-      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_bot', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
+      'activity_chat_list', 'avatar_set', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_bot', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
       'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
       'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers', 'sticker_catalog', 'sticker_manage', 'sticker_save',
       'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',
@@ -2726,7 +2726,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.patches[0][1]).toEqual({ bio: 'new bio' })
     await client.close()
   })
-  describe('profile_update avatar_path: the agent sets its own face from a picture on this computer', () => {
+  describe('avatar_set: a face from a picture on this computer', () => {
     const OWNER = '55555555-5555-4555-8555-555555555555'
     const ownerToken = `x.${Buffer.from(JSON.stringify({ sub: OWNER })).toString('base64url')}.x`
     // A 1024×1024 PNG's header: imagePixelSize reads IHDR, the scaler (a stub here) does the decoding.
@@ -2768,14 +2768,13 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     test('a 1024 px PNG is scaled to 256 px, goes up under the owner\'s key in avatars, is saved, and the replaced picture is removed', async () => {
       const { h, uploads, removes, scales, server } = avatarServer()
       const client = await clientOf(server)
-      const result = await client.callTool({ name: 'profile_update', arguments: { avatar_path: fixtureFile('face.png', png1024()), bio: 'new bio' } })
-      expect(text(result)).toBe('profile updated (bio, avatar)')
+      const result = await client.callTool({ name: 'avatar_set', arguments: { file_path: fixtureFile('face.png', png1024()) } })
+      expect(text(result)).toBe('avatar updated')
       expect(scales).toEqual([{ contentType: 'image/png', fit: 'edge', max: 256, type: 'image/webp', quality: 0.9 }])
       expect(uploads).toHaveLength(1)
       expect(uploads[0][0]).toBe('avatars')
       expect(uploads[0][1]).toMatch(new RegExp(`^${OWNER}\\.agent-1-[0-9a-f-]{36}\\.webp$`))
       expect(h.calls.patches[0]).toEqual(['users?id=eq.agent-1', { avatar: `https://db.example.test/storage/v1/object/public/avatars/${uploads[0][1]}` }])
-      expect(h.calls.patches[1]).toEqual(['users?id=eq.agent-1', { bio: 'new bio' }])
       expect(removes).toEqual([['avatars', `${OWNER}.agent-1-old.webp`]])
       await client.close()
     })
@@ -2783,9 +2782,35 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     test('a file that is not a picture is refused before anything goes up', async () => {
       const { h, uploads, server } = avatarServer()
       const client = await clientOf(server)
-      const result = await client.callTool({ name: 'profile_update', arguments: { avatar_path: fixtureFile('face.png', 'not a picture'), display_name: 'New' } })
+      const result = await client.callTool({ name: 'avatar_set', arguments: { file_path: fixtureFile('face.png', 'not a picture') } })
       expect(result.isError).toBe(true)
-      expect(text(result)).toMatch(/face\.png is not a picture\. avatar_path takes a PNG, JPEG, GIF or WebP file/)
+      expect(text(result)).toMatch(/face\.png is not a picture\. Give a PNG, JPEG, GIF or WebP file, or an SVG/)
+      expect(uploads).toEqual([])
+      expect(h.calls.patches).toEqual([])
+      await client.close()
+    })
+
+    test('with chat_id, the same scaled picture becomes that group\'s, and the agent\'s own face stays', async () => {
+      const { h, uploads, scales, server } = avatarServer(async (name, body) => {
+        if (name === 'chat_facts') return [{ kind: 'group' }]
+        return name === 'update_group_as' ? { id: body.p_chat_id, my_role: 'admin', can_manage: true, can_dissolve: false, can_archive_topic: false, ...(body.p_changes as object) } : []
+      })
+      const client = await clientOf(server)
+      const chatId = '00000000-0000-4000-8000-000000000001'
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>'
+      const result = await client.callTool({ name: 'avatar_set', arguments: { chat_id: chatId, file_path: fixtureFile('face.svg', svg) } })
+      expect(JSON.parse(text(result))).toEqual({ chat_id: chatId, avatar_url: `https://db.example.test/storage/v1/object/public/chat-media/${uploads[0][1]}` })
+      expect(scales).toEqual([{ contentType: 'image/svg+xml', fit: 'edge', max: 256, type: 'image/webp', quality: 0.9 }])
+      expect(uploads).toEqual([['chat-media', expect.stringMatching(new RegExp(`^${OWNER}/group-avatar/.+-avatar\\.webp$`)), 'image/webp']])
+      expect(h.calls.patches).toEqual([])
+      await client.close()
+    })
+
+    test('profile_update changes words only', async () => {
+      const { h, uploads, server } = avatarServer()
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'profile_update', arguments: { avatar_path: fixtureFile('face.png', png1024()) } })
+      expect(result.isError).toBe(true)
       expect(uploads).toEqual([])
       expect(h.calls.patches).toEqual([])
       await client.close()
@@ -2794,7 +2819,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     test('a file over 5 MB is refused without being read', async () => {
       const { uploads, scales, server } = avatarServer()
       const client = await clientOf(server)
-      const result = await client.callTool({ name: 'profile_update', arguments: { avatar_path: sparseFixture('huge.png', 6 * 1024 * 1024) } })
+      const result = await client.callTool({ name: 'avatar_set', arguments: { file_path: sparseFixture('huge.png', 6 * 1024 * 1024) } })
       expect(result.isError).toBe(true)
       expect(text(result)).toMatch(/huge\.png is 6\.0 MB; an avatar file is at most 5 MB/)
       expect(scales).toEqual([])

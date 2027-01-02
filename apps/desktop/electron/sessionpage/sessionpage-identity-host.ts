@@ -18,7 +18,7 @@ import type {
   SessionShellPeer,
 } from '../../src/session/shared/lib/ipc/shell-port'
 import { localAgentForSession } from './sessionpage-session-agent'
-import { listAgents, listReapedAgentsForSession, provisionSessionpageAgentOneTrip, writeAgentName } from '@gugu/core'
+import { adoptAgentNames, listAgents, listReapedAgentsForSession, provisionSessionpageAgentOneTrip, writeAgentName } from '@gugu/core'
 import { agentOwnerUserId, agentsForOwner } from '@gugu/core/local/state/agentOwner'
 import { uniqueAgentDisplayName } from '@gugu/core/shared/agentDefaultName'
 import { createLogger } from '../lib/logger'
@@ -219,19 +219,20 @@ async function restoreSessionIdentity(
 async function adoptOwnerSessionNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {
   const auth = await deps.getAuth()
   if (!auth) return
-  const bound = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId)
+  // Archived ones too, here and when publishing: archiving stops an agent's runtime, its name stays its identity's.
+  const bound = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId, { includeArchived: true })
     .filter((agent) => agent.gugu_user_id && typeof agent.cache?.[SESSION_CACHE_KEY] === 'string')
   // @@@late-cloud-name — a local rename published while this read was on its way is newer than its answer: each name is
   // written only over the one it was asked about.
   const asked = new Map(bound.map((agent) => [agent.gugu_user_id, agent.name]))
   const cloud = await loadSessionpageCanonicalAgentIdentities(auth, [...asked.keys()])
-  for (const identity of cloud) await writeAgentName(identity.id, identity.display_name, 'cloud', env, asked.get(identity.id))
+  await adoptAgentNames(cloud.map((identity) => ({ guguUserId: identity.id, name: identity.display_name, over: asked.get(identity.id)! })), env)
 }
 
 async function publishPendingSessionNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {
   const auth = await deps.getAuth()
   if (!auth) return
-  const pending = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId)
+  const pending = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId, { includeArchived: true })
     .filter((agent) => agent.gugu_user_id && agent.cache?.name_pending === true)
   for (const agent of pending) await publishSessionName(deps, env, agent.gugu_user_id)
 }
