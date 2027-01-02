@@ -197,7 +197,7 @@ function QuestionForm({
               )
             })}
             {/* 单选:「自己写」与选项互斥;多选:它是又一个勾,勾上就多写一段,已勾的选项不动。 */}
-            <Button
+            {!question.choicesOnly && <Button
               variant="option"
               size="option"
               role={question.multiSelect ? 'checkbox' : 'radio'}
@@ -209,7 +209,7 @@ function QuestionForm({
                 : writing ? { selected: answer.selected } : { selected: answer.selected, other: '' })}
             >
               <span className="gg-aw-option-name">{t('agentWatch.settlement.writeOwn')}</span>
-            </Button>
+            </Button>}
             {writing ? (
               <Field.Root>
                 <Field.Input

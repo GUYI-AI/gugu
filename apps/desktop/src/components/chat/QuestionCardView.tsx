@@ -188,7 +188,7 @@ function ReadonlyAgentQuestions({ questions, mobile }: { questions: readonly Set
         {question.options.map(option => <div className="agent-question-card__option" key={option.optionId}>
           <span className="agent-question-card__label">{option.name}</span>{option.description && <span className="agent-question-card__detail">{option.description}</span>}
         </div>)}
-        <div className="agent-question-card__option"><span className="agent-question-card__label">{t('other')}</span></div>
+        {!question.choicesOnly && <div className="agent-question-card__option"><span className="agent-question-card__label">{t('other')}</span></div>}
       </div>
     </div>)}
   </div>

@@ -82,7 +82,8 @@ export function readQuestionForm(request: CreateElicitationRequest): QuestionFor
     // One field: the question is the form's message. Several: each field carries its own.
     const question = (asked.length === 1 ? message : description ?? title ?? message) ?? title ?? description ?? '';
     const header = title !== question ? title : undefined;
-    return { question, ...(header ? { header } : {}), multiSelect: fields[index]!.multiSelect, options };
+    const { multiSelect, otherKey } = fields[index]!;
+    return { question, ...(header ? { header } : {}), multiSelect, options, ...(otherKey ? {} : { choicesOnly: true }) };
   });
 
   return {
@@ -95,14 +96,8 @@ export function readQuestionForm(request: CreateElicitationRequest): QuestionFor
         const { selected = [], other, skipped } = answers[index] ?? {};
         if (skipped) return;
         const typed = other?.trim();
-        // Typed text goes in the field's "Other" box; a form without one gets it as the field's own value.
-        const values = typed && !otherKey ? [...selected, typed] : [...selected];
         if (typed && otherKey) content[otherKey] = typed;
-        if (multiSelect) {
-          if (values.length) content[key] = values;
-        } else if (values.length) {
-          content[key] = values.at(-1)!;
-        }
+        if (selected.length) content[key] = multiSelect ? [...selected] : selected[0]!;
       });
       return content;
     },

@@ -18,6 +18,8 @@ export type SettlementQuestion = {
   header?: string;
   multiSelect: boolean;
   options: readonly SettlementOption[];
+  /** Only its options answer it: no written answer is offered or taken. */
+  choicesOnly?: true;
 };
 
 /** Single-choice accepts one label or free text. Multiple-choice accepts any picks and optional text. Skip leaves both empty. */
@@ -32,6 +34,7 @@ export function questionAnswerError(questions: readonly SettlementQuestion[], an
     const { selected, other, skipped }: StoredQuestionAnswer = answers.at(index) ?? {}
     if (!Array.isArray(selected) || (other !== undefined && typeof other !== 'string')
       || selected.some((id: unknown) => !question.options.some((option) => option.optionId === id))) return '答案包含失效的选项'
+    if (question.choicesOnly && other?.trim()) return '这道题只能从选项里选'
     if (skipped !== undefined && skipped !== true) return '跳过标记无效'
     if (skipped === true) {
       if (selected.length || other?.trim()) return '跳过的题目不能包含答案'

@@ -1,5 +1,6 @@
 import type { CreateElicitationRequest } from '@agentclientprotocol/sdk';
 import { describe, expect, it } from 'vitest';
+import { questionAnswerError } from '../../../core/src/shared/questionAnswer.ts';
 import { readQuestionForm } from './question-form';
 
 const form = (properties: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
@@ -28,8 +29,16 @@ describe('readQuestionForm', () => {
     }, { message: 'Please answer.' }))!;
     expect(read.questions.map((question) => [question.question, question.header, question.multiSelect]))
       .toEqual([['Where is it stored?', 'Database', false], ['What else?', undefined, true]]);
-    expect(read.content([{ selected: ['lite'] }, { selected: ['cache'], other: 'search' }]))
-      .toEqual({ a: 'lite', b: ['cache', 'search'] });
+    expect(read.content([{ selected: ['lite'] }, { selected: ['cache', 'queue'] }]))
+      .toEqual({ a: 'lite', b: ['cache', 'queue'] });
+  });
+
+  it('takes a written answer only for the field that has an Other box', () => {
+    const read = readQuestionForm(form({ a: pick, a_custom: other, b: pick }))!;
+    expect(read.questions.map((question) => question.choicesOnly)).toEqual([undefined, true]);
+    expect(questionAnswerError(read.questions, [{ selected: [], other: 'DuckDB' }, { selected: ['pg'] }])).toBeNull();
+    expect(questionAnswerError(read.questions, [{ selected: ['pg'] }, { selected: [], other: 'DuckDB' }])).not.toBeNull();
+    expect(read.content([{ selected: [], other: 'DuckDB' }, { selected: ['lite'] }])).toEqual({ a_custom: 'DuckDB', b: 'lite' });
   });
 
   it.each([

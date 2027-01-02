@@ -204,6 +204,7 @@ export const acpRuntimeApiContract = defineContract({
         questions: z.array(z.object({
           question: z.string(), header: z.string().optional(), multiSelect: z.boolean(),
           options: z.array(z.object({ optionId: z.string().min(1), name: z.string(), description: z.string().optional() })),
+          choicesOnly: z.literal(true).optional(),
         })),
       }).nullable(),
     }),
