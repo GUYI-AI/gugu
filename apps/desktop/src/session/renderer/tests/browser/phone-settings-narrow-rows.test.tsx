@@ -213,7 +213,7 @@ it.each([390, 960])('keeps actionable resource notices and removes routine expla
     meter('cloud_computers', 0, 0), meter('devices', 4, 5), meter('friends', 12, 10),
     { ...meter('download_bytes', 5, 100), resets_at: '2027-02-01T00:00:00Z' },
   ];
-  await mount(width, 'zh-CN', <PersonalResources data={{ group_id: null, evaluated_at: '2027-01-01T00:00:00Z', items }} />);
+  await mount(width, 'zh-CN', <PersonalResources data={{ group_id: null, evaluated_at: '2027-01-01T00:00:00Z', expires_at: null, items }} />);
   const note = (key: string) => harness.container.querySelector(`[data-resource="${key}"] .gg-resource-note`);
   for (const key of ['agent_total', 'groups_per_user', 'tunnels', 'cloud_computers']) {
     expect(Boolean(note(key))).toBe(width === 960);
