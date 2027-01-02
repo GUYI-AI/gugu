@@ -1,7 +1,7 @@
 import { action, makeAutoObservable, observable } from 'mobx';
 import type { SupportedLocale } from '@gugu/session-shared/format';
 import { enUSAnnotationMessages, zhCNAnnotationMessages } from '../../../localization/messages-annotations';
-import { annotationConversationKey, type AnnotationConversation } from '@shared/browser-annotation';
+import { annotationConversationKey, type AnnotationConversation, type BrowserAnnotationTarget } from '@shared/browser-annotation';
 import { ANNOTATION_EXCERPT_CHARS, annotationFitsMessage, type AnnotationSource, type TurnAnnotation } from '@gugu/core/shared/turnAnnotations';
 import type { ReplySource } from '@gugu/core/shared/replyDelivery';
 import type { MessageQuoteSource } from '@gugu/core/shared/ui/messageQuote';
@@ -10,18 +10,10 @@ import { placeTarget, type FileReference, type SelectionPlace } from '@shared/ex
 import { placeLabel } from '@/components/preview/quote-preview-file';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 
-export type AnnotationRect = { x: number; y: number; width: number; height: number };
-export type BrowserAnnotationSelection = {
+export type BrowserAnnotationSelection = BrowserAnnotationTarget & {
   kind: 'browser';
   browserId: string;
-  url: string;
   filePath?: string;
-  selector: string | null;
-  targetPath: string | null;
-  elementTag?: string;
-  rect: AnnotationRect;
-  viewport: { width: number; height: number; scrollX: number; scrollY: number };
-  text: string;
   annotation: string;
   /** The actual page capture, with this selection's number drawn on it. */
   screenshot: File;
@@ -61,10 +53,14 @@ type AnnotationSelection = BrowserAnnotationSelection | DiffAnnotationSelection 
 type AnnotationIdentity = { id: string; number: number };
 export type SessionAnnotation = AnnotationSelection & AnnotationIdentity;
 
+export type PageComment = BrowserAnnotationSelection & AnnotationIdentity;
+type PageLocator = (item: PageComment, button: HTMLButtonElement) => Promise<boolean>;
+
 /** One conversation's unsent feedback; independent of the tab's annotation mode. */
 export class SessionAnnotations {
   items: readonly SessionAnnotation[] = [];
   private nextNumber = 1;
+  private readonly pages = new Map<string, PageLocator>();
   submissionVersion = 0;
   private senders: readonly (() => void)[] = [];
   private removers: readonly ((id: string) => void)[] = [];
@@ -72,8 +68,11 @@ export class SessionAnnotations {
   constructor() {
     // @@@callbacks-by-ref - senders and removers hold the callbacks as given: a deep observable array wraps each function
     // in an autoAction, so the unbind's identity filter never matched and every bound composer stayed (Air 12-16 heap).
-    makeAutoObservable<this, 'senders' | 'removers'>(this, { items: observable.ref, senders: observable.ref, removers: observable.ref }, { autoBind: true });
+    makeAutoObservable<this, 'senders' | 'removers' | 'pages'>(this, { pages: false, items: observable.ref, senders: observable.ref, removers: observable.ref }, { autoBind: true });
   }
+
+  // Screenshot numbers are baked into the image. Only draft text quotes can move.
+  get quoteOffset(): number { return this.items.reduce((last, item) => Math.max(last, item.number), 0); }
 
   reserveNumber(): number { return this.nextNumber++; }
 
@@ -111,6 +110,16 @@ export class SessionAnnotations {
     this.items = this.items.filter(item => !snapshot.some(sent => sent.id === item.id && sent.annotation === item.annotation));
     this.submissionVersion++;
     if (!this.items.length) this.nextNumber = 1;
+  }
+
+  /** The page may be in another document. Only a visible pane in this conversation can receive a jump. */
+  bindPage(browserId: string, locate: PageLocator): () => void {
+    this.pages.set(browserId, locate);
+    return () => { if (this.pages.get(browserId) === locate) this.pages.delete(browserId); };
+  }
+
+  locatePage(item: PageComment, button: HTMLButtonElement) {
+    return this.pages.get(item.browserId)?.(item, button) ?? false;
   }
 
   bindSend(sender: () => void): () => void {

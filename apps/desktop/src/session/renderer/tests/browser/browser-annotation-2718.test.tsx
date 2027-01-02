@@ -18,6 +18,13 @@ it('reads an actual selected element and rectangular text without activating the
   const target = globalThis.eval(browserAnnotationScript({ x: 0.1, y: 0.09, width: 0, height: 0 })) as BrowserAnnotationTarget;
   expect(target.text).toBe('Exact selected text');
   expect(target.selector).toBe('#intro');
+  expect(target.lines).toBeUndefined();
+  const capture = globalThis.eval(browserAnnotationScript({ x: 0.1, y: 0.09, width: 0, height: 0 }, true)) as BrowserAnnotationTarget;
+  expect(capture.lines).toHaveLength(1);
+  expect(capture.lines![0]!.width).toBeLessThan(capture.rect.width);
+  const crop = globalThis.eval(browserAnnotationScript({ x: 0.1, y: 0.06, width: 0.03, height: 0.06 }, true)) as BrowserAnnotationTarget;
+  expect(crop.lines?.[0]).toMatchObject({ x: 80, width: 24 });
+  expect(crop.selector).toBeNull();
   expect(target.viewport).toMatchObject({ width: 800, height: 600 });
   const selected = globalThis.eval(browserAnnotationScript({ x: 0.04, y: 0.05, width: 0.8, height: 0.17 })) as BrowserAnnotationTarget;
   expect(selected.text).toContain('Exact selected text');

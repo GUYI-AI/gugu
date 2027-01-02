@@ -15,12 +15,17 @@ export function annotationConversationKey(at: AnnotationConversation): string {
 
 /** Coordinates normalized to the picture the person selected, independent of zoom or screen density. */
 export type BrowserAnnotationQuery = { x: number; y: number; width: number; height: number };
+export type AnnotationBox = { x: number; y: number; width: number; height: number };
 export type BrowserAnnotationTarget = {
   url: string;
+  /** A reload at the same URL can replace all the text at the captured positions. */
+  documentTime?: number;
   selector: string | null;
   targetPath: string | null;
   elementTag?: string;
-  rect: { x: number; y: number; width: number; height: number };
+  rect: AnnotationBox;
+  /** Visible text fragments in viewport CSS pixels. Never part of the prompt. */
+  lines?: AnnotationBox[];
   viewport: { width: number; height: number; scrollX: number; scrollY: number };
   text: string;
 };
@@ -34,7 +39,7 @@ export function isBrowserAnnotationQuery(value: unknown): value is BrowserAnnota
 }
 
 /** Runs in the selected page. It reads DOM evidence only and never acts on that evidence. */
-function inspectTarget(query: BrowserAnnotationQuery): BrowserAnnotationTarget {
+function inspectTarget(query: BrowserAnnotationQuery, capture: boolean): BrowserAnnotationTarget {
   const viewport = { width: innerWidth, height: innerHeight, scrollX, scrollY };
   const region = query.width > 0 || query.height > 0;
   let rect = { x: query.x * innerWidth, y: query.y * innerHeight, width: query.width * innerWidth, height: query.height * innerHeight };
@@ -48,27 +53,38 @@ function inspectTarget(query: BrowserAnnotationQuery): BrowserAnnotationTarget {
     const siblings = current.parentElement ? Array.from(current.parentElement.children).filter(sibling => sibling.tagName === current.tagName) : [current];
     parts.unshift(`${current.tagName.toLowerCase()}:nth-of-type(${siblings.indexOf(current) + 1})`);
   }
-  let text: string;
-  if (region) {
-    const selected: string[] = [];
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    let node: Node | null;
-    while ((node = walker.nextNode())) {
-      if (!node.textContent?.trim() || node.parentElement?.closest('script, style, noscript') || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      if (Array.from(range.getClientRects()).some(box => box.right > rect.x && box.left < rect.x + rect.width && box.bottom > rect.y && box.top < rect.y + rect.height)) selected.push(node.textContent);
-    }
-    text = selected.join('\n');
-  } else {
+  if (!region) {
     const box = element.getBoundingClientRect();
     rect = { x: box.x, y: box.y, width: box.width, height: box.height };
-    text = (element as HTMLElement).innerText ?? element.textContent ?? '';
   }
-  return { url: location.href, selector: region ? null : parts.join(' > '), targetPath: region ? null : names.join(' > '), ...(!region ? { elementTag: element.localName } : {}), rect, viewport, text };
+  const selected: string[] = [], lines: AnnotationBox[] = [];
+  // Keep hover a single hit-test. For a capture use text runs rather than underlining a whole block's padding.
+  if (region || capture) measure(region ? document.body : element);
+  function measure(root: Element) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      const parent = node.parentElement;
+      if (!node.textContent?.trim() || !parent || parent.closest('script, style, noscript') || !parent.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      range.selectNodeContents(node);
+      let found = false;
+      for (const box of range.getClientRects()) {
+        const x = Math.max(0, rect.x, box.left), y = Math.max(0, rect.y, box.top);
+        const width = Math.min(innerWidth, rect.x + rect.width, box.right) - x;
+        const height = Math.min(innerHeight, rect.y + rect.height, box.bottom) - y;
+        if (width <= 0 || height <= 0) continue;
+        found = true;
+        if (capture && lines.length < 256) lines.push({ x, y, width, height });
+      }
+      if (region && found) selected.push(node.textContent);
+    }
+  }
+  const text = region ? selected.join('\n') : (element as HTMLElement).innerText ?? element.textContent ?? '';
+  return { url: location.href, documentTime: performance.timeOrigin, selector: region ? null : parts.join(' > '), targetPath: region ? null : names.join(' > '), ...(!region ? { elementTag: element.localName } : {}), rect, viewport, text, ...(lines.length ? { lines } : {}) };
 }
 
-export function browserAnnotationScript(query: BrowserAnnotationQuery): string {
+export function browserAnnotationScript(query: BrowserAnnotationQuery, capture = false): string {
   if (!isBrowserAnnotationQuery(query)) throw new Error('Invalid page selection');
-  return `(${inspectTarget.toString()})(${JSON.stringify(query)})`;
+  return `(${inspectTarget.toString()})(${JSON.stringify(query)}, ${capture === true})`;
 }

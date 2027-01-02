@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readMessageQuote } from '@gugu/core/shared/ui/messageQuote';
-import { addSessionSelection, consumeSessionQuote, getSessionQuote, quotedSessionPrompt, restoreSessionQuote, sessionQuotes, setSessionQuote, linkedFileAttachment } from './session-quote-draft';
+import { addSessionSelection, consumeSessionQuote, getSessionQuote, quotedSessionPrompt, restoreSessionQuote, sessionQuotes, setSessionQuote, linkedFileAttachment, selectedDraft } from './session-quote-draft';
 
 const first = { source: { kind: 'session' as const, sessionId: 'task', itemId: 'first' }, text: 'same words', sender: 'Agent' };
 describe('task quote admission', () => {
@@ -66,4 +66,22 @@ it('only consumes accepted selections and keeps the newer selection made while s
   consumeSessionQuote(owner, sent);
   expect(getSessionQuote(owner)).toMatchObject({ selections: [{ text: 'late' }] });
   expect(quotedSessionPrompt('why?', getSessionQuote(owner))).not.toContain('same words');
+});
+
+it('appends after screenshot numbers and stops at a nonconsecutive block in the body', () => {
+  const owner = {};
+  setSessionQuote(owner, selectedDraft([{ ...first, id: 'old' }], 7));
+  const sent = getSessionQuote(owner);
+  addSessionSelection(owner, { ...first, text: 'second' });
+  const body = '> 11. [Other](gugu-session://task?message=other)\n> literal\n\nbody';
+  const text = quotedSessionPrompt(body, getSessionQuote(owner));
+  expect(readMessageQuote(text)).toMatchObject({ selections: [{ number: 8 }, { number: 9 }], body });
+  expect(readMessageQuote(text.replace('8.', '0.'))).toBeNull();
+  const restored = {};
+  expect(restoreSessionQuote(restored, text)).toBe(body);
+  expect(quotedSessionPrompt(body, getSessionQuote(restored))).toBe(text);
+  consumeSessionQuote(owner, sent);
+  expect(getSessionQuote(owner)).toMatchObject({ selections: [{ text: 'second' }] });
+  setSessionQuote(owner, null);
+  setSessionQuote(restored, null);
 });

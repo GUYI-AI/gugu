@@ -1,4 +1,5 @@
 import type { AnnotationConversation } from '@shared/browser-annotation';
+import { NumberedChips } from '@/components/chat/SelectionChips';
 import { Pencil, Trash2, X } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useRef, useState } from 'react';
@@ -44,14 +45,20 @@ export const AnnotationTray = observer(function AnnotationTray({ conversation, o
 }) {
   const draft = sessionAnnotations.forConversation(conversation);
   const { translate } = useSessionMessages();
+  const [open, setOpen] = useState(false);
+  const [snapshot, setSnapshot] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   useEffect(() => enabled ? draft.bindSend(onSend) : undefined, [draft, onSend, enabled]);
   useEffect(() => onRemove ? draft.bindRemove(onRemove) : undefined, [draft, onRemove]);
+  const comments = draft.items.filter(item => item.kind === 'browser').map(item => ({
+    id: item.id, number: item.number, sender: annotationPlace(item),
+    text: item.annotation || item.text.trim() || translate('annotations.region'), item,
+  }));
   if (!draft.items.length) return null;
   return (
-    <div data-composer-annotations className="col-span-full flex min-w-0">
+    <div data-composer-annotations className="col-span-full flex min-w-0 flex-wrap items-center gap-1">
       <div className="inline-flex items-center rounded-md bg-[var(--em-surface-base-selected)]">
-        <Popover onOpenChange={open => { if (!open) setEditing(null); }}>
+        <Popover open={open} onOpenChange={next => { setOpen(next); if (!next) { setEditing(null); setSnapshot(null); } }}>
           <PopoverTrigger render={<Button type="button" variant="ghost" size="sm" className="gap-2 rounded-l-md rounded-r-none" />}>
             {translate('annotations.count', { count: draft.items.length })}
           </PopoverTrigger>
@@ -62,12 +69,14 @@ export const AnnotationTray = observer(function AnnotationTray({ conversation, o
                 : item.kind === 'message' || item.kind === 'file' ? '' : [item.oldLine === undefined ? null : translate('annotations.oldLine', { line: item.oldLine }),
                   item.newLine === undefined ? null : translate('annotations.newLine', { line: item.newLine })].filter(Boolean).join(translate('annotations.lineSeparator'));
               return (
-              <div key={item.id} className="flex flex-col gap-2 border-b border-border px-3 py-3 last:border-b-0">
+              <div key={item.id} data-located={snapshot === item.id || undefined}
+                ref={node => { if (node && snapshot === item.id) node.scrollIntoView({ block: 'nearest' }); }}
+                className="flex flex-col gap-2 border-b border-border px-3 py-3 last:border-b-0 data-located:bg-[var(--live-soft)]">
                 <div className="flex min-w-0 items-center gap-2 text-xs text-foreground-muted">
                   {item.kind === 'browser' && <AnnotationThumbnail {...item} />}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline gap-2">
-                      <span className="shrink-0 tabular-nums">{item.number}</span>
+                      <span className="gg-quote-number">{item.number}</span>
                       <span className="min-w-0 truncate" title={place}>{annotationTargetName(place)}</span>
                     </div>
                     {position && <span className="block truncate">{position}</span>}
@@ -92,6 +101,17 @@ export const AnnotationTray = observer(function AnnotationTray({ conversation, o
           <X className="size-3.5" />
         </Button>
       </div>
+      {comments.length > 0 && <NumberedChips items={comments} remove={entry => draft.remove(entry.id)}
+        showLabel={number => translate('annotations.locate', { number })}
+        removeLabel={number => `${translate('annotations.delete')} ${number}`}
+        locate={async ({ item }, button) => {
+          button.focus({ preventScroll: true });
+          // A closed or moved page cannot be marked at its old coordinates. Show the original crop instead.
+          const shown = await draft.locatePage(item, button);
+          if (shown || button.ownerDocument.activeElement !== button) return;
+          setSnapshot(item.id);
+          setOpen(true);
+        }} />}
     </div>
   );
 });

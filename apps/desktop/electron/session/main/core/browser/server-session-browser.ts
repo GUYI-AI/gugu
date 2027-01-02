@@ -497,7 +497,7 @@ export class PageTarget extends EventEmitter implements LeasablePage {
   }
 
   private async annotate(control: Extract<SessionAppPageControl, { action: 'annotate' }>, session: string): Promise<SessionAppPageControlResult> {
-    const read = await this.connection.send('Runtime.evaluate', { expression: browserAnnotationScript(control.query), returnByValue: true }, session) as { result?: { value?: BrowserAnnotationTarget }; exceptionDetails?: unknown };
+    const read = await this.connection.send('Runtime.evaluate', { expression: browserAnnotationScript(control.query, control.capture), returnByValue: true }, session) as { result?: { value?: BrowserAnnotationTarget }; exceptionDetails?: unknown };
     const target = read.result?.value;
     if (read.exceptionDetails || !target) throw new Error('The selected page could not be read');
     if (!control.capture) return { target };
