@@ -6,7 +6,7 @@ import { sessionSkinClassName } from '@/components/sessionpage/sessionSkin'
 import { useTheme } from '@/store/theme'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { GlobalSearch } from '@/session/renderer/features/global-search/global-search'
-import { searchFromShortcut } from '@/session/renderer/features/global-search/search-session'
+import { reopenGlobalSearch } from '@/session/renderer/features/global-search/search-session'
 import '@/session/renderer/index.css'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import './phone-message-search.css'
@@ -22,7 +22,7 @@ export function PhoneMessageSearch() {
   const [open, setOpen] = useState(false)
   useCommandProvider({ scopeId: 'app', surface: 'shell', getCommands: () => [
     { id: 'app.searchPanel', execute: () => setOpen(true) },
-    { id: 'app.globalSearch', execute: () => searchFromShortcut(null) },
+    { id: 'app.globalSearch', execute: () => reopenGlobalSearch() },
   ] })
   const close = () => setOpen(false)
   const shellTab = useShellTabStore()

@@ -1252,9 +1252,9 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(initialSession.prompt).toBe('');
   });
 
-  it('a first-screen card\'s send: a failed create keeps it for the retry, the task made completes it', async () => {
+  it('words handed to the box: a failed create keeps them marked for the retry, the task made completes the handoff', async () => {
     const draft = new ComposerDraft();
-    draft.setHandoff({ sendWhenReady: false, words: 'make one task' });
+    draft.setHandoff({ words: 'make one task' });
     initialSession.draft = draft;
     try {
       mocks.createSession.mockRejectedValueOnce(new Error('credits exhausted'));

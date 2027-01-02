@@ -2,6 +2,7 @@ import { useAndroidPushConfirmed } from '../android-push/androidPushState'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
+import { readDevicePreferences } from '@/lib/devicePreferences'
 import { platform } from '@/platform'
 import { useAuth } from '@/store/auth'
 import { claimBackgroundWatch } from '../backgroundWatchClaims'
@@ -74,14 +75,39 @@ export function useAgentWatchAlerts(devices: readonly Device[], { rosterRead = t
       // 正看着这条会话:页头状态词已经在说这件事,再报一遍就是同一件事说两遍(#3566 审计)。
       return appActiveRef.current && current !== null && current.deviceId === deviceId && current.sessionId === sessionId
     }
+    const pending = new Map<string, Map<string, string>>()
+    const lifetime = new AbortController()
+    const update = ownerId ? platform.openWaitCard?.(ownerId, lifetime.signal) : undefined
+    let queue = Promise.resolve()
+    const publish = (alert: boolean) => {
+      if (!ownerId || !update) return
+      const lines = Array.from(pending.values()).flatMap(rows => [...rows.values()])
+      queue = queue.then(() => {
+        if (!lifetime.signal.aborted) return update(lines, alert, !readDevicePreferences().chatSound)
+      }).catch(() => undefined)
+    }
     const waits = watchSessionWaits((deviceId, alerts) => {
-      if (!watchedRef.current.has(deviceId)) return
+      if (!ownerId || !watchedRef.current.has(deviceId)) return
+      const rows = pending.get(deviceId) ?? new Map<string, string>()
       for (const alert of alerts) {
-        void announceAgentWait(tRef.current('agentWatch.notify.status', { name: alert.title, status: agentStatusText(alert.label) }))
+        const line = tRef.current('agentWatch.notify.status', { name: alert.title, status: agentStatusText(alert.label) })
+        if (update) rows.set(alert.sessionId, line)
+        else void announceAgentWait(line)
       }
-    }, onScreen)
+      if (update) {
+        pending.set(deviceId, rows)
+        publish(true)
+      }
+    }, onScreen, (deviceId, statuses) => {
+      const rows = pending.get(deviceId)
+      if (!rows) return
+      const before = rows.size
+      for (const id of rows.keys()) if (statuses[id]?.status !== 'needs_user') rows.delete(id)
+      if (!rows.size) pending.delete(deviceId)
+      if (rows.size !== before) publish(false)
+    })
     waitsRef.current = waits
-    return () => { waits.stop(); waitsRef.current = null }
+    return () => { lifetime.abort(); waits.stop(); waitsRef.current = null; pending.clear() }
   }, [ownerId])
   useEffect(() => {
     // Only a list that was read says a machine is gone (one not read yet, or whose read failed, may be empty or old):

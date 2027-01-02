@@ -1,9 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { legacySessionHomeDir, migrateLegacySessionHome, sessionHomeDir } from '@main/core/app/session-home-dir';
 import { homedir } from 'node:os';
-import { prepareExample } from './example-folder';
-import type { ExampleId } from '@shared/core/app/first-screen';
-import type { SupportedLocale } from '@gugu/session-shared/format';
 import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { isValidOpenInAppId, type OpenInAppId } from '@shared/openInApps';
@@ -124,8 +121,6 @@ export const appController = createRPCController({
   /** 宿主机的家目录(应用内目录浏览器的起点;网页版本机项目用)。 */
   getHomeDirectory: (): string => homedir(),
   getPlatform: () => process.platform,
-  /** A first-screen example's own folder under it, with its data (`example-folder.ts`). */
-  prepareExample: (id: ExampleId, locale: SupportedLocale) => prepareExample(homedir(), id, locale),
   // The task composer may be used before the user has opened a repository. Keep
   // its internal execution context in app-owned storage rather than mutating the
   // user's home directory or inventing a visible project selection.

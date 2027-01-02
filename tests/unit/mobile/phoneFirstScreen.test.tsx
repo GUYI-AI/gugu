@@ -106,7 +106,6 @@ it('a press leaves the words, the data and this phone for the New Agent page, an
   expect(draft().prompt).toMatch(/^看附件里的销售表/)
   expect(draft().pending.map(({ file }) => file?.name)).toEqual(['示例销售表.csv'])
   expect(draft().folderSelection).toEqual({ deviceId: 'phone-1', folder: null })
-  expect(draft().handoff?.sendWhenReady).toBe(false)
   // Back without sending: they are still offered, and the page's own copy of the file does not count as the person's.
   await act(async () => { draft().setPending(draft().pending.map(entry => ({ ...entry, chip: { ...entry.chip, id: 'again' } }))) })
   await clickElement(cards()[1]!)

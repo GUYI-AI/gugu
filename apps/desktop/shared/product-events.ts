@@ -37,7 +37,7 @@ export const eventFailure = (value?: string) => FAILURE_KINDS.find(kind => kind 
 const RESULTS = ['ok', 'failed', 'cancelled'] as const
 const TURN_RESULTS = ['completed', 'failed', 'stopped'] as const
 
-/** `step`, `engine` and `reason` are short names written in the code, never text a person or a program produced. */
+/** `engine` and `reason` are short names written in the code, never text a person or a program produced. */
 export type ProductEvent =
   | ({ event: 'onboarding_answers' } & SurveyAnswers)
   | { event: 'app_opened' }
@@ -46,7 +46,6 @@ export type ProductEvent =
   | { event: 'purchase_opened'; entry: PurchaseEntry }
   | { event: 'agent_later_failed'; engine: string; reason: string }
   | { event: 'engine_login'; engine: string; result: 'ok' | 'failed'; reason?: 'start' | 'sign_in' | 'confirm' }
-  | { event: 'onboarding_step'; step: string }
   | { event: 'engine_install'; engine: string; result: (typeof RESULTS)[number]; reason?: string; duration_ms?: number }
   | { event: 'agent_create'; engine?: string; result: Exclude<(typeof RESULTS)[number], 'cancelled'>; reason?: string; duration_ms?: number }
   | { event: 'agent_start_failed'; reason: string }
@@ -78,7 +77,6 @@ const EVENTS: Record<ProductEvent['event'], Record<string, Field>> = {
   purchase_opened: { entry: result(ENTRIES) },
   agent_later_failed: { engine: result(ENGINES), reason: result(FAILURE_KINDS) },
   engine_login: { engine: result(ENGINES), result: result(['ok', 'failed']), reason: { read: oneOf(['start', 'sign_in', 'confirm']) } },
-  onboarding_step: { step: name },
   engine_install: { engine: name, result: result(RESULTS), reason: optionalName, duration_ms: duration },
   agent_create: { engine: optionalName, result: result(['ok', 'failed']), reason: optionalName, duration_ms: duration },
   agent_start_failed: { reason: name },
@@ -151,9 +149,8 @@ export function firstFailureToday(event: CleanProductEvent, read: () => string |
 export function productEventFilter() {
   const told = new Set<string>()
   return (account: string, event: CleanProductEvent) => {
-    const once = event.event === 'onboarding_step' ? event.properties.step : event.event === 'app_opened' ? new Date().toDateString() : null
-    if (once === null) return true
-    const key = account + ' ' + event.event + ' ' + once
+    if (event.event !== 'app_opened') return true
+    const key = account + ' ' + new Date().toDateString()
     if (told.has(key)) return false
     told.add(key)
     return true

@@ -265,24 +265,3 @@ export function matchesSessionHistoryFilters(
     .filter((term) => term.length > 0)
     .every((term) => haystack.includes(term));
 }
-
-/** One folder this computer's Claude Code / Codex worked in, with the session to go on with (`resume-projects.ts`). */
-export type ResumeProject = {
-  /** The folder: the repository's root, or the session's own folder outside one. */
-  directory: string;
-  name: string;
-  updatedAt: number;
-  /** The person's last words in that session; its title when the bounded read holds none. */
-  lastPrompt: string;
-  /** The agent's last words after that, when the bounded read holds them. */
-  lastReply: string | null;
-  /** Sessions of this folder not imported yet, the one below included. */
-  sessionCount: number;
-  session: LocalSessionRow;
-};
-
-export type ResumeProjectsPage = {
-  projects: ResumeProject[];
-  /** Transcripts found but not read yet: ask again for the rest (`mode: 'fresh'`). */
-  pending: number;
-};

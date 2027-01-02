@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatItem, TranscriptTurn } from '@session-chat/model';
-import { planConversationSegments } from './conversation-segments';
+import { continuedSteps, joinContinuedTurns, planConversationSegments } from './conversation-segments';
 
 const say = (id: string, at: number) => ({ kind: 'message', seq: at, id, role: 'user', text: id, at }) as ChatItem;
 const run = (id: string, at: number, completedAt?: number, name = 'Bash') => ({
@@ -112,4 +112,56 @@ describe('a turn that ends with nothing after the message', () => {
 it('drops a line that every one of its steps left', () => {
   expect(lines([say('ask', 0), run('slow', 1, 60), run('slower', 2, 65), say('steer', 10)], false, 70))
     .toEqual(['ask', 'steer', ['slow', 'slower']]);
+});
+
+describe('words that draw a figure', () => {
+  const words = (id: string, at: number, text: string) => ({ kind: 'message', seq: at, id, role: 'assistant', text, at }) as ChatItem;
+  const page = words('page', 3, 'Progress:\n```html-render\n<p>1/2</p>\n```');
+
+  it('end their line when work follows, so they stay its reply', () => {
+    expect(lines([say('ask', 0), run('read', 1, 2), page, run('ask-card', 4, 5), words('done', 6, 'Sent.')], false, 7))
+      .toEqual(['ask', ['read', 'page'], ['ask-card', 'done']]);
+  });
+
+  it('do not split the line they close', () => {
+    expect(lines([say('ask', 0), run('read', 1, 2), page], false, 7)).toEqual(['ask', ['read', 'page']]);
+  });
+
+  it('are looked for once in each step, however long the line grows', () => {
+    const reads = (steps: number) => {
+      let count = 0;
+      const items = Array.from({ length: steps }, (_, i) => i % 2
+        ? run('tool:' + i, i, i)
+        : Object.defineProperty(words('note:' + i, i, ''), 'text', { enumerable: true, get: () => { count++; return 'note'; } }));
+      planConversationSegments({ id: 't', seq: 0, initiator: 'user', startedAt: 0, items } as TranscriptTurn, false);
+      return count;
+    };
+    expect(reads(800)).toBeLessThanOrEqual(reads(200) * 5);
+  });
+
+  it('leave other words in the line', () => {
+    expect(lines([say('ask', 0), words('note', 1, 'Run `html-render` next:\n```ts\n1\n```'), run('read', 2, 3)], false, 7))
+      .toEqual(['ask', ['note', 'read']]);
+  });
+});
+
+it('indexes only folded continuation rows and reads each process line once', () => {
+  const origin: TranscriptTurn = { id: 'original', seq: 0, initiator: 'user', startedAt: 0, items: [] };
+  const turns = Array.from({ length: 100 }, (_, i): TranscriptTurn => {
+    const id = 'wake:' + i;
+    return { id, seq: i + 1, initiator: 'agent', startedAt: i + 1, items: [
+      { kind: 'compaction', id: id + ':start', compactionId: id, seq: 0, summary: '', status: 'completed', startedAt: 0 },
+      ...['first', 'second'].map(key => ({ kind: 'execute-tool-call' as const, id: id + ':' + key, toolCallId: key,
+        seq: key === 'first' ? 1 : 2, title: '', status: 'done' as const, held: true as const })),
+    ] };
+  });
+  const joined = joinContinuedTurns([origin, ...turns]);
+  expect(joined).toHaveLength(1);
+  const read = continuedSteps(joined[0]!)!;
+  expect(read(turns.map(turn => turn.items[0]!))).toBeUndefined();
+  expect(read([turns[0]!.items[2]!])).toEqual(['wake:0:second']);
+  let visits = 0;
+  const items = turns.flatMap(turn => turn.items.map(item => ({ ...item, get id() { visits++; return item.id; } })));
+  expect(read(items)).toEqual(turns.map(turn => turn.id + ':first'));
+  expect(visits).toBeLessThanOrEqual(items.length);
 });

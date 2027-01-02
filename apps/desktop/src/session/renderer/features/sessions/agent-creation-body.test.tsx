@@ -54,19 +54,6 @@ it('draws the folder starters once a folder is known, never the general ones bef
   expect(frames.some((frame) => frame.some((label) => GENERAL.includes(label)))).toBe(false);
 });
 
-it('keeps the first screen\'s cards with words in the box, until its page says they are the person\'s', async () => {
-  const card = () => host.querySelector('[data-testid="card"]')!.parentElement!;
-  const show = async (hidden: boolean) => act(async () => root.render(
-    <AgentCreationBody title="t" draftKey="kept-cards" intro={{ title: 'Go on', hidden, body: <i data-testid="card" /> }} controls={null} testId="create" />
-  ));
-  composerDrafts.set('kept-cards', 'Turn sales.csv into a chart');
-  await show(false);
-  expect(card().classList).not.toContain('invisible');
-  expect(host.querySelector('h1')!.textContent).toBe('Go on');
-  await show(true);
-  expect(card().classList).toContain('invisible');
-});
-
 it('draws the general starters only when there is definitely no folder', async () => {
   await render(undefined);
   await render(false);

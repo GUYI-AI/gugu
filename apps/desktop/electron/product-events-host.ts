@@ -40,7 +40,7 @@ export function registerProductEvents(deps: { serverMode: boolean; tier: string;
     })
     await response.body?.cancel()
   }
-  /** What an account is told of once in a run: a step, however often its page opens again, and each day the app is used. */
+  /** Report each account opening the app once a day during a run. */
   const accept = productEventFilter()
   const report = (input: unknown) => {
     const { account, allowed } = reading()

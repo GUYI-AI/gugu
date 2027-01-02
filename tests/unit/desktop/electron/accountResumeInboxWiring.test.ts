@@ -14,6 +14,7 @@ function setup() {
     listAgents, agentsWithInbox, kickInboxForAgent, createHostResumeHandler,
     createLogger: vi.fn(() => ({ info: vi.fn(), error: vi.fn() })),
     resumeElectronSupabaseRealtime: vi.fn(),
+    dropPooledConnections: vi.fn(),
   }
   const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/server/account-resume-wiring.ts', import.meta.url), 'utf8')

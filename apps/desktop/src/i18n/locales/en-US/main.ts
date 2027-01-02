@@ -536,6 +536,7 @@ export default {
     }
   },
   "auth": {
+    "openingSkip": "Skip",
     "phoneHostSignOutUnconfirmed": "The phone host did not confirm sign-out.",
     "google": {
       "signIn": "Sign in with Google",

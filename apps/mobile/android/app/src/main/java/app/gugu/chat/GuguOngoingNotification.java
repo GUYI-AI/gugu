@@ -27,6 +27,113 @@ final class GuguOngoingNotification {
     /** The keep-alive service's old category, so what the person chose for it stays. */
     static final String CHANNEL = "anuradev-capacitor-background-mode-id-v3-silent";
 
+    static final String OPEN_INBOX = "app.gugu.chat.OPEN_INBOX";
+    // One slot per installation. Updates, both service lifecycles and account revocation
+    // are serialized on this class. Never retain a service or activity in the message snapshot.
+    private static String ownerTag;
+    private static List<String> waits = new ArrayList<>();
+    private static String waitChannel;
+    private static Notification chat;
+    private static boolean plain;
+    private static String chatTitle;
+    private static List<CharSequence> chatLines = new ArrayList<>();
+
+    private static void selectOwner(String tag) {
+        if (tag.equals(ownerTag)) return;
+        ownerTag = tag;
+        waits.clear();
+        chat = null;
+        chatLines.clear();
+    }
+
+    static synchronized void messages(Context context, String tag, Notification card, String title, List<CharSequence> lines, boolean alert, boolean filtered) {
+        selectOwner(tag);
+        chat = card;
+        plain = filtered;
+        chatTitle = title;
+        chatLines = lines;
+        redraw(context, alert, false);
+    }
+
+    private static final WaitOwner waitOwner = new WaitOwner();
+
+    static synchronized void waitOwner(Context context, String tag, String scope, boolean active) {
+        if (!waitOwner.change(tag, scope, active)) return;
+        if (!active && !tag.equals(ownerTag)) return;
+        if (waits.isEmpty()) return;
+        waits.clear();
+        redraw(context, false, false);
+    }
+
+    static synchronized void waiting(Context context, String tag, String scope, List<String> lines, String channel, boolean alert) {
+        if (!waitOwner.accepts(tag, scope)) return;
+        if (lines.isEmpty() && (!tag.equals(ownerTag) || waits.isEmpty())) return;
+        selectOwner(tag);
+        waits = lines;
+        waitChannel = channel;
+        redraw(context, alert, true);
+    }
+
+    static synchronized void clearAccount(Context context, String tag, boolean keepWaitOwner) {
+        waitOwner.clear(tag, keepWaitOwner);
+        remove(context, tag, true);
+    }
+
+    static synchronized void remove(Context context, String tag, boolean all) {
+        if (!tag.equals(ownerTag)) return;
+        if (chat == null && (!all || waits.isEmpty())) return;
+        chat = null;
+        chatLines.clear();
+        if (all) waits.clear();
+        redraw(context, false, false);
+    }
+
+    static synchronized boolean filtered(String tag) { return hasChat(tag) && plain; }
+
+    static synchronized boolean hasChat(String tag) { return tag.equals(ownerTag) && chat != null; }
+
+    private static void redraw(Context context, boolean alert, boolean fromWait) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        boolean held = keepAlive != null || agentHost != null;
+        if (chat == null && waits.isEmpty() && !held) {
+            manager.cancel(ID);
+            return;
+        }
+        Content content = content(context);
+        Notification card = chat == null && waits.isEmpty() ? build(context, content)
+            : summary(context, content, held, alert, fromWait);
+        manager.notify(ID, card);
+        posted = held ? content.signature : null;
+    }
+
+    private static Notification summary(Context context, Content content, boolean held, boolean alert, boolean fromWait) {
+        Intent target = new Intent(context, MainActivity.class).setAction(OPEN_INBOX)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent open = PendingIntent.getActivity(context, ID, target, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder builder;
+        if (waits.isEmpty()) {
+            builder = Notification.Builder.recoverBuilder(context, chat.clone());
+        } else {
+            String title = content.words.getQuantityString(R.plurals.ongoing_waiting, waits.size(), waits.size());
+            if (chat != null) title += " · " + chatTitle;
+            Notification.InboxStyle style = new Notification.InboxStyle().setBigContentTitle(title);
+            int limit = chat == null ? 6 : 4;
+            for (int i = 0; i < Math.min(limit, waits.size()); i++) style.addLine(waits.get(i));
+            for (CharSequence row : chatLines) style.addLine(row);
+            if (held) style.setSummaryText(content.title);
+            builder = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(context, fromWait || chat == null ? waitChannel : chat.getChannelId())
+                : new Notification.Builder(context);
+            builder.setSmallIcon(R.drawable.ic_stat_gugu).setColor(context.getColor(R.color.colorAccent))
+                .setContentTitle(title).setContentText(waits.get(0)).setStyle(style);
+        }
+        builder.setOngoing(held).setAutoCancel(!held).setOnlyAlertOnce(!alert)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open);
+        if (content.stop != null) builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,
+            content.words.getString(R.string.phone_agent_stop_action), content.stop).build());
+        return builder.build();
+    }
+
     private static Service keepAlive;
     private static Service agentHost;
     private static OngoingNotificationPolicy.Watch watch;
@@ -160,6 +267,11 @@ final class GuguOngoingNotification {
     }
 
     private static Notification build(Context context, Content content) {
+        if (chat != null || !waits.isEmpty()) return summary(context, content, true, false, false);
+        if (Build.VERSION.SDK_INT < 26) {
+            return new Notification.Builder(context).setSmallIcon(R.drawable.ic_stat_gugu)
+                .setContentTitle(content.title).setContentText(content.text).setOngoing(true).build();
+        }
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager.getNotificationChannel(CHANNEL) == null) {
             NotificationChannel channel = new NotificationChannel(CHANNEL, content.words.getString(R.string.ongoing_channel), NotificationManager.IMPORTANCE_LOW);
@@ -169,7 +281,7 @@ final class GuguOngoingNotification {
             channel.enableVibration(false);
             manager.createNotificationChannel(channel);
         }
-        PendingIntent open = PendingIntent.getActivity(context, ID, new Intent(context, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent open = PendingIntent.getActivity(context, ID, new Intent(context, MainActivity.class).setAction(OPEN_INBOX), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder builder = new Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_gugu).setColor(context.getColor(R.color.colorAccent))
             .setContentTitle(content.title).setContentText(content.text).setStyle(new Notification.BigTextStyle().bigText(content.text))

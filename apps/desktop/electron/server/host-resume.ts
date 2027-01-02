@@ -2,6 +2,9 @@
  * Inbox reconciliation is independent of realtime/auth recovery: a dead socket
  * must never hold the first unread pull behind its heartbeat timeout. */
 export function createHostResumeHandler(deps: {
+  dropConnections: () => Promise<void>
+  retryAuth: () => void
+  publishPresence: () => Promise<void> | undefined
   pullUnread: () => Promise<void>
   reconnect: () => Promise<void>
   reconcile: () => Promise<void>
@@ -12,13 +15,22 @@ export function createHostResumeHandler(deps: {
 }) {
   const now = deps.now ?? Date.now
   let lastObserved = -Infinity
-  return (source: string): void => {
+  return (source: string, slept: boolean): void => {
     const at = now()
     // One wake announced twice in a row (a retried controller call) is one wake.
     if (at - lastObserved >= 0 && at - lastObserved < 1_000) return
     lastObserved = at
     deps.observed(source)
+    // First, and before anything else goes out: the connections from before a sleep are dead, and a credential refresh
+    // that failed on one says nothing about the network now. Both calls take effect at once.
+    const afterSleep = [
+      ['connections', deps.dropConnections],
+      ['credentials-retry', deps.retryAuth],
+      // Said now: the next heartbeat is up to one interval away.
+      ['presence', deps.publishPresence],
+    ] as const
     for (const [operation, run] of [
+      ...(slept ? afterSleep : []),
       ['inbox', deps.pullUnread],
       ['realtime', deps.reconnect],
       ['credentials', deps.reconcile],

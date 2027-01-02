@@ -521,6 +521,7 @@ export default {
     }
   },
   "auth": {
+    "openingSkip": "跳过",
     "phoneHostSignOutUnconfirmed": "手机宿主未确认退出登录",
     "google": {
       "signIn": "用 Google 登录",

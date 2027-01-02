@@ -16,6 +16,8 @@ import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import type { SessionPageStore } from '@renderer/features/sessions/stores/session-store';
 import { SidebarStore } from '@renderer/features/sidebar/sidebar-store';
+import { COMMANDS } from '@shared/commands';
+import { getCommandIcon } from './command-icons';
 import { CommandPaletteModal } from './command-palette-modal';
 import type { FoundItem } from './palette-chats';
 
@@ -276,6 +278,47 @@ describe('palette search reading', () => {
       </QueryClientProvider>);
     });
   }
+
+  it('assigns an icon to every visible built-in command', () => {
+    for (const command of Object.values(COMMANDS)) {
+      if (!command.hideFromPalette) expect(getCommandIcon(command.iconKey), command.id).toBeDefined();
+    }
+  });
+
+  it('groups by purpose while browsing and keeps matches in rank order when searching', async () => {
+    const commands = [
+      { id: 'app.settings', label: 'Tea room' },
+      { id: 'app.newGroupChat', label: 'Tea' },
+      { id: 'app.addContact', label: 'Invite for tea' },
+      { id: 'chat.newDirect' }, { id: 'app.goContacts' }, { id: 'app.sessionHistory' },
+      { id: 'app.resourceMonitor' }, { id: 'extension:custom', label: 'A custom action' },
+    ] as const;
+    const show = (query: string) => act(async () => {
+      root.render(<CommandPaletteModal key={++generation} doc={document} commands={commands}
+        initialQuery={query} onClose={() => {}} onSuccess={() => {}} />);
+    });
+    const items = () => [...host.querySelectorAll('[cmdk-item]')];
+    await show('>');
+    expect(items()).toHaveLength(commands.length - 1);
+    expect(items().every(item => item.firstElementChild?.matches('svg'))).toBe(true);
+    expect(host.querySelector('[data-value="chat.newDirect"]')).toBeNull();
+    expect([...host.querySelectorAll('[cmdk-group-heading]')].map(node => node.textContent)).toEqual([
+      'keyboard.categoryCreate', 'keyboard.categoryNavigation', 'palette.tasks', 'appSettings.settings', 'keyboard.categoryDiagnostics', 'palette.commands',
+    ]);
+    await show('>tea');
+    expect(items().map(item => item.getAttribute('data-value'))).toEqual(['app.newGroupChat', 'app.settings', 'app.addContact']);
+    expect(items()[0]?.getAttribute('aria-selected')).toBe('true');
+    const dispatch = vi.spyOn(commandRegistry, 'dispatch').mockReturnValue(true);
+    try {
+      const input = host.querySelector('input')!;
+      await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+      expect(dispatch).not.toHaveBeenCalled();
+      await show('>missing-result-1234');
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith('app.newGroupChat', undefined, document);
+    } finally { dispatch.mockRestore(); }
+    expect(items()).toHaveLength(0);
+    expect(host.querySelector('[cmdk-empty]')).not.toBeNull();
+  });
 
   it('offers the composer model command without native Map.groupBy or checkVisibility', async () => {
     const groupBy = Object.getOwnPropertyDescriptor(Map, 'groupBy')!;

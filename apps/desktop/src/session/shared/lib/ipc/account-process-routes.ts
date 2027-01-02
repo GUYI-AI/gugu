@@ -27,7 +27,6 @@ export const NAMESPACE_ROUTES = {
     getHomeDirectory: W, getPlatform: W,
     // The folder an agent's task works in when none was picked: the account's.
     getSessionHomeDir: A,
-    prepareExample: A,
     // The menu uses the account's terminal setting and last choice. Launching the program stays in the window.
     openInMenu: A, rememberOpenIn: A,
   },

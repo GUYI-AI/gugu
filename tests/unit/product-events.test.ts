@@ -63,3 +63,7 @@ it('only accepts explicit fixed answers, never a custom role or a blank survey',
   expect(cleanProductEvent({ event, discovery: 'friend', role: 'other', text: 'secret', purpose: 'writing' }))
     .toEqual({ event, properties: { discovery: 'friend', role: 'other', purpose: 'writing' } })
 })
+
+it('drops the retired first-screen event even from an older renderer', () => {
+  expect(cleanProductEvent({ event: 'onboarding_step', step: 'home' })).toBeNull()
+})

@@ -216,6 +216,7 @@ export function createServerAuthProvider(input: {
 
   return {
     invalidate() {},
+    retryNow: () => current?.provider.retryNow?.(),
     async getAuth(options?: { forceRefresh?: boolean }): Promise<RuntimeAuth | null> {
       return current ? current.provider.getAuth(options) : null
     },

@@ -120,7 +120,8 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     await emdash.startSessionPtyAttachServer(app.getPath('userData'), { link, serverUpdate: callServerUpdate,
       timeZone: context => applyOwnerTimeZoneContext(context), resume: since => {
       if (since !== undefined) recordDeviceSleep({ since, until: Date.now(), source: 'fc-confirmed' })
-      resumeAccountMessaging('controller')
+      // The controller names the suspension's start only for a machine that did sleep.
+      resumeAccountMessaging('controller', since !== undefined)
     } }).then(
       async (server) => {
         createLogger('server').info({ socket: server.socketPath }, '账号进程套接字已开(设备连接 link 与 open-url 走它)')

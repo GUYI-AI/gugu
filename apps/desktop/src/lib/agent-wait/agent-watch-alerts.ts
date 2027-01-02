@@ -71,18 +71,21 @@ function diffAlerts(
 export function watchSessionWaits(
   deliver: (deviceId: string, alerts: readonly AgentWatchAlert[]) => void,
   onScreen: (deviceId: string) => (sessionId: string) => boolean = () => () => false,
+  reconcile?: (deviceId: string, statuses: AgentWatchStatusMap) => void,
 ): { stop: () => void; forget: (deviceId: string) => void; read: () => readonly string[] } {
   const readings = new Map<string, { sessions: readonly SessionpageSessionSummary[]; statuses: AgentWatchStatusMap }>()
   const read = (): void => {
     for (const [deviceId, { cached, sessions }] of Object.entries(liveDeviceSessions())) {
       const seen = readings.get(deviceId)
       if (cached || seen?.sessions === sessions) continue
-      readings.set(deviceId, { sessions, statuses: statusMapOf(sessions) })
+      const statuses = statusMapOf(sessions)
+      readings.set(deviceId, { sessions, statuses })
+      reconcile?.(deviceId, statuses)
       if (!seen) continue
       const alerts = diffAlerts(seen.statuses, sessions, onScreen(deviceId))
       if (alerts.length) deliver(deviceId, alerts)
     }
   }
   read()
-  return { stop: subscribeDeviceSessions(read), forget: (deviceId) => { readings.delete(deviceId) }, read: () => [...readings.keys()] }
+  return { stop: subscribeDeviceSessions(read), forget: (deviceId) => { readings.delete(deviceId); reconcile?.(deviceId, {}) }, read: () => [...readings.keys()] }
 }

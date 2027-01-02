@@ -2,11 +2,6 @@ import { isRetiredAssistantSession } from '@gugu/core/shared/retiredAssistant';
 import type { Device } from '@gugu/core/shared/types/chat';
 import { deviceSessionsOf, type DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory';
 
-// GUYI-AI/gugu#2548 the one list's empty state: while the list has no tasks yet it says what will appear there, and when
-// this computer also has sessions from other tools that were never imported, it offers to import them (it opens the
-// import part of 会话历史). A fact not known yet = not shown: a note that shows and then goes is worse than one that
-// comes a moment later.
-
 /**
  * Does the list have no tasks yet: no session on any of my machines, the retired assistant's own aside. Read from the same
  * cross-machine session directory the list places my agents from (lib/sidebarOneList, agentTaskHomes). A session with no

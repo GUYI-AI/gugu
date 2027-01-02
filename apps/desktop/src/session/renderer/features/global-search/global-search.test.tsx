@@ -189,10 +189,21 @@ it('does not reuse another account message search', async () => {
   await render('回滚', false)
   expect(host.textContent).toContain(rows[0].content)
   const calls = remote.messages.mock.calls.length
-  remote.messages.mockResolvedValue({ data: [], error: null })
+  const old = options()[0]!
+  const response = Promise.withResolvers<{ data: typeof rows; error: null }>()
+  remote.messages.mockReturnValue(response.promise)
   await act(async () => { publishSelfIdentity({ userId: 'other-account', displayName: null, guguNumber: null }); signIn('other-account') })
+  expect(old.isConnected).toBe(false)
+  expect(options()).toHaveLength(0)
+  await act(async () => {
+    old.click()
+    host.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
+  expect(remote.opened).toEqual([])
+  await act(async () => response.resolve({ data: [rows[1]!], error: null }))
   await settle()
   expect(host.textContent).not.toContain(rows[0].content)
+  expect(options()[0]?.textContent).toContain('回滚方案.pdf')
   expect(remote.messages.mock.calls.length).toBeGreaterThan(calls)
 })
 const tab = (key: string) => [...host.querySelectorAll<HTMLElement>('[role=tab]')].find((button) => button.textContent!.startsWith(key))!
@@ -834,15 +845,71 @@ describe('names in global search', () => {
     expect(person?.getAttribute('aria-selected')).toBe('true')
   })
 
-  it('finds a topic outside the sidebar message scope and opens it from the input', async () => {
+  it.each(['Enter', 'click'])('drops outside hits while the current group is loading, then opens its own hit by %s', async (openBy) => {
+    const response = Promise.withResolvers<{ data: typeof rows; error: null }>()
+    remote.turns.mockResolvedValue([])
+    remote.messages.mockImplementation((_rpc, args) => args.p_chat_id === GROUP
+      ? response.promise : Promise.resolve({ data: [rows[1]], error: null }))
+    await act(async () => root.render(<QueryClientProvider client={replicaClient}>
+      <GlobalSearch sessions desktop currentGroupId={GROUP} onClose={() => {}} onOpen={() => { closed++ }} /><SessionProbe />
+    </QueryClientProvider>))
+    await act(async () => updateSearchSession({ text: '回滚方案' }))
+    await settle()
+    const input = host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
+    const enter = () => act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    const outside = options()[0]!
+    expect(outside.textContent).toContain('回滚方案.pdf')
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid=global-search-current-group]')!.click())
+    expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: GROUP }])
+    await enter()
+    await act(async () => outside.click())
+    expect(remote.opened).toEqual([])
+    expect(closed).toBe(0)
+    expect(outside.isConnected).toBe(false)
+    expect(options()).toHaveLength(0)
+    // Typing again before the first scoped answer must not bring back the global placeholder.
+    await act(async () => updateSearchSession({ text: '回滚' }))
+    await settle()
+    expect(options()).toHaveLength(0)
+    await enter()
+    expect(remote.opened).toEqual([])
+    await act(async () => response.resolve({ data: [rows[0]!], error: null }))
+    await settle()
+    expect(options()).toHaveLength(1)
+    if (openBy === 'Enter') await enter()
+    else await act(async () => options()[0]!.click())
+    expect(remote.opened).toEqual([conversationLink(GROUP, NEW)])
+    expect(closed).toBe(1)
+  })
+
+  it('only narrows to the current group on request and keeps the words and focus', async () => {
+    await act(async () => root.render(<QueryClientProvider client={replicaClient}>
+      <GlobalSearch sessions desktop currentGroupId={GROUP} onClose={() => {}} onOpen={() => {}} /><SessionProbe />
+    </QueryClientProvider>))
+    expect(host.querySelector('[data-testid=global-search-all]')?.textContent).toBe('globalSearch.facet.all')
+    expect(host.querySelector('[data-testid=global-search-quick]')).not.toBeNull()
+    await act(async () => updateSearchSession({ text: '设计' }))
+    await settle()
+    expect(sessionSnapshot()?.chips).toEqual([])
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid=global-search-current-group]')!.click())
+    expect(sessionSnapshot()).toMatchObject({ text: '设计', chips: [{ kind: 'in', chatId: GROUP }] })
+    expect(document.activeElement).toBe(host.querySelector('[data-testid=global-search-input]'))
+    expect(host.querySelector('[data-testid=global-search-current-group]')).toBeNull()
+    expect(host.querySelector('[data-testid=global-search-all]')).toBeNull()
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="globalSearch.removeChip"]')!.click())
+    expect(sessionSnapshot()).toMatchObject({ text: '设计', chips: [] })
+    expect(host.querySelector('[data-testid=global-search-all]')).not.toBeNull()
+    expect(document.activeElement).toBe(host.querySelector('[data-testid=global-search-input]'))
+  })
+
+  it('finds a topic across groups by default and opens it from the input', async () => {
     publishChatSummaries([
       { id: GROUP, kind: 'group', first_unread: null, calls: 0, name: '当前群' },
       { id: OTHER, kind: 'topic', first_unread: null, calls: 0, name: '设计定稿' },
     ])
-    resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP, contentOnly: true }] })
     await render('设计')
     expect(nameRows().map(rowTitle)).toEqual(['设计定稿'])
-    expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: GROUP, contentOnly: true }])
+    expect(sessionSnapshot()?.chips).toEqual([])
     const input = host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
     await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
     expect(remote.opened).toEqual([conversationLink(OTHER)])
