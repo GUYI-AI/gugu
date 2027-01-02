@@ -355,7 +355,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const toggleMyAgents = () => setView({ myAgentsExpanded: !myAgentsExpanded })
   const renderAgentRow = (member: UnifiedMember) => memberListAgentRow(member, {
     identities, currentUserId: user?.id, engineLabel, deviceLabel, agentModels, agentStatuses,
-    roleLabel, resolveEditControls, shownAgent, group, bots, t, phone: mobile,
+    roleLabel, resolveEditControls, shownAgent, group, bots, phone: mobile,
   })
 
   return (
@@ -435,11 +435,10 @@ function visibleMemberRoster(
 }
 
 function memberListAgentRow(member: UnifiedMember, {
-  identities, currentUserId, engineLabel, deviceLabel, agentModels, agentStatuses, roleLabel, resolveEditControls, shownAgent, group, bots, t, phone,
+  identities, currentUserId, engineLabel, deviceLabel, agentModels, agentStatuses, roleLabel, resolveEditControls, shownAgent, group, bots, phone,
 }: MemberRowLabels & {
   phone: boolean
   bots: ReadonlyMap<string, GroupBot>
-  t: MemberListTranslate
   agentStatuses: ReturnType<typeof useAgentDisplayStatuses>
   roleLabel: (role: GroupMemberRole) => string | null
   resolveEditControls: ReturnType<typeof useListenModeEditControls>
