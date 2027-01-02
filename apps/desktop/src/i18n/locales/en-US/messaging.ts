@@ -354,6 +354,8 @@ export default {
     "manageFiles": "Manage files",
     "notSent": "“{{name}}” wasn’t sent. {{usage}}",
     "notDownloaded": "“{{name}}” wasn’t downloaded. {{usage}}",
+    "tooLargeToAdd": "“{{name}}” is {{size}}. A file can be at most {{limit}}. Compress or split it first.",
+    "tooLargeToAddMany": "{{count}} files are over the {{limit}} limit per file and weren’t added: {{names}}. Compress or split them first.",
     "myStorageNear": "Your file storage is almost full ({{amount}}).",
     "myStorageFull": "Your file storage is full ({{amount}}). You can’t upload new files right now.",
     "myStorageOver": "You’re over your file storage limit ({{amount}}). You can’t upload new files right now.",

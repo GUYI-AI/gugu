@@ -12,6 +12,7 @@ vi.mock('sonner', () => {
   return { toast: Object.assign(show, { error: show, info: show, success: show, warning: show, dismiss: (id: string | number) => sendNotices.delete(id) }) }
 })
 vi.mock('../../../apps/desktop/src/lib/loading/LoadingIndicator', () => ({ LoadingIndicator: () => null }))
+vi.mock('../../../apps/desktop/src/lib/files/fileSizeLimit', () => ({ useFileSizeLimit: () => undefined }))
 vi.mock('../../../apps/desktop/src/components/markdown/Markdown', () => ({ Markdown: ({ content }: { content: string }) => <span>{content}</span> }))
 const lifeRead = vi.hoisted(() => vi.fn())
 const hostActions = vi.hoisted(() => ({

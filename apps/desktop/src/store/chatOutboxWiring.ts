@@ -140,7 +140,7 @@ function outboxRecordToMessage(
     delivery_status: null,
     local_send_state: record.state === 'failed' ? 'failed' : 'sending',
     local_send_error: record.lastError,
-    local_send_retryable: !record.dependencyDiscarded && !record.refusedByRule && record.operation?.kind !== 'upload' && (record.operation?.kind !== 'nativeAttachment' || !!record.operation.file),
+    local_send_retryable: !record.dependencyDiscarded && !record.resendRefused && record.operation?.kind !== 'upload' && (record.operation?.kind !== 'nativeAttachment' || !!record.operation.file),
     ...(record.operation?.kind === 'forward' && record.operation.source.kind === 'message' ? { forwarded_from_message_id: record.operation.source.id } : {}),
   }
 }
@@ -270,7 +270,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   const uploadAgain = new Set<string>()
   // Rows already uploaded again on their own since the person last sent or resent them.
   const uploadedAgain = new Set<string>()
-  const retryable = (record: OutboxRecord) => !record.dependencyDiscarded && !record.refusedByRule && (uploadRetries.has(record.clientMessageId)
+  const retryable = (record: OutboxRecord) => !record.dependencyDiscarded && !record.resendRefused && (uploadRetries.has(record.clientMessageId)
     || (record.operation?.kind !== 'upload' && (record.operation?.kind !== 'nativeAttachment' || nativeFiles.has(record.clientMessageId) || !!record.operation.file)))
   // clientMessageId → 本次会话里发送方交来的投递前置。送达/丢弃即删;失败保留,手动重试会再跑一次。
   const beforeDeliverHooks = new Map<string, () => Promise<void>>()

@@ -354,6 +354,8 @@ export default {
     "manageFiles": "管理文件",
     "notSent": "「{{name}}」没有发送：{{usage}}",
     "notDownloaded": "「{{name}}」没有下载：{{usage}}",
+    "tooLargeToAdd": "「{{name}}」{{size}}，单个文件最大 {{limit}}。请压缩或拆分后再添加。",
+    "tooLargeToAddMany": "{{count}} 个文件超过单个上限 {{limit}}，没有添加：{{names}}。请压缩或拆分后再添加。",
     "myStorageNear": "你的文件存储快满了（{{amount}}）。",
     "myStorageFull": "你的文件存储已满（{{amount}}），暂时传不了新文件。",
     "myStorageOver": "你的文件存储已超出（{{amount}}），暂时传不了新文件。",

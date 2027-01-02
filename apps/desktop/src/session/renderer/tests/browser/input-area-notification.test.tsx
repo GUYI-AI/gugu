@@ -44,6 +44,8 @@ vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await origina
 
 answerRest({ contact_overrides: () => [], 'rpc/get_agent_presence_batch': () => ({ results: {} }) })
 // Presentation fixture: the backend contract tests compare these IDs with recorded calls and wakes.
+// The composer also asks how large a file may be; the calls counted here are the recipient lookups.
+vi.mock('@/lib/files/fileSizeLimit', () => ({ useFileSizeLimit: () => undefined }))
 const audienceRpc = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/supabase', async original => ({
   ...await original<typeof import('@/lib/supabase')>(),

@@ -11,6 +11,8 @@ import { useAuth } from '../../store/auth'
 import { sendableConversations } from '../../components/chat/forwardMessageUtils'
 import { pickSections } from '../../lib/pick/pickSections'
 import { mergeShareIntoDraft } from './shareTargets'
+import { fileTooLargeText } from '../../lib/files/fileLimitNotice'
+import { useFileSizeLimit } from '../../lib/files/fileSizeLimit'
 import './share-intake.css'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 
@@ -52,13 +54,16 @@ function SharePreview({ share }: { share: IncomingShare }) {
  * ❌ 选完直接发 —— 发送、上传、大小限制都走输入框那一条链路。
  * The pick is the one conversation picker (ChatPickSheet), as forwarding's, without topics: a share lands in a draft.
  */
-export function ShareIntakeSheet({ share, open, onDone, onClosed }: {
+export function ShareIntakeSheet({ share: incoming, open, onDone, onClosed }: {
   share: IncomingShare
   open: boolean
   onDone: (afterClose?: () => void) => void
   onClosed: () => void
 }) {
   const { t } = useTranslation('messaging')
+  const limit = useFileSizeLimit()
+  const over = useMemo(() => limit === undefined ? [] : incoming.files.filter((file) => file.size > limit), [incoming, limit])
+  const share = useMemo(() => over.length ? { ...incoming, files: incoming.files.filter((file) => !over.includes(file)) } : incoming, [incoming, over])
   const { chats, identitiesById, profilesById, activeChatId, drafts, draftAttachments, writeDraft, setDraftAttachments } = useChatStore(
     'chats', 'identitiesById', 'profilesById', 'activeChatId', 'drafts', 'draftAttachments', 'writeDraft', 'setDraftAttachments',
   )
@@ -84,8 +89,8 @@ export function ShareIntakeSheet({ share, open, onDone, onClosed }: {
 
   const sendTo = (chatId: string) => {
     // Two rapid taps can arrive before the exiting picker goes inert. Stage this delivery only once.
-    if (!open || staged.current === share) return
-    staged.current = share
+    if (!open || staged.current === incoming) return
+    staged.current = incoming
     const next = mergeShareIntoDraft({ text: '', attachments: draftAttachments[chatId] ?? [] }, share, () => crypto.randomUUID())
     if (next.text) writeDraft(chatId, { at: 'end', text: next.text })
     setDraftAttachments(chatId, next.attachments)
@@ -100,6 +105,9 @@ export function ShareIntakeSheet({ share, open, onDone, onClosed }: {
       empty={typed ? t('shareIntake.noResults') : t('shareIntake.noChats')} actionLabel="" onAction={() => {}}
       above={<div className="gg-si">
         {hasContent ? <SharePreview share={share} /> : <span className="gg-si-note">{t('shareIntake.nothingToSend')}</span>}
+        {over.length > 0 && (
+          <span data-testid="share-intake-too-large" className="gg-si-failures">{fileTooLargeText(over, limit!)}</span>
+        )}
         {share.failures.length > 0 && (
           <span data-testid="share-intake-failures" className="gg-si-failures">
             {t('shareIntake.failures', {

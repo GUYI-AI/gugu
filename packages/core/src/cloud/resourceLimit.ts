@@ -21,6 +21,8 @@ const REMAINING = new RegExp(`^本月下载已用 ${AMOUNT}，上限 ${AMOUNT}�
 const GROUP = /^(?:群里有 \d+ 人，上限 \d+ 人。已在群里的不受影响，暂时不能再加。|群已满（\d+\/\d+）。(?:移除成员，或调高成员上限|移除成员后再添加|请联系群管理员)。)/
 // The other account is full: its count is theirs, so the sentence carries none.
 const PEER_FRIENDS = /^对方好友已到上限，暂时无法添加。$/
+/** The refusal is about the other account: it says nothing about what this one can still do. */
+export const isPeerRefusal = (line: string): boolean => PEER_FRIENDS.test(line)
 
 function localDownloadTime(line: string): string | null {
   const match = RESET.exec(line)

@@ -15,6 +15,7 @@ import { sessionFlowText } from '../../../../apps/desktop/src/components/session
 import { handoffNativeComposer } from '../../../../apps/desktop/src/lib/nativeComposerHandoff'
 const notify = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/notices', async original => ({ ...await original<object>(), notify }))
+vi.mock('../../../../apps/desktop/src/lib/files/fileSizeLimit', () => ({ useFileSizeLimit: () => undefined }))
 /** The queue under the composer was told to wait for the connection. */
 const queue = vi.hoisted(() => ({ waiting: false }))
 const waits = () => queue.waiting
