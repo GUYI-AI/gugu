@@ -64,13 +64,12 @@ it('reads the rows of a cut table that lost its delimiter line', () => {
   expect(markdownPlainText('727 |\n| West | 22.3% |\n| East | 1 |')).toBe('727 West 22.3% East 1')
 })
 
-it('names an html-render card and never reads its markup: hidden words, a cut preview, joined lines, no words', () => {
+it('names an html-render card and never reads its markup: hidden words, a cut preview, a quoted block, no words', () => {
   const fence = String.fromCharCode(96).repeat(3)
   setLocalePreference('en-US')
   const page = '<p>paid</p><span style="display:none">unpaid</span><template>later</template>'
   expect(markdownPlainText(`${fence}html-render\n${page}\n${fence}`)).toBe('[Chart]')
   expect(markdownPlainText(`before\n${fence}html-render height=80\n<p hidden>x`)).toBe('before [Chart]')
-  expect(markdownPlainText(`${fence}html-render <p>Ship now?</p><button onclick="gugu.reply('a…`)).toBe('[Chart]')
-  expect(markdownPlainText(`see ${fence}html-render height=80 <b>Done</b> ${fence} above`)).toBe('see [Chart] above')
+  expect(markdownPlainText(`see\n\n> ${fence}html-render\n> <span hidden>H</span>\n> ${fence}\n\nabove`)).toBe('see [Chart] above')
   expect(markdownPlainText(`${fence}html-render\n<svg></svg>\n${fence}`)).toBe('[Chart]')
 })

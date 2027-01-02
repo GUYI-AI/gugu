@@ -1,5 +1,6 @@
 import { i18n } from '@/i18n'
 import { fencedLineMask } from '@gugu/core/shared/markdownFences'
+import { nameFigures } from '@gugu/session-shared/markdown/figure-names'
 import { linkPillReferences, type LinkPillReference } from '@gugu/session-shared/markdown/dialect'
 
 export type PreviewLinkName = (link: LinkPillReference) => string
@@ -18,7 +19,7 @@ export function markdownPlainText(text: string, { resolveLink, chatId }: { resol
     if (/\]\([ \t]*<?$/.test(before)) return source // Cut destination: let replaceInlineLinks keep the supplied label.
     return before + Array.from(resolveLink(ref), char => `&#${char.codePointAt(0)};`).join('') + source.slice(ref.end)
   }, text)
-  return withoutTableSyntax(withoutFencedBlocks(text.replace(/\r\n?/g, '\n')))
+  return withoutTableSyntax(withoutFencedBlocks(nameFigures(text.replace(/\r\n?/g, '\n'), i18n.t('chatPreview.chart', { ns: 'messaging' }))))
     .split(INLINE_CODE)
     .filter((_, index) => index % 3 !== 2)
     .map((part, index) => (index % 2 === 1 ? part : plainSegment(part)))
@@ -34,21 +35,9 @@ export function firstFencedLine(text: string): string {
   return lines.find((line, index) => mask[index] && line.trim() && !/^ {0,3}(`{3,}|~{3,})/.test(line))?.trim() ?? ''
 }
 
-// A preview with its lines joined (a delivered quote's) has a whole figure, or the start of one, inside a line.
-const JOINED_FIGURE = /(`{3,}|~{3,})(html-render|mermaid|svg)(?: height=\d+)? +(?!height=)(?=\S)[^\n]*?(?:\1|$)/gim
-
-/**
- * A fence that draws (a card, a diagram) is named, never read: its source is not what it shows, and guessing what a
- * page shows from its markup would put hidden words in the preview.
- */
 function withoutFencedBlocks(text: string): string {
-  const source = text.replace(JOINED_FIGURE, '\n$1$2\n$1\n')
-  const charts = new Set<number>();
-  const mask = fencedLineMask(source, (index, info) => {
-    if (/^(?:html-render|mermaid|svg)(?:\s|$)/i.test(info.trimStart())) charts.add(index);
-  });
-  const label = charts.size ? i18n.t('chatPreview.chart', { ns: 'messaging' }) : ''
-  return source.split('\n').flatMap((line, index) => charts.has(index) ? [label] : mask[index] ? [] : [line]).join('\n');
+  const mask = fencedLineMask(text);
+  return text.split('\n').filter((_, index) => !mask[index]).join('\n');
 }
 
 /**
