@@ -4,6 +4,8 @@ import type { AcpClient } from '@gugu/session-core/agents/plugins';
 import type {
   CreateTerminalRequest,
   CreateTerminalResponse,
+  CreateElicitationRequest,
+  CreateElicitationResponse,
   KillTerminalRequest,
   KillTerminalResponse,
   ReadTextFileRequest,
@@ -33,6 +35,10 @@ export interface InboundRouter {
     connection: AcpConnectionContext,
     params: AcpPermissionParams
   ): Promise<RequestPermissionResponse>;
+  onElicitation(
+    connection: AcpConnectionContext,
+    params: CreateElicitationRequest
+  ): Promise<CreateElicitationResponse>;
   onCreateTerminal(
     connection: AcpConnectionContext,
     params: CreateTerminalRequest
@@ -58,6 +64,10 @@ export function buildAgentClient(
 
     requestPermission: (params: AcpPermissionParams): Promise<RequestPermissionResponse> => {
       return router.onPermissionRequest(connection, params);
+    },
+
+    createElicitation: (params: CreateElicitationRequest): Promise<CreateElicitationResponse> => {
+      return router.onElicitation(connection, params);
     },
 
     ...(ports ? hostPortMethods(connection, router, ports) : {}),

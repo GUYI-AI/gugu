@@ -452,6 +452,8 @@ function initializeAgent(agent: AcpAgentApi, host: AcpAgentProcessHost, sandboxe
        * 撞上 auth_required 时,界面拿到的仍然只是一个名字。
        */
       auth: { terminal: true },
+      /** The agent may ask with a form; only a question is taken, any other form is declined (`question-form.ts`). */
+      elicitation: { form: {} },
       /**
        * 子智能体与后台任务的**双边握手**(#5117)。不声明,协议就按老形态走:
        * Agent/Task 退化成一个普通 tool call,子智能体的一切(它的 tool call、它起的

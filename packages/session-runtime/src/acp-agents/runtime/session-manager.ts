@@ -56,6 +56,7 @@ import type { Lease, Result } from '@gugu/session-shared';
 import { ok, toSerializedError } from '@gugu/session-shared';
 import type { Logger } from '@gugu/session-shared/logger';
 import { acquireAsResult } from '@gugu/session-wire/util';
+import { readQuestionForm } from '@gugu/session-core/acp/question-form';
 import { buildAgentClient, type InboundRouter } from '../agent-ports/agent-client';
 import type { FsPort } from '../agent-ports/fs-port';
 import type { AgentTerminalManager } from '../agent-ports/terminal-manager';
@@ -1605,6 +1606,27 @@ export class SessionManager implements InboundRouter {
     const response = record.cell.requestPermission(params);
     this.syncRecord(record);
     return response;
+  }
+
+  /** A question form is asked of the person; any other form is declined unseen (`question-form.ts`). */
+  async onElicitation(
+    connection: AcpConnectionContext,
+    params: CreateElicitationRequest
+  ): Promise<CreateElicitationResponse> {
+    const asked = params as { sessionId?: string; message?: string };
+    const record = asked.sessionId ? this.providerRoutes.resolve(connection, asked.sessionId) : undefined;
+    if (!record) return { action: 'decline' };
+    const form = readQuestionForm(params);
+    if (!form) {
+      record.cell.push({ kind: 'session_notice', code: 'form-declined', detail: asked.message ?? '' });
+      this.syncRecord(record);
+      return { action: 'decline' };
+    }
+    // A side chat has no conversation of its own to be asked in: its source's.
+    const sessionId = record.input.sourceSessionId ?? record.input.sessionId;
+    const { toolCallId, questions } = form;
+    const answer = await record.cell.askForm((signal) => this.deps.askForm(sessionId, { toolCallId, questions }, signal));
+    return typeof answer === 'string' ? { action: answer } : { action: 'accept', content: form.content(answer) };
   }
 
   onCreateTerminal(

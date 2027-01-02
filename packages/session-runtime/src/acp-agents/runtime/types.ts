@@ -1,3 +1,4 @@
+import type { FormAnswer, FormAsked } from './form-asks';
 import type {
   AcpRuntimeStartInput,
   PromptInput,
@@ -41,6 +42,8 @@ export interface AcpRuntimeDeps {
   host: AcpRuntimeProcessHost;
   /** The entry of the process that holds a sandboxed session's box (`box/process.ts`). */
   boxEntry: string;
+  /** An agent's question form in this session: the person's answers. */
+  askForm: (sessionId: string, ask: NonNullable<FormAsked['ask']>, signal: AbortSignal) => Promise<FormAnswer>;
   /** A sandboxed program in this session reaches for a host: whether the person allows it. */
   askSandboxHost: (sessionId: string, host: string, signal: AbortSignal) => Promise<boolean>;
   resolveAttachment: ResolvePromptAttachment;

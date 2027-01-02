@@ -194,6 +194,30 @@ export const acpRuntimeApiContract = defineContract({
     event: z.object({ sessionId: z.string().min(1), requestId: z.string().min(1), host: z.string().nullable() }),
   }),
   answerSandboxHost: procedure({ input: z.object({ requestId: z.string().min(1), allow: z.boolean() }), output: z.void() }),
+  /** An agent's question form (`question-form.ts`): the person is asked in that session. `ask: null` = no longer waited for. */
+  formAsked: eventStream({
+    key: z.void(),
+    event: z.object({
+      sessionId: z.string().min(1), requestId: z.string().min(1),
+      ask: z.object({
+        toolCallId: z.string().min(1),
+        questions: z.array(z.object({
+          question: z.string(), header: z.string().optional(), multiSelect: z.boolean(),
+          options: z.array(z.object({ optionId: z.string().min(1), name: z.string(), description: z.string().optional() })),
+        })),
+      }).nullable(),
+    }),
+  }),
+  answerForm: procedure({
+    input: z.object({
+      requestId: z.string().min(1),
+      answer: z.union([
+        z.enum(['decline', 'cancel']),
+        z.array(z.object({ selected: z.array(z.string()), other: z.string().optional(), skipped: z.literal(true).optional() })),
+      ]),
+    }),
+    output: z.void(),
+  }),
   /**
    * 一条回合提交了(#5381)。主进程订阅它把历史落盘 —— 会话页不再把「用户会不会丢历史」
    * 交给 provider 的重放去决定(实测:claude 的适配器在上下文压缩之后只重放最后一次压缩边界

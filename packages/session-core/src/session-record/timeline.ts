@@ -432,6 +432,8 @@ class RecordTimeline implements SessionTimeline {
       if (read.resultRecorded && existing.questions && !existing.resultRecorded) this.putSettlement({ ...existing, resultRecorded: true });
       return;
     }
+    // The same tool call asked with a form and being waited on: that live question is the one to answer.
+    if (existing?.origin?.source === 'harness-form') return;
     this.putSettlement(existing ? { ...existing, ...read } : read);
   }
 
@@ -1486,9 +1488,9 @@ function pendingRequestSettlement(request: PendingRequest): Settlement {
     ...(request.origin?.source === 'app-install' || request.origin?.source === 'agent-question'
       ? { host: { kind: request.origin.source, payload: request.origin.payload } }
       : {}),
-    ...(request.origin?.source === 'agent-question' && request.questions ? { questions: request.questions, askedAt: request.askedAt } : {}),
-    ...(request.origin?.source === 'agent-question' && request.skippable === true ? { skippable: true } : {}),
-    ...(request.origin?.source === 'agent-question' && request.canDiscuss === true ? { canDiscuss: true } : {}),
+    ...(request.questions ? { questions: request.questions, askedAt: request.askedAt } : {}),
+    ...(request.skippable === true ? { skippable: true } : {}),
+    ...(request.canDiscuss === true ? { canDiscuss: true } : {}),
     ...PENDING_RESOLUTION,
   };
 }

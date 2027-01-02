@@ -6,6 +6,8 @@ export const ASK_SOURCE_SPEC = {
   'harness-permission': { waitKind: 'approval', raisedBy: 'runtime' },
   'harness-question': { waitKind: 'question', raisedBy: 'runtime' },
   'agent-question': { waitKind: 'question', raisedBy: 'host' },
+  // An agent's ACP question form, its turn waiting (`acp/agent-form-ask.ts`).
+  'harness-form': { waitKind: 'question', raisedBy: 'host' },
   'app-install': { waitKind: 'approval', raisedBy: 'host', timeoutMs: INSTALL_CONSENT_HUMAN_WINDOW_MS },
   // Asked inside the agent's device_call: the same human window, inside the harness's tool-call limit.
   'device-capability': { waitKind: 'approval', raisedBy: 'host', timeoutMs: INSTALL_CONSENT_HUMAN_WINDOW_MS },

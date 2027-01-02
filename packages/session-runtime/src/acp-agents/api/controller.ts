@@ -1,6 +1,7 @@
 import { acpRuntimeApiContract } from '@gugu/session-core/acp';
 import { createController, type EventStreamHost } from '@gugu/session-wire';
 import type { AcpRuntime } from '../runtime/runtime';
+import type { createFormAsks } from '../runtime/form-asks';
 import type { createSandboxHostAsks } from '../runtime/sandbox-host-asks';
 import { createAcpProcedures } from './procedures';
 
@@ -23,7 +24,11 @@ export function createAcpRuntimeController(
     asked: EventStreamHost<typeof acpRuntimeApiContract.sandboxHostAsked>;
     answer: ReturnType<typeof createSandboxHostAsks>['answer'];
   },
-  messagePreviewChanged: EventStreamHost<typeof acpRuntimeApiContract.messagePreviewChanged>
+  messagePreviewChanged: EventStreamHost<typeof acpRuntimeApiContract.messagePreviewChanged>,
+  forms: {
+    asked: EventStreamHost<typeof acpRuntimeApiContract.formAsked>;
+    answer: ReturnType<typeof createFormAsks>['answer'];
+  }
 ) {
   const procedures = createAcpProcedures(runtime);
   return createController(acpRuntimeApiContract, {
@@ -39,5 +44,7 @@ export function createAcpRuntimeController(
     agentAsked,
     sandboxHostAsked: sandboxHosts.asked,
     answerSandboxHost: sandboxHosts.answer,
+    formAsked: forms.asked,
+    answerForm: forms.answer,
   });
 }

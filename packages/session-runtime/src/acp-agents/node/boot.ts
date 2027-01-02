@@ -16,6 +16,7 @@ import {
   type ProcessRuntimePort,
 } from '@gugu/session-wire/util/process-runtime';
 import { createAcpRuntimeController } from '../api/controller';
+import { createFormAsks } from '../runtime/form-asks';
 import { createSandboxHostAsks } from '../runtime/sandbox-host-asks';
 import { AcpRuntime } from '../runtime/runtime';
 import type { AcpRuntimeDeps } from '../runtime/types';
@@ -66,6 +67,8 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
       const agentAsked = createEventStreamHost(acpRuntimeApiContract.agentAsked);
       const sandboxHostAsked = createEventStreamHost(acpRuntimeApiContract.sandboxHostAsked);
       const sandboxHostAsks = createSandboxHostAsks((event) => sandboxHostAsked.emit(undefined, event));
+      const formAsked = createEventStreamHost(acpRuntimeApiContract.formAsked);
+      const formAsks = createFormAsks((event) => formAsked.emit(undefined, event));
       const attachmentStore = new LocalAttachmentStore(attachmentsDir, (message, detail) => logger.warn(message, detail));
       const promptQueueStore = new LocalPromptQueueStore(join(attachmentsDir, 'prompt-queues'));
       const homeDir = os.homedir();
@@ -106,6 +109,7 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
         onForkHandshake: (providerId, fork) => forkHandshake.emit(undefined, { providerId, fork }),
         boxEntry: options.boxEntry,
         askSandboxHost: sandboxHostAsks.ask,
+        askForm: formAsks.ask,
       } satisfies AcpRuntimeDeps);
 
       scope.add(() => platformSessionClosed.dispose());
@@ -116,11 +120,13 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
       scope.add(() => forkHandshake.dispose());
       scope.add(() => agentAsked.dispose());
       scope.add(() => sandboxHostAsked.dispose());
+      scope.add(() => formAsked.dispose());
       scope.add(() => acp.dispose());
       return withValidation(
         acpRuntimeApiContract,
         createAcpRuntimeController(acp, platformSessionClosed, turnCommitted, conversationActivity, promptSteered, forkHandshake, agentAsked,
-          { asked: sandboxHostAsked, answer: sandboxHostAsks.answer }, messagePreviewChanged),
+          { asked: sandboxHostAsked, answer: sandboxHostAsks.answer }, messagePreviewChanged,
+          { asked: formAsked, answer: formAsks.answer }),
         workerValidatePolicy(env)
       );
     },

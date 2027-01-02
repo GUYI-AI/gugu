@@ -5,10 +5,10 @@ import { rpcOn } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { useSessionHostAsk } from './use-session-host-ask';
 
-const AGENT_QUESTION = ['agent-question'] as const;
+const HOST_QUESTIONS = ['agent-question', 'harness-form'] as const;
 
 /**
- * An agent's question (`session_ask_user`) on its own session page — the card its private chat shows, answered through the
+ * An agent's question (`session_ask_user`, or an ACP form its turn waits on) on its own session page — the card its private chat shows, answered through the
  * same `respond` on the machine the session runs on; whoever answers first (here, the chat, the phone) settles it. Above a
  * chat-UI session's composer, under a terminal session's terminal. A discussion receipt remains after the wait ends.
  */
@@ -20,7 +20,7 @@ export function SessionHostQuestion({
   /** What the page's own feed already holds of this session's asks; absent = follow the timeline here. */
   settlements?: Readonly<Record<string, Settlement>> | null;
 }) {
-  const ask = useSessionHostAsk(sessionId, AGENT_QUESTION, true, settlements);
+  const ask = useSessionHostAsk(sessionId, HOST_QUESTIONS, true, settlements);
   const onDiscuss = useCallback(async () => {
     if (!sessionId || !ask) throw new Error('No question is asked here');
     const result = await rpcOn(machineRegistry.machineOf(sessionId)).sessionTimeline.sessionRespond({ conversationId: sessionId, itemId: ask.itemId, kind: 'question', discuss: true, by: 'desktop' });
@@ -42,7 +42,7 @@ export function SessionHostQuestion({
     },
     [sessionId, ask]
   );
-  if (!sessionId || ask?.origin?.source !== 'agent-question') return null;
+  if (!sessionId || !ask) return null;
   return (
     <div className="px-2 pt-1" data-testid="session-host-question" data-composer-top-band="question">
       <AgentQuestionCard key={ask.itemId} scope={sessionId} settlement={ask} respond={respond} onDiscuss={onDiscuss} />

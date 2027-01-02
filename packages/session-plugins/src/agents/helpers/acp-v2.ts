@@ -1,6 +1,7 @@
 import { Writable } from 'node:stream';
 import type {
   AuthMethod,
+  CreateElicitationRequest,
   InitializeRequest,
   InitializeResponse,
   McpServer,
@@ -27,7 +28,10 @@ export function connectStdioAcpV2(
     .client({ name: 'gugu' })
     .onNotification(v2.methods.client.session.update, ({ params }) => deliver(params.sessionId, params.update))
     .onRequest(v2.methods.client.session.requestPermission, async ({ params }) =>
-      client.requestPermission(decodePermissionRequest(params)));
+      client.requestPermission(decodePermissionRequest(params)))
+    // v2's form request and answer have v1's shape.
+    .onRequest(v2.methods.client.elicitation.create, async ({ params }) =>
+      (await client.createElicitation!(params as CreateElicitationRequest)) as v2.CreateElicitationResponse);
   const connection = app.connect({ ...stream, readable: cooperativeAcpMessages(stream.readable) });
   const agent = connection.agent;
 
@@ -117,6 +121,7 @@ function v2InitializeRequest(request: InitializeRequest): v2.InitializeRequest {
     info: request.clientInfo ?? { name: 'gugu', version: '1' },
     capabilities: {
       ...(capabilities?.auth?.terminal ? { auth: { terminal: {} } } : {}),
+      ...(capabilities?.elicitation ? { elicitation: capabilities.elicitation } : {}),
       _meta: { ...capabilities?._meta, asyncTasks: {} },
     },
     ...(request._meta ? { _meta: request._meta } : {}),

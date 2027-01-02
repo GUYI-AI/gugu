@@ -882,6 +882,12 @@ export async function respond(
   return result;
 }
 
+/** A question the host holds (`ask()`): answered question by question, never by one option. */
+function isHostQuestion(source: string): boolean {
+  const spec = askSourceSpec(source);
+  return spec?.raisedBy === 'host' && spec.waitKind === 'question';
+}
+
 function respondHostOption(
   timeline: SessionTimeline,
   input: Extract<SessionpageSessionRespondRequest, { optionId: string }>,
@@ -890,8 +896,8 @@ function respondHostOption(
   const current = settlementOf(timeline, input.itemId);
   if (!current?.origin) return;
   const { source: origin } = current.origin;
-  if (origin === 'agent-question') return fail('answer_invalid', '请提交这道题的完整回答');
   const source = askSourceSpec(origin);
+  if (isHostQuestion(origin)) return fail('answer_invalid', '请提交这道题的完整回答');
   if (source?.raisedBy === 'host') return respondAsk(timeline, input, current);
   if (source) return;
   timeline.cancelSettlement(current.itemId);
@@ -916,7 +922,7 @@ async function respondOn(
   try {
     if (!('optionId' in input)) {
       const question = settlementOf(timeline, input.itemId);
-      if (question?.origin?.source === 'agent-question') return respondAskQuestion(timeline, input, question);
+      if (question?.origin && isHostQuestion(question.origin.source)) return respondAskQuestion(timeline, input, question);
       return await respondQuestion(target, timeline, input);
     }
     const hostReply = respondHostOption(timeline, input);

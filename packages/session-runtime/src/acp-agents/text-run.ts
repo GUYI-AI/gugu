@@ -186,6 +186,7 @@ export async function runAcpTextPrompt(
       }
     },
     requestPermission: () => ({ outcome: { outcome: 'cancelled' } }),
+    createElicitation: () => ({ action: 'decline' }),
   };
 
   const scope = createScope({ label: 'acp-text-run' });

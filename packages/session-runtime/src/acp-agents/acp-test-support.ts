@@ -533,6 +533,7 @@ export function makeAcpHarness(options: AcpHarnessOptions = {}) {
   const deps: AcpRuntimeDeps = {
     boxEntry: '/fake/sandbox-box.js',
     askSandboxHost: async () => false,
+    askForm: async () => 'cancel',
     agentHost:
       depOverrides.agentHost ??
       testPluginHost({

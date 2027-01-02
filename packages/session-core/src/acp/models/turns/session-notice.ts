@@ -65,6 +65,8 @@ export const sessionNoticeCodeSchema = z.enum([
    * session runs without them; `effectiveValue` names them, `detail` says why. One row per start, not per skill.
    */
   'skill-unmounted',
+  /** The agent asked with a form that is not a question (`question-form.ts`): declined unseen. `detail` is its message. */
+  'form-declined',
   /**
    * The journal refers to an item of the agent's transcript that the timeline did not find there (@@@journal-v2): no
    * transcript file (no `effectiveValue`), the file `requestedValue` without the item `effectiveValue`, or (with `title`

@@ -270,6 +270,18 @@ const acpWorker = lazyWorker(
           },
         })
       );
+      handle.scope.add(
+        await handle.client.formAsked.subscribe(undefined, {
+          onEvent: (event) => {
+            void import('../agent-form-ask').then(({ onFormAsked }) => onFormAsked(event,
+              (answer) => handle.client.answerForm({ requestId: event.requestId, answer: typeof answer === 'string' ? answer : [...answer].map((one) => ({ ...one, selected: [...one.selected] })) })))
+              .catch((error: unknown) => log.error('A question form of an agent was not answered', { sessionId: event.sessionId, error: String(error) }));
+          },
+        })
+      );
+      const withdrawForms = () => void import('../agent-form-ask').then(({ withdrawFormAsks }) => withdrawFormAsks());
+      handle.scope.add(withdrawForms);
+      handle.scope.add(handle.onRestarted(withdrawForms));
       const withdrawHostAsks = () => void import('../sandbox-host-ask').then(({ withdrawSandboxHostAsks }) => withdrawSandboxHostAsks());
       handle.scope.add(withdrawHostAsks);
       handle.scope.add(handle.onRestarted(withdrawHostAsks));

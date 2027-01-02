@@ -165,6 +165,8 @@ export class SessionCell {
   /** Kept with the settled outcome so the host can distinguish repeated provider failures. */
   lastTurnError: string | null = null;
   private readonly permissions = new PermissionBroker();
+  /** Question forms being asked: withdrawn wherever pending approvals are cancelled (stop, process exit, disposal). */
+  private readonly openForms = new Set<AbortController>();
   /**
    * 用户是否选择了完全访问档 —— `session/request_permission` 该不该由咕咕当场作答的**唯一**判据。
    *
@@ -1065,6 +1067,7 @@ export class SessionCell {
       'invalid_state',
     ]);
     if (!dispatchResult.success) return dispatchResult;
+    this.withdrawForms();
     // A message steered into this turn and not read yet stays in the queue the stop keeps.
     if (beforeStop) this.closeRequested = true;
     this.nativeAdmissionGeneration += 1;
@@ -1307,6 +1310,16 @@ export class SessionCell {
     }
     this.applyEvent({ type: 'PermissionRequested', request });
     return this.permissions.request(request);
+  }
+
+  askForm<T>(ask: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    this.openForms.add(controller);
+    return ask(controller.signal).finally(() => this.openForms.delete(controller));
+  }
+
+  private withdrawForms(): void {
+    for (const form of this.openForms) form.abort();
   }
 
   async setMode(
@@ -1945,6 +1958,7 @@ export class SessionCell {
     // can precede the provider's running update. Keep both signals of unfinished work before
     // settlement clears them; reported working turns already get their own terminal outcome.
     const promptInFlight = this.machine.phase.kind === 'ready' && (this.hasInFlightPrompt || this.transcript.activeTurn !== null);
+    this.withdrawForms();
     if (abnormal) this.settleAbnormalExit(exit);
     for (const [id, request] of this.requests) request.completion.resolve(!abnormal
       ? cancelledPromptResult(this.sessionId, id)
@@ -2011,6 +2025,7 @@ export class SessionCell {
     this.requests.clear();
     this.promptEchoes.clear();
     this.permissions.drain(this.machine.pendingPermissions);
+    this.withdrawForms();
   }
 
   private dispatch(command: Command): Result<Effect[], AcpRuntimeError> {

@@ -63,6 +63,7 @@
     "./deps": "./src/host-dependencies/capability.ts",
     "./exec": "./src/exec/index.ts",
     "./acp": "./src/acp/index.ts",
+    "./acp/question-form": "./src/acp/question-form.ts",
     "./mcp": "./src/mcp/index.ts",
     "./git": "./src/git/index.ts",
     "./git/diff-target": "./src/git/models/diff-target.ts",
