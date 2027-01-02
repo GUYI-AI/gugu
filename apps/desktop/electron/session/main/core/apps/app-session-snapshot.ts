@@ -8,7 +8,7 @@ import { dataPath } from '@gugu/core/local/state/localData';
  * What a running agent session holds on to from an extension, kept apart from the installed
  * copy so that upgrading or uninstalling never pulls files out from under it. Refs #6387.
  *
- * One copy per bundle as installed, named by its content (bundleContentDigest): a reinstall of the same version with
+ * One copy per install, named by the folder it landed in (installedBundleId): a reinstall of the same version with
  * changed code is another copy, never the old one again (10-06: same manifest, new tools.js, the old code ran).
  * Programs run from the copy of the bundle installed now, never
  * from the installed folder: install, upgrade and uninstall move that folder by rename, which
@@ -27,36 +27,20 @@ function sessionSnapshotsRoot(userDataDir: string): string {
   return dataPath(userDataDir, SESSION_SNAPSHOTS_DIR_NAME);
 }
 
-/** Folder of one installed bundle of one extension; the digest (bundleContentDigest) names it exactly. */
-export function sessionSnapshotDir(userDataDir: string, appId: string, bundleDigest: string): string {
-  return path.join(sessionSnapshotsRoot(userDataDir), appId, bundleDigest.slice(0, 16));
+/** Folder of one installed bundle of one extension; installedBundleId names it exactly. */
+export function sessionSnapshotDir(userDataDir: string, appId: string, bundleId: string): string {
+  return path.join(sessionSnapshotsRoot(userDataDir), appId, bundleId.slice(0, 16));
 }
 
-const bundleDigests = new Map<string, { stamp: string; digest: string }>();
-
 /**
- * What an installed bundle is, by content: every file's path and bytes (links by target). Read once per install — an
- * install lands as a new folder, so its inode and times say when to read again.
+ * Which install of an App a folder holds. An install that changes any file lands as a new folder, later than the one it
+ * replaces (apps-service.ts `replaceInstalledBundle`), so the folder itself says it, now and after a restart, and no file
+ * of the App is read. A file changed by hand inside the folder is not noticed: only installing other files is, or
+ * uninstalling first (installing the very files that are there copies nothing).
  */
-export function bundleContentDigest(dir: string): string {
-  const stat = fs.statSync(dir);
-  const stamp = `${stat.ino}:${stat.birthtimeMs}:${stat.mtimeMs}`;
-  const known = bundleDigests.get(dir);
-  if (known?.stamp === stamp) return known.digest;
-  const hash = createHash('sha256');
-  const walk = (rel: string): void => {
-    const entries = fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
-    for (const entry of entries) {
-      const child = rel ? `${rel}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) walk(child);
-      else if (entry.isSymbolicLink()) hash.update(`${child}\0link\0${fs.readlinkSync(path.join(dir, child))}\0`);
-      else if (entry.isFile()) hash.update(`${child}\0`).update(fs.readFileSync(path.join(dir, child))).update('\0');
-    }
-  };
-  walk('');
-  const digest = hash.digest('hex');
-  bundleDigests.set(dir, { stamp, digest });
-  return digest;
+export function installedBundleId(dir: string): string {
+  const { ino, birthtimeMs, mtimeMs } = fs.statSync(dir);
+  return createHash('sha256').update(`${ino}:${birthtimeMs}:${mtimeMs}`).digest('hex');
 }
 
 /**
@@ -90,12 +74,12 @@ export function pruneSessionSnapshots(
   if (!fs.existsSync(root)) return;
   for (const app of fs.readdirSync(root, { withFileTypes: true })) {
     const appDir = path.join(root, app.name);
-    const digest = installed.get(app.name);
-    if (!app.isDirectory() || !digest) {
+    const bundleId = installed.get(app.name);
+    if (!app.isDirectory() || !bundleId) {
       removeTreeSync(appDir);
       continue;
     }
-    const keep = digest.slice(0, 16);
+    const keep = bundleId.slice(0, 16);
     for (const version of fs.readdirSync(appDir)) {
       if (version !== keep) removeTreeSync(path.join(appDir, version));
     }
