@@ -1,3 +1,4 @@
+import { isReleaseTier } from '@gugu/core/shared/releaseTier'
 import { backend } from '@gugu/core/cloud/backend'
 import { egress } from '@gugu/core/shared/egress'
 import { claimWindowsProfileSummary } from '@gugu/session-core/agents/plugins/helpers'
@@ -72,7 +73,7 @@ export function registerErrorSummaryReporting(deps: {
    */
   toWindow: { allowed: () => boolean; send: (summary: ErrorSummary, area?: string) => void }
 }) {
-  const published = (deps.tier === 'beta' || deps.tier === 'production' || deps.tier === 'global') && deps.distribution === 'published'
+  const published = (deps.tier === 'beta' || isReleaseTier(deps.tier)) && deps.distribution === 'published'
   const destination = errorSummaryDestination(backend().errorReporting ?? '')
   // No endpoint means no queue reads/writes, hooks, timers or reporting requests. A Gugu server reports nothing.
   if (!published || !destination || deps.screen === 'none') return
