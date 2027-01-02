@@ -547,7 +547,7 @@ export function followRendererSession(event: string, userId: string | null): voi
 
 observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null))
 
-function subscribeAccount(listener: () => void): () => void {
+export function subscribeAccount(listener: () => void): () => void {
   accountListeners.add(listener)
   return () => { accountListeners.delete(listener) }
 }

@@ -2,8 +2,9 @@
 
 A few hand-written events tell where a new user stops, from the home page to the first reply.
 `apps/desktop/shared/product-events.ts` is the whole outgoing contract. There is no autocapture, session replay, page
-tracking or third-party SDK; the desktop main process posts to the capture API itself
-(`apps/desktop/electron/product-events-host.ts`).
+tracking or third-party SDK. Desktop and native phone builds post directly to the
+[PostHog Capture API v1](https://posthog.com/docs/api/capture-v1) using the same contract.
+See `apps/desktop/electron/product-events-host.ts` and `apps/desktop/src/lib/diagnostics/mobileProductEvents.ts`.
 
 ## When something is sent
 
@@ -12,10 +13,12 @@ All of these must hold; otherwise there is no listener and no request:
 - `GUGU_PRODUCT_EVENTS_HOST` (an https origin that speaks PostHog's capture API) and `GUGU_PRODUCT_EVENTS_KEY` (that
   project's public `phc_` key) were both set for the build. They default to empty, so community, self-hosted and local
   builds send nothing. Another region or a self-hosted receiver is a different pair of values, not a code change.
-- The build is a published desktop Beta or production build, not a headless server.
+- The build is a published desktop or native phone Beta or production build. Browser pages and headless servers are excluded.
 - The app is connected to the backend it was built for. One connected to a person's own server sends nothing.
 - Someone is signed in and "Help improve Gugu" is on for that account. The choice is asked again before every event;
-  turning it off also ends a request that is still on its way.
+  turning it off also ends a request that is still on its way. On a phone the account must opt in under Settings →
+  General on this installation. The phone does not send desktop error summaries. Verify the receiver accepts the
+  native webview origin and capture headers before enabling a region.
 
 ## What is sent
 
@@ -23,6 +26,10 @@ All of these must hold; otherwise there is no listener and no request:
 | --- | --- | --- |
 | `app_opened` | once per account per day in a run | none |
 | `onboarding_step` | the first time each step happens to an account in a run | `step` |
+| `limit_shown` | an enforced resource limit or membership restriction is shown | fixed `reason` |
+| `purchase_opened` | the app opens a purchase flow | `entry` (usage, settings, session, cloud, subscription) |
+| `engine_login` | a built-in login attempt succeeds or fails | `engine`, `result`, failure stage (`start`, `sign_in`, `confirm`) |
+| `agent_later_failed` | a later turn fails in one of the last 50 sessions whose first turn succeeded in this run | fixed `engine` and `reason` |
 | `engine_install` | every engine install on this computer, started in the app's window, that ended | `engine`, `result` (ok, failed, cancelled), `reason`, `duration_ms` |
 | `agent_create` | every agent a person sent off from a composer: made with its folder ready, or that could not be | `engine`, `result` (ok, failed), `reason`, `duration_ms` |
 | `agent_start_failed` | once, when such an agent could not start and had not been ready before, whether or not it started later | `reason` |
@@ -40,17 +47,20 @@ The steps are those of the home page an account without any agent sees:
 | `send` | the first task was sent, by hand or by a card; an engine that is missing installs after this |
 
 Every event also carries its time, a random id, the app version, operating system, channel and the SHA-256 of the
-account id. `reason` is a category written in the code, never an error's own words. Conversation text, file names,
+account id. An authorized operator with that id can associate the steps with the account. The source is
+`desktop` or `mobile`. `reason` is a category written in the code, never an error's own words. Conversation text, file names,
 paths, emails and names have no field; anything not in the table is dropped. The receiver sees the connection's IP
 address like any server; turn on "Discard client IP data" in the PostHog project so that it is not stored.
 
 ## Reading the numbers
 
-- Count people, not events. What was told is remembered in memory only: starting the app again tells a step again, and a
+- Count people, not events. Onboarding steps are remembered in memory only: starting the app again tells a step again, and a
   new account's first sign-in restarts the app.
+- Later failures count once per UTC day, installation, account, engine and category. Only the current day and fixed
+  categories are kept locally for that account. No payload is queued. A failed write skips the event.
 - `agent_first_turn` is not "the account's first reply". For that, take a person's earliest one after `home`.
 - Signing in is the first `app_opened`. Someone who leaves before signing in has no account and is not seen.
-- Not told: the other members of an expert team, agents started from a phone or by another agent, and an engine the app
+- Not told: the other members of an expert team, agents started by another agent, and an engine the app
   installs by itself.
 - Cancelling the install a new agent waits for tells two events: `engine_install` cancelled and `agent_create` failed with
   `engine-not-installed`.

@@ -81,7 +81,7 @@ describe('设置「模型」页', () => {
     await waitForCondition(() => !!findUpgrade(), 'upgrade button did not appear')
     await clickElement(findUpgrade()!)
     expect(openPurchase).toHaveBeenCalledTimes(1)
-    expect(openPurchase).toHaveBeenCalledWith()
+    expect(openPurchase).toHaveBeenCalledWith({ tab: 'plans' }, 'settings')
   })
   it('lists usable models with switches reflecting what he hid, and members-only ones apart without switches', async () => {
     await harness.render(createNode(ModelSection))

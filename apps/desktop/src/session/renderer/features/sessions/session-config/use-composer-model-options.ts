@@ -138,7 +138,7 @@ export function composerOwnTierAgentName(
 
 /** 开会员、升级:app 里的付款面板(lib/billing/openPurchase)。 */
 export function openMembershipPage(): void {
-  openPurchase();
+  openPurchase({ tab: 'plans' }, 'session');
 }
 
 /**

@@ -57,11 +57,11 @@ function troubleTalk(t: Words, trouble: CloudComputerTrouble, held: Bought, { wa
     // 个人账号直接去扫码付;团队账号进它那一页。
     case 'gone': {
       const label = held.price === undefined ? t(held.mine.trial ? 'buy' : 'manage.renew') : t('manage.renewPrice', { price: held.price })
-      const renew = links ? { label, run: () => openPurchase({ computer: held.mine.planId }) } : handle
+      const renew = links ? { label, run: () => openPurchase({ computer: held.mine.planId }, 'cloud') } : handle
       return said(goneText(t, held, !!renew && (links || held.renewable)), renew)
     }
     case 'lost': return said(t('talk.lost'), handle)
-    case 'out': return said(t(held.shared ? 'checkout.sharedOut' : links ? 'talk.out' : 'talk.outNoBuy'), links ? { label: t('manage.topup'), run: () => openPurchase({ tab: 'topup' }) } : handle)
+    case 'out': return said(t(held.shared ? 'checkout.sharedOut' : links ? 'talk.out' : 'talk.outNoBuy'), links ? { label: t('manage.topup'), run: () => openPurchase({ tab: 'topup' }, 'cloud') } : handle)
     case 'wakefail': return said(t('talk.wakefail'), { label: t('retry'), run: wake })
     case 'blocked': return null
   }

@@ -8,12 +8,22 @@
  * that a step inside Gugu itself happened, how it ended and how long it took. A change that needs more than that does
  * not belong here.
  */
+const ENGINES = ['claude', 'claude-code', 'codex', 'opencode', 'antigravity', 'gemini', 'gemini-cli', 'other'] as const
+const FAILURE_KINDS = ['platform_refused', 'sign_in_required', 'network', 'timeout', 'authentication', 'quota', 'rateLimited', 'modelUnavailable', 'generic'] as const
+const ENTRIES = ['usage', 'settings', 'session', 'cloud', 'subscription'] as const
+export type PurchaseEntry = (typeof ENTRIES)[number]
+export const eventEngine = (value: string) => ENGINES.find(engine => engine === value) ?? 'other'
+export const eventFailure = (value?: string) => FAILURE_KINDS.find(kind => kind === value) ?? 'generic'
 const RESULTS = ['ok', 'failed', 'cancelled'] as const
 const TURN_RESULTS = ['completed', 'failed', 'stopped'] as const
 
 /** `step`, `engine` and `reason` are short names written in the code, never text a person or a program produced. */
 export type ProductEvent =
   | { event: 'app_opened' }
+  | { event: 'limit_shown'; reason: string }
+  | { event: 'purchase_opened'; entry: PurchaseEntry }
+  | { event: 'agent_later_failed'; engine: string; reason: string }
+  | { event: 'engine_login'; engine: string; result: 'ok' | 'failed'; reason?: 'start' | 'sign_in' | 'confirm' }
   | { event: 'onboarding_step'; step: string }
   | { event: 'engine_install'; engine: string; result: (typeof RESULTS)[number]; reason?: string; duration_ms?: number }
   | { event: 'agent_create'; engine?: string; result: Exclude<(typeof RESULTS)[number], 'cancelled'>; reason?: string; duration_ms?: number }
@@ -36,6 +46,10 @@ const result = (values: readonly string[]): Field => ({ required: true, read: on
 
 const EVENTS: Record<ProductEvent['event'], Record<string, Field>> = {
   app_opened: {},
+  limit_shown: { reason: result(['membership-required', 'team-monthly-cap-reached', 'team-credits-exhausted', 'agent_total', 'groups_per_user', 'storage_bytes', 'download_bytes', 'friends', 'devices', 'cloud_computers', 'tunnels']) },
+  purchase_opened: { entry: result(ENTRIES) },
+  agent_later_failed: { engine: result(ENGINES), reason: result(FAILURE_KINDS) },
+  engine_login: { engine: result(ENGINES), result: result(['ok', 'failed']), reason: { read: oneOf(['start', 'sign_in', 'confirm']) } },
   onboarding_step: { step: name },
   engine_install: { engine: name, result: result(RESULTS), reason: optionalName, duration_ms: duration },
   agent_create: { engine: optionalName, result: result(['ok', 'failed']), reason: optionalName, duration_ms: duration },
@@ -72,7 +86,7 @@ export function productEventsDestination(host: string, key: string): ProductEven
 }
 
 /** `account` is the SHA-256 of the account id: the only identity that is sent. */
-export interface ProductEventStamp { id: string; account: string; time: string; version: string; system: string; channel: string }
+export interface ProductEventStamp { id: string; account: string; time: string; version: string; system: string; channel: string; source?: 'mobile' }
 
 /** PostHog capture v1 (https://posthog.com/docs/api/capture-v1). No person profile is created and no location is looked up. */
 export function productEventRequest({ event, properties }: CleanProductEvent, stamp: ProductEventStamp): string {
@@ -84,7 +98,42 @@ export function productEventRequest({ event, properties }: CleanProductEvent, st
       distinct_id: stamp.account,
       timestamp: stamp.time,
       options: { process_person_profile: false },
-      properties: { ...properties, app_version: stamp.version, os: stamp.system, channel: stamp.channel, source: 'desktop', $geoip_disable: true },
+      properties: { ...properties, app_version: stamp.version, os: stamp.system, channel: stamp.channel, source: stamp.source ?? 'desktop', $geoip_disable: true },
     }],
   })
+}
+
+/** Only today's fixed categories, never an event payload. A missing or broken store must not cause a flood. */
+export function firstFailureToday(event: CleanProductEvent, read: () => string | null, write: (value: string) => void): boolean {
+  if (event.event !== 'agent_later_failed') return true
+  const day = new Date().toISOString().slice(0, 10)
+  const key = event.properties.engine + ':' + event.properties.reason
+  try {
+    const saved = read()
+    const record = saved === null ? null : JSON.parse(saved)
+    const seen = record?.day === day ? record.seen : []
+    if (!Array.isArray(seen) || seen.includes(key)) return false
+    write(JSON.stringify({ day, seen: [...seen, key] }))
+    return true
+  } catch { return false }
+}
+
+/** Once per account and run, with a new app-open on a new day. */
+export function productEventFilter() {
+  const told = new Set<string>()
+  return (account: string, event: CleanProductEvent) => {
+    const once = event.event === 'onboarding_step' ? event.properties.step : event.event === 'app_opened' ? new Date().toDateString() : null
+    if (once === null) return true
+    const key = account + ' ' + event.event + ' ' + once
+    if (told.has(key)) return false
+    told.add(key)
+    return true
+  }
+}
+
+export function productEventHeaders(key: string, time: string, requestId: string, source: 'desktop' | 'mobile') {
+  return {
+    authorization: 'Bearer ' + key, 'content-type': 'application/json',
+    'posthog-sdk-info': 'gugu-' + source + '/1', 'posthog-request-id': requestId, 'posthog-attempt': '1', 'posthog-request-timestamp': time,
+  }
 }

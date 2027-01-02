@@ -4,9 +4,9 @@ import { setErrorSummaryAllowed, useErrorSummaryConsent } from '../lib/diagnosti
 import { SettingsGroup, SettingsNote, SettingsRow, Toggle } from './settings/SettingsPrimitives'
 
 /**
- * 「帮助改进咕咕」(owner 11-09 定方案 B):默认开,❌ 全局弹窗问。
+ * 「帮助改进咕咕」(owner 11-09 定方案 B):桌面默认开,手机登录后自行开启,❌ 全局弹窗问。
  * 新用户在首登第一页「继续」下面看到一行勾选;所有人在「设置 → 通用」里是同一个开关。
- * 主进程读不到这个开关(手机、读失败)就整行不出现 —— 拨了没用的开关不画。
+ * 未配置接收端或读不到这个开关就整行不出现 —— 拨了没用的开关不画。
  */
 function useHelpImprove() {
   const consent = useErrorSummaryConsent()
@@ -62,7 +62,7 @@ export function HelpImproveSettingGroup() {
     >
       <SettingsRow
         title={t('settings.general.helpImprove')}
-        description={t('settings.general.helpImproveDescription')}
+        description={window.electronAPI ? t('settings.general.helpImproveDescription') : t('settings.general.helpImproveMobile')}
         control={(
           <Toggle
             checked={state.checked}

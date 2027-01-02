@@ -36,3 +36,12 @@ describe('product event contract', () => {
     })
   })
 })
+
+it('rejects free-form limit, purchase, later failure and login properties', () => {
+  expect(cleanProductEvent({ event: 'limit_shown', reason: 'secret' })).toBeNull()
+  expect(cleanProductEvent({ event: 'purchase_opened', entry: 'secret' })).toBeNull()
+  expect(cleanProductEvent({ event: 'agent_later_failed', engine: 'codex', reason: 'secret' })).toBeNull()
+  expect(cleanProductEvent({ event: 'engine_login', engine: 'secret', result: 'ok' })).toBeNull()
+  expect(cleanProductEvent({ event: 'engine_login', engine: 'codex', result: 'failed', reason: 'secret', email: 'secret' }))
+    .toEqual({ event: 'engine_login', properties: { engine: 'codex', result: 'failed' } })
+})

@@ -1,3 +1,4 @@
+import { mobileReporter } from './mobileProductEvents'
 import type { ProductEvent } from '../../../shared/product-events'
 import { replicaAccount } from '../replica'
 
@@ -6,9 +7,10 @@ import { replicaAccount } from '../replica'
  * begins: once somebody else is signed in, main drops what it tells, ❌ counts it as theirs.
  */
 export function productEventReporter(): (event: ProductEvent) => void {
+  if (!window.electronAPI) return mobileReporter()
   const account = replicaAccount().id
   return event => window.electronAPI?.eventSend('product-event:report', { account, event })
 }
 
-/** Main decides whether anything is sent (build, server, account, "Help improve Gugu"); without a desktop host this does nothing. */
+/** Each host checks its build, server, live account and consent before sending. */
 export const reportProductEvent = (event: ProductEvent): void => productEventReporter()(event)

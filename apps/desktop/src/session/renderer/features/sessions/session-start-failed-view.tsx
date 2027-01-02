@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { reportProductEvent } from '@/lib/diagnostics/productEvents';
+import { useEffect, useState, type ReactNode } from 'react';
 import { messageForUser } from '@/lib/userFacingError';
 import { observer } from 'mobx-react-lite';
 import { useAgents } from '@renderer/lib/stores/use-agents';
@@ -146,6 +147,11 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
 }) {
   const { translate } = useSessionMessages();
   const reason = failureReason(failure.message);
+  useEffect(() => {
+    if (!failure.runtimeUpgrade && (reason === 'membership-required' || reason === 'team-monthly-cap-reached' || reason === 'team-credits-exhausted')) {
+      reportProductEvent({ event: 'limit_shown', reason });
+    }
+  }, [reason, failure.runtimeUpgrade]);
   if (onStartFresh && !reason && !failure.runtimeUpgrade) {
     return (
       <StartFailureFrame reason="record-missing">

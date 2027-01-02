@@ -1,3 +1,4 @@
+import { loginEvent } from './login-event';
 import { ExternalLink } from '@/lib/icons';
 import { useEffect, useRef, useState } from 'react';
 import { AcpAuthLoginBinding } from '@renderer/lib/acp/auth-login-binding';
@@ -46,10 +47,13 @@ export function AcpAuthenticateSignIn({
   const bindingRef = useRef<AcpAuthLoginBinding | null>(null);
   // 父组件每次渲染都可能给一个新的 onSuccess;❌ 不能让它进 effect 依赖 —— 那会把一趟正在等浏览器的
   // 登录取消掉重来。
+  const outcome = useRef<ReturnType<typeof loginEvent> | null>(null);
   const onSuccessRef = useRef(onSuccess);
   onSuccessRef.current = onSuccess;
 
   useEffect(() => {
+    const tell = loginEvent(providerId);
+    outcome.current = tell;
     let disposed = false;
     let stopReaction: (() => void) | null = null;
     setStartError(null);
@@ -67,6 +71,7 @@ export function AcpAuthenticateSignIn({
           if (acpLoginAttemptSucceeded(state, progress)) {
             binding.dispose(false);
             bindingRef.current = null;
+            tell('ok');
             onSuccessRef.current();
             return;
           }
@@ -76,7 +81,7 @@ export function AcpAuthenticateSignIn({
       },
       (error: unknown) => {
         rendererLogger('settings/agent-sign-in').warn({ error, providerId }, 'login start failed');
-        if (!disposed) setStartError(loginStartFailure(error));
+        if (!disposed) { tell('start'); setStartError(loginStartFailure(error)); }
       }
     );
     return () => {
@@ -88,6 +93,7 @@ export function AcpAuthenticateSignIn({
   }, [attempt, methodId, providerId]);
 
   const failed = startError !== null || view.phase === 'failed';
+  useEffect(() => { if (failed) outcome.current?.('sign_in'); }, [failed]);
   const detail = startError ?? (view.phase === 'failed' ? view.failure : null);
   const failure = detail ? loginFailureText(detail, translate, providerName) : null;
   const link = view.phase === 'waiting' ? view.fallbackUrl : null;

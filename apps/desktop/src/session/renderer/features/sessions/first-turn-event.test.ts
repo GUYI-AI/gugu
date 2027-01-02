@@ -79,3 +79,15 @@ it('does not take a sign-out for a start that failed', () => {
   expect(told()).toEqual([]);
   ended('left');
 });
+
+it('reports a later failure only after success, with fixed categories', () => {
+  const fail = (sessionId: string) => bus.hear.get('session:turn-settled')?.({ sessionId, summary: { result: 'failed', reason: 'private' } });
+  awaitFirstTurn('done', bus.report, 'private');
+  ended('done');
+  fail('unknown');
+  fail('done');
+  expect(told()).toEqual([
+    { event: 'agent_first_turn', result: 'completed', first_reply_ms: 5 },
+    { event: 'agent_later_failed', engine: 'other', reason: 'generic' },
+  ]);
+});

@@ -693,6 +693,7 @@ export default defineConfig(({ command }) => ({
     ...(releaseIcons ? { __GUGU_APPLICATION_ICON_CATALOG__: JSON.stringify(releaseIcons.catalog) } : {}),
     __GUGU_TIER__: JSON.stringify(guguTier),
     __APP_VERSION__: JSON.stringify(appVersion),
+    __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
     __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_BUILD_TAG__: JSON.stringify(buildTag),
     __GUGU_BUILD_SHA__: JSON.stringify(process.env.GUGU_BUILD_SHA ?? ''),

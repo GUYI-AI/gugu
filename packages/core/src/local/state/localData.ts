@@ -116,6 +116,7 @@ export const DATA = {
   'device-preferences.json': 'computer',
   diagnostics: 'computer',
   'error-summary-consent.json': 'computer',
+  'product-failure-days': 'computer',
   'external-conversation-history': 'computer',
   'gugu-home': 'computer',
   'host-dependencies.json': 'computer',
