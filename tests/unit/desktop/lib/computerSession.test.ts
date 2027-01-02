@@ -160,7 +160,7 @@ describe('the js tool’s session', () => {
     await js('await notes.getAXState(); await notes.click(5); await notes.pressKey(null, "Meta+Enter"); await notes.typeText(6, "tea"); await notes.getAXState()')
     expect(use.mock.calls.slice(1).filter(([tool]) => tool !== 'list_windows').map(([tool, args]) => [tool, args])).toEqual([
       ['launch_app', { name: 'Notes' }], ['get_window_state', { pid: 44, window_id: 3, include_screenshot: false }],
-      ['click', { element_token: 's7:5' }], ['press_key', { pid: 44, window_id: 3, key: 'return', modifiers: ['cmd'] }], ['type_text', { element_token: 's7:6', text: 'tea' }],
+      ['click', { element_token: 's7:5' }], ['press_key', { pid: 44, window_id: 3, key: 'return', modifiers: [process.platform === 'darwin' ? 'cmd' : process.platform === 'win32' ? 'win' : 'super'] }], ['type_text', { element_token: 's7:6', text: 'tea' }],
       ['get_window_state', { pid: 44, window_id: 3, include_screenshot: false, since: 'latest' }],
     ])
     expect((await js('await notes.goto("https://example.com")')).error).toMatch(/Only a web page/)

@@ -13,6 +13,8 @@ interface Window { window_id: number; pid: number; app_name?: string; title?: st
 interface Covered { code?: string; covering_window?: number; covering_bounds?: Bounds; screen_point?: [number, number] }
 
 const modifier = (name: string) => ({ control: 'ctrl', meta: 'cmd', command: 'cmd', super: 'cmd', option: 'alt' })[name] ?? name
+// Click uses cmd on all three drivers. press_key names the platform's system key separately.
+const systemKey = process.platform === 'win32' ? 'win' : process.platform === 'linux' ? 'super' : 'cmd'
 const keyName = (name: string) => ({ enter: 'return', esc: 'escape' })[name] ?? name.replace(/^arrow/, '')
 
 const textOf = (result: CallToolResult) => result.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
@@ -191,10 +193,6 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
       return { pid: target.pid, window_id: over && (over.layer ?? 0) < 101 ? over.window_id : target.window_id }
     }
     const on = async (index: number | [number, number] | null) => index === null ? cursor() : at(index)
-    const key = (said: string) => {
-      const parts = said === '+' ? ['+'] : said.toLowerCase().split('+').map(part => part.trim())
-      return [...parts.slice(0, -1).map(modifier), keyName(parts.at(-1)!)]
-    }
     const run = async (tool: string, args: Record<string, unknown>) => {
       let result = await use(tool, args, signal)
       // A press that opens a menu does not return while the menu is up, and is reported as failed though it worked.
@@ -231,8 +229,10 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
       case 'value': return run('set_value', { ...await at(action.index), value: action.text })
       case 'type': return run('type_text', { ...await on(action.index), text: action.text })
       case 'key': {
-        const keys = key(action.key)
-        return run('press_key', { ...await on(action.index), key: keys.at(-1)!, ...(keys.length > 1 ? { modifiers: keys.slice(0, -1) } : {}) })
+        const parts = action.key === '+' ? ['+'] : action.key.toLowerCase().split('+').map(part => part.trim())
+        const key = keyName(parts.pop()!)
+        const modifiers = parts.map(modifier).map(part => part === 'cmd' ? systemKey : part)
+        return run('press_key', { ...await on(action.index), key, ...(modifiers.length ? { modifiers } : {}) })
       }
       default: throw new Error('Only a web page or an App’s page can do this')
     }
