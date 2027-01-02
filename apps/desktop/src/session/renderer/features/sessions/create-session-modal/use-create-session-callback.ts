@@ -416,7 +416,7 @@ export function useCreateSessionCallback({
     return (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
       try {
         requested = true;
-        if (!resident) awaitFirstTurn(sessionId, tell);
+        if (!resident) awaitFirstTurn(sessionId, tell, input.provider);
         await sessionManager.createSession(createInput, {
           onOptimistic: () => {
             // @@@pending-agent-card - a card for a chat: the chat draws it now, as the host's row of this id will be.

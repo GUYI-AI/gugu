@@ -84,7 +84,7 @@ function reservedCredits(power: ReturnType<typeof useSpendingPower>['power'], tr
 function PlanAction({ free }: { free: boolean }) {
   const { translate } = useSessionMessages();
   return (
-    <Button variant="secondary" size="sm" onClick={() => openPurchase({ tab: 'plans' })} data-testid="membership-plans">
+    <Button variant="secondary" size="sm" onClick={() => openPurchase({ tab: 'plans' }, 'subscription')} data-testid="membership-plans">
       {translate(free ? 'subscriptions.gugu.join' : 'subscriptions.gugu.renew')}
     </Button>
   );
@@ -98,7 +98,7 @@ function PurchaseRow({ actions }: { actions?: ReactNode }) {
       onClick={(e) => { e.preventDefault(); openDashboard(); }} data-testid="membership-bills">
       {translate('subscriptions.gugu.bills')}<ArrowUpRight className="ml-1 inline size-3" />
     </a> : undefined}
-    control={<>{actions}{canPurchaseHere() && <Button variant="secondary" size="sm" onClick={() => openPurchase({ tab: 'topup' })} data-testid="membership-buy-credits">
+    control={<>{actions}{canPurchaseHere() && <Button variant="secondary" size="sm" onClick={() => openPurchase({ tab: 'topup' }, 'subscription')} data-testid="membership-buy-credits">
       {translate('subscriptions.gugu.buyCredits')}
     </Button>}</>} />;
 }

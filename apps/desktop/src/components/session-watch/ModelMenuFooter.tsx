@@ -44,7 +44,7 @@ export function ModelMenuFooter({
           {translateSessionMessage('composer.manageModels')}
         </Button>
         {showUpgrade && (
-          <Button variant="ghost" size="sm" data-testid="agent-watch-model-upgrade" onClick={() => openPurchase()}>
+          <Button variant="ghost" size="sm" data-testid="agent-watch-model-upgrade" onClick={() => openPurchase({ tab: 'plans' }, 'session')}>
             {translateSessionMessage('composer.platformModelUpgrade')}
           </Button>
         )}

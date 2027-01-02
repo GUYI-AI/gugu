@@ -7,7 +7,23 @@ import { GroupWarning } from '@/components/usage/AgentCapacity';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { AgentCreationBlock } from './agent-creation-block';
-import { NEW_SESSION_DRAFT_KEY } from './composer-drafts';
+import { FirstScreenSurvey } from './first-screen/first-screen-survey';
+import { useNewAccount } from '@/lib/ownedAgents';
+import { useThisDeviceId } from '@/store/thisDevice';
+import { useShellIdentity } from '@/lib/shellIdentity';
+import { retiredAssistantIdOf } from '@gugu/core/shared/retiredAssistant';
+import { platform } from '@/platform';
+import { useDirectoryDevices, useLiveDeviceSessions } from '@renderer/lib/remote-sessions/session-directory';
+import { listHasNoSessions } from '@renderer/features/sidebar/sidebar-one-list-empty-rule';
+import { composerDrafts, NEW_SESSION_DRAFT_KEY } from './composer-drafts';
+
+const NewAccountSurvey = observer(function NewAccountSurvey({ deviceId }: { deviceId?: string }) {
+  const local = useThisDeviceId();
+  const empty = listHasNoSessions(useDirectoryDevices(), useLiveDeviceSessions(), local, retiredAssistantIdOf(useShellIdentity()));
+  const fresh = useNewAccount(Boolean(local) && (!deviceId || deviceId === local) && empty);
+  if (!fresh || composerDrafts.forKey(NEW_SESSION_DRAFT_KEY).hasOwnInput) return null;
+  return <div className="flex justify-center"><FirstScreenSurvey /></div>;
+});
 
 type NewSessionPageProps = {
   agentSelection?: { agentId: string; deviceId?: string };
@@ -35,6 +51,7 @@ export const NewSessionPage = observer(function NewSessionPage({
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <GroupWarning />
+      {!agentSelection && platform.kind === 'electron' && <NewAccountSurvey deviceId={asked} />}
       <AgentCreationBlock
         key={asked ?? 'default'}
         testId="new-agent-creation"

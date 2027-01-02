@@ -4,6 +4,7 @@ import { Button } from '@base-ui/react/button'
 import { useAuth } from '@/store/auth'
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { FIRST_SCREEN_EXAMPLES, type FirstScreenExample } from '@renderer/features/sessions/first-screen/examples'
+import { FirstScreenSurvey } from '@renderer/features/sessions/first-screen/first-screen-survey'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { EXAMPLE_FILES } from '@shared/core/app/example-files'
 import { mobileCreationDraftKey } from '../agent-watch/create-session-draft'
@@ -54,6 +55,7 @@ export const PhoneFirstScreen = observer(function PhoneFirstScreen({ onOpen, usu
           </Button>
         ))}
       </div>
+      <div className="mt-3 flex justify-center"><FirstScreenSurvey /></div>
     </section>
   )
 })

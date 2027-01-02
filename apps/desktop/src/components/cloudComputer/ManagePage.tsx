@@ -63,7 +63,7 @@ function Hours({ data }: { data: CloudComputerData }) {
     <SettingsRow
       title={t('manage.awake')}
       description={line}
-      control={over && view.trouble !== 'out' && links ? <Button size="sm" onClick={() => openPurchase({ tab: 'topup' })}>{t('manage.topup')}</Button> : undefined}
+      control={over && view.trouble !== 'out' && links ? <Button size="sm" onClick={() => openPurchase({ tab: 'topup' }, 'cloud')}>{t('manage.topup')}</Button> : undefined}
     >
       <div className="my-2 max-w-[320px]"><Progress value={Math.min(100, usage.includedHours ? (usage.usedHours / usage.includedHours) * 100 : 100)} label={t('manage.awake')} /></div>
     </SettingsRow>
@@ -171,7 +171,7 @@ function useFoot({ trouble }: ComputerView, shared: boolean, price: number | und
     case 'lost':
     case 'blocked': return undefined
     case 'gone': return onRenew ? <Button variant="primary" onClick={onRenew}>{price === undefined ? t('manage.renew') : t('manage.renewPrice', { price })}</Button> : undefined
-    case 'out': return links ? <Button variant="primary" onClick={() => openPurchase({ tab: 'topup' })}>{t('manage.topup')}</Button> : undefined
+    case 'out': return links ? <Button variant="primary" onClick={() => openPurchase({ tab: 'topup' }, 'cloud')}>{t('manage.topup')}</Button> : undefined
     case 'wakefail': return <Button variant="primary" disabled={busy} onClick={() => run(() => wakeCloudComputer())}>{t('retry')}</Button>
     case null: return onNewAgent ? <Button variant="primary" onClick={() => onNewAgent()}>{t('delivery.newAgent')}</Button> : undefined
   }
@@ -215,7 +215,7 @@ function Delete({ target, endsAt }: { target: CloudComputerDeleteTarget; endsAt:
 
 /** 续费走哪儿:个人账号直接去网页扫码;团队账号在这儿给那个成员下单。null = 这里没有这条路。 */
 function renewal({ billing }: CloudComputerData, view: ComputerView, period: CloudComputerPeriod, onRenew: () => void): (() => void) | undefined {
-  if (billing.ownerKind === 'personal') return canPurchaseHere() ? () => openPurchase({ computer: period.planId }) : undefined
+  if (billing.ownerKind === 'personal') return canPurchaseHere() ? () => openPurchase({ computer: period.planId }, 'cloud') : undefined
   const renewable = period.machineId && !period.canReopen && offersComputerPurchase(billing)
     && offerOf(billing, view.planId) && billing.members.some(row => row.mine?.machineId === period.machineId)
   return renewable ? onRenew : undefined

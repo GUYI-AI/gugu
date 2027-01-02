@@ -132,7 +132,7 @@ function ProvidedModelCatalog() {
             </div>
             {groups.locked.length > 0 && <div data-testid="settings-model-locked">
               <SettingsRow description={accountCannotPurchase() ? translate('cannotBuy.feature') : t('model.membersOnly')} control={billing && canPurchaseHere() ? <Button size="sm" variant="secondary"
-                data-testid="settings-model-provided-upgrade" onClick={() => openPurchase()}>{translate('composer.platformModelUpgrade')}</Button> : undefined} />
+                data-testid="settings-model-provided-upgrade" onClick={() => openPurchase({ tab: 'plans' }, 'settings')}>{translate('composer.platformModelUpgrade')}</Button> : undefined} />
               {groups.locked.map(model => <SettingsRow key={model.id} data-model-id={model.id} title={model.displayName} />)}
             </div>}
           </div>

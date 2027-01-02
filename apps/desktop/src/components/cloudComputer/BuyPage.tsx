@@ -193,7 +193,7 @@ function Shop({ billing, renewOwn, onBack, onPurchased }: Props) {
   const actions = <BuyActions shared={shared} tried={tried} disabled={!user} onClaimed={onPurchased} onBuy={() => {
     if (!user) return
     if (shared) { setOrder(prepareComputerOrder(user.id, billing, memberId, offer.planId)); return }
-    openPurchase({ computer: offer.planId, onPaid: onPurchased })
+    openPurchase({ computer: offer.planId, onPaid: onPurchased }, 'cloud')
   }} />
 
   return (

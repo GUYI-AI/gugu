@@ -1,3 +1,4 @@
+import { installMobileEvents } from './mobileProductEvents'
 import { useSyncExternalStore } from 'react'
 import { ERROR_SUMMARY_CONSENT_CHANNELS as channels, type ErrorSummaryConsentSnapshot } from '../../../shared/error-summary-consent'
 
@@ -5,6 +6,7 @@ import { ERROR_SUMMARY_CONSENT_CHANNELS as channels, type ErrorSummaryConsentSna
 const unavailable: ErrorSummaryConsentSnapshot = { eligible: false, context: null, decision: 'unknown' }
 let current = unavailable
 let generation = 0
+let mobile: ReturnType<typeof installMobileEvents>
 let installed = false
 const listeners = new Set<() => void>()
 const publish = (next: ErrorSummaryConsentSnapshot) => { current = next; for (const listener of listeners) listener() }
@@ -18,8 +20,12 @@ async function refresh(): Promise<void> {
 }
 
 export function installErrorSummaryConsent(): void {
-  if (!window.electronAPI || installed) return
+  if (installed) return
   installed = true
+  if (!window.electronAPI) {
+    mobile = installMobileEvents(publish)
+    return
+  }
   window.electronAPI.eventOn(channels.changed, () => { void refresh() })
   void refresh()
 }
@@ -28,6 +34,7 @@ export function installErrorSummaryConsent(): void {
 export async function setErrorSummaryAllowed(allowed: boolean): Promise<void> {
   const context = current.context
   if (!current.eligible || context === null) throw new Error('Error summary consent is unavailable')
+  if (mobile) return mobile(context, allowed)
   const token = ++generation
   const next = await window.electronAPI?.invoke(channels.write, allowed ? 'allowed' : 'denied', context) as ErrorSummaryConsentSnapshot
   if (token === generation) publish(next)

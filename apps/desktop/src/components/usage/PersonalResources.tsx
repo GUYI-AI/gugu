@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { formatDate, formatNumber, metadataSeparator } from '@/i18n'
 import { useResourcePricing } from '@/lib/usage/useResourcePricing'
+import { reportProductEvent } from '@/lib/diagnostics/productEvents'
 import { openPurchase } from '@/lib/billing/openPurchase'
 import { takeLimitsReveal } from '@/lib/usage/limitsReveal'
 import { AgentArchiveList } from './AgentArchiveList'
@@ -45,7 +46,7 @@ function GroupAdvice({ row, upgrade, near, full, excess }: ResourceAdviceProps) 
   if (pricing && upgrade?.groups_label && upgrade.groups_per_user != null
     && upgrade.groups_per_user > Math.max(row.limit, row.used + row.reserved)) {
     if (!near) return t('usage.resources.groupOffer', { label: upgrade.groups_label, amount: upgrade.groups_per_user })
-    return <>{over || (full && t('usage.resources.full'))}<Button variant="ghost" size="sm" className="gg-resource-action" onClick={() => openPurchase()}>
+    return <>{over || (full && t('usage.resources.full'))}<Button variant="ghost" size="sm" className="gg-resource-action" onClick={() => openPurchase({ tab: 'plans' }, 'usage')}>
       {t('usage.resources.upgrade', { label: upgrade.groups_label })}</Button>{t('usage.resources.groupCapacity', { amount: upgrade.groups_per_user })}</>
   }
   if (!near) return t('usage.resources.groupsHint')
@@ -112,6 +113,9 @@ function Cell({ row, upgrade }: { row: Meter; upgrade: Upgrade }) {
   const cap = row.limit
   const unavailable = cap === 0 && used === 0
   const full = !unavailable && used >= cap
+  useEffect(() => {
+    if (full && !row.observe_only) reportProductEvent({ event: 'limit_shown', reason: row.key })
+  }, [full, row.key, row.observe_only])
   const near = full || (cap > 1 && used >= cap * 0.8)
   // An agent counted in an organization's pool keeps the organization's word for it.
   const names = row.key === 'agent_total' && row.shared ? 'labels' : 'names'

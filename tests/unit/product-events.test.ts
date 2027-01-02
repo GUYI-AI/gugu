@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { cleanProductEvent, productEventsDestination, productEventRequest } from '../../apps/desktop/shared/product-events'
+import { cleanProductEvent, officialAppOpened, productEventsDestination, productEventRequest } from '../../apps/desktop/shared/product-events'
 
 const KEY = `phc_${'k'.repeat(40)}`
 
 describe('product event contract', () => {
+  it('accepts only official App openings at the source and only listed ids on the wire', () => {
+    for (const origin of ['attachment', 'fork', 'folder', undefined]) expect(officialAppOpened('office', origin)).toBeNull()
+    for (const origin of ['market', 'preinstalled']) {
+      expect(officialAppOpened('private', origin)).toBeNull()
+      expect(officialAppOpened('office', origin)).toEqual({ event: 'official_app_opened', app: 'office' })
+    }
+    expect(cleanProductEvent({ event: 'official_app_opened', app: 'private' })).toBeNull()
+    expect(cleanProductEvent({ event: 'official_app_opened', app: 'office', name: 'private' })?.properties).toEqual({ app: 'office' })
+  })
+
   it('keeps only listed fields with listed values', () => {
     expect(cleanProductEvent({
       event: 'agent_create', result: 'failed', reason: 'harness-missing', engine: 'codex', duration_ms: 12.6,
@@ -35,4 +45,25 @@ describe('product event contract', () => {
         properties: { app_version: '1.0.0', os: 'darwin', channel: 'beta', source: 'desktop', $geoip_disable: true } }],
     })
   })
+})
+
+it('rejects free-form limit, purchase, later failure and login properties', () => {
+  expect(cleanProductEvent({ event: 'limit_shown', reason: 'secret' })).toBeNull()
+  expect(cleanProductEvent({ event: 'purchase_opened', entry: 'secret' })).toBeNull()
+  expect(cleanProductEvent({ event: 'agent_later_failed', engine: 'codex', reason: 'secret' })).toBeNull()
+  expect(cleanProductEvent({ event: 'engine_login', engine: 'secret', result: 'ok' })).toBeNull()
+  expect(cleanProductEvent({ event: 'engine_login', engine: 'codex', result: 'failed', reason: 'secret', email: 'secret' }))
+    .toEqual({ event: 'engine_login', properties: { engine: 'codex', result: 'failed' } })
+})
+
+it('only accepts explicit fixed answers, never a custom role or a blank survey', () => {
+  const event = 'onboarding_answers'
+  expect(cleanProductEvent({ event })).toBeNull()
+  expect(cleanProductEvent({ event, role: 'private', purpose: 'student', discovery: 'unknown' })).toBeNull()
+  expect(cleanProductEvent({ event, discovery: 'friend', role: 'other', text: 'secret', purpose: 'writing' }))
+    .toEqual({ event, properties: { discovery: 'friend', role: 'other', purpose: 'writing' } })
+})
+
+it('drops the retired first-screen event even from an older renderer', () => {
+  expect(cleanProductEvent({ event: 'onboarding_step', step: 'home' })).toBeNull()
 })

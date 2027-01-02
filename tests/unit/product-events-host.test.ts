@@ -169,3 +169,33 @@ describe('product events host', () => {
     expect(sent().map(row => row.event)).toEqual(['app_opened'])
   })
 })
+
+it('bounds later failures by UTC day, account and category across restarts', async () => {
+  const failure = { event: 'agent_later_failed', engine: 'codex', reason: 'timeout' }
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2027-01-02T23:59:00Z'))
+  start()
+  report(failure)
+  report(failure)
+  quit()
+  start()
+  report(failure)
+  report({ ...failure, reason: 'authentication' })
+  signIn('u2')
+  report(failure)
+  vi.setSystemTime(new Date('2027-01-03T00:00:00Z'))
+  report(failure)
+  await settled()
+  expect(sent().filter(x => x.event === failure.event).map(x => [x.distinct_id, x.properties.reason])).toEqual([
+    [hash('u1'), 'timeout'], [hash('u1'), 'authentication'], [hash('u2'), 'timeout'], [hash('u2'), 'timeout'],
+  ])
+})
+
+it('aborts a pending event on sign-out', async () => {
+  let leaving: AbortSignal | null | undefined
+  fetch.mockImplementationOnce((_url, init) => { leaving = init.signal; return new Promise(() => undefined) })
+  start()
+  await settled()
+  signIn(undefined)
+  expect(leaving?.aborted).toBe(true)
+})
