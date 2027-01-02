@@ -116,6 +116,8 @@ export function guguHomeEnv(source: NodeJS.ProcessEnv): Record<string, string> {
   return {
     GUGU_HOME: resolveGuguHome(source),
     ...(source.GUGU_MACHINE_HOME ? { GUGU_MACHINE_HOME: source.GUGU_MACHINE_HOME } : {}),
+    ...(source.GUGU_CLAUDE_HOME ? { GUGU_CLAUDE_HOME: source.GUGU_CLAUDE_HOME } : {}),
+    ...(source.GUGU_CLAUDE_HOME_ERROR ? { GUGU_CLAUDE_HOME_ERROR: source.GUGU_CLAUDE_HOME_ERROR } : {}),
   }
 }
 

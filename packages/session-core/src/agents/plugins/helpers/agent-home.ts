@@ -140,7 +140,10 @@ export function resolveAgentHome(input: {
         `托管这一侧必须说清托管的是哪一份配置根。`
     );
   }
-  if (!input.guguHome.trim()) {
+  // A Gugu account whose Claude root is its own, not the machine's (claude-home.ts @@@claude-account-home).
+  const ownClaudeHome = input.providerId === 'claude' ? input.sourceEnv?.GUGU_CLAUDE_HOME?.trim() : undefined;
+  const guguHome = ownClaudeHome || input.guguHome;
+  if (!guguHome.trim()) {
     // fail loud:静默退回用户那份 = 登录写一处、会话读另一处,而两边都不报错。
     throw new Error(
       `独立 home 需要 GUGU_HOME:'${input.providerId}' 声明了 configRoot,但调用方没给咕咕的数据根`
@@ -149,13 +152,13 @@ export function resolveAgentHome(input: {
   const segments = agentHomeSegments(input.providerId, spec.userPath);
   // 影子 home = 布局里除掉 userPath 那几段之后剩下的部分。
   const shadowSegments = segments.slice(0, 2);
-  const shadowHome = join(input.guguHome, ...shadowSegments);
+  const shadowHome = join(guguHome, ...shadowSegments);
   const moved = input.sourceEnv?.[spec.envVar]?.trim();
   const home = {
     providerId: input.providerId,
     envVar: spec.envVar,
     shadowHome,
-    configRoot: join(input.guguHome, ...segments),
+    configRoot: join(guguHome, ...segments),
     osHomeDir: input.osHomeDir,
     carryExclusions: spec.carryExclusions.map((entry) => entry.path),
     importGroups: spec.importGroups.map((group) => ({ ...group, paths: group.paths.map((entry) => {
@@ -170,6 +173,9 @@ export function resolveAgentHome(input: {
     legacyCleanup: spec.legacyCleanup,
     seedFiles: (spec.seedFiles ?? []).map((seed) => ({ path: seed.path, content: seed.content })),
     firstRunState: spec.firstRunState ?? [],
+    // Its `projects` is a link to the machine's; history is published through that one link and no other.
+    sharedProjects: ownClaudeHome ? join(input.guguHome, ...segments, 'projects') : undefined,
+    unusable: input.providerId === 'claude' ? input.sourceEnv?.GUGU_CLAUDE_HOME_ERROR : undefined,
   };
   // @@@lazy-user-root - The person's root is resolved on first read: it may need the account's profile folder, and a
   // reader of Gugu's own root (session rows, record lookup, scans) must not fail when that folder is unavailable.
@@ -182,6 +188,7 @@ export function resolveAgentHome(input: {
 
 export type AgentHomeSeed = 'already-present';
 export async function ensureAgentHome(home: ResolvedAgentHome): Promise<AgentHomeSeed> {
+  if (home.unusable) throw new Error(home.unusable);
   await initializeManagedAgentHome(home);
   await writeSeedFiles(home);
   return 'already-present';

@@ -17,19 +17,18 @@ import { assertSubscriptionSessionsIdle, liveSessions, stopForSwitch, type LiveS
  * 1. 有会话正在干活就先不切 —— 停掉它会丢掉这一轮;用户看过提示仍要切(`stopBusySessions`)就连它们一起关掉。
  *    额度用完正是要切号的时候,这时手上的回合本来也跑不下去,所以拒绝必须带着一键关掉的出路;
  * 2. 先停掉其余在跑的会话，下一次启动读取新选择。Codex 的凭据留在各账号目录，
- *    Claude 的旧进程仍需要先退出，避免它刷新时覆盖共享目录里的新登录。
+ *    Claude 只有一份登录:删掉它时旧进程先退出，再由 CLI 登出。
  * 3. 停掉的会话放回「重启之后还没打开过」的样子,下一条消息用新订阅接着原对话跑。
  */
 export async function switchSubscription(
   providerId: SubscriptionProvider,
   connectionId: string,
-  nativeEnv: Record<string, string | undefined>,
   options: { stopBusySessions?: boolean } = {}
 ): Promise<void> {
   const live = await liveSessions(providerId);
   if (!options.stopBusySessions) assertSubscriptionSessionsIdle(providerId, live);
   // 换不成(连接没了、登录没存、Codex 凭据不在文件里)就在停会话之前报出来。
-  await assertHarnessConnectionSelectable(providerId, connectionId, { nativeEnv });
+  await assertHarnessConnectionSelectable(providerId, connectionId);
   const stopped: LiveSession[] = [];
   const progress = (closed: number) => {
     if (live.length > 0) events.emit(subscriptionSwitchProgressChannel, { providerId, closed, total: live.length });
@@ -51,7 +50,7 @@ export async function switchSubscription(
         if (await stopForSwitch(session)) stopped.push(session);
         progress(acp.length + index + 1);
       }
-      await selectHarnessConnection(providerId, connectionId, { nativeEnv });
+      await selectHarnessConnection(providerId, connectionId);
     });
   } finally {
     for (const session of stopped) events.emit(sessionReclaimedChannel, { projectId: session.projectId, sessionId: session.sessionId });

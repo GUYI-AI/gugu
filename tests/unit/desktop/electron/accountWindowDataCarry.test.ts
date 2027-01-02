@@ -10,7 +10,6 @@ import { makeTmuxSessionName } from '../../../../apps/desktop/electron/session/m
 import { accountBrowserPrefix } from '../../../../apps/desktop/src/session/shared/browser'
 import { appPartition } from '../../../../apps/desktop/src/session/shared/extensions/partition'
 import { shortId } from '../../../../apps/desktop/src/session/shared/short-id'
-import { claudeKeychainService, createClaudeCredentialStore } from '../../../../apps/desktop/electron/session/main/core/agents/claude-credential-store'
 
 // The window kept every account's Apps, their data, attachments and sign-ins in its own data folder, and the files store
 // in the machine's home; an account's process reads only `accounts/<id>` (window-data-carry.ts).
@@ -60,11 +59,10 @@ const claudeOf = (id: string, connection: string) => {
   const file = path.join(account(id), 'harness-connections', 'claude', connection, '.claude', '.credentials.json')
   return existsSync(file) ? (json(file) as { claudeAiOauth: { accessToken: string } }).claudeAiOauth.accessToken : null
 }
-const linux = createClaudeCredentialStore({ platform: 'linux' })
 /** One start of an account: both halves of its data. */
 const start = async (id = A, more: Partial<Parameters<typeof carryWindowData>[0]> = {}) => {
   await carryMachineHome(machine, path.join(account(id), 'home'), id, () => usedBefore(root, machine, id))
-  return carryWindowData({ windowData: root, accountData: account(id), machineHome: machine, accountId: id, claude: linux, warn: (_message, detail) => { warned.push(detail.name) }, ...more })
+  return carryWindowData({ windowData: root, accountData: account(id), machineHome: machine, accountId: id, warn: (_message, detail) => { warned.push(detail.name) }, ...more })
 }
 /** What Beta made in an account's folder at its first start, with none of the above. */
 const startedInBeta = (id: string, defaults = ['computer-use', 'office', 'workspace']) => {
@@ -142,8 +140,9 @@ describe('bringing what the window kept into an account', () => {
     expect(record('.granted-permissions.json')).toEqual({ 'gugu/prompts': { capabilities: ['prompts'], network: [] } })
     expect(record('.conversation-unread-bindings.json')).toEqual({ [`${A}/gugu/prompts`]: 'mine' })
     expect(record('.open-with-defaults.json')).toEqual({ 'files:csv': 'data-lens.table' })
-    expect(claudeOf(A, WORK)).toBe('ann-5')
-    expect(json(account(A), 'harness-connections', 'claude', WORK, '.claude', '.claude.json')).toEqual({ theme: 'dark', oauthAccount: { accountUuid: 'ann' } })
+    // A Claude sign-in an added connection kept is not brought: a Gugu account has one, where it was made.
+    expect(claudeOf(A, WORK)).toBeNull()
+    expect(json(account(A), 'harness-connections', 'claude', WORK, '.claude', '.claude.json')).toEqual({ theme: 'dark' })
     expect(text(account(A), 'harness-connections', 'claude', WORK, '.claude', 'projects', 'w', 's.jsonl')).toBe('older session')
     expect(existsSync(path.join(account(A), 'harness-connections', 'codex', 'c1', '.codex', 'auth.json'))).toBe(true)
     expect(text(root, 'apps', 'prompts', 'manifest.json')).toBe('window')
@@ -166,47 +165,25 @@ describe('bringing what the window kept into an account', () => {
     expect(text(root, 'extension-data', 'data-lens', 'notes.json')).toBe('old notes')
   })
 
-  it.each([[A, B], [B, A]])('gives every account the Apps, and each connection\'s sign-in to the account that added it (%s first)', async (first, second) => {
+  it.each([[A, B], [B, A]])('gives every account the Apps, and each connection\'s folder to the account that added it (%s first)', async (first, second) => {
     await start(first); await start(second)
     expect(apps(B)).toEqual(apps(A))
     expect(text(account(B), 'extension-data', 'data-lens', 'notes.json')).toBe('old notes')
     expect(json(account(B), 'apps', '.conversation-unread-bindings.json')).toEqual({ [`${B}/gugu/prompts`]: 'theirs' })
     const connections = (id: string) => readdirSync(path.join(account(id), 'harness-connections', 'claude'))
     expect([connections(A), connections(B)]).toEqual([[WORK], [THEIRS]])
-    expect([claudeOf(A, WORK), claudeOf(B, THEIRS)]).toEqual(['ann-5', 'bob-5'])
+    expect([claudeOf(A, WORK), claudeOf(B, THEIRS)]).toEqual([null, null])
     // Nobody's stays where it is.
     expect(existsSync(path.join(root, 'harness-connections', 'claude', NOBODYS))).toBe(true)
     // An account new to its process does not have the default Apps put in again.
     expect(json(account(B), 'first-run-apps.json')).toEqual({ state: 'done', at: '2026-11-01' })
   })
 
-  it.each([[A, B], [B, A]])('gives the terminal\'s sign-in to the account the window last ran for (%s first)', async (first, second) => {
+  it.each([[A, B], [B, A]])('gives the terminal\'s folder to the account the window last ran for (%s first)', async (first, second) => {
     putClaude(root, 'managed-native', 'dan')
     await start(first); await start(second)
-    expect([claudeOf(A, 'managed-native'), claudeOf(B, 'managed-native')]).toEqual(['dan-5', null])
-  })
-
-  it.each(['kept in its folder', 'in use'])('leaves the terminal\'s sign-in where it is when it is another account\'s, %s', async (where) => {
-    putClaude(root, 'managed-native', 'dan')
-    if (where === 'in use') write({ account: B, connectionId: 'native', identity: 'dan' }, machine, 'agent-homes', 'claude', 'live-account.json')
-    else putClaude(account(B), 'managed-native', 'dan', 9)
-    await start(A); await start(B)
-    expect([claudeOf(A, 'managed-native'), claudeOf(B, 'managed-native')]).toEqual([null, where === 'in use' ? null : 'dan-9'])
-  })
-
-  it.each([['the newer of one Claude account\'s', 'ann', 3, 'ann-5'], ['the account\'s own where it is newer', 'ann', 9, 'ann-9'], ['the account\'s own where it is another Claude account', 'eve', 3, 'eve-3']])('of two sign-ins of a connection, keeps %s', async (_which, person, expires, kept) => {
-    putClaude(account(A), WORK, person, expires)
-    await start()
-    expect(claudeOf(A, WORK)).toBe(kept)
-  })
-
-  it.each([['puts it in use', false, ''], ['leaves the one made since in use', true, A]])('for an account that had opened without its Claude sign-in, %s', async (_what, signedInSince, owner) => {
-    const claude = path.join(machine, 'agent-homes', 'claude')
-    write({ account: A, connectionId: WORK, identity: '' }, claude, 'live-account.json')
-    if (signedInSince) write({ oauthAccount: { accountUuid: 'eve' } }, claude, '.claude', '.claude.json')
-    await start()
-    expect(claudeOf(A, WORK)).toBe('ann-5')
-    expect(json(claude, 'live-account.json')).toEqual({ account: owner, connectionId: WORK, identity: '' })
+    const brought = (id: string) => existsSync(path.join(account(id), 'harness-connections', 'claude', 'managed-native'))
+    expect([brought(A), brought(B), claudeOf(A, 'managed-native')]).toEqual([true, false, null])
   })
 
   it('takes a renewed Codex sign-in, and keeps the account\'s where it is newer', async () => {
@@ -260,7 +237,7 @@ describe('bringing what the window kept into an account', () => {
     expect(await start()).toMatchObject({ left: [] })
     expect(apps(A)).toHaveLength(5)
     expect(text(account(A), 'app-sources', 'mine', 'index.html')).toBe('source')
-    expect(claudeOf(A, WORK)).toBe('ann-5')
+    expect(text(account(A), 'harness-connections', 'claude', WORK, '.claude', 'projects', 'w', 's.jsonl')).toBe('older session')
     expect(existsSync(path.join(account(A), 'extension-data'))).toBe(folder === 'apps')
     expect(existsSync(path.join(account(A), 'acp-attachments', 'prompt-queues', 'mine.json'))).toBe(false)
   })
@@ -292,16 +269,6 @@ describe('bringing what the window kept into an account', () => {
     write('{"at":', account(A), '.window-data-carried')
     expect(await start()).toBeNull()
     expect(apps(A)).not.toContain('prompts')
-  })
-
-  it('cut short in a connection\'s sign-in, finishes it at the next start', async () => {
-    // The account had opened without it: Claude's own settings are there, with nobody in them.
-    write({ theme: 'dark' }, account(A), 'harness-connections', 'claude', WORK, '.claude', '.claude.json')
-    const cut = { ...linux, write: async (...args: Parameters<typeof linux.write>) => { await linux.write(...args); throw new CarryStoppedError() } }
-    await expect(start(A, { claude: cut })).rejects.toThrow()
-    await start()
-    expect(claudeOf(A, WORK)).toBe('ann-5')
-    expect(json(account(A), 'harness-connections', 'claude', WORK, '.claude', '.claude.json')).toEqual({ theme: 'dark', oauthAccount: { accountUuid: 'ann' } })
   })
 
   it('leaves Apps out rather than bring them without their records', async () => {
@@ -772,7 +739,7 @@ describe('bringing what the window kept into an account', () => {
       expect(readdirSync(path.join(account(A), 'home', 'file-store'))).toEqual([])
       expect(apps(A)).toContain('prompts')
       // What is small still comes: a full disk is no reason to sign in again.
-      expect(claudeOf(A, WORK)).toBe('ann-5')
+      expect(existsSync(path.join(account(A), 'harness-connections', 'codex', 'c1', '.codex', 'auth.json'))).toBe(true)
       disk.free = null
       expect(await start()).toMatchObject({ left: [] })
       expect(existsSync(file(path.join(account(A), 'home')))).toBe(true)
@@ -844,19 +811,6 @@ describe('bringing what the window kept into an account', () => {
     })
   })
 
-  it('on a Mac, copies the keychain entry to the name the account\'s folder gives it', async () => {
-    rmSync(path.join(root, 'harness-connections', 'claude', WORK, '.claude', '.credentials.json'))
-    const service = (data: string) => claudeKeychainService({ root: path.join(data, 'harness-connections', 'claude', WORK, '.claude'), suffixed: true })
-    const saved = JSON.stringify(credential('ann')), items = new Map([[service(root), saved]])
-    const claude = createClaudeCredentialStore({ platform: 'darwin', account: 'me', security: {
-      find: args => Promise.resolve(items.get(args[args.indexOf('-s') + 1]!) ?? null),
-      interactive: command => { const [, name, hex] = /-s "([^"]+)" -X (\w+)/.exec(command)!; items.set(name!, Buffer.from(hex!, 'hex').toString()); return Promise.resolve() },
-      run: () => Promise.reject(new Error('not used')),
-    } })
-    await start(A, { claude })
-    expect(items.get(service(account(A)))).toBe(saved)
-    expect(items.get(service(root))).toBe(saved)
-  })
 })
 
 describe('the terminals the window had started', () => {

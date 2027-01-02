@@ -98,7 +98,6 @@ jobs:
           tests/unit/desktop/electron/browserKeychainReader tests/unit/desktop/electron/serverSshInstall
           tests/unit/desktop/electron/sshUninstall tests/unit/desktop/electron/serverLaunchdReplacement
           tests/unit/desktop/lib/computerSession
-          apps/desktop/electron/session/main/core/agents/claude-credential-store
           apps/desktop/electron/session/main/core/browser/browser-cookie-import
           apps/desktop/electron/session/main/core/dependencies/agent-update-service
           packages/session-core/src/services/fs-watch/

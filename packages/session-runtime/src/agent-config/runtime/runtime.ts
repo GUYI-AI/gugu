@@ -251,11 +251,12 @@ export class AgentConfigRuntime {
     if (runContext.cli.kind === 'unresolved' && runContext.cli.code === 'harness-not-installed') {
       return err({ type: 'invalid-state', loginReason: 'not-installed', message: runContext.cli.message });
     }
-    // A subscription login must never reuse the native profile or overwrite a signed-in connection.
+    // A subscription login never overwrites a signed-in connection. Codex's `native` is the terminal's own sign-in,
+    // signed in there; Claude's is the one a Gugu account signs in to, in its own config root.
     // Check before invalidating quota or releasing a login lease: even a stale renderer must be harmless.
     const targetConnection = connectionId ?? runContext.connectionId;
     if ((providerId === 'claude' || providerId === 'codex') && targetConnection) {
-      if (targetConnection === 'native') {
+      if (providerId === 'codex' && targetConnection === 'native') {
         return err({ type: 'invalid-state', loginReason: 'native-login-refused', message: 'Add a separate account connection to sign in. The existing CLI sign-in stays on this device.' });
       }
       const status = await this.deps.agentHost.checkAuthStatus(providerId, runContext);
