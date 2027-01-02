@@ -260,9 +260,8 @@ export async function nativeDownload(_leave: Keeping, ref: FileContext['ref'], a
  * happened and apart from however its bytes came (most are already on this machine, so no request would carry it), and
  * only where the account's organization records it; looking at a file says nothing.
  */
-export function tellFileSaved(ref: FileContext['ref'], by?: FileContext['actor']): void {
+export function tellFileSaved(ref: FileContext['ref'], actor: FileContext['actor']): void {
   if (!currentInteractionPolicy()?.recordsSaves) return
-  const actor = by ?? fileReader()
   void endpoint({ ref, actor }).then(at => attachmentRequest(at, 'file-download', { ref, as: actor.actorId, request_id: crypto.randomUUID(), save: true }))
     .catch((error: unknown) => log.warn({ error }, 'saved file not recorded'))
 }

@@ -19,7 +19,7 @@ let uninstall = () => {}
 afterEach(() => { uninstall(); told.mockClear(); main.eventSend.mockClear(); here.id = 'me' })
 const policy = (more: Partial<InteractionPolicy>): InteractionPolicy => ({ accountId: 'member', preview: 'full', compactAttribution: false,
   exportRoster: '', exportGroup: () => {}, messageActions: () => ({}), ...more })
-const files = [{ ref: { message_id: 'message' }, name: 'a.pdf' }]
+const files = [{ ref: { message_id: 'message' }, name: 'a.pdf', actor: me }]
 
 it('records each file a way out saved, and nothing it cancelled', async () => {
   await keepFile(files, async () => ({ saved: false }))
@@ -40,7 +40,7 @@ it('answers what main asks, with the same rule', async () => {
   const checkDownload = vi.fn(async () => false)
   uninstall = installInteractionPolicy(policy({ checkDownload }))
   main.on.get('files:may-keep')!({ id: 'ask', files })
-  await vi.waitFor(() => expect(main.eventSend).toHaveBeenCalledWith('files:may-keep:answer', { id: 'ask', ok: false, by: me }))
+  await vi.waitFor(() => expect(main.eventSend).toHaveBeenCalledWith('files:may-keep:answer', { id: 'ask', ok: false }))
   expect(checkDownload).toHaveBeenCalledWith('a.pdf', 'message', null)
 })
 
@@ -52,22 +52,16 @@ it('checks the name of a link or an output too, and records no chat file for it'
   expect(told).not.toHaveBeenCalled()
 })
 
-it('records a save for the account that started it, and drops one that ends after it left', async () => {
+it('records a file for the account that read it, and drops it once that account is not the one here', async () => {
   for (const next of ['other', null]) {
     here.id = 'me'
     await keepFile(files, async () => { here.id = next; return { saved: true } })
-    await keepFile([{ ...files[0]!, actor: me }], async () => ({ saved: true }))
+    // Already gone as the exit starts: a slow read came before it.
+    await keepFile(files, async () => ({ saved: true }))
+    main.on.get('files:saved')!({ files })
   }
   expect(told).not.toHaveBeenCalled()
-})
-
-it('answers main with who is here as its save starts, and drops its record once they left', async () => {
-  main.on.get('files:may-keep')!({ id: 'ask', files })
-  await vi.waitFor(() => expect(main.eventSend).toHaveBeenCalledWith('files:may-keep:answer', { id: 'ask', ok: true, by: me }))
-  main.on.get('files:saved')!({ files, by: me })
+  here.id = 'me'
+  main.on.get('files:saved')!({ files })
   expect(told.mock.calls).toEqual([[files[0]!.ref, me]])
-  told.mockClear()
-  here.id = 'other'
-  main.on.get('files:saved')!({ files, by: me })
-  expect(told).not.toHaveBeenCalled()
 })

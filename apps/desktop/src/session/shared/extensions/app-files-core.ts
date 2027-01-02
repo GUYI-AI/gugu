@@ -7,7 +7,7 @@ import { coreLogger } from '@gugu/core/log';
 import { listMyMounts, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts';
 import { capabilityOffered } from '@gugu/core/cloud/optionalServices';
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels';
-import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, type FileHandle, type ResolvedFile } from '@gugu/core/shared/fileResolver';
+import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, type FileHandle, type ResolvedFile, type FileActor } from '@gugu/core/shared/fileResolver';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { compareByName } from '@gugu/core/shared/ui/chatModels';
 import { isRenderableImage, mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
@@ -162,7 +162,8 @@ type PathText = { state: 'missing' | 'unprepared' | 'unavailable' }
 
 /** What a download saves: bytes behind a short-lived signed URL, or a document's text. */
 /** `id`: the chat folder's file it is. */
-type DownloadSource = { id: string; name: string } & ({ kind: 'file'; file: FileHandle } | { kind: 'text'; text: string });
+/** `actor`: who reads it, as the read starts — whose save it is, whatever account is here when the save ends. */
+type DownloadSource = { id: string; name: string; actor: FileActor } & ({ kind: 'file'; file: FileHandle } | { kind: 'text'; text: string });
 
 interface ItemRow {
   metadata?: Record<string, unknown>;
@@ -1838,10 +1839,11 @@ async function appFileDownloadSource(runtime: AppFileRuntime, surface: FileSurfa
   const { platform } = runtime;
   // Its bytes are read here first when this machine keeps them (`fileFor`).
   const { token, userId } = await platform.account();
+  const actor = { accountId: userId, actorId: surface.asAgent ?? userId };
   const row = await readableAppFile(runtime, surface, { token, userId }, args.ref, 'saving');
   const name = savedFileName({ name: row.filename, contentType: row.content_type });
-  if (row.kind === 'file') return { id: row.id, name, kind: 'file', file: await resolveAppFileHandle(runtime, surface, { id: row.id }) };
-  return { id: row.id, name, kind: 'text', text: await readAppDocument(token, row.id, surface.asAgent ?? null, row.filename) };
+  if (row.kind === 'file') return { id: row.id, name, actor, kind: 'file', file: await resolveAppFileHandle(runtime, surface, { id: row.id }) };
+  return { id: row.id, name, actor, kind: 'text', text: await readAppDocument(token, row.id, surface.asAgent ?? null, row.filename) };
 }
 
 async function readAppDocument(token: string, id: string, asAgent: string | null, filename: string): Promise<string> {

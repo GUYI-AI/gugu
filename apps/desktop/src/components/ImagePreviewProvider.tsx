@@ -1,3 +1,4 @@
+import { fileReader } from '@/lib/files/fileAccess';
 import { holdIOSImageViewerChrome } from '../platform/capacitorShellChrome'
 import { messageForUser } from '@/lib/userFacingError';
 import { transferBudgetText } from '@/lib/files/transferBudgetText';
@@ -511,7 +512,7 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
       }
       const file = current.resource?.target
       const name = current.file?.name ?? current.alt ?? ''
-      await keepFile(file?.kind === 'file' ? [{ ref: { item_id: file.itemId }, name }] : [], (leave) => saveWithFeedback(file?.kind === 'file' ? `item:${file.itemId}` : current.url, name, leave, async task => {
+      await keepFile(file?.kind === 'file' ? [{ ref: { item_id: file.itemId }, name, actor: fileReader() }] : [], (leave) => saveWithFeedback(file?.kind === 'file' ? `item:${file.itemId}` : current.url, name, leave, async task => {
         const blob = await fetchBlob(current.full ? await current.full() : current.url)
         return task.save(blob, downloadNameFor(current, blob.type))
       }))
