@@ -242,14 +242,15 @@ export const capacitorPlatform: AppPlatform = {
       return App.addListener('appStateChange', (state) => { if (live()) listener(state.isActive) })
     })
   },
-  ...(conversationNotificationsAvailable() ? {
-    async updateWaitCard(accountId: string, lines: string[], alert: boolean, silent: boolean) {
+  get updateWaitCard() {
+    if (!conversationNotificationsAvailable()) return undefined
+    return async (accountId: string, lines: string[], alert: boolean, silent: boolean) => {
       if (alert && androidPushConfirmed() && suppressAndroidLocalPushNotification(true, (await App.getState()).isActive, null, 'task_attention')) return
       if (lines.length && await checkSystemPermission('notifications') !== 'granted') return
       const quiet = lines.length ? await ensureNotificationChannels() : ''
       await updateWaits(accountId, lines, alert, silent ? quiet : ALERT_CHANNEL_ID)
-    },
-  } : {}),
+    }
+  },
   async showNotification(payload) {
     if (androidPushConfirmed() && suppressAndroidLocalPushNotification(true, (await App.getState()).isActive, payload.chatId, payload.kind)) {
       return { success: false, displayed: false, error: 'APP_NOT_ACTIVE' }
