@@ -70,6 +70,7 @@ type PanelCondition = Omit<ChatSessionCondition, 'actions'> & {
 import { rpc } from '@renderer/lib/ipc';
 import { machineLabel } from '@renderer/lib/machine-clients';
 import { machineUnavailableLabel } from '../machine-unavailable-label';
+import { wakingMachine } from '../session-wake-steps';
 import { useCloudComputerTalk } from '@/components/cloudComputer/talk';
 import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { machineRegistry } from '@renderer/lib/machine-routing';
@@ -331,6 +332,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   // open, that is what holds the page (「正在连接 X…」, offline, sign-in, too old), not the session.
   const machineLinkLabel = store ? machineUnavailableLabel(store.projectId) : null;
   const machineOffline = !!machine && remoteHostsStore.connectionState(machine) === 'offline';
+  const machineWaking = wakingMachine(machine);
   const onHistorySyncCommit = useCallback((visible: boolean) => {
     if (machine && activeSessionId && tabKind === 'acp-chat') timelineLabelCommitted({ deviceId: machine, sessionId: activeSessionId }, visible);
   }, [machine, activeSessionId, tabKind]);
@@ -358,6 +360,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     if (machineLinkLabel && !store.reconcileAwaitingLink && (!error || error.kind === 'connection_lost')) {
       // 买来的那台干不了活的原因,比「连不上」说得清,也带着能办的那一件。
       if (cloudTrouble) return { code: 'machine-unreachable', label: cloudTrouble.text, detail: 'bought-computer', actions: cloudTrouble.action ? [cloudTrouble.action] : [] };
+      // A waking cloud computer is said once, with its steps, above the composer (SessionWakeSteps).
+      if (machineWaking) return null;
       return {
         code: 'machine-unreachable',
         label: machineLinkLabel,
@@ -578,7 +582,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       }
     })();
     return condition;
-  }, [store, store?.loadError, store?.reconcileAwaitingLink, store?.historyLost, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel, machineOffline, cloudTrouble?.text, cloudTrouble?.action?.label]);
+  }, [store, store?.loadError, store?.reconcileAwaitingLink, store?.historyLost, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel, machineOffline, machineWaking, cloudTrouble?.text, cloudTrouble?.action?.label]);
   useEffect(() => {
     if (!store) return;
     conditionRuns.current = condition?.actions?.map((action) => action.run) ?? [];
