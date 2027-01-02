@@ -1,0 +1,35 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+
+const request = vi.hoisted(() => vi.fn(async () => ({})))
+vi.mock('@gugu/core/cloud/attachmentsApi', async original => ({ ...await original<object>(), attachmentRequest: request }))
+vi.mock('@/lib/sessionPublication', async original => ({
+  ...await original<object>(),
+  getRendererSession: () => ({ access_token: 'token', user: { id: 'member' } }),
+  getRendererAccessToken: () => 'token',
+  observeRendererSession: () => () => {},
+}))
+
+import { tellFileSaved } from '@/lib/files/fileAccess'
+import { installInteractionPolicy, type InteractionPolicy } from '@/lib/interactionPolicy'
+
+let uninstall = () => {}
+afterEach(() => { uninstall(); request.mockClear() })
+const policy = (recordsSaves?: true): InteractionPolicy => ({ accountId: 'member', preview: 'full', compactAttribution: false,
+  exportRoster: '', exportGroup: () => {}, messageActions: () => ({}), ...(recordsSaves ? { recordsSaves } : {}) })
+
+it('asks nothing of an account no organization records', async () => {
+  tellFileSaved({ item_id: 'file' })
+  uninstall = installInteractionPolicy(policy())
+  tellFileSaved({ item_id: 'file' })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('says one save with one download request', async () => {
+  uninstall = installInteractionPolicy(policy(true))
+  tellFileSaved({ message_id: 'message' })
+  await vi.waitFor(() => expect(request).toHaveBeenCalled())
+  expect(request.mock.calls).toEqual([[expect.anything(), 'file-download',
+    { ref: { message_id: 'message' }, as: 'member', request_id: expect.any(String), save: true }]])
+})

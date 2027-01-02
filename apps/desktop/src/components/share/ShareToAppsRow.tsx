@@ -6,7 +6,7 @@ import { ArrowUpToLine, Share2 } from '@/lib/icons'
 import { platform } from '../../platform'
 import { rendererLogger } from '../../lib/log'
 import { resolveSharePlan, sharePayloadForMessages } from '../../lib/shareToApps'
-import { resolveAttachment } from '../../lib/attachmentBytes'
+import { resolveAttachment, tellSourceSaved } from '../../lib/attachmentBytes'
 import { withHandoverNotice } from '../../lib/handover'
 import { useToast } from '../toastContext'
 import { ListRow } from '../ui/ListRow'
@@ -34,6 +34,7 @@ export function ShareToAppsRow({ messages, onClose, phoneForward }: {
     withHandoverNotice(t('forward.preparingShare'), async (signal, open) => {
       const payload = await resolveSharePlan(plan, (source) => open((progress) => resolveAttachment(source, { progress })))
       await platform.shareToApps({ ...payload, signal })
+      for (const { source } of plan.files ?? []) tellSourceSaved(source)
     }).catch((error: unknown) => {
       log.error({ detail: error instanceof Error ? error.message : String(error) }, 'share to other apps failed')
       toast(t('forward.shareFailed'), 'error', messageForUser(error))

@@ -1,6 +1,7 @@
 import { fileBlob } from '@gugu/core/shared/fileResolver'
 import { platform } from '../../platform'
 import { withHandoverNotice } from '../../lib/handover'
+import { tellFileSaved } from '../../lib/files/fileAccess'
 import { saveWithFeedback } from '../../lib/files/saveFeedback'
 import { notify } from '../../lib/notices'
 import { messageForUser } from '../../lib/userFacingError'
@@ -163,6 +164,7 @@ export async function answerPhoneAppDownload(args: Record<string, unknown>, surf
         blobs: sources.flatMap((source) => (source.kind === 'text' ? [{ blob: new Blob([source.text], { type: 'text/plain;charset=utf-8' }), name: source.name }] : [])),
         signal,
       })
+      for (const source of sources) tellFileSaved({ item_id: source.id })
     })
     return shared ? handed : 0
   }
@@ -170,9 +172,11 @@ export async function answerPhoneAppDownload(args: Record<string, unknown>, surf
     // The one save every 「保存」 takes (platform.saveFile: the system's 「保存到…」 on the phone), under the file's
     // own name — a file in OSS has a link named by its hash (#7290). Cancelled in the system picker = false.
     try {
-      return (await saveWithFeedback(`app:${JSON.stringify(args.ref)}`, source.name, async (task) => task.save(
+      const { saved } = await saveWithFeedback(`app:${JSON.stringify(args.ref)}`, source.name, async (task) => task.save(
         source.kind === 'file' ? await fileBlob(source.file) : new Blob([source.text], { type: 'text/plain;charset=utf-8' }), source.name,
-      ))).saved
+      ))
+      if (saved) tellFileSaved({ item_id: source.id })
+      return saved
     } catch (error) {
       // The App hears the refusal; the person who tapped is told too.
       notify({ title: i18n.t('chatArea.downloadFailed', { ns: 'messaging' }), description: messageForUser(error), tier: 'error' })

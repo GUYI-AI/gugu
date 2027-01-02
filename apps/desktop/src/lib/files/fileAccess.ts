@@ -11,6 +11,7 @@ import { createFileResolver, fileReadError, parseFileMetadata, requireFileRange,
 import { attachmentsEndpoint } from '../attachmentServer'
 import { budgetedCacheWriter } from '../attachmentCacheBudget'
 import { rendererLogger } from '../log'
+import { currentInteractionPolicy } from '../interactionPolicy'
 import { getRendererSession, observeRendererSession } from '../sessionPublication'
 
 const CACHE_NAME = 'gugu-attachments-v1'
@@ -252,6 +253,20 @@ export async function nativeDownload(ref: FileContext['ref'], actor: FileContext
   if (!mainKeepsFiles) return null
   return await mainRead(open ? 'open-with' : 'download', { ref, actor, signal: fileReadSignal() }, { name: fileName, ...(sha256 ? { sha256 } : {}), ...(open?.folder ? { folder: open.folder } : {}) }) as { saved: boolean; revision?: FileRevision } | { status: Unavailable }
 }
+
+/**
+ * @@@tell-saves - A person kept a copy of a chat file: saved on a device, opened in its app, or shared out. Said after it
+ * happened and apart from however its bytes came (most are already on this machine, so no request would carry it), and
+ * only where the account's organization records it; looking at a file says nothing.
+ */
+export function tellFileSaved(ref: FileContext['ref'], by?: FileContext['actor']): void {
+  if (!currentInteractionPolicy()?.recordsSaves) return
+  const actor = by ?? fileReader()
+  void endpoint({ ref, actor }).then(at => attachmentRequest(at, 'file-download', { ref, as: actor.actorId, request_id: crypto.randomUUID(), save: true }))
+    .catch((error: unknown) => log.warn({ error }, 'saved file not recorded'))
+}
+// The desktop's main saves from its own menus and for an App; the window that asked says it.
+globalThis.window?.electronAPI?.eventOn('files:saved', data => { const { ref, actor } = data as Pick<FileContext, 'ref' | 'actor'>; tellFileSaved(ref, actor) })
 
 /** Where a chat file's bytes are kept, from the same metadata batch the resolver reads: no bytes, no transfer. */
 export const fileMetadata = (itemId: string) => cloud.metadata({ ref: { item_id: itemId }, actor: fileReader(), signal: fileReadSignal() })

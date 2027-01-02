@@ -131,7 +131,9 @@ export function installDesktopFileHost({
         return askSaveTarget(owner, sanitizeRemoteFileName(name))
       }, null)
       if ('status' in saved) throw new Error(hostCopy().fileActions.unavailable)
+      return saved.saved
     },
+    saved: ({ ref, actor }, scope) => webContents.fromId(scope)?.send('files:saved', { ref, actor }),
     withFile: async ({ ref, actor }, name, sha, run) => {
       const opened = await desktopFiles.openWith(ref, actor, name, null, undefined, undefined, run, sha)
       if ('status' in opened) throw new Error(hostCopy().fileActions.unavailable)

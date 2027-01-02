@@ -8,7 +8,10 @@ type Options = {
   labels(): HostCatalog['fileActions']
   metadata(context: FileContext): Promise<FileMetadata>
   local(context: FileContext, sha: string): Promise<string | null>
-  download(context: FileContext, name: string, sha: string, scope: number): Promise<void>
+  /** False: the person cancelled. */
+  download(context: FileContext, name: string, sha: string, scope: number): Promise<boolean>
+  /** The file was saved or opened for the window `scope`: it says so (`tellFileSaved`). */
+  saved(context: FileContext, scope: number): void
   programs(path: string | null, name: string): Promise<{ id: string; label: string; icon?: string }[]>
   withFile(context: FileContext, name: string, sha: string, run: (path: string) => Promise<void>): Promise<void>
   reveal(path: string): Promise<void>
@@ -79,10 +82,13 @@ async function runFileAction(options: Options, context: FileContext, name: strin
     case 'download':
     case 'saveAs':
       if (scope === undefined || (pick.action === 'saveAs') !== !!path) break
-      return options.download(context, name, sha, scope)
+      if (await options.download(context, name, sha, scope)) options.saved(context, scope)
+      return
     case 'open': {
       const open = (file: string) => options.open(file, pick.handler)
-      return path ? open(path) : options.withFile(context, name, sha, open)
+      await (path ? open(path) : options.withFile(context, name, sha, open))
+      if (scope !== undefined) options.saved(context, scope)
+      return
     }
     case 'reveal':
       if (path) return options.reveal(path)

@@ -1274,6 +1274,8 @@ export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unkno
       downloads.delete(key);
     }
   };
+  // A chat's file saved here: the window says so (`tellFileSaved`). A working copy's is not one.
+  const keptChatFile = (source: SaveSource) => { if ('id' in source) window?.webContents.send('files:saved', { ref: { item_id: source.id } }); };
   if (args.folder === true) {
     const ref = fileRefOf(args.ref);
     if (isChat(ref)) throw new AppFileError('invalid', "Only a working copy's folder is saved whole");
@@ -1296,6 +1298,7 @@ export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unkno
     for (const ref of args.refs) {
       const source = await downloadSourceOf(page, ref);
       await atFreeName(folder, source.name, (at) => saveTo(source, at, 'wx'));
+      keptChatFile(source);
       saved++;
     }
     return saved;
@@ -1304,6 +1307,7 @@ export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unkno
   let done = 0;
   const target = await saveAsked(window, source, (filePath) => following(() => saveTo(source, filePath, 'w', { signal: stop.signal, saved: (bytes, size) => told(done += bytes, size) })));
   if (!target) return false;
+  keptChatFile(source);
   savedAt?.(target);
   return true;
 }

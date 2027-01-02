@@ -6,6 +6,7 @@ import { chatService } from '@/lib/chat'
 import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
 import { composeInChat } from '@/session/shared/extensions/app-send-core'
 import { composeChatDraft } from '@/lib/composeDraft'
+import { tellSourceSaved } from '@/lib/files/attachmentBytes'
 import { saveWithFeedback } from '@/lib/files/saveFeedback'
 import { platform } from '@/platform'
 import { writeImageBlobToClipboard } from '@/lib/imageClipboard'
@@ -77,6 +78,7 @@ export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument,
   const copy = () => run(async () => { await writeImageBlobToClipboard(await output()); if (mobile) confirm(); else toast(t('copied'), 'success') })
   const save = () => run(async () => {
     const result = await saveWithFeedback(`annotated:${filename}`, filename, async task => task.save(await output(), filename))
+    if (result.saved && item.fileSource) tellSourceSaved(item.fileSource)
     // Phones and the web say it in the save's own notice.
     if (platform.kind === 'electron' && result.saved && !result.announced) toast(t('saved'), 'success')
   })

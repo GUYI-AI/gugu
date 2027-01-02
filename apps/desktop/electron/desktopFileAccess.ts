@@ -160,7 +160,7 @@ function createDesktopFileDownload(
     try {
       const target = await pick(file.revision.sha256)
       if (!target) return { saved: false }
-      const context: FileContext = { ref, actor, save: true, ...(signal ? { signal } : {}) }, { revision } = file
+      const context: FileContext = { ref, actor, ...(signal ? { signal } : {}) }, { revision } = file
       if (!revision.sha256) await writeFileHandle(file, target, 0o644)
       else {
         const copy = await here(revision.sha256)

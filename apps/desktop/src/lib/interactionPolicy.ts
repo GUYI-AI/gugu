@@ -9,6 +9,8 @@ export type InteractionPolicy = {
   exportGroup: (id: string) => void
   messageActions: (message: { id: string; chat_id: string; content: string | null; content_type: string; edited_at?: string | null; created_at: string }) =>
     { change?: MessageOperation }
+  /** The organization records the files this person keeps (`tellFileSaved`). */
+  recordsSaves?: true
   refuseCopy?: () => string
   refuseDownload?: () => boolean
   checkDownload?: (filename:string, message:string|null, item:string|null) => Promise<boolean>

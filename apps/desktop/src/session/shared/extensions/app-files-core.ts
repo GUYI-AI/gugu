@@ -161,7 +161,8 @@ type PathText = { state: 'missing' | 'unprepared' | 'unavailable' }
   | { state: 'ready'; entry: AppFileEntry; content: string; truncated: boolean; totalSize: number; binary?: true; exact?: boolean };
 
 /** What a download saves: bytes behind a short-lived signed URL, or a document's text. */
-type DownloadSource = { name: string; kind: 'file'; file: FileHandle } | { name: string; kind: 'text'; text: string };
+/** `id`: the chat folder's file it is. */
+type DownloadSource = { id: string; name: string } & ({ kind: 'file'; file: FileHandle } | { kind: 'text'; text: string });
 
 interface ItemRow {
   metadata?: Record<string, unknown>;
@@ -1839,8 +1840,8 @@ async function appFileDownloadSource(runtime: AppFileRuntime, surface: FileSurfa
   const { token, userId } = await platform.account();
   const row = await readableAppFile(runtime, surface, { token, userId }, args.ref, 'saving');
   const name = savedFileName({ name: row.filename, contentType: row.content_type });
-  if (row.kind === 'file') return { name, kind: 'file', file: await resolveAppFileHandle(runtime, surface, { id: row.id }) };
-  return { name, kind: 'text', text: await readAppDocument(token, row.id, surface.asAgent ?? null, row.filename) };
+  if (row.kind === 'file') return { id: row.id, name, kind: 'file', file: await resolveAppFileHandle(runtime, surface, { id: row.id }) };
+  return { id: row.id, name, kind: 'text', text: await readAppDocument(token, row.id, surface.asAgent ?? null, row.filename) };
 }
 
 async function readAppDocument(token: string, id: string, asAgent: string | null, filename: string): Promise<string> {

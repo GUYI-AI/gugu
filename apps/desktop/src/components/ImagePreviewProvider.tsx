@@ -26,6 +26,7 @@ import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { fetchBlob } from '../lib/download'
 import { saveWithFeedback } from '../lib/files/saveFeedback'
 import { downloadAttachment } from '../lib/files/attachmentBytes'
+import { tellFileSaved } from '../lib/files/fileAccess'
 import { DesktopFileMenu } from './chat/DesktopFileMenu'
 import { canWriteImageToClipboard, writeImageBlobToClipboard } from '../lib/imageClipboard'
 import { rendererLogger } from '../lib/log'
@@ -509,10 +510,11 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
         return
       }
       const file = current.resource?.target
-      await saveWithFeedback(file?.kind === 'file' ? `item:${file.itemId}` : current.url, current.file?.name ?? current.alt ?? '', async task => {
+      const result = await saveWithFeedback(file?.kind === 'file' ? `item:${file.itemId}` : current.url, current.file?.name ?? current.alt ?? '', async task => {
         const blob = await fetchBlob(current.full ? await current.full() : current.url)
         return task.save(blob, downloadNameFor(current, blob.type))
       })
+      if (result.saved && file?.kind === 'file') tellFileSaved({ item_id: file.itemId })
     } catch (error) {
       rendererLogger('chat/file-open').error({ error }, 'image download failed')
       toast(t('shell.imagePreview.downloadFailed'), 'error', imageFailureLine(error))

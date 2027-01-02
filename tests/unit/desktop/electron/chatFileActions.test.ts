@@ -11,15 +11,29 @@ function host() {
   const metadata = vi.fn(async (_context: FileContext): Promise<FileMetadata> => ({ status: 'ready',
     revision: { source: 'managed-object', file_name: 'clip.mp4', content_type: 'video/mp4', size_bytes: 42, sha256: sha } }))
   const open = vi.fn(async () => {})
-  const copy = vi.fn(), reveal = vi.fn(), download = vi.fn()
+  const copy = vi.fn(), reveal = vi.fn(), saved = vi.fn(), download = vi.fn(async () => true)
   const withFile = vi.fn(async (_context: FileContext, _name: string, _sha: string, run: (file: string) => Promise<void>) => run(path))
   const programs = vi.fn(async () => [{ id: 'player', label: 'Player', icon: 'data:image/png;base64,YQ==' }])
   const menu = chatFileActions({ labels: () => hostCatalog('en-US').fileActions,
-    local, metadata, open, copy, reveal, download, withFile, programs })
-  return { local, metadata, open, copy, reveal, download, withFile, programs, menu }
+    local, metadata, open, copy, reveal, download, saved, withFile, programs })
+  return { local, metadata, open, copy, reveal, download, saved, withFile, programs, menu }
 }
 
 describe('chat file menu', () => {
+  it('tells the window of a save and of an open in an app, not of a cancelled save, a reveal or a menu', async () => {
+    const h = host()
+    await h.menu(source)
+    await h.menu(source, { action: 'download', sha }, 5)
+    expect(h.saved.mock.calls).toEqual([[source, 5]])
+    h.download.mockResolvedValueOnce(false)
+    await h.menu(source, { action: 'download', sha }, 5)
+    expect(h.saved).toHaveBeenCalledTimes(1)
+    await h.menu(source, { action: 'open', handler: 'player', sha }, 5)
+    h.local.mockResolvedValue(path)
+    await h.menu(source, { action: 'reveal', sha }, 5)
+    await h.menu(source, { action: 'copy', sha }, 5)
+    expect(h.saved).toHaveBeenCalledTimes(2)
+  })
   it('does not enumerate installed applications to offer download or reveal', async () => {
     const h = host()
     expect((await h.menu(source, 'menu')).map(i => i.label)).toEqual(['Download'])

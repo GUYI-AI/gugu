@@ -24,7 +24,7 @@ vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/host-action
   applyAppHostAction: applyHostAction,
 }))
 const auth = vi.hoisted(() => ({ token: `h.${Buffer.from(JSON.stringify({ sub: '0a000000-0000-4000-8000-0000000000aa' })).toString('base64url')}.s` }))
-vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ observeRendererSession: () => () => {}, getRendererAccessToken: () => auth.token }))
+vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ observeRendererSession: () => () => {}, getRendererSession: () => null, getRendererAccessToken: () => auth.token }))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: async () => [] }))
 vi.mock('@gugu/core/cloud/supabase', () => ({
   createGuguSupabaseClient: () => {
@@ -130,7 +130,7 @@ describe('what a phone does not do is refused in words the App can branch on', (
 
 describe('file actions from an App page in a phone chat', () => {
   it('saves a single text file under its own name and returns the save result', async () => {
-    const source = vi.spyOn(files, 'downloadSource').mockResolvedValue({ kind: 'text', name: 'notes.txt', text: 'hello' })
+    const source = vi.spyOn(files, 'downloadSource').mockResolvedValue({ id: 'item', kind: 'text', name: 'notes.txt', text: 'hello' })
     const save = vi.spyOn(platform, 'saveFile').mockResolvedValueOnce({ saved: true }).mockResolvedValueOnce({ saved: false })
 
     expect(await call('filesDownload', { ref: REF }, true)).toMatchObject({ ok: true, value: true })
