@@ -72,9 +72,11 @@ const ANTIGRAVITY_HOOK_SPECS = [
   { event: 'Stop', command: execSafeHookCommand(makeStdinHookCommand('stop')) },
 ] as const;
 
-// A tool event groups handlers under a matcher; without a `decision` line agy allows the call.
-const DENY_NATIVE_ASK = execSafeHookCommand(
-  `[ -z "$${NATIVE_ASK_HOOK_ENV}" ] || echo '${JSON.stringify({ decision: 'deny', reason: NATIVE_ASK_REFUSAL })}'`,
+// A tool event groups handlers under a matcher. Both branches answer with a `decision`, and the event on stdin is read.
+export const ANTIGRAVITY_NATIVE_ASK_HOOK = execSafeHookCommand(
+  `cat > /dev/null; if [ -n "$${NATIVE_ASK_HOOK_ENV}" ]; `
+  + `then echo '${JSON.stringify({ decision: 'deny', reason: NATIVE_ASK_REFUSAL })}'; `
+  + `else echo '${JSON.stringify({ decision: 'allow' })}'; fi`,
 );
 
 function guguGroup(askTools: readonly string[]): Record<string, unknown> {
@@ -82,7 +84,7 @@ function guguGroup(askTools: readonly string[]): Record<string, unknown> {
     ...Object.fromEntries(
       ANTIGRAVITY_HOOK_SPECS.map(({ event, command }) => [event, [{ type: 'command', command }]])
     ),
-    PreToolUse: [{ matcher: `^(${askTools.join('|')})$`, hooks: [{ type: 'command', command: DENY_NATIVE_ASK }] }],
+    PreToolUse: [{ matcher: `^(${askTools.join('|')})$`, hooks: [{ type: 'command', command: ANTIGRAVITY_NATIVE_ASK_HOOK }] }],
   };
 }
 

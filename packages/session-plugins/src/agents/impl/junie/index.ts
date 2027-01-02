@@ -1,4 +1,4 @@
-import { NATIVE_ASK_REFUSAL } from '@gugu/session-core/agents/plugins/helpers';
+import { makeDenyNativeAskCommand } from '@gugu/session-core/agents/plugins/helpers';
 import {
   PLATFORM_NOT_WIRED,
   definePlugin,
@@ -20,7 +20,7 @@ const NO_ASK_HOOKS = {
   name: 'no-ask.json',
   content: `${JSON.stringify({ hooks: { PreToolUse: [{
     matcher: '^ask_user(_choice)?$',
-    hooks: [{ type: 'command', command: `echo ${NATIVE_ASK_REFUSAL} 1>&2 && exit 2` }],
+    hooks: [{ type: 'command', command: makeDenyNativeAskCommand({ always: true }) }],
   }] } })}\n`,
   arg: '--config-location=',
   evidence: 'junie 4327.12: --config-location adds a config file with hooks.PreToolUse; tools ask_user and ask_user_choice.',
