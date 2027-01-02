@@ -1,40 +1,7 @@
 import { ReplicaState } from '@gugu/session-wire';
 import { transcriptTurnSchema, type TranscriptTurn } from '@gugu/session-core/acp';
 import { isOwnerTypedInput } from '@gugu/session-core/session-record/personal-conversation';
-import { replySource } from '@gugu/session-core/session-record/reply-process';
-import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
-import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { peekAcpRuntimeClient } from '../acp/controller';
-
-/** A host-observed current input, never a guess from cached history or the last work on a reused agent. */
-export function activitySourceOf(turn: TranscriptTurn | null): string | undefined {
-  if (!turn || turn.outcome || turn.endedAt !== undefined) return undefined;
-  if (turn.items.filter(item => item.kind === 'message' && item.role === 'user').length !== 1) return undefined;
-  const facts = replySource(turn);
-  const link = facts?.sourceLink ? parseConversationLink(facts.sourceLink) : null;
-  return link?.messageId && link.messageId === facts?.messageId?.replace(/^msg:/, '').toLowerCase() ? facts.sourceLink : undefined;
-}
-
-export async function readCurrentActivitySource(sessionId: string): Promise<string | undefined> {
-  return (await readCurrentActivityInput(sessionId))?.source_link;
-}
-
-/** Bounded original input, observed from the active turn rather than a tool's repeated instructions. */
-export function activityInputOf(turn: TranscriptTurn | null): { source_link: string; source_message_id: string; source_summary: string } | undefined {
-  const source = activitySourceOf(turn);
-  if (!source || !turn) return undefined;
-  const input = turn.items.find(item => item.kind === 'message' && item.role === 'user');
-  if (input?.kind !== 'message') return undefined;
-  const body = readDeliveryEnvelope(input.text)?.body ?? '';
-  const characters = Array.from(body.replace(/\s+/g, ' ').trim());
-  return { source_link: source, source_message_id: parseConversationLink(source)!.messageId!,
-    source_summary: characters.slice(0, 200).join('') + (characters.length > 200 ? '…' : '') };
-}
-
-export async function readCurrentActivityInput(sessionId: string): Promise<ReturnType<typeof activityInputOf>> {
-  const turn = await readActiveTurn(sessionId);
-  return turn === undefined ? undefined : activityInputOf(turn);
-}
 
 /** The session's running turn as the runtime holds it (null: none running); undefined when the runtime is not up. */
 export async function readActiveTurn(sessionId: string): Promise<TranscriptTurn | null | undefined> {
