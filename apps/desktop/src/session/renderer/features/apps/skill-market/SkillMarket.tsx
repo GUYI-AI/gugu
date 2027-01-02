@@ -2,7 +2,7 @@
 // a skill's page beside it), from the skill-market function; installs land in the chosen computer's skill library.
 import { action, observable } from 'mobx'
 import { observer } from 'mobx-react-lite'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Check, CircleAlert, Download, ExternalLink } from '@/lib/icons'
 import { ReadingSlot } from '@/components/ui/ReadingSlot'
 import { ReadFailed } from '@/components/ui/ReadFailed'
@@ -304,9 +304,8 @@ const SkillContent = observer(function SkillContent({ id, hostKey, onOpen, aside
     key === 'apps.inspecting' ? translate('skillMarket.checking') : translate(key as never, values as never)) as Translate
   const actions = (
     <div className="mk-acts" aria-busy={pending ? 'true' : undefined}>
-      {shut && had !== 'same' ? <MarketClosedNote text={shut} /> : stop === 'risk' && !pending
-        ? <Button type="button" size="lg" variant="outline" className="mk-primary-action" onClick={() => go(true)} data-testid="skill-force">{translate('skillMarket.installAnyway')}</Button>
-        : <AppLifecycleButton primary state={life} pending={pending} retry={stop === 'offline'} translate={translateButton} onClick={() => go()} testId="skill-action" />}
+      <SkillPrimary closed={had !== 'same' ? shut : null} risky={stop === 'risk' && !pending}
+        button={{ state: life, pending, retry: stop === 'offline', translate: translateButton }} go={go} />
       {had === 'same' && <Button type="button" variant="outline" size="lg" disabled={!!pending} onClick={uninstall} data-testid="skill-uninstall">{translate('apps.uninstallAction')}</Button>}
       {!shut && aside?.(detail)}
       {summary}
@@ -322,6 +321,19 @@ const SkillContent = observer(function SkillContent({ id, hostKey, onOpen, aside
     {onOpen && <MoreFromRepo siblings={detail.siblings} library={pick ? undefined : mine} onOpen={onOpen} />}
   </SkillLayout>
 })
+
+/** The page's main button: why it is closed to this account, installing past a high-risk verdict, or the usual one. */
+function SkillPrimary({ closed, risky, button, go }: {
+  closed: ReturnType<typeof useMarketClosed>
+  risky: boolean
+  button: Pick<ComponentProps<typeof AppLifecycleButton>, 'state' | 'pending' | 'retry' | 'translate'>
+  go: (force?: boolean) => void
+}) {
+  const { translate } = useSessionMessages()
+  if (closed) return <MarketClosedNote text={closed} />
+  if (risky) return <Button type="button" size="lg" variant="outline" className="mk-primary-action" onClick={() => go(true)} data-testid="skill-force">{translate('skillMarket.installAnyway')}</Button>
+  return <AppLifecycleButton primary {...button} onClick={() => go()} testId="skill-action" />
+}
 
 /** 「其他设备」: the Apps picker, one row per other computer of this account. */
 const OtherDevices = observer(function OtherDevices({ detail }: { detail: MarketSkillDetail }) {

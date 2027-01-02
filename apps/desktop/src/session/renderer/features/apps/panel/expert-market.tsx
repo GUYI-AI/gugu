@@ -226,28 +226,8 @@ export function ExpertDetail({ expert, titleId, categoryLabel, installs, onUse, 
         { label: translate('expert.factSource'), value: <button type="button" className="hover:underline" onClick={() => openWebLink(`${SOURCE}${market.id}`, 'app')}>GitHub</button> },
       ] : undefined}
       notice={update && <WhatsNew version={update} text={market!.whatsNew} />}
-      actions={(
-        <>
-          {closed && <MarketClosedNote text={closed} />}
-          {onUse && !closed && <Button type="button" disabled={busy} data-testid="expert-market-use" onClick={() => onUse(expert)}>{translate('expert.use')}</Button>}
-          {installLabel && !closed && expert.marketId && !isInstalled(expert) && (
-            <Button type="button" variant="outline" disabled={busy} data-testid="expert-market-install"
-              onClick={() => run(installExpert(expert.marketId!), 'expert.installFailed')}>{installLabel}</Button>
-          )}
-          {update && (
-            <Button type="button" variant="outline" disabled={busy} data-testid="expert-market-update" onClick={() => run(installExpert(expert.marketId!), 'expert.updateFailed')}>
-              {translate('apps.updateTo', { version: update })}
-            </Button>
-          )}
-          {onForge && <Button type="button" variant="outline" data-testid="expert-market-forge-with" onClick={onForge}>{translate(expert.mine ? 'forge.update' : 'forge.with')}</Button>}
-          {expert.mine && (
-            <Button type="button" variant="outline" data-testid="expert-market-publish"
-              onClick={() => void copyTextWithFeedback(translate('expert.publishPrompt', { name: expert.name, id: expert.id })).then(() => setPublished(true), () => undefined)}>
-              {translate(published ? 'expert.publishCopied' : 'expert.publish')}
-            </Button>
-          )}
-        </>
-      )}
+      actions={<ExpertActions expert={expert} closed={closed} update={update} busy={busy} published={published} installLabel={installLabel}
+        onUse={onUse} onForge={onForge} onRun={run} onPublished={() => setPublished(true)} />}
     >
       {published && <p className="text-sm text-[var(--foreground-muted)]" role="status">{translate('expert.publishNext')}</p>}
       <div className="flex flex-wrap gap-2">
@@ -279,6 +259,43 @@ export function ExpertDetail({ expert, titleId, categoryLabel, installs, onUse, 
       )}
       <FullText expert={expert} />
     </MarketDetailCard>
+  );
+}
+
+function ExpertActions({ expert, closed, update, busy, published, installLabel, onUse, onForge, onRun, onPublished }: {
+  expert: Expert;
+  closed: string | null | undefined;
+  update: string | null | undefined;
+  busy: boolean;
+  published: boolean;
+  installLabel?: string;
+  onUse?: (expert: Expert) => void;
+  onForge?: () => void;
+  onRun: (work: Promise<void>, failed: 'expert.installFailed' | 'expert.updateFailed') => void;
+  onPublished: () => void;
+}) {
+  const { translate } = useSessionMessages();
+  return (
+    <>
+      {closed && <MarketClosedNote text={closed} />}
+      {onUse && !closed && <Button type="button" disabled={busy} data-testid="expert-market-use" onClick={() => onUse(expert)}>{translate('expert.use')}</Button>}
+      {installLabel && !closed && expert.marketId && !isInstalled(expert) && (
+        <Button type="button" variant="outline" disabled={busy} data-testid="expert-market-install"
+          onClick={() => onRun(installExpert(expert.marketId!), 'expert.installFailed')}>{installLabel}</Button>
+      )}
+      {update && (
+        <Button type="button" variant="outline" disabled={busy} data-testid="expert-market-update" onClick={() => onRun(installExpert(expert.marketId!), 'expert.updateFailed')}>
+          {translate('apps.updateTo', { version: update })}
+        </Button>
+      )}
+      {onForge && <Button type="button" variant="outline" data-testid="expert-market-forge-with" onClick={onForge}>{translate(expert.mine ? 'forge.update' : 'forge.with')}</Button>}
+      {expert.mine && (
+        <Button type="button" variant="outline" data-testid="expert-market-publish"
+          onClick={() => void copyTextWithFeedback(translate('expert.publishPrompt', { name: expert.name, id: expert.id })).then(onPublished, () => undefined)}>
+          {translate(published ? 'expert.publishCopied' : 'expert.publish')}
+        </Button>
+      )}
+    </>
   );
 }
 
