@@ -3,6 +3,7 @@ import { observer } from 'mobx-react-lite'
 import { useAuth } from '@/store/auth'
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { FIRST_SCREEN_EXAMPLES, type FirstScreenExample } from '@renderer/features/sessions/first-screen/examples'
+import { FirstScreenSurvey } from '@renderer/features/sessions/first-screen/first-screen-survey'
 import { FirstScreenCards } from '@renderer/features/sessions/first-screen/first-screen-cards'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { EXAMPLE_FILES } from '@shared/core/app/example-files'
@@ -38,6 +39,7 @@ export const PhoneFirstScreen = observer(function PhoneFirstScreen({ onOpen, usu
     <section className="gg-phone-first-screen" data-testid="phone-first-screen">
       <h2 className="m-0 text-[length:var(--font-heading)] leading-[var(--lh-heading)] font-semibold text-[var(--fg)]">{translate('firstScreen.exampleTitle')}</h2>
       <FirstScreenCards cards={CARDS} picking={null} onPick={(card) => 'example' in card && open(card.example)} />
+      <div className="mt-3 flex justify-center"><FirstScreenSurvey /></div>
     </section>
   )
 })

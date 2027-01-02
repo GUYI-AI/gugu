@@ -8,6 +8,13 @@
  * that a step inside Gugu itself happened, how it ended and how long it took. A change that needs more than that does
  * not belong here.
  */
+export const surveyOptions = {
+  discovery: ['search', 'social', 'friend', 'event', 'other'],
+  role: ['student', 'research', 'engineering', 'product', 'design', 'marketing', 'other'],
+  purpose: ['writing', 'analysis', 'development', 'learning', 'other'],
+} as const
+export type SurveyAnswers = { [K in keyof typeof surveyOptions]?: (typeof surveyOptions)[K][number] }
+
 const ENGINES = ['claude', 'claude-code', 'codex', 'opencode', 'antigravity', 'gemini', 'gemini-cli', 'other'] as const
 const FAILURE_KINDS = ['platform_refused', 'sign_in_required', 'network', 'timeout', 'authentication', 'quota', 'rateLimited', 'modelUnavailable', 'generic'] as const
 const ENTRIES = ['usage', 'settings', 'session', 'cloud', 'subscription'] as const
@@ -19,6 +26,7 @@ const TURN_RESULTS = ['completed', 'failed', 'stopped'] as const
 
 /** `step`, `engine` and `reason` are short names written in the code, never text a person or a program produced. */
 export type ProductEvent =
+  | ({ event: 'onboarding_answers' } & SurveyAnswers)
   | { event: 'app_opened' }
   | { event: 'limit_shown'; reason: string }
   | { event: 'purchase_opened'; entry: PurchaseEntry }
@@ -45,6 +53,11 @@ const duration: Field = { read: milliseconds }
 const result = (values: readonly string[]): Field => ({ required: true, read: oneOf(values) })
 
 const EVENTS: Record<ProductEvent['event'], Record<string, Field>> = {
+  onboarding_answers: {
+    discovery: { read: oneOf(surveyOptions.discovery) },
+    role: { read: oneOf(surveyOptions.role) },
+    purpose: { read: oneOf(surveyOptions.purpose) },
+  },
   app_opened: {},
   limit_shown: { reason: result(['membership-required', 'team-monthly-cap-reached', 'team-credits-exhausted', 'agent_total', 'groups_per_user', 'storage_bytes', 'download_bytes', 'friends', 'devices', 'cloud_computers', 'tunnels']) },
   purchase_opened: { entry: result(ENTRIES) },
@@ -70,6 +83,7 @@ export function cleanProductEvent(input: unknown): CleanProductEvent | null {
     if (value !== null) properties[key] = value
     else if (field.required) return null
   }
+  if (event === 'onboarding_answers' && !Object.keys(properties).length) return null
   return { event: event as ProductEvent['event'], properties }
 }
 

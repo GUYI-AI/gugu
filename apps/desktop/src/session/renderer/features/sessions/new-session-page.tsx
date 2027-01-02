@@ -8,6 +8,7 @@ import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-s
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { AgentCreationBlock } from './agent-creation-block';
 import { NEW_SESSION_DRAFT_KEY } from './composer-drafts';
+import { FirstScreenSurvey } from './first-screen/first-screen-survey';
 import { FirstScreenCards } from './first-screen/first-screen-cards';
 import { reportFirstScreenStep, useFirstScreen } from './first-screen/use-first-screen';
 
@@ -47,7 +48,12 @@ export const NewSessionPage = observer(function NewSessionPage({
         lastUsedLabel={translate('session.lastUsed')}
         initialDeviceId={asked ?? undefined}
         composer={agentSelection ? { preferredProvider: agentSelection.agentId } : undefined}
-        intro={first === 'pending' ? first : first ? { title: first.title, hidden: first.hidden, body: <FirstScreenCards cards={first.cards} picking={first.picking} onPick={first.pick} /> } : undefined}
+        intro={first === 'pending' ? first : first ? { title: first.title, hidden: first.hidden, body: (
+          <div className="flex w-full min-w-0 flex-col items-center gap-3">
+            <FirstScreenCards cards={first.cards} picking={first.picking} onPick={first.pick} />
+            <FirstScreenSurvey />
+          </div>
+        ) } : undefined}
         onAskFolder={first && first !== 'pending' ? () => reportFirstScreenStep('folder') : undefined}
         onCreated={onSessionCreated}
       />

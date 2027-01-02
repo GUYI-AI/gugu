@@ -45,3 +45,11 @@ it('rejects free-form limit, purchase, later failure and login properties', () =
   expect(cleanProductEvent({ event: 'engine_login', engine: 'codex', result: 'failed', reason: 'secret', email: 'secret' }))
     .toEqual({ event: 'engine_login', properties: { engine: 'codex', result: 'failed' } })
 })
+
+it('only accepts explicit fixed answers, never a custom role or a blank survey', () => {
+  const event = 'onboarding_answers'
+  expect(cleanProductEvent({ event })).toBeNull()
+  expect(cleanProductEvent({ event, role: 'private', purpose: 'student', discovery: 'unknown' })).toBeNull()
+  expect(cleanProductEvent({ event, discovery: 'friend', role: 'other', text: 'secret', purpose: 'writing' }))
+    .toEqual({ event, properties: { discovery: 'friend', role: 'other', purpose: 'writing' } })
+})

@@ -1,5 +1,6 @@
 import { mobileReporter } from './mobileProductEvents'
-import type { ProductEvent } from '../../../shared/product-events'
+import { backend } from '@gugu/core/cloud/backend'
+import { productEventsDestination, type ProductEvent } from '../../../shared/product-events'
 import { replicaAccount } from '../replica'
 
 /**
@@ -14,3 +15,9 @@ export function productEventReporter(): (event: ProductEvent) => void {
 
 /** Each host checks its build, server, live account and consent before sending. */
 export const reportProductEvent = (event: ProductEvent): void => productEventReporter()(event)
+
+/** Don't invite a submission in a build with no product-event receiver. */
+export function hasProductEventReceiver() {
+  const destination = backend().productEvents
+  return !!destination && !!productEventsDestination(destination.host, destination.key)
+}

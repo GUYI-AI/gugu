@@ -25,6 +25,7 @@ All of these must hold; otherwise there is no listener and no request:
 | Event | When | Properties |
 | --- | --- | --- |
 | `app_opened` | once per account per day in a run | none |
+| `onboarding_answers` | only on explicit submission from the optional first-screen survey, while reporting is enabled | one or more of `discovery`, `role`, `purpose` from fixed choices. No profile lookup, free text or event on skip. |
 | `onboarding_step` | the first time each step happens to an account in a run | `step` |
 | `limit_shown` | an enforced resource limit or membership restriction is shown | fixed `reason` |
 | `purchase_opened` | the app opens a purchase flow | `entry` (usage, settings, session, cloud, subscription) |
@@ -86,5 +87,6 @@ written in the code; the receiver needs no change.
 
 ## Phones
 
-Phones send nothing: they have no "Help improve Gugu" switch and no sender. Both are needed first, and the privacy policy
-speaks of the desktop app only. Use the same step names there.
+On a native phone the account must explicitly opt in. The optional questionnaire uses only choices made in the
+current dialog. Closing the dialog, switching accounts or withdrawing consent discards pending choices. No existing
+profile field is consulted. The phone can report only steps it observes locally. A remote engine result is not inferred.
