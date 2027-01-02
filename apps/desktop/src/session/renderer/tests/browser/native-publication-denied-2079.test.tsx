@@ -52,6 +52,7 @@ it.each(['light', 'dark'] as const)('%s: real transcript shows independent input
   await page.screenshot({ path: `native-publication-denied-${theme}.png` });
   await act(async () => { await page.getByTestId('message-send-failed').first().click(); });
   await expect.element(page.getByTestId('message-send-failed-menu')).toHaveTextContent('这条消息未同步出去，重启咕咕后会自动再试一次。');
+  await expect.element(page.getByRole('menu', { name: '发送失败消息操作' })).toBeVisible();
   expect(document.body.textContent).not.toContain('native_conversation_publication_denied');
   expect(page.getByTestId('message-send-retry').query()).toBeNull();
   expect(page.getByTestId('message-send-discard').query()).toBeNull();
@@ -116,6 +117,7 @@ it('keeps retry/discard for existing callers and maps the new reason into Englis
   harness = createReactHarness();
   await renderWithAppProviders(harness, <SessionLocalizationProvider><FailedSendStatus reason="Network unavailable" onRetry={retry} onDiscard={discard} /></SessionLocalizationProvider>, { auth: null });
   await act(async () => { await page.getByTestId('message-send-failed').click(); });
+  await expect.element(page.getByRole('menu', { name: 'Failed message actions' })).toBeVisible();
   await act(async () => { await page.getByTestId('message-send-retry').click(); });
   expect(retry).toHaveBeenCalledTimes(1);
   await act(async () => { await page.getByTestId('message-send-failed').click(); });
