@@ -190,7 +190,7 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
     expect(title.textContent).toContain('设计评审')
   })
 
-  // 群信息的成员页由成员入口打开；手机群聊的成员入口在「更多」中。
+  // 手机统一点标题进入详情。桌面独立窗口保留成员按钮和更多菜单。
   for (const layout of ['header', 'block', 'phone'] as const) {
     for (const kind of ['group', 'dm', 'agent'] as const) {
       it(`${layout} ${kind}: this conversation's info opens without installed or pinned Apps`, async () => {
@@ -200,7 +200,10 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
           const root = harness.container
           if (hosted) {
             await openDetailsFromCapsule()
-          } else if (kind === 'group' && layout !== 'phone') {
+          } else if (layout === 'phone') {
+            expect(root.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.chatHeaderMoreButton}"]`)).toBeNull()
+            await clickElement(root.querySelector<HTMLElement>('[data-phone-header-capsule]')!)
+          } else if (kind === 'group') {
             const members = membersButtonIn(root) as HTMLElement | null
             expect(members).not.toBeNull()
             await clickElement(members!)
@@ -209,13 +212,11 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
             expect(more, 'conversation info is reachable from More').not.toBeNull()
             await clickElement(more!)
             const menu = document.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.groupHeaderMenu}"]`)
-            const entry = kind === 'group'
-              ? Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []).find(item => item.textContent === '成员列表 (2)')
-              : menu?.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.groupMenuSettings}"]`)
+            const entry = menu?.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.groupMenuSettings}"]`)
             expect(entry).toBeTruthy()
             await clickElement(entry!)
           }
-          expect(infoTabOf('group-1')?.info.page).toBe(hosted ? 'main' : kind === 'group' ? 'members' : undefined)
+          expect(infoTabOf('group-1')?.info.page).toBe(hosted || (layout === 'phone' && kind === 'group') ? 'main' : kind === 'group' ? 'members' : undefined)
           // Without a strip the tab in front is a page over the chat; in a block it is drawn into its slot (below).
           if (!hosted) expect(harness.container.querySelector('[data-testid="chat-settings-panel"]')).not.toBeNull()
         } finally {

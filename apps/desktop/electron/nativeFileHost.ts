@@ -2,7 +2,7 @@ import type { ChatFileActions, FilePick } from '../shared/chat-file-actions'
 import { randomUUID } from 'node:crypto'
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import { transferRefusalCode } from '@gugu/core/cloud/transferBudget'
-import type { AttachmentDeclareRequest, createAttachmentUploadHost } from './attachmentUploadHost'
+import type { FolderUploadRequest, FolderUploadProgress, AttachmentDeclareRequest, createAttachmentUploadHost } from './attachmentUploadHost'
 import type { SelectedProjectFile, ProjectFileMessage } from './projectFilePublication'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { fileReadFailure, fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FilePreview, type FileProviders, type FileRevision } from '@gugu/core/shared/fileResolver'
@@ -129,6 +129,28 @@ class NativeFileCapabilities {
     if (!entry || entry.scope !== scope) throw new Error('File handle is unavailable')
     await this.check(scope, entry.owner, entry.epoch)
     return entry
+  }
+
+  async place(scope: number, request: FolderUploadRequest, report: (event: FolderUploadProgress) => void) {
+    const { owner, id } = request
+    const key = `place:${scope}:${id}`
+    const epoch = this.epochOf(scope)
+    if (!owner || !id || this.running.has(key) || !this.deps.attachments) throw new Error('Attachment uploader is unavailable')
+    // Register before the first await so a cancel immediately after invoke cannot get lost.
+    const stop = new AbortController()
+    this.running.set(key, { scope, stop })
+    try {
+      await this.check(scope, owner, epoch)
+      const result = await this.deps.attachments.place(request, stop.signal, report)
+      await this.check(scope, owner, epoch)
+      return result
+    } finally {
+      if (this.running.get(key)?.stop === stop) this.running.delete(key)
+    }
+  }
+
+  cancelPlacement(scope: number, id: string) {
+    this.running.get(`place:${scope}:${id}`)?.stop.abort()
   }
 
   async attachment(scope: number, request: ({ op: 'declare' } & AttachmentDeclareRequest) | { op: 'drop' | 'retry'; messageId: string }) {
@@ -346,6 +368,8 @@ export function createNativeFileHost(deps: NativeFileHostDependencies) {
   const host = new NativeFileCapabilities(deps)
   return {
     drop: host.drop.bind(host),
+    place: host.place.bind(host),
+    cancelPlacement: host.cancelPlacement.bind(host),
     attachment: host.attachment.bind(host),
     publish: host.publish.bind(host),
     ownerChanged: host.ownerChanged.bind(host),
@@ -377,14 +401,21 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
       throw error
     }
   })
-  ipc.handle('attachments:declare', async (event, row: AttachmentDeclareRequest) => {
-    try { return await host.attachment(scope(event), { ...row, op: 'declare' }) } catch (error) {
+  const upload = async (run: () => Promise<unknown>) => {
+    try { return await run() } catch (error) {
       // The server's refusal (too_large, denied, …) keeps its status and code across the IPC boundary, as a folder
       // rule's does on publish: the sender is told why this file did not go.
       if (!(error instanceof AttachmentsError)) throw error
       return { refused: { route: error.route, status: error.status, code: error.code, message: error.reason, details: error.details, limitBytes: error.limitBytes } }
     }
-  })
+  }
+  ipc.handle('attachments:declare', (event, row: AttachmentDeclareRequest) =>
+    upload(() => host.attachment(scope(event), { ...row, op: 'declare' })))
+  ipc.handle('attachments:place', (event, row: FolderUploadRequest) =>
+    upload(() => host.place(scope(event), row, progress => {
+      if (!event.sender.isDestroyed()) event.sender.send('attachments:place-progress', progress)
+    })))
+  ipc.handle('attachments:cancel-place', (event, id: string) => host.cancelPlacement(scope(event), id))
   ipc.handle('attachments:drop', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'drop' }))
   ipc.handle('attachments:retry', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'retry' }))
   ipc.handle('files:read', (event, row: FileContext & Parameters<typeof host.read>[2]) => host.read(scope(event), { actor: row.actor, ref: row.ref, ...(row.reader && { reader: row.reader }) }, row,

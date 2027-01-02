@@ -14,35 +14,26 @@
   padding-inline: 16px;
 }
 
-.gg-partners .gg-partners-navrows { padding-bottom: 8px; }
 .gg-partners .gg-partners-status > div { padding: 12px 0; }
-.gg-partners .gg-partners-navrow {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 12px;
+.gg-partners .gg-directory-title {
+  flex: 1;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  line-height: var(--lh-heading);
+}
+.gg-directory-section { padding-block: 6px; }
+.gg-partners .gg-directory-heading {
   width: 100%;
   min-height: 44px;
-  padding: 0;
-  border: 0;
+  padding-inline: 14px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  font-size: calc(17px * var(--text-scale, 1));
+  font-weight: 600;
   color: var(--fg);
-  text-align: left;
-  white-space: nowrap;
-  font-size: var(--phone-name);
-  line-height: var(--phone-name-line);
-  font-weight: 500;
 }
-.gg-partners .gg-partners-navrow-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.gg-partners .gg-partners-navrow-icon,
-.gg-partners .gg-partners-navrow-chevron { display: flex; flex: none; color: var(--muted-fg); }
-/* Icons take an avatar's cell, so every name on the page starts on one line. */
-.gg-partners .gg-partners-navrow-icon { justify-content: center; width: 32px; }
+.gg-partners .gg-directory-heading[aria-expanded="false"] { background: color-mix(in srgb, var(--fg) 9%, transparent); }
+.gg-partners .gg-directory-heading:active { background: color-mix(in srgb, var(--fg) 13%, transparent); }
 .gg-partners [data-section-key] .gg-list-row-leading svg { width: 20px; height: 20px; }
 .gg-partners .gg-partners-list .gg-section-label {
   padding: 12px 0 4px;
@@ -59,7 +50,43 @@
   gap: 12px;
 }
 .gg-partners .gg-partners-list .gg-list-row-leading { width: 32px; height: 32px; flex: none; }
-.gg-partners :is(.gg-partners-navrow:not(:last-child), .gg-list-row:has(+ .gg-list-row))::after {
+.gg-partners .gg-directory-device .gg-list-row[data-mobile] {
+  min-height: 44px;
+  padding-block: 10px 2px;
+}
+/* 设备内容下移 4px，智能体内容上移 6px。两行仍各有 44px 的独立触控区域。 */
+.gg-partners .gg-partners-families .gg-row[data-contact-id] { padding-block: 0 12px; }
+.gg-directory-device .gg-list-row-leading::before,
+.gg-directory-device .gg-list-row-leading::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 9px;
+  width: 14px;
+  height: 10px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  border-top-right-radius: 3px;
+  opacity: 0;
+  pointer-events: none;
+  transition: transform var(--dur-med) var(--ease), opacity var(--dur-med) var(--ease);
+}
+.gg-directory-device .gg-list-row-leading svg {
+  transition: transform var(--dur-med) var(--ease), color var(--dur-med) var(--ease);
+}
+.gg-directory-device [aria-expanded=true] .gg-list-row-leading svg {
+  color: var(--fg);
+  transform: translate(-2px, 2px);
+}
+.gg-directory-device [aria-expanded=true] .gg-list-row-leading::before {
+  transform: translate(1px, -1px);
+  opacity: 1;
+}
+.gg-directory-device [aria-expanded=true] .gg-list-row-leading::after {
+  transform: translate(4px, -4px);
+  opacity: .5;
+}
+.gg-partners .gg-list-row:has(+ .gg-list-row)::after {
   content: '';
   position: absolute;
   left: 44px;
@@ -151,7 +178,7 @@
   padding-inline: 12px;
 }
 /* A device page's agent names are phone row names too (白石 12-17). */
-[data-phone-shell] .gg-partner-page :is(.gg-list-row .gg-list-row-title, .gg-partners-families [data-agent-name]) {
+[data-phone-shell] .gg-partner-page .gg-list-row .gg-list-row-title {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
   font-weight: 500;
@@ -242,20 +269,11 @@
   min-inline-size: var(--control-h-touch);
   min-block-size: var(--control-h-touch);
 }
-[data-phone-shell] .gg-phone-add-contact-empty { margin-top: 66px; }
-[data-phone-shell] .gg-phone-add-contact-empty > div > :nth-child(2) {
-  font-size: var(--phone-name);
-  line-height: var(--phone-name-line);
-}
-[data-phone-shell] .gg-phone-add-contact-empty > div > :last-child {
-  font-size: var(--phone-label);
-  line-height: var(--phone-label-line);
-}
 /* A line of words in the partners list starts where its section names do. */
 .gg-partners-list { --contacts-note-inset: 0px; }
 [data-phone-shell] .gg-phone-add-contact-account {
   display: grid;
-  margin-top: 32px;
+  margin-top: 12px;
 }
 [data-phone-shell] .gg-phone-add-contact-account > .gg-phone-add-contact-account-action {
   min-height: 48px;
@@ -300,13 +318,24 @@
   letter-spacing: -0.025em;
 }
 
-/* A device page's agents (the desktop's AgentFamilies, @@@outline-rails) are phone rows (白石 12-17): no inset of their
-   own, so avatars start on the list's 16 px line with its groups; 12 px avatar to name and 48 px lines, as the group
-   rows below them. */
-.gg-partners .gg-partners-families { --node-pad: 0px; --node-gap: 12px; --line-h: 48px; }
+.gg-partners .gg-partners-families {
+  margin-inline-start: 32px;
+  --avatar-sm: 24px;
+  --node-pad: 0px;
+  --node-gap: 10px;
+  --line-h: 44px;
+}
 
 /* 「我的分组」下的字母目录与电脑端同一套版面(contacts-letter-picker.css),这里只换手机行的尺寸:行高 48、左右不带内边距。 */
 .gg-partners .gg-partners-list [data-directory-section]:not([data-pinned]) > .gg-section-label { height: 48px; padding: 0; }
-.gg-partners [data-directory-section] + [data-directory-section]::before { inset-inline: 36px 0; }
+.gg-partners [data-directory-letters] { --directory-initial-width: 22px; }
+.gg-partners [data-directory-section] { grid-template-columns: var(--directory-initial-width) minmax(0, 1fr); }
+.gg-partners [data-directory-letters] [data-pinned] > :last-child { margin-inline-start: 0; }
+.gg-partners .gg-directory-pinned-row { display: grid; grid-template-columns: var(--directory-initial-width) minmax(0, 1fr); align-items: center; }
+.gg-partners [data-directory-letters] [data-directory-section] + [data-directory-section]::before { inset-inline: var(--directory-initial-width) 0; }
 .gg-partners [data-directory-section] .gg-list-row::after { content: none; }
+.gg-partners .gg-directory-index .gg-directory-jump[aria-current='location'] {
+  color: var(--fg);
+  background-color: color-mix(in srgb, var(--fg) 10%, transparent);
+}
 .gg-partners .gg-directory-index { inset-block-start: var(--spacing-xs); height: auto; max-height: 70vh; }

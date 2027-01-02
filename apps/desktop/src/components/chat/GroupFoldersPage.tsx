@@ -1,5 +1,6 @@
+import { createPortal } from 'react-dom'
 import { groupPanelError } from './groupPanelError'
-import { useState, useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { openPanelItem } from '@renderer/features/chats/chat-tabs/chat-layouts'
@@ -27,7 +28,8 @@ import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
 import { MachineConnectionNotice } from '../connection/MachineConnectionNotice'
 import { Unknown } from '../ui/Unknown'
 
-export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, onError, openInSession }: {
+export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, onError, openInSession, headerActions }: {
+  headerActions?: HTMLDivElement | null
   chatId: string
   mounts: Reading<GroupMount[]>
   agents: readonly Pick<GroupAgentItem, 'id'>[]
@@ -62,7 +64,7 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
   }
 
   function open({ deviceId, path }: GroupMount) {
-    if (phone) return openPhoneFolder(deviceId, path)
+    if (phone && !openInSession) return openPhoneFolder(deviceId, path)
     const viewState = { root: 'workspace', workspace: folderWorkspace(deviceId, path), folder: null, revealRequest: crypto.randomUUID() }
     if (openInSession) return void runFolderAction(() => openInSession(viewState))
     openPanelItem(chatId, folderItem(), { viewState })
@@ -77,14 +79,17 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
     })
   }
 
+  const agentPage = headerActions !== undefined
   const addMenu = (centered: boolean) => readOnly ? null : <AddFolderMenu localId={localId} busy={busy} centered={centered} onPick={add} />
 
   return (
     <div data-testid="group-folders">
-      <div className="flex min-h-8 items-center justify-between gap-2">
+      {agentPage ? headerActions && !readOnly && createPortal(
+        <AddFolderMenu localId={localId} busy={busy} centered={false} iconOnly onPick={add} />, headerActions,
+      ) : <div className="flex min-h-8 items-center justify-between gap-2">
         <h2 className="text-[length:var(--font-caption)] font-medium text-[var(--muted-fg)]">{t('group.folders.mine')}</h2>
         {!empty && addMenu(false)}
-      </div>
+      </div>}
       {mounts.state === 'unknown' && <Unknown className="mt-3 w-[12ch]" />}
       {empty && (
         // Spaced by the column's gap and the glyph's and button's own margins: a margin on a <p> here is zeroed by the
@@ -93,7 +98,7 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
           <Folder size={28} aria-hidden className="mb-2 text-[var(--faint-fg)]" />
           <p className="text-[length:var(--font-body)] font-medium">{t('group.folders.empty')}</p>
           <p className="text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)]">{t('group.folders.emptyHint')}</p>
-          {addMenu(true)}
+          {!agentPage && addMenu(true)}
         </div>
       )}
       <MachineConnectionNotice content="folders" issues={groups.filter(group => !group.online).map(group => ({
@@ -107,14 +112,13 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
           current.endpoint(folder.deviceId)?.device.is_online === true))
       }} />
       {groups.map(group => (
-        <section key={group.key} className="mt-1" data-testid="group-folder-machine">
-          <div className="flex min-h-9 items-center gap-2">
+        <FolderMachine key={group.key} collapsible={agentPage} heading={<>
             <Monitor size={16} aria-hidden className="shrink-0 text-[var(--muted-fg)]" />
-            <h3 className="min-w-0 truncate text-[length:var(--font-body)] font-medium" title={group.label}>{group.label}</h3>
+            <span className="min-w-0 truncate text-[length:var(--font-body)] font-medium" title={group.label}>{group.label}</span>
             {phone && group.offline && <span className="shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('connection.computerOffline', { ns: 'common' })}</span>}
             {group.online && <span role="img" aria-label={t('group.folders.online')} className="size-1.5 shrink-0 rounded-full bg-[var(--ok)]" />}
             <span className="ms-auto shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.folderCount', { count: group.folders.length })}</span>
-          </div>
+          </>}>
           {group.folders.map(mount => {
             const count = countAgents(group.key, mount.path)
             return (
@@ -129,10 +133,21 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
               />
             )
           })}
-        </section>
+        </FolderMachine>
       ))}
     </div>
   )
+}
+
+function FolderMachine({ collapsible, heading, children }: { collapsible: boolean; heading: ReactNode; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(false)
+  return <section className="mt-1" data-testid="group-folder-machine">
+    {collapsible ? <Button type="button" variant="ghost" size="option" data-testid="agent-folder-toggle" aria-expanded={expanded}
+      className="w-full gap-2 rounded-[var(--radius-control)] px-0 text-start"
+      onClick={() => setExpanded(value => !value)}>{heading}</Button>
+      : <div className="flex min-h-9 items-center gap-2">{heading}</div>}
+    {(!collapsible || expanded) && children}
+  </section>
 }
 
 function FolderRow({ mount, path, agentCount, offline, busy, onOpen, onRemove }: {
@@ -165,7 +180,8 @@ function FolderRow({ mount, path, agentCount, offline, busy, onOpen, onRemove }:
   )
 }
 
-function AddFolderMenu({ localId, busy, centered, onPick }: {
+function AddFolderMenu({ localId, busy, centered, onPick, iconOnly }: {
+  iconOnly?: boolean
   localId: string | null
   busy: boolean
   centered: boolean
@@ -179,7 +195,8 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
   return (
     <DropdownMenu.Root onOpenChange={open => { if (!open) search?.onChange('') }}>
       <DropdownMenu.Trigger data-testid="group-folder-add" disabled={busy}
-        render={<Button variant="ghost" size="sm" className={centered
+        render={iconOnly ? <IconButton size="lg" aria-label={t('group.folders.add')} title={t('group.folders.add')}><Plus /></IconButton>
+          : <Button variant="ghost" size="sm" className={centered
           ? 'mt-3 bg-[var(--muted)] text-[var(--fg)]'
           : '-me-2 min-h-7 gap-1 px-2 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)] max-[719px]:min-h-7'}>
           <Plus size={14} aria-hidden />{t('group.folders.add')}

@@ -6,6 +6,7 @@ import { desktopIpc } from '@/platform/desktopIpc'
 import { CONTENT_CONTEXT_MENU_OPEN, type ContentContextMenu } from '@/session/shared/content-context-menu'
 import { useToast } from './toastContext'
 import { ContentMenu } from './ContentMenu'
+import { PhoneTextSelection } from './chat/PhoneTextSelection'
 import { MsgMoreMenu } from './chat/MsgMoreMenu'
 import { useHostLayer } from './HostLayer'
 
@@ -76,6 +77,12 @@ export function ContentContextMenuHost() {
 /** A timeline message's menu: the chat's own, without reactions (a task has nowhere to put one). */
 function MessageMenu({ menu: { lift, open, ...menu }, onClose }: { menu: RendererMessageMenu & { open: boolean }; onClose: () => void }) {
   const bubble = useMemo(() => ({ current: lift?.bubble ?? null }), [lift?.bubble])
-  if (lift) return <MsgMoreMenu {...menu} hasHoverBar onReact={() => undefined} onClose={onClose} lift={{ open, bubble, touchY: lift.touchY, mine: lift.mine }} />
+  const [selecting, setSelecting] = useState(false)
+  if (lift) return <>
+    <MsgMoreMenu {...menu} hasHoverBar onReact={() => undefined} onClose={onClose}
+      onSelectText={lift.selection ? () => setSelecting(true) : undefined}
+      lift={{ open, bubble, touchY: lift.touchY, mine: lift.mine }} />
+    {selecting && lift.selection && <PhoneTextSelection source={lift.selection} onDone={() => setSelecting(false)} />}
+  </>
   return open ? <MsgMoreMenu {...menu} hasHoverBar onReact={() => undefined} onClose={onClose} /> : null
 }

@@ -479,9 +479,12 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       historyKeymap,
       inlineImage,
     ], [draftLinkPills, mentionExtension, slashExtension, submitKeymap, historyKeymap, inlineImage]);
+  const preeditStart = useRef<number | null>(null);
   const editorProps = useMemo<EditorProps>(() => ({
       // Leave composition keys to the IME's native default action and skip submit keymaps.
       handleDOMEvents: {
+        compositionstart: (view) => { preeditStart.current = view.state.selection.from; return false; },
+        compositionend: () => { preeditStart.current = null; return false; },
         keydown: (_view, event) => event.isComposing || event.keyCode === 229,
         // @@@focus-shows-selection - An edit made while the box is unfocused (a quoted file, an App's draft) moves the
         // model's caret but not the page's, and a host's plain `element.focus()` brings the page's old caret back: typing
@@ -643,13 +646,27 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       if (!editor || images.length === 0) return;
       // A drop lands where the pointer is (t3code: the caret is captured before inserting); paste and 「+」 at the caret.
       const dropped = at ? editor.view.posAtCoords(at)?.pos : undefined;
-      const from = dropped ?? editor.state.selection.from;
-      const before = from > 0 ? editor.state.doc.textBetween(Math.max(0, from - 1), from, '\n', '\ufffc') : '';
-      // A space before the chip only when it touches a character; always one after.
-      const content = [
-        ...(before && !/\s/.test(before) ? [{ type: 'text', text: ' ' }] : []),
-        ...images.flatMap((image) => [{ type: INLINE_IMAGE_NODE, attrs: { id: image.id, src: image.src ?? null, name: image.name ?? null } }, { type: 'text', text: ' ' }]),
-      ];
+      // The chip owns its visual spacing. Inserting whitespace would change the draft and the IME caret.
+      const content = images.map((image) => ({ type: INLINE_IMAGE_NODE, attrs: { id: image.id, src: image.src ?? null, name: image.name ?? null } }));
+      // A paste may finish after the next IME session starts. Insert before its letters without moving
+      // the browser selection or refocusing: the IME still owns the text that follows the picture.
+      const start = preeditStart.current;
+      if (editor.view.composing && start !== null) {
+        const { view } = editor;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const finish = () => {
+          timer = setTimeout(() => {
+            if (view.isDestroyed) return;
+            const pos = dropped ?? Math.min(start, view.state.selection.from);
+            view.dispatch(view.state.tr.insert(pos, content.map((item) => view.state.schema.nodeFromJSON(item))));
+          }, 0);
+        };
+        view.dom.addEventListener('compositionend', finish, { once: true });
+        return () => {
+          view.dom.removeEventListener('compositionend', finish);
+          clearTimeout(timer);
+        };
+      }
       editor.chain().focus().insertContentAt(dropped ?? editor.state.selection, content).run();
     },
     updateInlineImages(images) {

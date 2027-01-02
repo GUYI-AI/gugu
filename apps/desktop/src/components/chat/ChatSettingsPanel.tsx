@@ -1,4 +1,5 @@
 import { shownAs } from '../../lib/contactDisplayName'
+import { PhoneChatToolRows } from './GroupInfoRows'
 import type { PeerControls } from '@/lib/messages/conversationPeer'
 import { useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsEntryHint'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -77,6 +78,7 @@ export function ChatSettingsPanel({ mobile = false, visible = true, peerControls
       {activeChat.kind === 'group' ? panel : (
         <PhoneChatDetails {...actions} onClose={onClose} footer={webhookEntry}>
           {panel}
+          <PhoneChatToolRows chatId={activeChat.id} hideApps={peerControls?.apps === false} />
         </PhoneChatDetails>
       )}
     </SettingsPanelFrame>

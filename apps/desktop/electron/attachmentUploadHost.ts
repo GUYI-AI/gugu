@@ -1,9 +1,24 @@
+import { ATTACHMENTS_FOLDER } from '@gugu/core/shared/attachmentFolderLine'
 import { openAsBlob } from 'node:fs'
 import { readUploadFile, uploadFileInfo } from './uploadFileRead'
-import { attachmentSha256, declareAttachment, type AttachmentsEndpoint, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
+import { attachmentSha256, declareAttachment, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
 import { createDeclaredUploads, type DeclaredUploadProgress, type UploadRetry } from '@gugu/core/cloud/declaredUploads'
 import { localCopy, recordFileOrigin, storeBytes } from '@gugu/core/local/files/fileSnapshots'
 import type { SelectedProjectFile } from './projectFilePublication'
+
+export type FolderUploadRequest = { file: SelectedProjectFile; chatId: string; owner: string; id: string }
+export type FolderUploadProgress = { id: string; loaded: number; total: number }
+
+async function readSelected(file: SelectedProjectFile) {
+  const path = file.data ? null : (await uploadFileInfo(file.path)).target
+  const read = async () => {
+    const bytes = path ? await openAsBlob(path, { type: file.contentType }) : new Blob([file.data!], { type: file.contentType })
+    if (bytes.size !== file.size) throw new Error('Attachment file size changed')
+    return { bytes, sha256: await attachmentSha256(bytes) }
+  }
+  const selected = path ? await readUploadFile(path, read) : await read()
+  return { ...selected, path }
+}
 
 export type AttachmentDeclareRequest = { file: SelectedProjectFile; chatId: string; as: string; messageId: string }
 export interface AttachmentUploadIpc {
@@ -68,17 +83,32 @@ export function createAttachmentUploadHost(deps: {
     return current
   }
   return {
+    async place(request: FolderUploadRequest, signal: AbortSignal, report: (event: FolderUploadProgress) => void) {
+      const { file, chatId, owner, id } = request
+      const endpoint = async () => {
+        signal.throwIfAborted()
+        const account = await deps.account()
+        if (!account || account.id !== owner) throw new Error('Attachment upload account changed')
+        return account.endpoint()
+      }
+      const target = await endpoint()
+      const { bytes, sha256 } = await readSelected(file)
+      const { name, contentType } = file
+      return withUploadedAttachment(target, { bytes, sha256, name, contentType }, { chat_id: chatId, as: owner },
+        async staging_key => {
+          const fresh = await endpoint()
+          signal.throwIfAborted()
+          const item = await placeAttachment(fresh, { staging_key, chat_id: chatId, file_name: name,
+            folder: ATTACHMENTS_FOLDER, as_user_id: owner, content_type: contentType })
+          if (typeof item.id !== 'string' || !item.id) throw new Error('Missing folder file id')
+          return { id: item.id, filename: typeof item.filename === 'string' ? item.filename : name }
+        }, { signal, onProgress: ({ loaded, total }) => report({ id, loaded, total: total ?? bytes.size }) })
+    },
     async declare(request: AttachmentDeclareRequest): Promise<{ declared: DeclaredAttachment; uploaded: Promise<void> }> {
       const host = await runtime()
       if (!host) throw new Error('Attachment uploader is not signed in')
       const { file } = request
-      const path = file.data ? null : (await uploadFileInfo(file.path)).target
-      const read = async () => {
-        const bytes = path ? await openAsBlob(path, { type: file.contentType }) : new Blob([file.data!], { type: file.contentType })
-        if (bytes.size !== file.size) throw new Error('Attachment file size changed')
-        return { bytes, sha256: await attachmentSha256(bytes) }
-      }
-      const { bytes, sha256 } = path ? await readUploadFile(path, read) : await read()
+      const { path, bytes, sha256 } = await readSelected(file)
       // A file on this disk is uploaded from where it is, not copied; a pasted one has no other home, so the store keeps it.
       if (path) await recordFileOrigin(host.home, sha256, path)
       else await storeBytes(host.home, sha256, file.name, bytes)

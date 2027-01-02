@@ -1748,7 +1748,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'keyboard.shortcutsUpdated': '快捷键已更新',
   'palette.commands': '命令',
   'palette.tasks': '智能体',
-  'palette.contacts': '联系人',
+  'palette.contacts': '通讯录',
   'palette.chats': '对话',
   'palette.hereTopics': '当前群「{name}」的话题',
   'palette.more': '还有更多（{count}）',

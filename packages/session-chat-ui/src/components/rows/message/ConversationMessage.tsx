@@ -123,7 +123,7 @@ function singleHeight(item: ChatMessage, ctx: MeasureCtx, vars: MessageVars, bod
   const body = bodyHeight(item, bodyCtx, bodyVars);
   // 折着 ⇔ 展开量出来比现在高;那时气泡下面多一行「展开全文」。
   const folded = bodyCtx.expandedId !== item.id && !isMessageEditing(item.id, ctx) && bodyHeight(item, { ...bodyCtx, expandedId: item.id }, bodyVars) > body;
-  const lane = conversationTailLane(item, conversationCanCollapse(item, ctx));
+  const lane = conversationTailLane(item, conversationCanCollapse(item, ctx), ctx.theme.layout?.phone);
   const actions = lane !== 'none' || isMessageEditing(item.id, ctx) ? 0 : userMessageActionsHeight(bodyVars, actionGap(bodyCtx.theme.layout));
   return header + body - actions + (folded ? CONVERSATION_EXPAND_H : 0) + (item.role === 'assistant' && item.conversationProcess ? backgroundHeight(item, ctx) : 0);
 }

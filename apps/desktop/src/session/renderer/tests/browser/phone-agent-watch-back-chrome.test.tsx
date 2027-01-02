@@ -65,7 +65,7 @@ it('omits the visible unread count on Back of an agent chat', async () => {
   const screen = page.getByTestId('agent-watch-timeline-page')
   await expect.element(screen).toBeVisible()
   const back = screen.element().querySelector<HTMLElement>('[data-phone-page-back]')!
-  expect(getComputedStyle(back, '::before').display).toBe('none')
+  expect(getComputedStyle(back, '::before').boxShadow).not.toBe('none')
   expect(back.querySelector('.gg-phone-back-count')).toBeNull()
   expect(back.getBoundingClientRect().width).toBe(44)
 })
@@ -79,7 +79,7 @@ it.each([[320, 'Codex'], [320, long], [390, 'Codex'], [390, long]])('at %ipx kee
   const screen = page.getByTestId('agent-watch-timeline-page')
   await expect.element(screen).toBeVisible()
   const back = screen.element().querySelector<HTMLElement>('[data-phone-page-back]')!
-  expect(getComputedStyle(back, '::before').display).toBe('none')
+  expect(getComputedStyle(back, '::before').boxShadow).not.toBe('none')
   expect(back.querySelector('.gg-phone-back-count')).toBeNull()
   // The words themselves, not their box: a box as wide as its column says nothing about where the name starts.
   const title = page.getByText(name).element()
@@ -100,7 +100,7 @@ it('opens title details from the name capsule without an avatar', async () => {
   await expect.element(button).toBeVisible()
   const header = harness.container.querySelector('.gg-pane-header')!
   expect(header.getBoundingClientRect().height).toBe(52)
-  expect(parseFloat(getComputedStyle(header).borderBottomWidth)).toBeGreaterThan(0)
+  expect(parseFloat(getComputedStyle(header).borderBottomWidth)).toBe(0)
   expect(getComputedStyle(header, '::after').content).toBe('none')
   const opened = vi.fn()
   window.addEventListener(UI_EVENTS.openAgentDetails, opened)
@@ -116,7 +116,7 @@ it('opens title details from the name capsule without an avatar', async () => {
   } finally { window.removeEventListener(UI_EVENTS.openAgentDetails, opened) }
 })
 
-it.each([320, 369])('keeps the offline status above the divider at %ipx', async width => {
+it.each([320, 369])('keeps the offline status inside the header at %ipx', async width => {
   await phone(width)
   await renderWithAppProviders(harness, <AgentWatchScreen title="小序" testId="agent-watch-timeline-page"
     onBack={() => {}} phoneHeaderRow="session" centeredHeader detailsAgentId="mine" bodyFill
@@ -128,6 +128,6 @@ it.each([320, 369])('keeps the offline status above the divider at %ipx', async 
   const capsule = page.getByTestId('agent-watch-title-details').element().getBoundingClientRect()
   expect(status.top).toBeGreaterThanOrEqual(capsule.bottom + 3)
   expect(status.bottom).toBeLessThanOrEqual(header.getBoundingClientRect().bottom - 4)
-  expect(parseFloat(getComputedStyle(header).borderBottomWidth)).toBeGreaterThan(0)
+  expect(parseFloat(getComputedStyle(header).borderBottomWidth)).toBe(0)
   expect(getComputedStyle(header, '::after').content).toBe('none')
 })

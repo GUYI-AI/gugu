@@ -1,20 +1,17 @@
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
-import { chatKey, personKey } from '@/lib/contactGrouping'
-import { CategoryActions, CategoryHeading } from '@/components/contacts/ContactCategoryActions'
-import { CategoryContents } from '@/components/contacts/CategoryContents'
 import { DirectoryLetters } from '@/components/contacts/DirectoryLetters'
-import { PartnerEntry } from './PartnerEntry'
 import { useSharedGroupAgents } from '@/store/sharedGroupAgents'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 import { AddFriendSearch } from '@/components/AddFriendSearch'
 import { Avatar } from '@/components/Avatar'
 import { NewFriendsPanel } from '@/components/NewFriendsPanel'
-import { ContactDetail, PaneBackButton } from '@/components/contacts/ContactDetail'
+import { ContactDetail } from '@/components/contacts/ContactDetail'
 import { ContactsGroupSectionState, ContactsSectionState } from '@/components/contacts/ContactsSectionState'
 import { AgentFamilies } from '@/components/contacts/AgentFamilies'
 import { buildAgentForest, useAgentParents } from '@/components/contacts/contactsAgentTree'
+import type { ContactsSection } from '@/components/contacts/contactsSections'
 import { ContactsSectionRow } from '@/components/contacts/ContactsDeviceSections'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useReadContacts } from '@/hooks/useReadContacts'
@@ -22,12 +19,14 @@ import { useDirectoryWithAliases } from '@/hooks/useDirectoryAliases'
 import { GroupInviteJoinModal } from '@/components/contacts/GroupInvite'
 import { rowKeyActivate } from '@/components/contacts/contactsPanelStyles'
 import { Button } from '@/components/ui/Button'
+import { Collapse } from '@/components/ui/Collapse'
 import { Chip } from '@/components/ui/Chip'
 import { ListRow } from '@/components/ui/ListRow'
 import { Pane, PaneHeader } from '@/components/ui/Pane'
-import { SectionLabel } from '@/components/ui/SectionLabel'
+import { IconButton } from '@/components/ui/IconButton'
 import { displayName } from '@/lib/contactsListSort'
-import { ChevronRight, Search, UserPlus } from '@/lib/icons'
+import { SearchGlyph } from '@renderer/lib/ui/search-glyph'
+import { UserPlus } from '@/lib/icons'
 import type { QrScanRoute } from '@/lib/qrScanRoute'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '@/lib/retainedSurface'
 import { navigateMobile } from '@/mobile/navigateMobile'
@@ -39,32 +38,51 @@ import './partners.css'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { useChatStore } from '@/store/chatContext'
 
-/** 推在「伙伴」首页上的一页:整屏、没有底栏,返回一步回到下面那一页。 */
+/** 推在「通讯录」首页上的一页:整屏、没有底栏,返回一步回到下面那一页。 */
 type PartnersPage =
   | { kind: 'requests' }
   | { kind: 'add'; seed: { query: string; token: number } | null }
   | { kind: 'friend'; contactId: string }
-  | { kind: 'device' | 'category'; key: string }
 
-/** 入口行:44 高、20 图标、16 字、计数、尾部 ›。 */
-// The phone's mark for a row that pushes a page of its own (NavRow, a device row).
-const pushMark = <ChevronRight size={16} aria-hidden className="gg-partners-navrow-chevron" />
+function DirectorySection({ title, name, count, children }: { title: string; name: string; count: number; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(true)
+  return <section className="gg-directory-section">
+    <h2>
+      <Button variant="ghost" size="option" className="gg-directory-heading" aria-expanded={expanded}
+        data-testid={`phone-directory-${name}`} onClick={() => setExpanded(value => !value)}>
+        <span className="min-w-0 truncate">{title}</span>
+        <span className="ms-auto shrink-0 text-[length:var(--phone-label)] font-normal tabular-nums text-[var(--muted-fg)]">{count}</span>
+      </Button>
+    </h2>
+    <Collapse open={expanded} onOpenChange={setExpanded}>{children}</Collapse>
+  </section>
+}
 
-function NavRow({ icon, label, badge, testId, onClick }: { icon: ReactNode; label: string; badge?: number; testId?: string; onClick: () => void }) {
-  return (
-    <Button variant="ghost" size="option" className="gg-partners-navrow" data-testid={testId} onClick={onClick}>
-      <span className="gg-partners-navrow-icon">{icon}</span>
-      <span className="gg-partners-navrow-label">{label}</span>
-      {badge ? <Chip tone="danger" shape="count">{badge > 99 ? '99+' : badge}</Chip> : null}
-      {pushMark}
-    </Button>
-  )
+const noAgentMenu = () => undefined
+
+function DirectoryDevice({ section, parents, onSelect }: {
+  section: ContactsSection
+  parents: ReturnType<typeof useAgentParents>
+  onSelect: (agent: ContactUser) => void
+}) {
+  // 首次展开才挂载该设备的智能体。之后保留子树，收起时仍可播放折叠动画。
+  const [expanded, setExpanded] = useState<boolean | null>(null)
+  const loaded = expanded !== null
+  const forest = useMemo(() => loaded ? buildAgentForest(section.agents, parents) : [], [loaded, section.agents, parents])
+  return <div className="gg-directory-device">
+    <ContactsSectionRow section={section} mobile selected={false} expanded={!!expanded} onSelect={() => setExpanded(value => !value)} />
+    <Collapse open={!!expanded} onOpenChange={setExpanded}>
+      {loaded && <div className="gg-partners-families">
+        <AgentFamilies flush forest={forest} avatarSize={24} selectedId={null} onSelect={onSelect} menuFor={noAgentMenu} />
+      </div>}
+    </Collapse>
+  </div>
 }
 
 function RoomRow({ room, open }: { room: ContactGroupChat; open?: (room: ContactGroupChat) => void }) {
   const title = groupDisplayName(room)
-  return <PartnerEntry member={chatKey(room.id)} testId="phone-partners-group" title={title} open={() => open?.(room)}
-    avatar={<Avatar name={title} avatarUrl={room.avatar_url} variant="group" seed={room.id} size={32} />} />
+  return <ListRow mobile role="button" tabIndex={0} data-testid="phone-partners-group" title={title} onClick={() => open?.(room)} onKeyDown={rowKeyActivate(() => open?.(room))}
+    leading={<Avatar name={title} avatarUrl={room.avatar_url} variant="group" seed={room.id} size={32} />} />
 }
 
 type NoticeProps = Pick<ContactsContextValue, 'contactsStatus' | 'groupChatsStatus'> & { contactsEmpty: boolean; roomsEmpty: boolean }
@@ -124,7 +142,7 @@ export function PhonePartnersPage({
   onOpenGroupChat,
 }: {
   user: AuthUser
-  /** 「伙伴」这一格此刻在屏上(切走 = 回到首页)。 */
+  /** 「通讯录」这一格此刻在屏上(切走 = 回到首页)。 */
   active: boolean
   externalContact?: { id: string }
   scanSeed?: { route: QrScanRoute; token: number } | null
@@ -132,7 +150,7 @@ export function PhonePartnersPage({
   onSwitchToChat?: (target: ContactUser) => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
 }) {
-  const { t } = useTranslation('main')
+  const { t: common } = useTranslation('common')
   const { t: ct } = useTranslation('contacts')
   const { contacts, contactsStatus, refreshContacts, groupChats, groupChatsStatus, pendingRequestCount, setAgentDesiredStatus } = useContactsStore()
   useReadContacts(active)
@@ -162,28 +180,14 @@ export function PhonePartnersPage({
   }, [scanSeed])
 
   const { refreshChats } = useChatStore('refreshChats')
-  const { friends, devices, rest, categories, pinned, pinnedChats } = usePartnerDirectory(active, contacts, groupChats, user.id)
-  const contactsEmpty = friends.length === 0 && devices.every(({ agents }) => agents.length === 0)
-  const roomsEmpty = rest.length === 0 && devices.every(({ groups }) => groups.length === 0)
+  const { friends, devices, rest, pinned, pinnedChats } = usePartnerDirectory(active, contacts, groupChats, user.id)
   const parents = useAgentParents()
-  const sectionTitle = (label: string, count: number) => t('partners.section', { label, count })
   const members = useDirectoryWithAliases()
 
   const openAgent = useStableHandler((agent: ContactUser) => push({ kind: 'friend', contactId: agent.id }))
-  const noAgentMenu = useStableHandler(() => undefined)
-  const openDevice = useCallback((key: string) => push({ kind: 'device', key }), [push])
-
-  const openCategory = (key: string) => push({ kind: 'category', key })
-  const person = (friend: ContactUser) => <PartnerEntry key={friend.id} member={personKey(friend.id)}
-    title={displayName(friend)} testId="phone-partners-friend" open={() => push({ kind: 'friend', contactId: friend.id })}
-    avatar={<Avatar name={displayName(friend)} avatarUrl={friend.avatar} seed={friend.id} size={32} isAgent={false} />} />
+  const person = (friend: ContactUser) => <PersonRow key={friend.id} person={friend} testId="phone-partners-friend"
+    open={id => push({ kind: 'friend', contactId: id })} />
   const chat = (room: ContactGroupChat) => <RoomRow key={room.id} room={room} open={onOpenGroupChat} />
-
-  // A device whose page is open and that leaves the list (its last agent and group gone) takes its page with it.
-  useEffect(() => {
-    if (top?.kind === 'device' && !devices.some((item) => item.key === top.key)) pop()
-    if (top?.kind === 'category' && !categories.some((item) => item.key === top.key)) pop()
-  }, [top, devices, categories, pop])
 
   const pushed = (() => {
     if (!top) return null
@@ -205,68 +209,45 @@ export function PhonePartnersPage({
           />
         )
       }
-      case 'category': {
-        const section = categories.find(item => item.key === top.key)
-        if (!section?.category) return null
-        return <Pane paneRole="nav" mobile className="gg-partners" data-testid="phone-category-page">
-          <PaneHeader mobile data-phone-header-row="" title={section.title}
-            leading={<PaneBackButton onBack={pop} label={ct('common.back')} phonePage />}
-            actions={<CategoryActions key={section.key} category={section.category} mobile />} />
-          <div className="gg-partners-scroll" data-phone-nav-clearance="">
-            <div className="gg-partners-list"><CategoryContents section={section} person={person} chat={chat} mobile /></div>
-          </div>
-        </Pane>
-      }
-      case 'device': {
-        // One device: its agents in families as on the desktop (AgentFamilies, sub-agents folded), then its groups.
-        const section = devices.find((item) => item.key === top.key)
-        return (
-          <Pane paneRole="nav" mobile className="gg-partners" data-testid="phone-partners-device-page">
-            <PaneHeader mobile data-phone-header-row="" title={section?.title ?? ''} leading={<PaneBackButton onBack={pop} label={ct('common.back')} phonePage />} />
-            <div className="gg-partners-scroll" data-phone-nav-clearance="">
-              {section ? (
-                <div className="gg-partners-list">
-                  <div className="gg-partners-families">
-                    <AgentFamilies forest={buildAgentForest(section.agents, parents)} selectedId={null} onSelect={openAgent} menuFor={noAgentMenu} />
-                  </div>
-                  {section.groups.length ? <SectionLabel>{sectionTitle(ct('common.groups'), section.groups.length)}</SectionLabel> : null}
-                  {section.groups.map(room => <RoomRow key={room.id} room={room} open={onOpenGroupChat} />)}
-                </div>
-              ) : null}
-            </div>
-          </Pane>
-        )
-      }
     }
   })()
 
+  const notices = {
+    contactsStatus, groupChatsStatus,
+    contactsEmpty: !friends.length && !members.people.length && !devices.length,
+    roomsEmpty: !rest.length,
+  }
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden" data-testid="phone-partners">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={top ? RETAINED_SURFACE_HIDDEN_STYLE : undefined}>
         <Pane paneRole="nav" mobile className="gg-partners" data-phone-root-list="contacts">
-          <PaneHeader mobile titleLevel="page" title={t('shell.partnersMobile')} />
+          <PaneHeader mobile title={<h1 className="gg-directory-title ps-2">{ct('panel.title')}</h1>} actions={<>
+            <IconButton className="relative" aria-label={ct('panel.newRequests')}
+              data-testid="phone-partners-requests" onClick={() => push({ kind: 'requests' })}>
+              <UserPlus size={20} />
+              {pendingRequestCount > 0 && <span className="absolute end-0 top-0"><Chip tone="danger" shape="count">{pendingRequestCount > 99 ? '99+' : pendingRequestCount}</Chip></span>}
+            </IconButton>
+            <IconButton className="gg-phone-nav-search" aria-label={common('menu.search')}
+              data-testid="phone-partners-add" onClick={() => push({ kind: 'add', seed: null })}><SearchGlyph /></IconButton>
+          </>} />
           <div className="gg-partners-scroll" data-phone-nav-clearance="" data-directory-scroll="">
             <PullToRefresh />
-            <div className="gg-partners-navrows">
-              <NavRow icon={<UserPlus size={20} />} label={ct('panel.newRequests')} badge={pendingRequestCount} testId="phone-partners-requests" onClick={() => push({ kind: 'requests' })} />
-              <NavRow icon={<Search size={20} />} label={ct('panel.addContact')} testId="phone-partners-add" onClick={() => push({ kind: 'add', seed: null })} />
-            </div>
             <div className="gg-partners-list">
-              {directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, refreshChats, emptyLabel: ct('panel.noContacts'), bothUnread: ct('panel.contactsAndGroupsUnread'), contactsUnread: ct('panel.contactsUnread') })}
-              {devices.length ? <SectionLabel>{ct('panel.devicesHeading')}</SectionLabel> : null}
-              {devices.map(section => <ContactsSectionRow key={section.key} section={section} mobile selected={false} onSelect={openDevice} trailing={pushMark} />)}
-              <CategoryHeading active={active} onCreated={openCategory} />
-              {categories.map(section => <ContactsSectionRow key={section.key} section={section} mobile selected={false} onSelect={openCategory} trailing={pushMark} />)}
+              {directoryNotices({ ...notices, refreshContacts, refreshChats, emptyLabel: ct('panel.noContacts'), bothUnread: ct('panel.contactsAndGroupsUnread'), contactsUnread: ct('panel.contactsUnread') })}
+              {devices.length > 0 && <DirectorySection name="agents" title={ct('sectionPane.agents')} count={devices.reduce((total, device) => total + device.agents.length, 0)}>
+                {devices.map(section => <DirectoryDevice key={section.key} section={section} parents={parents} onSelect={openAgent} />)}
+              </DirectorySection>}
               {members.notice}
-              {members.section && members.people.length ? <SectionLabel>{sectionTitle(members.section.title, members.people.length)}</SectionLabel> : null}
-              {members.people.map((person) => <PersonRow key={person.id} person={person} testId="phone-partners-member" open={(id) => push({ kind: 'friend', contactId: id })} />)}
-              {friends.length ? <SectionLabel>{sectionTitle(ct('common.person'), friends.length)}</SectionLabel> : null}
-              <DirectoryLetters mobile items={friends} name={displayName} render={person} pinned={row => pinned.has(row.id)} />
-              {rest.length ? <SectionLabel>{sectionTitle(ct('common.groups'), rest.length)}</SectionLabel> : null}
-              <DirectoryLetters mobile items={rest} name={groupDisplayName} render={chat} pinned={row => pinnedChats.has(row.id)} />
-              {unread({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus }).groups ? (
-                <div className="gg-partners-status" data-testid="phone-partners-groups-status"><ContactsGroupSectionState isEmpty /></div>
-              ) : null}
+              {members.section && members.people.length > 0 && <DirectorySection name="members" title={members.section.title} count={members.people.length}>
+                {members.people.map(person => <PersonRow key={person.id} person={person} testId="phone-partners-member" open={id => push({ kind: 'friend', contactId: id })} />)}
+              </DirectorySection>}
+              {friends.length > 0 && <DirectorySection name="friends" title={ct('panel.directoryFriends')} count={friends.length}>
+                <DirectoryLetters mobile items={friends} name={displayName} render={person} pinned={row => pinned.has(row.id)} />
+              </DirectorySection>}
+              {rest.length > 0 && <DirectorySection name="groups" title={ct('common.groups')} count={rest.length}>
+                <DirectoryLetters mobile items={rest} name={groupDisplayName} render={chat} pinned={row => pinnedChats.has(row.id)} />
+              </DirectorySection>}
+              {unread(notices).groups && <div className="gg-partners-status" data-testid="phone-partners-groups-status"><ContactsGroupSectionState isEmpty /></div>}
             </div>
           </div>
         </Pane>

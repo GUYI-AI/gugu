@@ -11,7 +11,7 @@ import { useSessionConversation, useAgentFolderChat } from '@/lib/sessionConvers
  * With no session, the App's page of its own, opened from the phone's 「App」 page: in no chat and no session, as the
  * desktop's rail opens it — every call names its target.
  */
-export function SessionAppFrame({ kind, device, session }: { kind: string; device?: Device; session?: { id: string; projectId?: string; chatId?: string } }) {
+export function SessionAppFrame({ kind, device, session, folder }: { kind: string; folder?: { room: string; viewState: Record<string, unknown> }; device?: Device; session?: { id: string; projectId?: string; chatId?: string } }) {
   const tabId = session ? `session-app:${session.id}:${kind}` : `app-page:${kind}`
   // A session's tab is in the person's private chat with its agent (`AppWhere`), as on the desktop.
   const conversation = useSessionConversation(session?.id, device?.device_id)
@@ -22,7 +22,8 @@ export function SessionAppFrame({ kind, device, session }: { kind: string; devic
       <PhoneAppFrame
         kind={kind}
         tabId={tabId}
-        chatId={session ? folderChat ?? conversation : null}
+        chatId={session ? folder?.room ?? folderChat ?? conversation : null}
+        viewState={folder?.viewState}
         {...(session && device
           ? { session: { id: session.id, deviceId: device.device_id, deviceLabel: device.label, online: device.is_online, ...(session.projectId ? { projectId: session.projectId } : {}), ...(session.chatId ? { chatId: session.chatId } : {}) } }
           : {})}

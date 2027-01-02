@@ -294,6 +294,8 @@ export default {
     "showMore": "Show {{count}} more"
   },
   "panel": {
+    "directoryAll": "All",
+    "directoryFriends": "Friends",
     "addContact": "Add contact",
     "agentSectionTitle": "Agents",
     "cloudDeviceSectionTitle": "Gugu Cloud",

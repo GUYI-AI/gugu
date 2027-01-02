@@ -28,6 +28,7 @@ import { phoneMenuBar } from '../composer/phone-menu-bar'
 
 type PhoneRoomComposerControlsProps = {
   inHeader?: boolean
+  onCreateAgent?: () => void
   chatId: string
   topics: readonly TopicSummary[]
   topicsReady: boolean
@@ -45,7 +46,7 @@ export function PhoneRoomComposerControls(props: PhoneRoomComposerControlsProps)
   return <RoomComposerControls key={`${props.chatId}:${props.current?.chatId ?? ''}`} {...props} />
 }
 
-function RoomComposerControls({ inHeader, chatId, topics, topicsReady, topicRead, current, onPick, members, roster, userId, profileOpener, onOpenAgent }: PhoneRoomComposerControlsProps) {
+function RoomComposerControls({ inHeader, onCreateAgent, chatId, topics, topicsReady, topicRead, current, onPick, members, roster, userId, profileOpener, onOpenAgent }: PhoneRoomComposerControlsProps) {
   const { t } = useTranslation('mobileRoomControls')
   const { t: tm } = useTranslation('messaging')
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
@@ -80,7 +81,7 @@ function RoomComposerControls({ inHeader, chatId, topics, topicsReady, topicRead
             <MenuSeparator />
           </>} />}
       </PhoneRoomMenu>}
-      {menu.includes('agents') && <PhoneRoomMenu open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')} count={roster.ready && !roster.failed ? agents.length : undefined}
+      {menu.includes('agents') && <PhoneRoomMenu onCreateAgent={onCreateAgent} open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')} count={roster.ready && !roster.failed ? agents.length : undefined}
         control={<PhoneComposerControl inHeader={inHeader} label={t('agents')} icon={<PhoneAgentsGlyph />} menuExpanded={view === 'agents'} testId="phone-room-agents" />}>
         {roster.failed ? <PhoneMenuState kind="failed" title={t('failed')} onRetry={roster.retry} />
           : !roster.ready ? <PhoneMenuState kind="loading" title={t('loading')} />

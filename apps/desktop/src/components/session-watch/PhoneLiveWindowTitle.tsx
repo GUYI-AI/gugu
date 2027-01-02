@@ -2,9 +2,10 @@ import type { LiveWindowAction, LiveWindowSnapshot } from '@/session/renderer/fe
 import { useLiveWindowLabels } from '@/session/renderer/features/live-window/desktop-labels'
 import { PhoneComposerControl } from '@/mobile/composer/PhoneComposerControls'
 import { PhoneCastGlyph } from '@/mobile/composer/PhoneSessionGlyphs'
+import { ScrollableChatTitle } from '@/mobile/chat/ScrollableChatTitle'
 
-export function PhoneLiveWindowTitle({ name }: { name: string }) {
-  return <span className="gg-aw-title-with-watch"><span className="gg-aw-title-copy">{name}</span></span>
+export function PhoneLiveWindowTitle({ name, scrollable }: { name: string; scrollable?: boolean }) {
+  return <span className="gg-aw-title-with-watch"><span className="gg-aw-title-copy">{scrollable ? <ScrollableChatTitle name={name} /> : name}</span></span>
 }
 
 /** The source is chosen by the running session. Toggling the picture never starts a remote operation. */

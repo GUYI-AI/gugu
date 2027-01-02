@@ -120,7 +120,7 @@ it('lifts the bubble into the chat\'s message menu from phone bubble padding: co
   }
 });
 
-it('leaves native text selection alone and cancels a padding hold when scrolling or unmounting', async () => {
+it('offers the whole message on text hold and cancels a hold when scrolling or unmounting', async () => {
   const { bubble, text } = await mountMessage();
   const capture = vi.fn();
   window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
@@ -128,7 +128,11 @@ it('leaves native text selection alone and cancels a padding hold when scrolling
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     touch(text, 'pointerdown');
     await vi.advanceTimersByTimeAsync(501);
-    expect(capture).not.toHaveBeenCalled();
+    expect(capture).toHaveBeenCalledTimes(1);
+    const menu = capture.mock.calls[0][0].detail as RendererMessageMenu;
+    expect(menu.content).toBe('Original message words');
+    expect(menu.lift?.selection?.text).toBe('Original message words');
+    capture.mockClear();
     touch(text, 'pointerup');
     touch(bubble, 'pointerdown');
     touch(bubble, 'pointermove', 40, 20);

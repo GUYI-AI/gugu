@@ -16,16 +16,12 @@ import { phoneLifeRoute } from '@/components/session-watch/phoneLifeRoute'
 import { prepareCallSession, type CallSessionFailure } from './prepare-call-session'
 import { App } from '@capacitor/app'
 import { createPortal } from 'react-dom'
-import { Phone } from '@/lib/icons'
-import { Hint } from '@/components/ui/Tooltip'
 import type { VoiceCallEnd, VoiceCallOffer } from '../../../../../../shared/agent-voice-call'
 import { VoiceCallToolbar } from './voice-call-toolbar'
-import { useVoiceCallSlot } from './voice-call-slot'
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { reaction } from 'mobx'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type RefObject } from 'react'
-import { IconButton } from '@/components/ui/IconButton'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type RefObject } from 'react'
 import { Button } from '@/components/ui/Button'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { AcpChatStore } from '../acp/acp-chat-store'
@@ -68,8 +64,11 @@ const realtimeAvailability = replica({
 
 type CallError = 'mic' | 'connect' | 'realtimeFailed' | VoiceCallEnd | 'transcribe' | 'playback' | 'send' | CallSessionFailure
 
-export function VoiceCallControl({ store, eligible, reachable, anchor }: { store: AcpChatStore; eligible: boolean; reachable: boolean; anchor: HTMLElement }) {
-  return <VoiceCallEntry key={store.runtimeSessionId} eligible={eligible} reachable={reachable} sessionId={store.runtimeSessionId}
+export type ComposerCall = NonNullable<import('@gugu/session-ui/react/components').ChatComposerProps['voiceCall']>
+type CallChange = (action: ComposerCall | null) => void
+
+export function VoiceCallControl({ store, eligible, reachable, anchor, onAction }: { onAction: CallChange; store: AcpChatStore; eligible: boolean; reachable: boolean; anchor: HTMLElement }) {
+  return <VoiceCallEntry onAction={onAction} key={store.runtimeSessionId} eligible={eligible} reachable={reachable} sessionId={store.runtimeSessionId}
     deviceId={null} panel={anchor.closest<HTMLElement>('[data-session-chat-surface]')} store={store}
     send={(transcript, id) => sendThroughCustody(store, transcript, [], [], false, undefined, id)} />
 }
@@ -113,6 +112,7 @@ function retainVoiceCallStore(windowOwned: boolean, store?: AcpChatStore) {
 }
 
 type VoiceCallEntryProps = {
+  onAction: CallChange
   mobileOwnerId?: string
   sessionId: string
   /** The entry belongs on this surface. */
@@ -224,7 +224,7 @@ function useCallPress(deviceId: string | null, canCall: boolean, reachable: bool
   return { asking: asking !== null, waitingBar, press, leave }
 }
 
-function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reachable, deviceId, agentId, agentName, panel, panelRef, send, store, turns, mobileState }: VoiceCallEntryProps & { account: string; callerName?: string | null }) {
+function AccountVoiceCallEntry({ onAction, account, callerName, sessionId, eligible, reachable, deviceId, agentId, agentName, panel, panelRef, send, store, turns, mobileState }: VoiceCallEntryProps & { account: string; callerName?: string | null }) {
   const { translate } = useSessionMessages()
   const confirm = useConfirm()
   const call = useRef<AgentVoiceCall | null>(null)
@@ -246,7 +246,6 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
   const { asking, waitingBar, press } = useCallPress(deviceId, canCall, reachable, refusedBefore)
   // The answer to a press comes renders later: it starts the call with what is current then.
   const startRef = useRef<(mode: CallMode) => void>(() => {})
-  const slot = useVoiceCallSlot(sessionId)
   const [activeDual, setActiveDual] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'connecting' | 'active'>('idle')
   const [muted, setMuted] = useState(false)
@@ -452,7 +451,7 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
   } : waitingBar
 
   return <>
-    <CallButton slot={open && !desktopCall && !ownBar ? slot : null} phone={deviceId !== null} disabled={asking} onClick={() => void dial()} />
+    {open && !desktopCall && !ownBar && <ComposerCallAction onAction={onAction} label={translate('voice.call.start')} disabled={asking} start={() => void dial()} />}
     <CallSurface {...{ portalTarget, desktopCall, ownBar, error }} settings={{ account, canUseRealtime }}
       phone={deviceId !== null} dismiss={() => setError(null)} retrySingle={() => void dial('single')} />
   </>
@@ -478,12 +477,16 @@ function CallSurface({ portalTarget, phone, desktopCall, ownBar, settings, error
     </div>, portalTarget)
 }
 
-/** The entry in the conversation's header; `slot` is null while there is nothing to start. */
-function CallButton({ slot, phone, disabled, onClick }: { slot?: HTMLElement | null; phone: boolean; disabled: boolean; onClick: () => void }) {
-  const { translate } = useSessionMessages()
-  const label = translate('voice.call.start')
-  return slot && createPortal(<Hint label={label} side="bottom"><IconButton aria-label={label} disabled={disabled} onClick={onClick} data-voice-call-entry=""
-    data-phone-header-round={phone ? '' : undefined}><Phone /></IconButton></Hint>, slot)
+// The controller outlives the button: typing must never tear down an active call.
+// Publish only availability changes while keeping the latest dial handler.
+function ComposerCallAction({ onAction, label, disabled, start }: ComposerCall & { onAction: CallChange }) {
+  const latest = useRef(start)
+  useLayoutEffect(() => { latest.current = start }, [start])
+  useLayoutEffect(() => {
+    onAction({ label, disabled, start: () => latest.current() })
+    return () => onAction(null)
+  }, [onAction, label, disabled])
+  return null
 }
 
 function CallErrorNote({ error, retrySingle, dismiss }: { error: { kind: CallError; detail?: string }; retrySingle: () => void; dismiss: () => void }) {

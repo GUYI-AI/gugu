@@ -976,7 +976,7 @@ export default {
     "chats": "Chats",
     "contacts": "Contacts",
     "messagesMobile": "Messages",
-    "partnersMobile": "Partners",
+    "partnersMobile": "Contacts",
     "errors": {
       "taskBridgeUnavailable": "The Agents page cannot be opened in this environment"
     },

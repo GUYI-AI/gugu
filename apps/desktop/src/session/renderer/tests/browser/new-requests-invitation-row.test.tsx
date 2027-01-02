@@ -86,7 +86,7 @@ it('opens the existing desktop Requests page from an outside request without cli
   await expect.element(page.getByTestId('new-requests')).toBeInTheDocument();
 });
 
-it('U10: renders the real Partners root title at 15/20/600', async () => {
+it('shows the directory title beside request and search actions', async () => {
   await page.viewport(347, 754);
   setLocalePreference('zh-CN');
   document.documentElement.setAttribute('data-phone-root', '');
@@ -95,10 +95,14 @@ it('U10: renders the real Partners root title at 15/20/600', async () => {
   harness.container.setAttribute('data-phone-shell', '');
   const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
   await renderWithAppProviders(harness, <LocalizationProvider><PhonePartnersPage user={user} active onPushedChange={vi.fn()} /></LocalizationProvider>, { auth: user, contacts: {} });
-  await expect.element(page.getByRole('heading', { name: '伙伴', exact: true })).toBeVisible();
-  const title = harness.container.querySelector('[data-phone-root-list="contacts"] > .gg-pane-header h2')!;
-  const style = getComputedStyle(title);
-  expect([style.fontSize, style.lineHeight, style.fontWeight]).toEqual(['15px', '20px', '600']);
+  expect(harness.container.querySelectorAll('[data-phone-root-list="contacts"] > .gg-pane-header > .gg-pane-actions > .gg-icon-btn')).toHaveLength(2);
+  await expect.element(page.getByRole('heading', { name: '通讯录' })).toBeVisible();
+  expect(harness.container.querySelector('[role="tablist"]')).toBeNull();
+  await expect.element(page.getByTestId('phone-partners-add')).toHaveAccessibleName('搜索');
+  await expect.element(page.getByTestId('phone-partners-requests')).toHaveAccessibleName('新的请求');
+  const search = page.getByTestId('phone-partners-add').element();
+  expect(search.textContent).toBe('');
+  expect(search.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 1024 1024');
 });
 
 it('opens the same Requests page in the phone Partners stack', async () => {
@@ -260,6 +264,8 @@ it('opens existing phone request and add-contact pages from Partners', async () 
   expect(getComputedStyle(input).lineHeight).toBe('20px');
   await expect.element(page.getByTestId('friend-search-my-id')).toBeVisible();
   const addHeader = document.querySelector('[data-partner-page="add"] [data-phone-header-row]')!;
+  expect(addHeader.textContent).toContain('搜索');
+  expect(document.querySelector('[data-partner-page="add"]')!.textContent).not.toContain('找人');
   const addTitle = document.createRange();
   addTitle.selectNode(addHeader.lastChild!);
   expect(getComputedStyle(addHeader).fontSize).toBe('15px');
@@ -298,9 +304,7 @@ it('shows the phone friend and external-agent details and reopens the same exter
   await capture('F16');
 });
 
-// My agents on Partners are one row per device, as in the desktop contacts' left column (ContactsSectionRow); the
-// device's page draws them in families (AgentFamilies). The root page never lists a device's agents one by one.
-it('lists my agents as one row per device and opens that device on its own page', async () => {
+it('expands agents inline under their device and folds them without navigating', async () => {
   await preparePhone();
   const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
   const agents: ContactWithProfile[] = Array.from({ length: 6 }, (_, index) => ({
@@ -317,31 +321,49 @@ it('lists my agents as one row per device and opens that device on its own page'
   await until('the device row renders', () => root.querySelectorAll('[data-testid=contacts-section-nav]').length === 1);
   const row = root.querySelector('[data-testid=contacts-section-nav]')!;
   expect(row.textContent).toContain('6');
-  // It pushes a page, so it carries the phone's push mark like New requests and Add contact.
-  expect(row.querySelector('.gg-partners-navrow-chevron')).not.toBeNull();
+  const icon = row.querySelector('.gg-list-row-leading')!;
+  const layer = () => getComputedStyle(icon, '::after').opacity;
+  expect(layer()).toBe('0');
+  expect(row.querySelector('.gg-list-row-trailing')).toBeNull();
+  expect(row.querySelectorAll('svg')).toHaveLength(1);
   expect(agents.some((agent) => root.textContent!.includes(agent.display_name))).toBe(false);
+  const toggle = page.getByTestId('phone-directory-agents');
+  expect(toggle.element().querySelector('svg')).toBeNull();
+  expect(toggle.element().lastElementChild?.textContent).toBe('6');
+  await toggle.click();
+  await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+  await until('folded device takes no space', () => row.closest('[data-slot=collapse-panel]')!.getBoundingClientRect().height === 0);
+  await toggle.click();
   await capture('partners-device-row');
-  await page.elementLocator(row).click();
-  await until('the device page opens', () => !!document.querySelector('[data-partner-page=device] [data-testid=agent-families]'));
-  const device = document.querySelector('[data-partner-page=device]')!;
+  await page.getByTestId('contacts-section-nav').click();
+  const device = row.parentElement!;
+  const families = () => device.querySelector('[data-testid=agent-families]');
+  await until('device expands inline', () => (families()?.closest('[data-slot=collapse-panel]')?.getBoundingClientRect().height ?? 0) >= 6 * 44);
+  expect(row.getAttribute('aria-expanded')).toBe('true');
+  await until('stack fans out', () => layer() === '0.5');
+  expect(families()!.getBoundingClientRect().height).toBe(6 * 44);
+  expect(document.querySelector('[data-partner-page=device]')).toBeNull();
   expect(agents.every((agent) => device.textContent!.includes(agent.display_name))).toBe(true);
-  // Its agents are phone rows: avatar on the list's content edge (where its groups start), 12 px to the name, 48 px lines.
-  const scroll = device.querySelector('.gg-partners-scroll')!;
-  const contentLeft = scroll.getBoundingClientRect().left + parseFloat(getComputedStyle(scroll).paddingLeft);
+  const contentLeft = row.getBoundingClientRect().left;
   const node = device.querySelector('[data-testid=agent-families] [data-contact-id]')!;
   const avatar = node.firstElementChild!.getBoundingClientRect();
-  expect(avatar.left).toBeCloseTo(contentLeft, 0);
-  expect(node.querySelector('[data-agent-name]')!.getBoundingClientRect().left - avatar.right).toBeCloseTo(12, 0);
+  expect(avatar.left).toBeCloseTo(contentLeft + 32, 0);
+  expect(avatar.width).toBe(24);
+  expect(node.querySelector('[data-agent-name]')!.getBoundingClientRect().left - avatar.right).toBeCloseTo(10, 0);
   const [first, second] = [...device.querySelectorAll('[data-testid=agent-families] [data-contact-id]')].map((row) => row.firstElementChild!.getBoundingClientRect().top);
-  expect(second - first).toBeCloseTo(48, 0);
-  await capture('partners-device-page');
-  await page.elementLocator(device).getByRole('button', { name: i18n.t('contacts:common.back') }).click();
-  await until('Back returns to Partners', () => !document.querySelector('[data-partner-page=device]'));
-  // A device that leaves the list while its page is open takes the page with it, back to Partners.
-  await page.elementLocator(root.querySelector('[data-testid=contacts-section-nav]')!).click();
-  await until('the device page opens again', () => !!document.querySelector('[data-partner-page=device] [data-testid=agent-families]'));
+  const title = row.querySelector('.gg-list-row-title')!.getBoundingClientRect();
+  expect(first + avatar.height / 2 - (title.top + title.height / 2)).toBeCloseTo(34, 0);
+  expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+  expect(node.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+  expect(second - first).toBeCloseTo(44, 0);
+  await capture('partners-device-inline');
+  await page.elementLocator(row).click();
+  await until('device folds', () => families()?.closest('[data-slot=collapse-panel]')?.getBoundingClientRect().height === 0);
+  expect(row.getAttribute('aria-expanded')).toBe('false');
+  await until('stack folds back', () => layer() === '0');
+  await page.elementLocator(row).click();
   await draw([]);
-  await until('the emptied device page goes back', () => !document.querySelector('[data-partner-page=device]'));
+  await until('removed device leaves no orphan rows', () => !root.querySelector('[data-testid=agent-families]'));
 });
 
 // A device that is not connected says so beside its count on the phone (Offline); a connected one says nothing.
@@ -361,6 +383,7 @@ it('marks an offline device row on Partners and leaves an online one unmarked', 
   });
   const row = (key: string) => document.querySelector(`[data-testid=phone-partners] [data-testid=contacts-section-nav][data-section-key="${key}"]`);
   await until('both device rows render', () => !!row('aibox') && !!row('thinkpad'));
+  expect(getComputedStyle(row('aibox')!.parentElement!, '::after').content).toBe('none');
   const offline = i18n.t('contacts:panel.deviceOffline');
   expect(row('thinkpad')!.querySelector('.gg-list-row-meta')!.textContent).toBe(`${offline}1`);
   expect(row('aibox')!.querySelector('.gg-list-row-meta')!.textContent).toBe('1');

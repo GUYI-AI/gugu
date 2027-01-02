@@ -1,9 +1,9 @@
 import { useRosters } from '@/lib/rosterChanges';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GroupFoldersPage } from '@/components/chat/GroupFoldersPage';
 import { SettingsPageFrame, SettingsPageHead } from '@/components/chat/groupSettingsUi';
-import { settingsBodyStyle, settingsErrorStyle } from '@/components/chat/groupSettingsStyles';
+import { settingsBodyStyle, settingsMobileBodyStyle, settingsErrorStyle } from '@/components/chat/groupSettingsStyles';
 import { useGroupFolderDetails } from '@/components/chat/useGroupFolderDetails';
 import { DetailsRow } from '@/components/details/DetailsParts';
 import { useChatSummariesSelect } from '@/lib/chatSummariesBridge';
@@ -58,28 +58,38 @@ export function AgentFoldersRow({ chatId, inPrivateChat = false, onOpen }: { cha
 
 /** The page that row opens: the group's folders page on the agent's folder chat, mounted and unmounted there. */
 export function AgentFoldersPage({ chatId, onBack }: { chatId: string; onBack: () => void }) {
-  const { t } = useTranslation('messaging');
-  const room = useFolderRoom(chatId);
   const { projectId, sessionId } = useSessionViewContext();
   const ownerId = getRendererSession()?.user.id ?? null;
   // Host the group's Files tab beside the agent that opened it, even when the group is off screen.
-  async function openInSession(viewState: Record<string, unknown>) {
+  async function openInSession(room: string, viewState: Record<string, unknown>) {
     if (!ownerId) throw new Error('The session has no signed-in user');
     hostOwnedAgentResources(ownerId, room, { projectId, sessionId });
     const sourceTabId = ownedAgentResourceTabs().open(room, folderItem(), { viewState });
     if (!sourceTabId) throw new Error('The file panel could not be opened');
     await openChatResource({ projectId, sessionId, chatId: room, sourceTabId });
   }
+  return <AgentFolderList chatId={chatId} onBack={onBack} onOpen={openInSession} />;
+}
+
+export type OpenAgentFolder = (room: string, viewState: Record<string, unknown>) => Promise<void>;
+
+export function AgentFolderList({ chatId, onBack, onOpen, mobile = false }: {
+  chatId: string; onBack: () => void; onOpen: OpenAgentFolder; mobile?: boolean;
+}) {
+  const { t } = useTranslation('messaging');
+  const room = useFolderRoom(chatId);
+  const ownerId = getRendererSession()?.user.id ?? null;
   const folders = useGroupFolderDetails({ chatId: room, page: 'folders', push: onBack, t });
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const memberIds = useRosters([room])[room] ?? NO_MEMBERS;
   const members = useMemo(() => memberIds.map((id) => ({ id })), [memberIds]);
   return (
     <SettingsPageFrame page="folders">
-      <SettingsPageHead title={t('group.folders.title')} onBack={onBack} />
-      <div style={settingsBodyStyle}>
+      <SettingsPageHead title={t('group.folders.title')} onBack={onBack} mobile={mobile} action={<div ref={setActions} />} />
+      <div style={mobile ? settingsMobileBodyStyle : settingsBodyStyle}>
         {folders.error ? <div role="alert" style={settingsErrorStyle}>{folders.error}</div> : null}
-        <GroupFoldersPage key={room} chatId={room} mounts={folders.mounts} agents={members}
-          ownerId={ownerId} openInSession={openInSession} readOnly={false} onError={folders.setError} />
+        <GroupFoldersPage headerActions={actions} key={room} chatId={room} mounts={folders.mounts} agents={members}
+          ownerId={ownerId} openInSession={state => onOpen(room, state)} readOnly={false} onError={folders.setError} />
       </div>
     </SettingsPageFrame>
   );

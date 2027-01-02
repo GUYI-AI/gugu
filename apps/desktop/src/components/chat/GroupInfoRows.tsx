@@ -1,3 +1,7 @@
+import { useRef, useState } from 'react'
+import { searchInChat } from '@renderer/features/global-search/search-session'
+import { openApp } from '../appSlot/useOpenApp'
+import { ChatAppsPicker } from './ChatAppsPicker'
 import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, GroupChatSettings } from '@gugu/core/shared/types/chat'
@@ -83,9 +87,18 @@ export function GroupAnnouncementRow({ chatId, onOpen }: { chatId: string; onOpe
   return <SettingsNavRow title={t('header.announcement')} testId="group-settings-announcement" value={latest && <span className="min-w-0 truncate">{latest}</span>} onClick={onOpen} />
 }
 
-/** The mobile info page's shortcut to this chat's shared files tab. */
-export function GroupChatFolderRow({ chatId }: { chatId: string }) {
-  return <SettingsNavRow title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
+export function PhoneChatToolRows({ chatId, hideApps }: { chatId: string; hideApps?: boolean }) {
+  const { t } = useTranslation('messaging')
+  const anchor = useRef<HTMLDivElement>(null)
+  const [appsOpen, setAppsOpen] = useState(false)
+  return <>
+    <SettingsNavRow title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
+    <SettingsNavRow title={t('header.searchHistory')} testId="chat-details-search" onClick={() => searchInChat(chatId)} />
+    {!hideApps && <>
+      <SettingsNavRow rowRef={anchor} title={t('header.apps')} testId="chat-details-apps" onClick={() => setAppsOpen(true)} />
+      {appsOpen && <ChatAppsPicker mobile anchor={anchor} chatId={chatId} onOpen={app => openApp(app.extensionId, chatId)} onClose={() => setAppsOpen(false)} />}
+    </>}
+  </>
 }
 
 /**

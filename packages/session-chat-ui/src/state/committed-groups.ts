@@ -64,7 +64,7 @@ export function readCommittedGroup(group: DisplayTurnGroup, host: SegmentCtx, se
   const queries = sameRun ? old.queries : groupQueries(group);
   const facts = groupFacts(queries, host);
   const key = [host.agentConversation, host.phone, host.viewerId, host.caches, host.nativePublicationFailures,
-    seam.kind, seam.day, seam.utterance, seam.message && conversationSpeaker(seam.message)];
+    seam.kind, seam.day, host.phone && (seam.activityAt ?? seam.message?.at), seam.utterance, seam.message && conversationSpeaker(seam.message)];
   if (old && sameRun && sameInputs(old.key, key) && sameInputs(old.facts, facts.values) && sameFolds(old.folds, pass.folds)) {
     pass.next.set(group.turn.id, old);
     return old.output;

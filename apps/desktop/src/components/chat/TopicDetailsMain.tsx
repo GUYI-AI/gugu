@@ -1,3 +1,5 @@
+import { PhoneChatToolRows } from './GroupInfoRows'
+import { requestGroupAgentCreation } from '@/lib/uiEvents'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
@@ -121,6 +123,8 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
       </div>
       <PhoneTopicMemberPreview ids={memberIds} viewerId={currentUserId} identities={identitiesById} />
     </div>
+    <PhoneChatToolRows chatId={chat.id} />
+    <TopicCreateAgentRow chat={chat} source={source} />
   </PhoneChatDetails>
   return (
     <DetailsPage testId="topic-details">
@@ -131,6 +135,12 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
       {exit}
     </DetailsPage>
   )
+}
+
+function TopicCreateAgentRow({ chat, source }: { chat: ChatItem; source?: ChatItem }) {
+  const { t } = useTranslation('messaging')
+  if (chat.status !== 'active' || source?.kind !== 'group' || source.status !== 'active') return null
+  return <SettingsNavRow title={t('chatList.createAgent')} testId="topic-create-agent" onClick={() => requestGroupAgentCreation(source.id)} />
 }
 
 function PhoneTopicMemberPreview({ ids, viewerId, identities }: {

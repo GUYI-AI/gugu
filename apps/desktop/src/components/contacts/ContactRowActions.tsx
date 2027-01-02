@@ -1,6 +1,3 @@
-import { chatKey, personKey } from '@/lib/contactGrouping'
-import { CategoryMenu } from './ContactCategoryActions'
-import { CategoryName } from './CategoryName'
 import { useState } from 'react'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { showModal } from '@renderer/lib/modal/modal-provider'
@@ -34,11 +31,10 @@ export interface ContactRowMenuActions {
   onRemove: () => void
 }
 
-// A private group can hold a person or a chat. Agents keep their session actions.
 function rowTarget(contact: ContactRowMenuActions['contact'], group: ContactRowMenuActions['group']) {
-  if (group) return { member: chatKey(group.chatId) }
+  if (group) return {}
   if (contact?.type === 'agent') return { agent: contact }
-  if (contact) return { person: contact, member: personKey(contact.id) }
+  if (contact) return { person: contact }
   return {}
 }
 
@@ -59,11 +55,10 @@ export function ContactRowContextMenu({
   const { updateContactAlias, updateAgentProfile } = useContactsStore()
   const { chats } = useChatStore('chats')
   const markRead = useMarkChatsRead()
-  const [sheet, setSheet] = useState<'alias' | 'category' | null>(null)
-  const { agent, person, member } = rowTarget(contact, group)
+  const [sheet, setSheet] = useState<'alias' | null>(null)
+  const { agent, person } = rowTarget(contact, group)
   const chat = group ? chats.find((row) => row.id === group.chatId) : chats.find((row) => row.kind === 'dm' && row.peer_user_id === contact?.id)
   const hasUnread = chat ? hasUnreadInRows(chatsInReadScope(chats, chat.id)) : false
-  if (sheet === 'category' && member) return <CategoryName members={[member]} onClose={onClose} />
   if (sheet === 'alias' && person) return <AliasSheet name={person.display_name} alias={person.alias} avatarUrl={person.avatar} seed={person.id} onSave={(alias) => updateContactAlias(person.id, alias)} onClose={onClose} />
   const common: Record<string, () => void> = {
     ...(onStartChat ? { 'open-chat': onStartChat } : {}),
@@ -83,7 +78,6 @@ export function ContactRowContextMenu({
   return (
     <Menu x={x} y={y} onClose={onClose}>
       <MenuTableItems<string> items={items} testIdPrefix="contact-row" onAction={(id) => { if (id !== 'set-alias') onClose(); run[id]!() }}>
-        {member && <CategoryMenu member={member} onCreate={() => setSheet('category')} />}
       </MenuTableItems>
     </Menu>
   )

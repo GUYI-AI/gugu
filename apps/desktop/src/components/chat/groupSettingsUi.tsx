@@ -120,7 +120,8 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile, phone
 }
 
 /** 进入下一层的行:标题 + 右侧摘要 + chevron。没有 onClick 时是字段行:值本身是控件(备注输入框),不带 chevron。 */
-export function SettingsNavRow({ title, value, onClick, testId, icon }: {
+export function SettingsNavRow({ title, value, onClick, testId, icon, rowRef }: {
+  rowRef?: React.Ref<HTMLDivElement>
   icon?: ReactNode
   title: string
   value?: ReactNode
@@ -128,7 +129,7 @@ export function SettingsNavRow({ title, value, onClick, testId, icon }: {
   testId?: string
 }) {
   return (
-    <div className={onClick ? 'gg-row gg-room-row' : 'gg-room-row'} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} data-testid={testId}
+    <div ref={rowRef} className={onClick ? 'gg-row gg-room-row' : 'gg-room-row'} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} data-testid={testId}
       style={onClick ? navRowStyle : fieldRowStyle} onClick={onClick}
       onKeyDown={onClick ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick() } } : undefined}>
       {icon}

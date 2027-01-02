@@ -35,7 +35,7 @@ it.each(cases)('publishes one coherent composer state after $name', async scenar
   try {
     await act(async () => root.render(<MessageProvider locale="en-US" translate={key => key}><Fixture /></MessageProvider>))
     const editor = editorApiRef.current!
-    expect(editor.getText()).toBe(marker + ' ')
+    expect(editor.getText()).toBe(marker)
     if (scenario.caption) await act(async () => editor.setText(scenario.caption + marker + ' '))
     const submitted = editor.getText()
     const observed = vi.fn()

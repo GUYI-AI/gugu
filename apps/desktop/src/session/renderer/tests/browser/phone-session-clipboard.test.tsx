@@ -3,6 +3,7 @@ import { act } from 'react';
 import { page } from 'vitest/browser';
 import { SessionConversation } from '@/components/session-watch/SessionConversation';
 import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store';
+import { RENDERER_MESSAGE_MENU_OPEN, type RendererMessageMenu } from '@/lib/contentContextMenu';
 import { platform } from '@/platform';
 import { getLocaleSnapshot, setLocalePreference } from '@/i18n';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -39,18 +40,28 @@ async function mountCopy() {
   await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="device" sessionId="copy-task" agentName="Agent" nativeRecord
     sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
-  const copySelector = '[data-user-message-actions="code"] button[data-slot="message-copy"]';
-  await until('conversation reply exposes its message copy action', () => !!harness.container.querySelector(copySelector));
-  return harness.container.querySelector<HTMLButtonElement>(copySelector)!;
+  const reply = () => harness.container.querySelector<HTMLElement>('[data-conversation-text="code"]');
+  await until('conversation reply mounts', () => !!reply());
+  expect(harness.container.querySelector('[data-user-message-actions]')).toBeNull();
+  return () => {
+    const capture = vi.fn();
+    window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture, { once: true });
+    reply()!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    expect(capture).toHaveBeenCalledTimes(1);
+    const menu = capture.mock.calls[0][0].detail as RendererMessageMenu;
+    menu.onCopy!();
+  };
 }
+
+const copied = () => vi.mocked(notify).mock.calls.some(([notice]) => notice.tier === 'success' && notice.title === translateSessionMessage('transcript.copied'));
 
 it.each(['en-US', 'zh-CN'] as const)('copies the complete multiline Chinese reply through the host while the WebView refuses writes (%s)', async (locale) => {
   await act(async () => { setLocalePreference(locale); });
   const browser = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('WebView clipboard denied'));
   const write = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue();
-  const button = await mountCopy();
-  button.click();
-  await until('reply copied feedback follows host success', () => button.getAttribute('aria-label') === translateSessionMessage('transcript.copied'));
+  const copy = await mountCopy();
+  copy();
+  await until('reply copied feedback follows host success', copied);
   expect(write).toHaveBeenCalledExactlyOnceWith(TEXT);
   expect(browser).not.toHaveBeenCalled();
 });
@@ -72,12 +83,12 @@ it.each(['en-US', 'zh-CN'] as const)('waits for the native write before showing 
   const browser = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('WebView clipboard denied'));
   const pending = deferred<void>();
   const write = vi.spyOn(platform, 'writeClipboardText').mockReturnValue(pending.promise);
-  const button = await mountCopy();
-  button.click();
+  const copy = await mountCopy();
+  copy();
   expect(write).toHaveBeenCalledExactlyOnceWith(TEXT);
-  expect(button.getAttribute('aria-label')).not.toContain(translateSessionMessage('transcript.copied'));
+  expect(copied()).toBe(false);
   await act(async () => pending.resolve());
-  await until('copy success is shown', () => button.getAttribute('aria-label') === translateSessionMessage('transcript.copied'));
+  await until('copy success is shown', copied);
   expect(browser).not.toHaveBeenCalled();
 });
 
@@ -87,11 +98,11 @@ it.each(['en-US', 'zh-CN'] as const)('reports a native refusal without copied fe
   const error = new Error('Native clipboard refused');
   const write = vi.spyOn(platform, 'writeClipboardText').mockRejectedValue(error);
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  const button = await mountCopy();
-  button.click();
+  const copy = await mountCopy();
+  copy();
   await until('copy failure reaches the host error outlet', () => vi.mocked(notify).mock.calls.some(([notice]) => notice.tier === 'error'));
   expect(write).toHaveBeenCalledExactlyOnceWith(TEXT);
   expect(notify).toHaveBeenCalledWith(expect.objectContaining({ tier: 'error', description: expect.stringContaining(error.message) }));
-  expect(button.getAttribute('aria-label')).not.toContain(translateSessionMessage('transcript.copied'));
+  expect(copied()).toBe(false);
   expect(browser).not.toHaveBeenCalled();
 });

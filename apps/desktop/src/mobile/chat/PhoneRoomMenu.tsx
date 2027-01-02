@@ -9,7 +9,7 @@ import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { useLongPress } from '@/hooks/useLongPress'
 import { PinnedMark } from '@/components/ui/PinnedMark'
 import { agentDisplayStatusText, agentStatusText } from '@/lib/agentStatusText'
-import { CircleAlert } from '@/lib/icons'
+import { CircleAlert, PhoneChatSquarePen } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { PhoneBottomSheetHeader } from '../PhoneBottomSheetHeader'
 import { usePhoneDrawerDrag } from '../usePhoneDrawerDrag'
@@ -29,7 +29,7 @@ const SWIPE_CLOSE = 64
  * Opening it does not raise the keyboard: its search field takes the focus only when tapped (MenuSearch).
  * Its children are a search that stays and a `PhoneMenuList` that scrolls, or one `PhoneMenuState`.
  */
-export function PhoneRoomMenu({ open, onOpenChange, control, label, count, children }: {
+export function PhoneRoomMenu({ open, onOpenChange, control, label, count, onCreateAgent, children }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** The `PhoneComposerControl` that opens it. */
@@ -37,9 +37,11 @@ export function PhoneRoomMenu({ open, onOpenChange, control, label, count, child
   label: string
   /** How many rows the drawer lists, said after its title; a search does not change it. */
   count?: number
+  onCreateAgent?: () => void
   children: ReactNode
 }) {
   const { t } = useTranslation('mobileRoomControls')
+  const { t: tm } = useTranslation('messaging')
   const shell = useContext(PhoneViewportContext)
   // @@@phone-room-drawer - the page's bottom edge, the keyboard's top while it is up (readPhonePage, as the composer sheet).
   const anchor = useMemo(() => ({
@@ -57,6 +59,7 @@ export function PhoneRoomMenu({ open, onOpenChange, control, label, count, child
       backdropRef={shade} backdropClassName="gg-phone-room-shade" className="gg-phone-room-menu" data-keyboard={shell?.keyboardVisible || undefined}>
       <div className="gg-phone-room-menu-head" data-testid="phone-room-controls-sheet-head" {...drag.head}>
         <PhoneBottomSheetHeader compact title={count === undefined ? label : <>{label} <span className="gg-phone-room-menu-count">{count}</span></>} closeLabel={t('close')} onClose={() => onOpenChange(false)}
+          trailingAction={onCreateAgent ? { label: tm('chatList.createAgent'), icon: <PhoneChatSquarePen />, onClick: () => { onOpenChange(false); onCreateAgent() } } : undefined}
           closeButtonProps={{ 'data-testid': 'phone-room-controls-sheet-close' }} />
       </div>
       {children}

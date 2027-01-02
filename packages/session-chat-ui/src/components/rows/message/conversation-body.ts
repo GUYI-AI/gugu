@@ -82,9 +82,10 @@ export function conversationCanCollapse(item: ChatMessage, ctx: Pick<MeasureCtx,
  * The inline lane can contain hover actions or a collapse control (a quote sits in the bubble or the header).
  * A reply with trailing artifacts draws its controls in the separate last row.
  */
-export function conversationTailLane(item: ChatMessage, canCollapse: boolean): 'none' | 'blank' | 'ink' | 'held' {
+export function conversationTailLane(item: ChatMessage, canCollapse: boolean, phone = false): 'none' | 'blank' | 'ink' | 'held' {
   if (item.conversationActionsMoved) return 'none';
   if (canCollapse) return 'ink';
+  if (phone) return 'none';
   if (hasConversationActions(item)) return 'blank';
   return item.conversationTailHeld && hasConversationBody(item) ? 'held' : 'none';
 }

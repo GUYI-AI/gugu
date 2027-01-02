@@ -151,8 +151,8 @@
 }
 
 /* Animate the Send face independently of the touch target. Stop uses the shared session button. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-composer-action='send'] { background-color: transparent; }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-composer-action='send']::before {
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-composer-action='send'], [data-composer-action='call']) { background-color: transparent; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-composer-action='send'], [data-composer-action='call'])::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -312,6 +312,6 @@
   & [data-slot='composer-bar'] > [data-phone-expressions] { right: calc(var(--draft-key-side) + 72px); }
   & [data-phone-editor-toggle] { margin-inline-start: 40px; }
   & [data-slot='composer-phone-chat-tools'] > [data-voice-microphone] > svg { width: 20px; height: 20px; }
-  & [data-composer-action='send'] { color: var(--bg); }
-  & [data-composer-action='send']::before { background: var(--fg); }
+  & :is([data-composer-action='send'], [data-composer-action='call']) { color: var(--bg); }
+  & :is([data-composer-action='send'], [data-composer-action='call'])::before { background: var(--fg); }
 }

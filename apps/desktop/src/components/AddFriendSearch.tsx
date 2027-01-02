@@ -1,3 +1,4 @@
+import { SearchGlyph } from '@renderer/lib/ui/search-glyph'
 import { useContactVisibility } from '@/lib/messages/conversationPeer'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useContactsStore } from '../store/contactsContext'
@@ -239,6 +240,7 @@ export function AddFriendSearch({
   // ❌ 页内不再放第二个开关(owner:「为什么不用这个按钮变多功能按钮」)。
   mode?: 'contact' | 'group'
 }) {
+  const { t: common } = useTranslation('common')
   const { t } = useTranslation('contacts')
   useBackLayer(showHeader ? onBack : undefined) // 面板态(手机整页):安卓返回键 = 左上返回
   const { sentRequests, sendRequest } = useContactsStore()
@@ -426,14 +428,14 @@ export function AddFriendSearch({
   if (!submitted) {
     body = (
       <div className="flex flex-col">
-        <div className={cn('mt-10', phoneDirectory && 'gg-phone-add-contact-empty')}>
+        {!phoneDirectory && <div className="mt-10">
           <PaneEmptyState
             art={<Illustration name="add-contact" />}
             caption={t('friendSearch.emptyTitle')}
             hint={t('friendSearch.emptyHint')}
-            action={phoneDirectory ? undefined : myAccountActions}
+            action={myAccountActions}
           />
-        </div>
+        </div>}
         {phoneDirectory && myAccountActions ? <div className="gg-phone-add-contact-account">{myAccountActions}</div> : null}
         {waiting.length > 0 ? (
           <section className={cn('mt-8', phoneDirectory && 'gg-phone-add-contact-rows')} data-testid="friend-search-waiting">
@@ -479,12 +481,13 @@ export function AddFriendSearch({
 
   return (
     <div className="flex h-full flex-1 flex-col overflow-hidden bg-[var(--bg)]">
-      {showHeader && <ContactsPanelHeader title={mode === 'group' ? t('joinGroup.title') : t('panel.addContact')} onBack={onBack} />}
+      {showHeader && <ContactsPanelHeader title={mode === 'group' ? t('joinGroup.title') : phoneDirectory ? common('menu.search') : t('panel.addContact')} onBack={onBack} />}
 
       {mode === 'group' ? <JoinGroupById headless={!showHeader} /> : (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className={cn('mx-auto flex w-full max-w-[560px] flex-col px-4 pb-6', !showHeader && 'pt-3')}>
           <SearchField
+            icon={phoneDirectory ? <SearchGlyph /> : undefined}
             ref={input}
             value={query}
             onChange={(event) => change(event.target.value)}

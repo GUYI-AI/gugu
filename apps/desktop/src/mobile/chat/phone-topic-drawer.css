@@ -5,8 +5,6 @@
   --phone-topic-behind-radius: 16px;
   /* Its head goes down with the status bar it stood under: what shows above the drawer is plain page. */
   --phone-topic-behind-drop: max(env(safe-area-inset-top), 12px);
-  /* How much of it shows above the drawer. */
-  --phone-topic-peek: 10px;
   position: relative;
   display: flex;
   flex: 1 1 auto;
@@ -14,21 +12,6 @@
   min-block-size: 0;
 }
 .gg-phone-chat-stack[data-topic] { background: var(--phone-topic-stage); }
-/* @@@moved-not-redrawn - everything that changes while the drawer moves is a box moved, scaled or faded, which the browser does
-   without the page. A colour, a corner or a rim that changes by itself is drawn again by the main thread at every step.
-   The status bar is the shell's, above this page: the stage's colour comes in over the shell's own. */
-[data-phone-shell]::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  block-size: env(safe-area-inset-top);
-  background: var(--phone-topic-stage);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--phone-topic-slide);
-}
-[data-phone-shell][data-phone-topic-stage]::before { opacity: 1; }
-
 .gg-phone-topic-behind, .gg-phone-topic-behind-page {
   display: flex;
   flex: 1 1 auto;
@@ -87,16 +70,6 @@
 .gg-phone-chat-stack[data-topic='up'] > .gg-phone-topic-behind > .gg-phone-topic-behind-shade { opacity: 1; pointer-events: auto; }
 
 .gg-phone-topic-over { display: contents; }
-/* What shows above the drawer goes back to it when pressed, the status bar over it too. This page ends under that bar:
-   there the drawer's shadow is drawn here, as far as it reaches. */
-.gg-phone-topic-gap { position: absolute; inset: 0 0 auto; block-size: var(--phone-topic-peek); transition: opacity var(--phone-topic-slide); }
-.gg-phone-topic-gap::before { content: ''; position: fixed; inset: 0 0 auto; block-size: env(safe-area-inset-top); }
-[data-phone-topic-stage] .gg-phone-topic-gap::before {
-  background: linear-gradient(to top, var(--phone-topic-stage-fall), transparent 22px);
-  mask-image: linear-gradient(90deg, transparent -21px, currentColor 32px calc(100% - 32px), transparent calc(100% + 21px));
-}
-.gg-phone-chat-stack:is([data-topic='down'], [data-below]) .gg-phone-topic-gap { opacity: 0; pointer-events: none; }
-
 /* Its messages start below the screen, where the browser would leave them out (@@@chat-offscreen-rows): they would come up empty. */
 .gg-phone-topic-drawer[data-rising] .gg-msg-row > [data-row-body] { content-visibility: visible; }
 /* At rest it has no transform of any kind: its details and folder pages are fixed to the screen, not to it.
@@ -105,46 +78,22 @@
    messages. `will-change: opacity` keeps the layer and, unlike a transform, leaves its fixed pages placed from the screen. */
 .gg-phone-topic-drawer {
   will-change: opacity;
-  --ta-panel-bg: var(--card);
   position: absolute;
-  inset: var(--phone-topic-peek) 0 0;
+  inset: 0;
   display: flex;
   overflow: hidden;
-  border-radius: var(--phone-drawer-radius) var(--phone-drawer-radius) 0 0;
-  background: var(--card);
-  box-shadow: var(--phone-drawer-shadow);
+  background: var(--ta-panel-bg);
   transition: translate var(--phone-topic-slide);
 }
-/* What its conversation paints in the page's colour blends into the drawer (its details and folder pages are pages still). */
-.gg-phone-topic-drawer :is(.gg-phone-chat-dock, [data-phone-chat-list]) { --bg: var(--card); }
 .gg-phone-chat-stack:is([data-topic='down'], [data-below]) .gg-phone-topic-drawer { translate: 0 104%; }
-.gg-phone-chat-stack[data-below] :is(.gg-phone-topic-gap, .gg-phone-topic-drawer),
-.gg-phone-chat-stack:is([data-pulling], [data-still]) :is(.gg-phone-topic-gap, .gg-phone-topic-drawer, .gg-phone-topic-behind, .gg-phone-topic-behind-page, .gg-phone-topic-behind-corner, .gg-phone-topic-behind-shade) { transition: none; }
+.gg-phone-chat-stack[data-below] .gg-phone-topic-drawer,
+.gg-phone-chat-stack:is([data-pulling], [data-still]) :is(.gg-phone-topic-drawer, .gg-phone-topic-behind, .gg-phone-topic-behind-page, .gg-phone-topic-behind-corner, .gg-phone-topic-behind-shade) { transition: none; }
 
 /* A finger or a back gesture has it: what it moves is a layer of its own from the first step (@@@moved-not-redrawn). */
 .gg-phone-chat-stack[data-pulling] :is(.gg-phone-topic-drawer, .gg-phone-topic-behind, .gg-phone-topic-behind-page, .gg-phone-topic-behind-corner) { will-change: transform; }
-.gg-phone-chat-stack[data-pulling] :is(.gg-phone-topic-behind-shade, .gg-phone-topic-gap) { will-change: opacity; }
+.gg-phone-chat-stack[data-pulling] .gg-phone-topic-behind-shade { will-change: opacity; }
 
-/* Equal side tracks keep the topic centred even if its source is unavailable. */
-.gg-phone-topic-head {
-  position: relative;
-  flex: none;
-  display: grid;
-  grid-template-columns: var(--phone-header-hit-size) minmax(0, 1fr) var(--phone-header-hit-size);
-  align-items: center;
-  padding: 8px 8px 0;
-  touch-action: none;
-}
-.gg-phone-topic-head::before {
-  content: '';
-  position: absolute;
-  inset: 4px 0 auto;
-  margin-inline: auto;
-  inline-size: 32px;
-  block-size: 3.5px;
-  border-radius: var(--radius-capsule);
-  background: var(--phone-drawer-grip);
-}
+[data-phone-topic-header] { touch-action: pan-x; }
 .gg-phone-topic-title {
   position: relative;
   justify-self: center;
@@ -159,10 +108,7 @@
   display: flex;
   align-items: center;
   min-inline-size: 0;
-  gap: 4px;
   font-size: .9375rem;
   line-height: 1.25rem;
   font-weight: 600;
 }
-.gg-phone-topic-head-name > svg { flex: none; inline-size: 14px; block-size: 14px; color: var(--muted-fg); }
-.gg-phone-topic-actions, .gg-phone-topic-tools .gg-phone-room-controls { display: flex; align-items: center; }

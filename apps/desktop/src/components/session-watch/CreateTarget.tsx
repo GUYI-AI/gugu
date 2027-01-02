@@ -97,7 +97,7 @@ export function CreateTarget({ settingsHost, machine, machineLabel: label, busy,
   const workOpen = view !== null
   const summary = <>
     {existingSession && !existingSession.hideDevice && <Summary dimension="machine" title={t('device')} value={machineName} readOnly onClick={() => {}} />}
-    {(!phone || existingSession) && <Summary dimension="harness" title={t('agent')} value={existingSession?.agentName ?? selectedHarness?.name ?? tf('noMachine')} readOnly={!!existingSession} disabled={!configuration?.options} onClick={() => setView('harness')} />}
+    {(!phone || existingSession) && <Summary dimension="harness" title={inDetails ? translateSessionMessage('session.agentEngine') : t('agent')} value={existingSession?.agentName ?? selectedHarness?.name ?? tf('noMachine')} readOnly={!!existingSession} disabled={!configuration?.options} onClick={() => setView('harness')} />}
     <Summary dimension="model" title={t('model')} value={phoneModelName(activeModelId ?? '', modelLabel || tm('agentWatch.create.modelDefault'), t)}
       disabled={existingSession ? !Object.keys(existingModel?.options ?? {}).length : !configuration?.options} onClick={openModels} />
     {existingModel && <PhoneThinkingOptions {...existingModel} disabled={busy} onOpenEffort={() => setView('effort')} />}

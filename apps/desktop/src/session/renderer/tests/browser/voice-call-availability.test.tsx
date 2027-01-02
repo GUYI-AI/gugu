@@ -10,13 +10,12 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
-import { VoiceCallEntry } from '@renderer/features/sessions/voice-call/voice-call-control'
+import { TestVoiceCallEntry as VoiceCallEntry } from './test-voice-call-entry'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { followRendererSession } from '@/lib/replica'
 import type { Notice } from '@/lib/notices'
 import type { VoiceCallOffer } from '../../../../../shared/agent-voice-call'
 import { windowCall } from '@renderer/features/sessions/voice-call/window-call'
-import { VoiceCallSlot } from '@renderer/features/sessions/voice-call/voice-call-slot'
 import { readCallDefaults, saveCallDefaults } from '@renderer/features/sessions/voice-call/call-settings'
 
 // What the service says is asked when an entry comes on screen, also during a call, and again at every press.
@@ -72,11 +71,11 @@ const refusal = async () => {
 let harness: ReturnType<typeof createReactHarness>
 type Shown = { eligible?: boolean; reachable?: boolean; key?: string }
 const desktop = ({ eligible = true, reachable = true }: Shown = {}) => harness.render(<LocalizationProvider>
-  <VoiceCallSlot sessionId="session" />
+
   <VoiceCallEntry store={store} panel={harness.container} eligible={eligible} reachable={reachable} deviceId={null} sessionId="session" send={vi.fn()} />
 </LocalizationProvider>)
 const phone = ({ reachable = true, key }: Shown = {}) => harness.render(<LocalizationProvider>
-  <VoiceCallSlot sessionId="session" />
+
   <VoiceCallEntry key={key} mobileOwnerId="test-owner" panel={harness.container} eligible reachable={reachable} deviceId="host" sessionId="session" send={vi.fn()} />
 </LocalizationProvider>)
 const settled = () => act(async () => { await Promise.allSettled(mocks.available.mock.results.map(result => result.value)) })

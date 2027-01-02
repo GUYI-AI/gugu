@@ -83,25 +83,27 @@ it.each([
     expect(Number.parseFloat(glass.width)).toBe(innerWidth);
     // The composer draws its own solid backing from its top edge: the card inside clips what is drawn outside it.
     expect(getComputedStyle(layer, '::before').content).toBe('none');
+    const edge = getComputedStyle(card, '::after');
+    expect(edge.backgroundImage).toContain('linear-gradient');
+    expect(edge.pointerEvents).toBe('none');
+    expect(parseFloat(edge.width)).toBe(innerWidth);
+    expect(parseFloat(edge.top)).toBe(-12);
+    expect(parseFloat(edge.height)).toBe(36);
     const backing = getComputedStyle(card, '::before');
     expect(backing.backgroundImage).toBe('none');
     expect(backing.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
     expect(Number.parseFloat(backing.width)).toBe(innerWidth);
-    expect(Number.parseFloat(backing.marginTop)).toBe(0);
+    expect(Number.parseFloat(backing.top)).toBe(24);
     return;
   }
   expect(getComputedStyle(layer, '::before').content).toBe('none');
-  const box = inner.getBoundingClientRect();
-  const radius = Number.parseFloat(getComputedStyle(inner).getPropertyValue('--radius-thread'));
-  // The card's fade: column-wide (the card's width), ending at the card's top corners. Without a band this is the
-  // column's top edge, as before.
-  const fade = getComputedStyle(inner, '::before');
+  const box = layer.getBoundingClientRect();
+  const fade = getComputedStyle(layer, '::after');
   const cardTop = card.getBoundingClientRect().top;
   expect(fade.content).not.toBe('none');
   expect(Number.parseFloat(fade.width)).toBe(box.width);
-  expect(Number.parseFloat(fade.height)).toBe(CHAT_COMPOSER_EDGE_FADE_PX + radius);
   expect(box.top + Number.parseFloat(fade.top)).toBe(cardTop - CHAT_COMPOSER_EDGE_FADE_PX);
-  expect(box.bottom - Number.parseFloat(fade.bottom)).toBe(cardTop + radius);
+  expect(Number.parseFloat(fade.bottom)).toBe(0);
   if (!band) return;
   // The band's own fade: right above it, never wider than the band. Nothing spans the gap beside the band.
   const trayBox = tray.getBoundingClientRect();

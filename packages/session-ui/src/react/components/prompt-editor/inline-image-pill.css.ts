@@ -9,6 +9,7 @@ export const pill = style({
   counterIncrement: 'inline-image',
   display: 'inline-flex',
   alignItems: 'center',
+  marginInline: '2px',
   gap: '0.25rem',
   height: '22px',
   padding: '0 6px 0 2px',

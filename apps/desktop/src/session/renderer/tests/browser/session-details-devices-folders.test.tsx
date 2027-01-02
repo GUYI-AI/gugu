@@ -76,6 +76,7 @@ it('keeps an offline folder visible with no open action', async () => {
   mounts.byChat.set('group-1', ['/srv/work/repo']);
   await mount(row({ bornInChatId: 'group-1' }), { ...devices, devices: [{ ...BOX, is_online: false, status: 'offline' }] });
   await page.getByTestId('session-details-devices-folders').click();
+  await page.getByTestId('agent-folder-toggle').click();
   await expect.element(page.getByTestId('group-folder-row')).toHaveTextContent('repo');
   expect(page.getByTestId('group-folder-open').elements()).toHaveLength(0);
 });
@@ -86,6 +87,7 @@ it('opens its group mount beside the agent, even when the device is remote', asy
     mounts.byChat.set('group-1', ['/srv/work/repo']);
     await mount(row({ bornInChatId: 'group-1', chatId: 'dm-1' }));
     await page.getByTestId('session-details-devices-folders').click();
+    await page.getByTestId('agent-folder-toggle').click();
     await page.getByTestId('group-folder-open').click();
     expect(ownedAgentResourceHost('me', 'group-1')).toMatchObject({ projectId: 'p1', sessionId: 's1' });
     expect(files.open).toHaveBeenCalledExactlyOnceWith('group-1', expect.objectContaining({ kind: 'workspace.main' }), {
@@ -106,6 +108,7 @@ it('an agent born in a group: the row and its page are the group\'s folders, ❌
   await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent('1 台设备，1 个文件夹');
 
   await page.getByTestId('session-details-devices-folders').click();
+  await page.getByTestId('agent-folder-toggle').click();
   await expect.element(page.getByTestId('group-folder-row')).toHaveTextContent('repo');
   expect(page.getByTestId('group-folder-row').elements()).toHaveLength(1);
   await page.getByTestId('group-folder-more').click();
@@ -123,6 +126,7 @@ it('an agent born in no chat: its private chat\'s folders, named', async () => {
   // Exactly the name: one folder is not 「notes 等 1 个」 (Chinese has no singular plural form).
   await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent(/^设备与文件夹notes$/);
   await page.getByTestId('session-details-devices-folders').click();
+  await page.getByTestId('agent-folder-toggle').click();
   await expect.element(page.getByTestId('group-folder-row')).toHaveTextContent('notes');
 });
 
@@ -142,6 +146,7 @@ it('a side session: its parent\'s birth group', async () => {
   updateDeviceSessions('laptop', { cached: false, loading: false, error: null, sessions: [{ conversationId: 'root', supported: true, runtime: 'acp', bornInChatId: 'group-1' } as SessionpageSessionSummary] });
   await mount(row({ parentConversationId: 'root', chatId: 'dm-1' }));
   await page.getByTestId('session-details-devices-folders').click();
+  await page.getByTestId('agent-folder-toggle').click();
   await expect.element(page.getByTestId('group-folder-row')).toHaveTextContent('repo');
 });
 
@@ -157,6 +162,7 @@ it('shows the new standalone agent folder from the chat list before the director
   await mount(row({}));
   await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent('notes');
   await page.getByTestId('session-details-devices-folders').click();
+  await page.getByTestId('agent-folder-toggle').click();
   await expect.element(page.getByTestId('group-folder-row')).toHaveTextContent('notes');
 });
 
@@ -169,5 +175,36 @@ it('reserves the folder row during creation and opens the correct group when it 
   updateDeviceSessions('desktop', { cached: false, loading: false, error: null, sessions: [row({ bornInChatId: 'group-1' })] });
   await expect.element(entry).toHaveTextContent('1 台设备，1 个文件夹');
   await entry.click();
+  await page.getByTestId('agent-folder-toggle').click();
   await expect.element(page.getByTestId('group-folder-row')).toHaveTextContent('repo');
+});
+
+it('opens the selected phone mount in Files with its own device and full path', async () => {
+  await page.viewport(390, 844);
+  const { AgentFolderList } = await import('@renderer/features/sessions/agent-folders-details');
+  const onOpen = vi.fn(async () => {});
+  mounts.byChat.set('group-1', ['/srv/a/repo', '/srv/b/docs']);
+  harness = createReactHarness();
+  await harness.render(
+    <DevicesContext.Provider value={devices}>
+      <AgentFolderList mobile chatId="group-1" onBack={() => {}} onOpen={onOpen} />
+    </DevicesContext.Provider>
+  );
+  const toggle = page.getByTestId('agent-folder-toggle');
+  const entries = page.getByTestId('group-folder-open');
+  await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(entries.elements()).toHaveLength(0);
+  await expect.element(page.getByTestId('group-folder-add')).toHaveAccessibleName('添加文件夹');
+  expect(page.getByTestId('group-folders').element().textContent).not.toContain('我的');
+  await toggle.click();
+  expect(entries.elements()).toHaveLength(2);
+  await toggle.click();
+  expect(entries.elements()).toHaveLength(0);
+  await toggle.click();
+  await entries.filter({ hasText: 'docs' }).click();
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith('group-1', expect.objectContaining({
+    root: 'workspace', workspace: 'folder:box//srv/b/docs', folder: null,
+  }));
+  await entries.filter({ hasText: 'repo' }).click();
+  expect(onOpen).toHaveBeenLastCalledWith('group-1', expect.objectContaining({ workspace: 'folder:box//srv/a/repo' }));
 });

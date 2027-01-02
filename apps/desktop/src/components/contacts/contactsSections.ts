@@ -1,6 +1,3 @@
-import { contactCategories } from '@/lib/contactCategories'
-import { categoryRows, type ContactCategory } from '@/lib/contactGrouping'
-import { useRosters } from '@/lib/rosterChanges'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
@@ -16,12 +13,11 @@ import { useDirectoryWithAliases } from '@/hooks/useDirectoryAliases'
 // gugu-dev#2745 机器人:我建的群机器人(别处运行、不在哪台设备上);一个都没有就不出这一组。
 // 分组本身只算一次:左栏的计数(ContactsSectionNav)、右边铺开的内容(ContactsSectionPane)、搜索结果的分节读同一份。
 
-export type ContactsSectionKind = 'device' | 'organization' | 'people' | 'groups' | 'category'
+export type ContactsSectionKind = 'device' | 'organization' | 'people' | 'groups'
 
 export interface ContactsSection {
-  /** 'local' | 'unknown' | 设备 key | 'organization' | 'people' | 'groups' | category id */
+  /** 'local' | 'unknown' | 设备 key | 'organization' | 'people' | 'groups' */
   key: string
-  category?: ContactCategory
   kind: ContactsSectionKind
   scope?: ContactsDeviceScope | 'external'
   title: string
@@ -39,19 +35,17 @@ export interface ContactsSection {
 /** How many there are. None held and the reading not done, or failed: not known, ❌ 0. */
 const countOf = (rows: readonly unknown[], status: ContactsLoadStatus) => rows.length > 0 || status === 'ready' ? rows.length : undefined
 
-export function useContactsSections(agents: ContactUser[], people: ContactUser[], groups: ContactGroupChat[], currentUserId?: string | null, active = true): ContactsSection[] {
+export function useContactsSections(agents: ContactUser[], people: ContactUser[], groups: ContactGroupChat[], currentUserId?: string | null): ContactsSection[] {
   const { t } = useTranslation('contacts')
   // #7199 个人助理住的那台那一段,段名是它的名字(用户看不到它住在哪)。
   const devices = useDisplayDevices(useDevicesStore().devices)
   const { contactsStatus, groupChatsStatus } = useContactsStore()
-  const rosterIds = useRosters(useMemo(() => groups.map((group) => group.id), [groups]))
-  const categories = valueOf(useReplica(contactCategories, active && currentUserId ? [] : null))
   const myBots = valueOf(useReplica(myBotList, []))
   const { people: members, section: organization } = useDirectoryWithAliases()
   return useMemo(() => {
     const botIds = new Set((myBots ?? []).map((bot) => bot.id))
     const bots = agents.filter((agent) => botIds.has(agent.id))
-    const partition = partitionContactsByDevice(agents.filter((agent) => !botIds.has(agent.id)), groups, rosterIds, devices, currentUserId)
+    const partition = partitionContactsByDevice(agents.filter((agent) => !botIds.has(agent.id)), [], {}, devices, currentUserId)
     const titleOf = (scope: ContactsDeviceScope, label: string | null, key: string) =>
       scope === 'local' ? t('panel.localDeviceSectionTitle') : scope === 'device' ? label ?? key : t('panel.agentSectionTitle')
     return [
@@ -63,16 +57,8 @@ export function useContactsSections(agents: ContactUser[], people: ContactUser[]
       ...(bots.length ? [{ key: 'external', kind: 'device' as const, scope: 'external' as const, title: t('panel.externalSectionTitle'),
         agents: bots, groups: [], people: [], count: bots.length, primary: false }] : []),
       ...(organization ? [{ key: 'organization', kind: 'organization' as const, title: organization.title, agents: [], groups: [], people: [...members], count: organization.count, primary: false }] : []),
-      { key: 'people', kind: 'people', title: t('panel.contactSectionTitle'), agents: [], groups: [], people, count: countOf(people, contactsStatus), primary: false },
-      { key: 'groups', kind: 'groups', title: t('panel.groupSectionTitle'), agents: [], groups: partition.cloudGroups, people: [], count: countOf(partition.cloudGroups, groupChatsStatus), primary: false },
-      ...(categories?.map((category): ContactsSection => {
-        const rows = categoryRows(category, people, groups)
-        const ready = contactsStatus === 'ready' && groupChatsStatus === 'ready'
-        return {
-          key: category.id, kind: 'category', title: category.name, category, ...rows, agents: [],
-          count: ready ? rows.people.length + rows.groups.length : undefined, primary: false,
-        }
-      }) ?? []),
+      { key: 'people', kind: 'people', title: t('panel.directoryFriends'), agents: [], groups: [], people, count: countOf(people, contactsStatus), primary: false },
+      { key: 'groups', kind: 'groups', title: t('panel.groupSectionTitle'), agents: [], groups, people: [], count: countOf(groups, groupChatsStatus), primary: false },
     ]
-  }, [categories, agents, people, groups, rosterIds, devices, currentUserId, contactsStatus, groupChatsStatus, t, myBots, members, organization])
+  }, [agents, people, groups, devices, currentUserId, contactsStatus, groupChatsStatus, t, myBots, members, organization])
 }

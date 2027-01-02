@@ -1,7 +1,6 @@
-import { useState, type ReactNode } from 'react'
-import { CategoryPicker } from './CategoryPicker'
+import { type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Archive, Tag, Users } from '@/lib/icons'
+import { Archive, Users } from '@/lib/icons'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { Button } from '../ui/Button'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
@@ -18,12 +17,11 @@ import { useToast } from '../toastContext'
  * selected it is off. Archived agents leave the selection; failed ones and people stay, named with the reason.
  * It wraps the content pane it floats over; outside selection mode only that pane is drawn.
  */
-export function ContactsSelectionBar({ open, children, contacts, selectedIds, members, canInvite, ownerId, archive, onSelectionChange, onCreateGroupFromSelection }: {
+export function ContactsSelectionBar({ open, children, contacts, selectedIds, canInvite, ownerId, archive, onSelectionChange, onCreateGroupFromSelection }: {
   open: boolean
   children: ReactNode
   contacts: readonly ContactUser[]
   selectedIds: ReadonlySet<string>
-  members: string[]
   canInvite: boolean
   ownerId: string | undefined
   archive: (id: string, options: AgentArchiveOptions) => Promise<void>
@@ -32,8 +30,6 @@ export function ContactsSelectionBar({ open, children, contacts, selectedIds, me
 }) {
   const { t } = useTranslation('contacts')
   const { toast } = useToast()
-  const [choosing, setChoosing] = useState(false)
-  const canGroup = members.length > 0 && members.length === selectedIds.size
   const agents = contacts.filter((contact) => selectedIds.has(contact.id) && isOwnedAgent(contact, ownerId))
   const archiveSelected = async () => {
     try {
@@ -55,11 +51,9 @@ export function ContactsSelectionBar({ open, children, contacts, selectedIds, me
           className="pointer-events-auto flex max-w-full min-h-11 flex-wrap items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[var(--popover)] pr-1.5 pl-4 text-[length:var(--font-body)] text-[var(--text-secondary)] shadow-[var(--shadow-lift)]">
           <span className="pr-2 tabular-nums">{t('panel.selectedCount', { count: selectedIds.size })}</span>
           <Button variant="secondary" size="md" data-testid={AUTOMATION_TEST_IDS.contactsArchiveSelection} disabled={agents.length === 0} onClick={() => void archiveSelected()}><Archive size={14} />{t('panel.archiveSelected')}</Button>
-          {canGroup && <Button size="md" data-testid="category-add-selected" onClick={() => setChoosing(true)}><Tag size={14} />{t('categories.add')}</Button>}
           <Button variant="primary" size="md" data-testid={AUTOMATION_TEST_IDS.contactsCreateGroupFromSelection} disabled={!canInvite || selectedIds.size === 0} onClick={onCreateGroupFromSelection}><Users size={14} />{t('panel.createGroupWithSelected')}</Button>
         </div>
       </div> : null}
-      {open && choosing && canGroup && <CategoryPicker members={members} onClose={() => setChoosing(false)} onSaved={() => onSelectionChange(new Set())} />}
     </div>
   )
 }

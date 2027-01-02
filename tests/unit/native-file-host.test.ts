@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { createAttachmentUploadHost } from '../../apps/desktop/electron/attachmentUploadHost'
 import { createNativeFileHost } from '../../apps/desktop/electron/nativeFileHost'
 import { FileReadRevokedError, MissingFileObjectError, fileReadError, type FileBytes, type FileContext, type FileReadFailure, type FileRevision } from '@gugu/core/shared/fileResolver'
 
@@ -24,6 +25,29 @@ async function fixture() {
 }
 
 describe('native file capabilities are scoped and never expose incomplete originals', () => {
+  it.each(['cancel', 'close', 'account'])('scopes folder upload cancellation to the originating window (%s)', async action => {
+    const { local, ssh } = await fixture()
+    const attachments = createAttachmentUploadHost({ account: async () => null, progress: vi.fn(), warn: vi.fn() })
+    const entered = Promise.withResolvers<AbortSignal>()
+    const upload = vi.spyOn(attachments, 'place').mockImplementation(async (_request, signal) => {
+      entered.resolve(signal)
+      return new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+    })
+    const host = createNativeFileHost({ owner: async () => 'owner', alive: () => true, local, ssh, serve, attachments })
+    const request = { owner: 'owner', id: 'upload', chatId: 'room', file: { path: '', name: 'a.bin', size: 3, data: bytes.buffer, contentType: 'application/octet-stream' } }
+    await expect(host.place(1, { ...request, owner: 'other' }, vi.fn())).rejects.toThrow('account or window changed')
+    expect(upload).not.toHaveBeenCalled()
+    const pending = host.place(1, request, vi.fn())
+    const signal = await entered.promise
+    host.cancelPlacement(2, request.id)
+    expect(signal.aborted).toBe(false)
+    const rejected = expect(pending).rejects.toMatchObject(action === 'cancel' ? { name: 'AbortError' } : { message: 'File reader account or window changed' })
+    if (action === 'close') await host.drop(1)
+    else if (action === 'account') await host.ownerChanged('other')
+    else host.cancelPlacement(1, request.id)
+    await rejected
+  })
+
   it('publishes as the authenticated owner and refuses a lost account or closed window', async () => {
     const f = await fixture(), request = { chatId: 'group', file: { name: 'file.bin', path: join(tmpdir(), 'file.bin'), size: 3, contentType: 'application/octet-stream' } }
     await expect(f.host.publish(1, request)).resolves.toEqual({ id: 'item', version: 1 })
