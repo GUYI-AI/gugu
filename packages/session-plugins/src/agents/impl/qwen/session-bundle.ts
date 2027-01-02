@@ -44,6 +44,14 @@ const QWEN_NATIVE_HOME = {
 
 export const qwenSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
+  nativeAsk: {
+    acp: { kind: 'launch', args: ['--exclude-tools=ask_user_question,ask_user_question_async,wait_for_user_input'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'launch', args: ['--exclude-tools=ask_user_question,ask_user_question_async,wait_for_user_input'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
+  // The terminal command passes `--exclude-tools`; Qwen Code below 0.4.0 exits on the unknown argument.
+  runtimeCompatibility: {
+    'tui': { kind: 'semver-supported-floor', supportedFloor: '0.4.0', versionArgs: ['--version'] },
+  },
   skills: { configRoot: ['skills'], project: [], evidence: 'Qwen Code reads $QWEN_HOME/skills with --experimental-skills (index.ts launch flag); a project folder is not verified.' },
   nativeHome: QWEN_NATIVE_HOME,
   configRoot: {
@@ -297,12 +305,6 @@ export const qwenSessionBundleDescriptor = {
      * —— 咕咕观测得到「本轮在飞」。
      */
     observability: { kind: 'native', channel: 'acp-update' },
-    /**
-     * `session/request_permission` 落进 `pendingPermissions`(cell.ts:318),由人在会话界面
-     * 选项后 `resolvePermission` 回填(apps/desktop/src/session/renderer/features/sessions/
-     * acp/acp-chat-panel.tsx:377)—— 一条真通到人的路。
-     */
-    askUser: { kind: 'native', channel: 'permission-ask' },
     /** ACP `plan` 更新归一成结构化 `entries`(session-core/src/acp/reducer/normalized-event.ts:155),不是纯 markdown。 */
     todo: { kind: 'native', channel: 'acp-plan' },
     /**

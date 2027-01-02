@@ -21,6 +21,7 @@ import { modelsCapability } from './capabilities/models';
 import { pluginsCapability } from './capabilities/plugins';
 import { promptCapability } from './capabilities/prompt';
 import { sessionBundleCapability } from './capabilities/session-bundle';
+import { withNativeAskLaunch } from './native-ask-launch';
 import { sessionsCapability } from './capabilities/sessions';
 import { subscriptionCapability } from './capabilities/subscription';
 import { trustCapability } from './capabilities/trust';
@@ -86,7 +87,8 @@ export const definePlugin: (
 export const registerPluginBehavior: (
   plugin: CLIAgentPluginDefinition,
   behavior: CapabilityBehaviors<Capabilities>
-) => CLIAgentPluginProvider = pluginFramework.registerPluginBehavior;
+) => CLIAgentPluginProvider = (plugin, behavior) =>
+  pluginFramework.registerPluginBehavior(plugin, withNativeAskLaunch(plugin.metadata.id, plugin.capabilities.sessionBundle, behavior));
 
 export type {
   PluginIconAsset as AgentIconAsset,
@@ -248,7 +250,6 @@ export type {
   SessionTuiHostAdapter,
   SessionpageHostAdapter,
   SessionTuiInterrupt,
-  SessionTuiQuestionAnswer,
   TomlOverlay,
   JsonOverlay,
   UnitDelivery,
@@ -259,6 +260,10 @@ export {
   EVIDENCE_CITATION_PATTERN,
   citedEvidenceSchema,
   harnessSelfUpdateLaunch,
+  nativeAskLaunch,
+  NATIVE_ASK_HOOK_ENV, nativeAskTools,
+  type NativeAsk,
+  type NativeAskControl,
   harnessPinnedEnv,
   hasCitedEvidence,
   matchesRuntimeCompatibility,

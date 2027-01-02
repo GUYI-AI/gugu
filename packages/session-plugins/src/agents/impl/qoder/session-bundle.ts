@@ -60,6 +60,10 @@ const unverifiedExtension = unverified('extension');
 
 export const qoderSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'absent', evidence: 'Without form elicitation the CLI declines the question itself. Read from the published source, not run' },
+    tui: { kind: 'launch', args: ['--disallowed-tools=AskUserQuestion'], evidence: 'The argument is accepted; the tool list needs a signed-in account. 2027-01-02' },
+  },
   platform: harnessPlatform,
   // 只有终端腿拿得到平台模型(ACP 腿的注入契约 `wired: false`,信封没有 argv 载体)。会话级 0600 BYOK settings
   // 文档里写的是宿主回环中转与宿主口令,经 `--settings <path>` 指过去;网关令牌留在宿主,到期在中转上续 / 换。
@@ -204,12 +208,6 @@ export const qoderSessionBundleDescriptor = {
      * —— 咕咕观测得到「本轮在飞」。
      */
     observability: { kind: 'native', channel: 'acp-update' },
-    /**
-     * `session/request_permission` 落进 `pendingPermissions`(cell.ts:318),由人在会话界面
-     * 选项后 `resolvePermission` 回填(apps/desktop/src/session/renderer/features/sessions/
-     * acp/acp-chat-panel.tsx:377)—— 一条真通到人的路。
-     */
-    askUser: { kind: 'native', channel: 'permission-ask' },
     /** ACP `plan` 更新归一成结构化 `entries`(session-core/src/acp/reducer/normalized-event.ts:155),不是纯 markdown。 */
     todo: { kind: 'native', channel: 'acp-plan' },
     /**

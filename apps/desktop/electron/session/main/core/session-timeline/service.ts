@@ -67,15 +67,11 @@ import { readSessionModelMenu, readSessionPermissionAgentName, type SessionpageS
 import {
   acpSessionLive,
   deliverPermissionDecision,
-  deliverQuestionAnswer,
   deliverSessionCancel,
   deliverSessionText,
   ensureAcpSessionLive,
   permissionChannelError,
-  prepareQuestionAnswer,
   SessionWriteError,
-  type PreparedQuestionAnswer,
-  type SessionWriteTarget,
 } from './write-bridge';
 import { foldedIndexSources } from './record-timeline';
 import { sessionList, statusFieldsOf, summaryOf, withAgent } from './session-list';
@@ -917,7 +913,8 @@ async function respondOn(
     if (!('optionId' in input)) {
       const question = settlementOf(timeline, input.itemId);
       if (question?.origin?.source === 'agent-question') return respondAskQuestion(timeline, input, question);
-      return await respondQuestion(target, timeline, input);
+      // The harness's own question tool is off at launch: its question is answered where it is drawn.
+      return fail('no_question_channel', 'This question cannot be answered from here');
     }
     const hostReply = respondHostOption(timeline, input);
     if (hostReply) return hostReply;
@@ -944,52 +941,6 @@ async function respondOn(
   } finally {
     release(acquired.value);
   }
-}
-
-/**
- * 终端提问(#6798、#7035):核对回答 → 认领 → 写取消键关掉选择器 → 等记录里这道题有了结果 → 把回答当消息发过去。
- * 回答发出去就是受理;agent 接下来怎么做以记录为准,卡片跟着记录走。
- */
-async function respondQuestion(
-  target: SessionWriteTarget,
-  timeline: SessionTimeline,
-  input: Exclude<SessionpageSessionRespondRequest, { optionId: string }>
-): Promise<SessionTimelineResult<SessionpageSessionRespondResult>> {
-  await timeline.catchUp();
-  const current = settlementOf(timeline, input.itemId);
-  const unavailable = permissionChannelError(target, 'question', current?.questions);
-  if (unavailable) return fail(unavailable.code, unavailable.message);
-  if (!current?.questions) return fail('question_not_found', '这条会话里没有这道提问');
-  if ('discuss' in input) return fail('answer_invalid', 'Discussion is only available for a host question');
-  let prepared: PreparedQuestionAnswer;
-  try {
-    prepared = prepareQuestionAnswer(target, current.questions, 'decline' in input ? 'decline' : input.answers);
-  } catch (error) {
-    if (error instanceof SessionWriteError) return fail(error.code, error.message);
-    throw error;
-  }
-  const settled = timeline.settle({ itemId: input.itemId, optionId: null, by: input.by });
-  if (!settled.ok) return { ok: true, value: { accepted: false, settlement: settled.existing } };
-
-  const stillOpen = async () => {
-    await timeline.catchUp();
-    return timeline.questionOpen(input.itemId);
-  };
-  const delivered = await deliverQuestionAnswer(target, prepared, { askedAt: current.askedAt, stillOpen });
-  if (!delivered.ok) {
-    if (delivered.error.code === 'question_gone') {
-      // 问出这道题的进程已经不在了:这条永远等不到结果,作废它,❌ 放回可答。
-      timeline.releaseSettlement(input.itemId);
-      timeline.cancelSettlement(input.itemId);
-      return fail(delivered.error.code, delivered.error.message);
-    }
-    // 其余失败一律放掉认领:选择器还开着 ⇒ 回到可答(再答 = 再按一次取消键,无害);
-    // 已经有了结果(终端那头答了,或取消了却没发出回答)⇒ 放掉即「不需要回答了」,原因随错误带回。
-    await timeline.catchUp();
-    timeline.releaseSettlement(input.itemId);
-    return fail(delivered.error.code, delivered.error.message);
-  }
-  return { ok: true, value: { accepted: true, settlement: settled.settlement } };
 }
 
 function settlementOf(timeline: SessionTimeline, itemId: string): Settlement | null {

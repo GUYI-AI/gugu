@@ -110,6 +110,7 @@ import {
   type SessionMaterialization,
   type SessionMaterializationContext,
   type SessionMcpServer,
+  nativeAskTools,
 } from '@gugu/session-core/agents/plugins';
 const CODEX_GUGU_PACKAGE_ID = 'gugu-product-codex';
 const CODEX_GUGU_PLUGIN_ID = 'gugu-product';
@@ -183,6 +184,10 @@ const CODEX_SKILLS = {
 
 export const codexSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
+  nativeAsk: {
+    acp: { kind: 'config', tools: ['request_user_input'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    'app-server': { kind: 'config', tools: ['request_user_input'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   skills: CODEX_SKILLS,
   nativeHome: CODEX_NATIVE_HOME,
   configRoot: {
@@ -304,20 +309,6 @@ export const codexSessionBundleDescriptor = {
       + ' 同仓 codex-rs/tui/src/status_indicator_widget.rs:104「interrupt_binding: Some(key_hint::plain(KeyCode::Esc))」;'
       + ' https://developers.openai.com/codex/cli/reference「Interactive shortcuts」Ctrl+C = 关闭会话;取证 2026-09-15',
   },
-  /**
-   * 终端腿的 `request_user_input` 选择器能从咕咕的提问卡回答(#7035):Esc 打断这一轮(记录里这条工具调用的输出是
-   * 「aborted by user」),再把回答当消息发过去。⚠️ 有人在终端里打开了备注框时,第一下 Esc 只关备注框
-   * (`request_user_input/mod.rs:1214`)⇒ 宿主等不到结果、报错并放回可答,再答一次就是再按一下。
-   */
-  sessionTuiQuestionAnswer: {
-    cancel: '\u001b',
-    settleMs: 20,
-    maxWaitMs: 2000,
-    evidence:
-      'openai/codex@cd85a26cae00 codex-rs/tui/src/bottom_pane/request_user_input/mod.rs:645(Esc = interrupt_key)、:1214(备注框开着先关备注);'
-      + ' 选择器底栏「esc to interrupt」(同目录 snapshots);Esc 后再发消息 agent 照答:'
-      + ' 实测 Codex 0.153.4,7/7;取证 2026-10-09',
-  },
   runtimeCompatibility: {
     'acp': {
       kind: 'semver-supported-floor',
@@ -406,107 +397,8 @@ export const codexSessionBundleDescriptor = {
     // session-runtime/src/acp-agents/machine/machine.ts 的 projectSessionState 产出
     // isGenerating / canCancel / backgroundAgentCount。
     observability: { kind: 'native', channel: 'acp-update' },
-    // 判据是**往返**(见 `tui-coexistence.ts` 末尾:带选项的问题 -> 界面 -> 用户选 -> 答案回到
-    // agent),不是「收得到一个"它在等人"的通知」。桥现在走的就是这条:codex 的
-    // `item/tool/requestUserInput` -> ACP `session/request_permission` -> `cell.ts` 的待决请求
-    // -> permission-band -> `resolvePermission` 按 id 回填 -> 桥把人选的 label 回给 codex。
-    // 与 qoder/claude 等同通道同形状:`permission-ask` 本来就只表达**带选项**的一问一答,
-    // 自由文本/多选/密文三种形状全生态都在这条通道之外(见下面的形状对照),不是 codex 独有的欠。
-    askUser: { kind: 'native', channel: 'permission-ask' },
     // The bridge maps native turn/plan/updated snapshots to the shared ACP checklist.
     todo: { kind: 'native', channel: 'acp-plan' },
-    // ⚠️ 上游**两条都有**,这一波逐条取到了坐标,记在这里免得下一个人再当「厂商也没有」:
-    //  · 问用户:app-server 协议有整整十条**服务端→客户端请求**(每条都声明了 response,
-    //    即 codex 发出后阻塞等答案),`codex-rs/app-server-protocol/src/protocol/common.rs:1663`
-    //    起的 `server_request_definitions!`。与本维相关的是 `item/tool/requestUserInput`(:1680,
-    //    「EXPERIMENTAL - Request input from the user for a tool call.」)与
-    //    `item/commandExecution/requestApproval`(:1667)/`item/fileChange/requestApproval`(:1674)。
-    //
-    //    ### askUser 这一格的实情(2026-08-24 亲验,**上一版三条断言全错,已更正**)
-    //
-    //    上一版写:「桥只有 respond/notify、发不出带 id 的客户端请求 ⇒ 这些请求它一条都答不了,
-    //    codex 会在那里阻塞」。三条逐条证伪:
-    //     1. ❌「答不了」—— 桥**三条全都接了**:`codex-app-server-acp.mjs:847`(两条
-    //        `requestApproval`)、`:851`(`item/permissions/requestApproval`)、
-    //        `:862`(`item/tool/requestUserInput`)。
-    //     2. ❌「发不出带 id 的请求」—— `appRequest()`(同文件 `:80`)第一行就是
-    //        `const id = appNextId++`,挂 pending promise 等回包。它就是在发带 id 的请求。
-    //     3. ❌「codex 会阻塞」—— 恰恰相反,`handleAppRequest` 在 `:933` 被**无条件**调用
-    //        (`if (message.id !== undefined && message.method)`),没有任何开关、也不看
-    //        auto-approve 档位。从来不会停在那里。
-    //
-    //    实际发生的是:
-    //     · 两条 `requestApproval` -> 桥把 Codex 的决定交给 ACP `session/request_permission`,再原样回写;
-    //     · `item/permissions/requestApproval` -> 桥把 turn/session 范围交给人选择,拒绝回空权限;
-    //     · `item/tool/requestUserInput` -> **替用户挑答案**:拿
-    //       `/\b(allow|approve|yes|continue|use|run)\b/i` 去匹配每个选项的 label+description,
-    //       命中就选它,**一个都不命中就取 `options[0]`**,然后把 label 当作用户的回答发回去。
-    //
-    //    ⚠️ 前两条与 `autoApprove: { kind: 'supported' }` 的自治模型是自洽的(用户就是要它别问)。
-    //    但第三条不同:上游给 `item/tool/requestUserInput` 的说明是「Request input from the user
-    //    for a tool call」—— 那是**向人提问**,不是权限闸。而那个正则找的全是许可类词,
-    //    一道内容型问题(「这三个方案选哪个」)上一个都不会命中,于是恒定落到 `options[0]`,
-    //    一个与问题无关的任选项被当成用户的回答送了回去。全仓搜 `requestUserInput` 只有
-    //    桥里这一处命中 —— **没有任何一条路径把这个问题呈给人看**。
-    //
-    //    ⇒ 所以这一格的准确说法是:**通到人的那一段没有接**(不是"往返不存在"),
-    //    而缺口处现在填着一个会替用户表态的启发式。
-    //
-    //    ### 「要不要阻塞」不是产品决定 —— **协议里逐请求带着这个开关**
-    //
-    //    ⚠️ 上一版这里写「这属于产品决定,不该替 owner 定」。**那是查得不够。**
-    //    wire 形状(上游 ts-rs 生成物,同一 sha,`schema/typescript/v2/`):
-    //      `ToolRequestUserInputParams = { threadId, turnId, itemId,`
-    //      `                               questions: ToolRequestUserInputQuestion[],`
-    //      `                               isBlocking: boolean,`
-    //      `                               autoResolutionMs: number|null }`  <- 后者已 @deprecated,
-    //                                                       原文「Use `isBlocking` to decide whether
-    //                                                       the request should block」
-    //    ⇒ **codex 每一次都告诉客户端这一问该不该阻塞**,不需要咕咕定一条全局策略。
-    //      而桥**把这个字段整个忽略了**:`isBlocking` 真假一律走同一条"自己编个答案"。
-    //
-    //    ### 「能不能渲染」才是真前提,答案是「只有一种形状能」
-    //
-    //    codex 能问的(`ToolRequestUserInputQuestion` / `...Answer`):
-    //      `{ id, header, question, isOther: bool, isSecret: bool, options: Option[] | null }`
-    //      `Answer = { answers: string[] }`   <- 数组,可多选
-    //    咕咕现有的渲染面(`session-ui/.../chat-composer/permission-band.tsx:30-44`):
-    //      `ComposerPermissionRequest = { requestId, title, options: ComposerPermissionOption[] }`
-    //      `onResolve: (optionId: string) => void`   <- 只回**一个** optionId
-    //    逐形状对照:
-    //     · 单选(`options` 非空)      -> ✅ 能渲染。`acp-chat-panel.tsx:372` 取 `permissionQueue[0]`,
-    //       是**队列、一次渲一个** => codex 一次问 N 个的形状天然串行解决,不必另设计。
-    //     · 自由文本(`options: null`) -> ❌ permission-band 里**没有任何输入框**。
-    //     · 多选(`answers: string[]`) -> ❌ `onResolve` 只回一个 optionId。
-    //     · 密文(`isSecret`)          -> ❌ 同上,另见下面的隐患。
-    //     · 另有两处小的:codex 给 `header` + `question` 两段文案,咕咕只有一个 `title`;
-    //       `isOther` 允许用户答选项之外的东西,现有面板给不了。
-    //
-    //    ⇒ 范围线是它自己落下来的,不需要谁拍板。**三条都已落地(本 PR)**:
-    //      · `isBlocking && options 非空 && 非密文` —— 真的问人。桥补了两样原本缺的东西:
-    //        一条「自己发问、等回答」的出站通道(此前对 host 只有 respond/notify),
-    //        以及 stdin 分派里**响应**那一支(此前「有 id 无 method」的消息被整类丢弃,
-    //        所以桥在物理上收不到人的回答 —— 这才是那个启发式的来历)。
-    //      · 其余三种形状(自由文本 / 多选 / 密文)—— 要先补 UI,那是另一件活,没混进来;
-    //        它们如实回 `answers: []`。
-    //      · `isBlocking: false` —— 同样如实回空。用 `options[0]` 冒充用户表态踩的是本仓
-    //        ❌fake / fail-loud 铁律,没有任何自治档位能为它辩护。
-    //
-    //    ⚠️ 「空答案会不会把 codex 卡住」这条原本记成阻塞项(「没实测过,而 d15 不跑 e2e」),
-    //    已由上游源码结清,不需要真跑:回包被
-    //    `serde_json::to_string(&response)` 直接当 tool output 交给模型,没有校验、没有错误
-    //    分支(`core/src/tools/handlers/request_user_input.rs`);上游自己的测试就用
-    //    `ToolRequestUserInputResponse { answers: HashMap::new() }`
-    //    (`tui/src/app/app_server_requests.rs:1002`);参考客户端 TUI 的真实路径也是
-    //    **排队等人、从不代答**(`:145` 入队 / `:391` 出队)。
-    //    ⚠️ 另更正一处:`isBlocking` 是逐请求带在线上没错,但上游是**按协作模式派生**的
-    //    (`is_blocking: mode == ModeKind::Plan`),所以真正问到人主要发生在 plan 模式。
-    //    ❌ 别在桥里加一条全局开关去覆盖它。
-    //
-    //    ⚠️ **给实现者的隐患,现在还没发作**:`session-runtime/.../session/cell.ts:328` 的
-    //    `rawLog.record({ kind: 'permission_request', request: params })` 把整个请求原样落日志。
-    //    今天无害(记的是问题不是答案),但一旦接上 `isSecret` 的自由文本,
-    //    用户敲进去的密码/token 就会经这条路进日志。**接密文那一支之前必须先掐掉这条记录。**
     // Checklist updates are separate from plan-mode prose (`item/plan/delta`).
     // Codex 0.164.0 requires tools.update_plan.enabled=true; the bridge maps step to content,
     // inProgress to in_progress, and supplies ACP's required medium priority.
@@ -1042,6 +934,9 @@ export function materializeCodexSessionBundle(
       ...(ctx.surface === 'app-server' ? codexProjectTrustArgs(ctx.cwd) : []),
       ...modelArgs(ctx.surface, bundle, env),
       ...OWN_BROWSER_PLUGIN_ARGS,
+      // The key covers the tool's async form too.
+      ...nativeAskTools(codexSessionBundleDescriptor, ctx.surface)
+        .flatMap((tool) => ['-c', `tools.experimental_${tool}.enabled=false`]),
     ],
     env,
     // ACP 面按**名字**声明哪些 server 上 ACP 的 `session/new`;凭据的值不进 materialization,

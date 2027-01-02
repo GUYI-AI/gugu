@@ -47,6 +47,9 @@ const noNativePackage: Degradation = {
 
 export const kiroSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'upstream-blocked', evidence: 'Kiro spec mode and subagents ask through an unnamed built-in; excludedTools has no documented id for it.' },
+  },
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: {
     envVar: 'KIRO_HOME',

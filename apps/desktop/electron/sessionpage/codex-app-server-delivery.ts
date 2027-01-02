@@ -31,7 +31,7 @@ import {
   versionProbeEnv,
 } from '@main/core/agents/session-runtime-compatibility'
 import { onErrorEvents, withAbort, type SerializedError } from '@gugu/session-shared'
-import { codexQuestionItem, isSignInFailure, type HarnessAsk } from '@gugu/session-core/acp'
+import { isSignInFailure } from '@gugu/session-core/acp'
 import { loginShellPathDiagnosis } from '../shellPath'
 import type { ChildProcess } from 'node:child_process'
 import { codexSpawnDiagnostic, codexVersionFromUserAgent } from '@gugu/core/local/codex-spawn-diagnostic.mjs'
@@ -131,10 +131,6 @@ interface CodexAppServerRuntimeOptions {
   onThreadName?: (name: string) => void
   onThreadModel?: (model: CodexThreadModel) => void
   onThreadRecord?: (record: CodexThreadRecord) => void
-  /** codex asked the person something without waiting for the answer (`request_user_input_async`). */
-  onAsked?: (ask: HarnessAsk) => void
-  /** The person typed into codex's own terminal (an input on this thread that Gugu did not send). */
-  onTerminalInput?: () => void
 }
 
 const trackedCodexAppServerSessions = new Set<CodexAppServerSession>()
@@ -1140,8 +1136,6 @@ export class CodexAppServerSession {
   private readonly turnCompletions: CodexTurnCompletionTracker
   private readonly turnStarts = new CodexTurnStartTracker()
   private readonly onThreadName?: CodexAppServerRuntimeOptions['onThreadName']
-  private readonly onAsked?: CodexAppServerRuntimeOptions['onAsked']
-  private readonly onTerminalInput?: CodexAppServerRuntimeOptions['onTerminalInput']
   private readonly onThreadModel?: CodexAppServerRuntimeOptions['onThreadModel']
   private readonly onThreadRecord?: CodexAppServerRuntimeOptions['onThreadRecord']
   /** 新建与重开都给 TUI 的 `-c`:模型窗口 + 工作目录的按次信任(codexTuiSessionConfigArgs)+ 模型目录。 */
@@ -1227,8 +1221,6 @@ export class CodexAppServerSession {
     this.handshakeTimeoutMs = runtimeOptions.handshakeTimeoutMs ?? this.startupTimeoutMs
     this.turnCompletions = new CodexTurnCompletionTracker(runtimeOptions.turnCompletionTimeoutMs)
     this.onThreadName = runtimeOptions.onThreadName
-    this.onAsked = runtimeOptions.onAsked
-    this.onTerminalInput = runtimeOptions.onTerminalInput
     this.onThreadModel = runtimeOptions.onThreadModel
     this.onThreadRecord = runtimeOptions.onThreadRecord
     this.sessionId = runtimeOptions.sessionId ?? agentKey
@@ -1398,18 +1390,6 @@ export class CodexAppServerSession {
     const pending = [...this.queuedDeliveries.values()]
     this.queuedDeliveries.clear()
     for (const entry of pending) entry.reject(error)
-  }
-
-  private observeQuestions(message: RpcMessage, threadId: string): void {
-    if (message.params?.threadId !== threadId) return
-    const item = message.params.item as { type?: unknown; clientId?: unknown } | undefined
-    if (message.method === 'item/completed') {
-      const ask = codexQuestionItem(item)
-      if (ask) this.onAsked?.(ask)
-    } else if (message.method === 'item/started' && item?.type === 'userMessage'
-      && !String(item.clientId ?? '').startsWith(GUGU_INPUT_PREFIX)) {
-      this.onTerminalInput?.()
-    }
   }
 
   /** `item/started` 的 userMessage 带着入队时的 clientUserMessageId → 认领那一条的轮 id。 */
@@ -1977,7 +1957,6 @@ export class CodexAppServerSession {
       this.observeThreadName(message, this.threadId)
       this.observeThreadModel(message, this.threadId)
       this.observeQueuedDispatch(message)
-      this.observeQuestions(message, this.threadId)
       const action = codexRecentActionFromEvent(message, this.threadId)
       if (action) {
         this.recentActionWindow = pushRecentAction(this.recentActionWindow, action, Date.now())

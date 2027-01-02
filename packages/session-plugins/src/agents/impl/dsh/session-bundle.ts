@@ -58,6 +58,9 @@ const DISABLED_ROWS = ['session-log-deepseek', 'plugin-package-inventory-deepsee
 
 export const dshSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'absent', evidence: 'No ask tool in the tool list of the acp profile (plan mode not checked). Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: {
     envVar: 'DSH_HOME',
@@ -111,7 +114,6 @@ export const dshSessionBundleDescriptor = {
   coexistence: {
     pause: { kind: 'native', channel: 'protocol-cancel' },
     observability: { kind: 'native', channel: 'acp-update' },
-    askUser: { kind: 'native', channel: 'permission-ask' },
     memory: { kind: 'native', channel: 'agents-md' },
   },
 } satisfies SessionBundleDescriptor;

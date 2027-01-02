@@ -185,6 +185,10 @@ export const kimiSessionBundleDescriptor = {
   // 托管侧:实测证明 env 注入的模型在 kimi 内部是 `__kimi_env_model__`,
   // `support_efforts` 挂不上去 ⇒ 档位只能落 config.toml(dd0463a634)。
   injectionMode: 'managed-config-root',
+  nativeAsk: {
+    acp: { kind: 'launch', env: { KIMI_CODE_TOOLS_DISABLED: 'AskUserQuestion' }, evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'launch', env: { KIMI_CODE_TOOLS_DISABLED: 'AskUserQuestion' }, evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   platform: harnessPlatform,
   // `KIMI_CODE_HOME` 与 `CODEX_HOME` / `QWEN_HOME` 同类:用户把数据根挪过家时唯一的告知方式;它也是 `kimi login` 拿到的那份环境。
   shellEnv: { passThrough: ['KIMI_API_KEY', 'KIMI_CODE_HOME'] },
@@ -409,7 +413,6 @@ export const kimiSessionBundleDescriptor = {
     //    hook 链主要报「转空闲」。
     pause: { kind: 'native', channel: 'protocol-cancel' },
     observability: { kind: 'native', channel: 'acp-update' },
-    askUser: { kind: 'native', channel: 'permission-ask' },
     todo: { kind: 'native', channel: 'acp-plan' },
     // memory:对应下面 `capabilities.memory` 登记的那两个 AGENTS.md —— 登记了文件,
     //    宿主 `AgentPluginHost.readMemoryFiles` 就真读得回来。
@@ -1040,7 +1043,11 @@ export function materializeKimiSessionBundle(
     mcpMaterializedByProvider: ctx.surface === 'tui',
   });
 
-  const env: Record<string, string> = { ...base.env, KIMI_CODE_NO_AUTO_UPDATE: '1' };
+  const env: Record<string, string> = {
+    ...base.env,
+    KIMI_CODE_NO_AUTO_UPDATE: '1',
+    // Questions go through session_ask_user.
+  };
   // 模型不再走 `KIMI_MODEL_*` env —— 那条路拿不到档位(实测四格矩阵见 `modelConfigOverlay`)。
   const modelOverlay = modelConfigOverlay(bundle);
   // 终端腿的编辑器偏好:关掉粘贴突发判定,否则注入的首句只会变成一个换行(见 `tuiEditorOverlay`)。

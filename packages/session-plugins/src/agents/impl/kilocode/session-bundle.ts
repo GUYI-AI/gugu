@@ -40,6 +40,10 @@ const KILO_NATIVE_CONFIG = { kind: 'native', channel: 'process-config' } as cons
  */
 export const kilocodeSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'config', tools: ['question', 'suggest'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'config', tools: ['question', 'suggest'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   platform: harnessPlatform,
   // Kilo-Org/kilocode@03a6f07d053cd7e6aa88fa1e258e93510335259f packages/core/src/flag/flag.ts:131
   projectConfigDisableEnv: 'KILO_DISABLE_PROJECT_CONFIG',
@@ -114,8 +118,6 @@ export const kilocodeSessionBundleDescriptor = {
     // The ACP leg is Kilo's own server (`kilo acp`). Cancel measured: `stopReason: cancelled`, process kept.
     pause: { kind: 'native', channel: 'protocol-cancel' },
     observability: { kind: 'native', channel: 'acp-update' },
-    // Measured `session/request_permission` with options. Clarifying questions are not wired in Gugu.
-    askUser: { kind: 'native', channel: 'permission-ask' },
     introspection: { kind: 'native', channel: 'config-scan' },
     memory: { kind: 'native', channel: 'agents-md' },
     // todo stays on the base class: this family's ACP bridge has `todowrite` but sends no plan.
@@ -211,6 +213,8 @@ function sessionCreatePatch(autonomy: SessionCapabilityBundle['autonomy']): Read
 
 const KILO_SESSION_BRAND: OpenCodeFamilySessionBrand = {
   adapterId: 'kilocode',
+  // `suggest` is Kilo's non-blocking review offer, a question card too.
+  nativeAsk: kilocodeSessionBundleDescriptor.nativeAsk,
   configSpec: KILO_CONFIG_SPEC,
   surfaces: kilocodeSessionBundleDescriptor.surfaces,
   credentialLifecycle: kilocodeCredentialLifecycle,

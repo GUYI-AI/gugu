@@ -22,6 +22,8 @@ import { lazyWorker, type WorkerHandle } from '@gugu/session-wire/worker';
 import { app } from 'electron';
 import { getHostIpc } from '@main/lib/host-ipc';
 import { appScope } from '@main/app/app-scope';
+import { ensureHooksInstalled } from '@main/core/agent-hooks/hook-config-service';
+import { getPlugin } from '@main/core/agents/plugin-registry';
 import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context';
 import { withLaunchedReview, type ClaudeReviewRunContext } from '@main/core/agents/claude-reviewer';
 import { setProviderSessionId } from '@main/core/sessions/set-session-id';
@@ -250,14 +252,6 @@ const acpWorker = lazyWorker(
           onEvent: ({ sessionId }) => {
             void import('../../asks/human-tool-wait').then(({ yieldHumanToolWaits }) => yieldHumanToolWaits(sessionId))
               .catch((error: unknown) => log.error('Human tool steering notification failed', { sessionId, error: String(error) }));
-          },
-        })
-      );
-      handle.scope.add(
-        await handle.client.agentAsked.subscribe(undefined, {
-          onEvent: ({ sessionId, ask }) => {
-            void import('../../sessions/agent-question').then(({ postHarnessQuestion }) => postHarnessQuestion(sessionId, ask))
-              .catch((error: unknown) => log.error('A question the agent asked could not be shown', { sessionId, error: String(error) }));
           },
         })
       );
@@ -863,6 +857,10 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
     },
   });
   if (sandboxed) Object.assign(runContext, await planSandbox(command.input, runContext, platformFiles));
+  // A chat that turns off its question tool by hook needs that hook in place, as a terminal start does.
+  if (getPlugin(command.input.providerId).capabilities.sessionBundle.nativeAsk?.acp?.kind === 'hook') {
+    await ensureHooksInstalled({ providerId: command.input.providerId, sessionPath: command.input.cwd, harnessVersion: null });
+  }
   return { ...command, input: { ...command.input,
     runContext: launchedReview && command.input.providerId === 'claude' ? withLaunchedReview(runContext, launchedReview) : runContext } };
 }

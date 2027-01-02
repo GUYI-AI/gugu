@@ -61,6 +61,9 @@ const autonomyViaAcpModes: Degradation = {
  */
 export const geminiSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'absent', evidence: 'gemini-cli excludes ask_user when it runs as an ACP agent (source).' },
+  },
   platform: harnessPlatform,
   // `GOOGLE_GEMINI_BASE_URL` 是宿主回环中转的根(不带 /v1),`GEMINI_API_KEY` 是宿主口令,经 `x-goog-api-key` 送到中转;
   // 网关令牌留在宿主,到期在中转上续 / 换,适配器不重开。
@@ -113,8 +116,6 @@ export const geminiSessionBundleDescriptor = {
     pause: { kind: 'native', channel: 'protocol-cancel' },
     /** `session/update` 流实测在跑（available_commands / agent_message_chunk / tool_call 全见过）。 */
     observability: { kind: 'native', channel: 'acp-update' },
-    /** `session/request_permission` 实测发到客户端，拒绝后工具真的没跑（default 档行为对照）。 */
-    askUser: { kind: 'native', channel: 'permission-ask' },
     /**
      * `geminiMcpAdapter()` 扫用户自己的 `~/.gemini/settings.json` 的 `mcpServers`，
      * 咕咕写的与用户手写的一视同仁 —— 不用启引擎 → config-scan（同 qwen）。

@@ -68,16 +68,6 @@ export function readSessionRow(conversationId: string, options: { includeArchive
 }
 
 /**
- * 这条会话的终端提问能不能从提问卡回答:终端腿,且这家声明了关掉选择器的取消键(#6798、#7035)。
- * **只在这里判**:能 ⇒ 提问结算带上 `questions`,之后手机画不画表单、写侧收不收都只看有没有 `questions`。
- */
-export function remoteAnswerFor(row: SessionRow): boolean {
-  if (summaryRuntime(row.runtime) !== 'pty' || !row.provider || !isValidProviderId(row.provider)) return false;
-  const plugin = getPlugin(row.provider);
-  return Boolean(plugin.capabilities.sessionBundle.sessionTuiQuestionAnswer);
-}
-
-/**
  * 这一家有没有咕咕托管的配置根。今天三家都是 `injectionMode: 'runtime'` ⇒ 恒为 null；
  * 声明自相矛盾时 `resolveAgentHome` 会抛 —— 那是**这一家的** descriptor 有问题，
  * 只让这一条会话变成 unsupported，❌ 不许把整张列表带走。

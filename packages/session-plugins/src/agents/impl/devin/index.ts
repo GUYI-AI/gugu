@@ -1,3 +1,4 @@
+import { nativeAskTools } from '@gugu/session-core/agents/plugins';
 import {
   PLATFORM_NOT_WIRED,
   definePlugin,
@@ -19,6 +20,10 @@ const sessionBundle = {
   injectionMode: 'runtime' as const,
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],
+  nativeAsk: {
+    acp: { kind: 'upstream-blocked', evidence: 'devin acp has no tool switch, and the hooks file is only installed for terminal starts.' },
+    tui: { kind: 'hook', tools: ['ask_user_question'], evidence: 'Tool name from the devin 3000.18.13 binary; PreToolUse hook.' },
+  },
   sessionpage: {
     'acp': { identity: 'none', messageTransport: 'none' },
     'tui': { identity: 'addressable', messageTransport: 'local-session' },
@@ -178,5 +183,5 @@ export const provider = registerPluginBehavior(plugin, {
         resumeFlag: '--continue',
       }),
   },
-  hooks: buildDevinHookConfig(),
+  hooks: buildDevinHookConfig(nativeAskTools(sessionBundle, 'tui')),
 });

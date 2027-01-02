@@ -47,6 +47,13 @@ export const zcodeSessionBundleDescriptor = {
     },
   },
   surfaces: ['acp'],
+  nativeAsk: {
+    acp: {
+      kind: 'launch',
+      env: { ZCODE_ACP_TOOL_DENYLIST: 'AskUserQuestion' },
+      evidence: '@gugu-acp/zcode-acp 1.3.3 with ZCode 4.2.4 and a fake model endpoint: the tool is gone from the request.',
+    },
+  },
   sessionpage: {
     'acp': {
       identity: 'addressable',

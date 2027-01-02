@@ -8,13 +8,13 @@ import type {
   ShellEnv,
 } from './session-bundle-agent-home';
 import type { HarnessSelfUpdateControl } from './session-bundle-self-update';
+import type { NativeAsk } from './session-bundle-native-ask';
 import type { HarnessSessionSurface, McpDeliveryExtra, SurfaceScopedUnitDelivery } from './session-bundle-delivery';
 import type { SessionRuntimeCompatibility } from './session-bundle-runtime-compat';
 import type {
   SessionpageSessionIntegration,
   SessionpageSessionSurface,
   SessionTuiInterrupt,
-  SessionTuiQuestionAnswer,
 } from './session-bundle-sessionpage';
 import type { AcpConfigRoot, SessionCredentialLifecycleBySurface } from './session-bundle-credential';
 import type { SessionCoexistence } from './session-bundle-coexistence';
@@ -182,8 +182,6 @@ export interface SessionBundleDescriptor {
    * 却在界面上报「已暂停」,所以没取证就别声明。
    */
   sessionTuiInterrupt?: SessionTuiInterrupt;
-  /** 终端提问选择器能从咕咕的提问卡回答(#6798、#7035),见 `SessionTuiQuestionAnswer`。没声明的家,提问只能在终端里答。 */
-  sessionTuiQuestionAnswer?: SessionTuiQuestionAnswer;
   /**
    * 这家的配置根 —— 声明了就走独立 home(见 `AgentConfigRoot`)。
    * 不声明 = 这家沿用用户的配置根,咕咕不为它另持一份。
@@ -233,6 +231,8 @@ export interface SessionBundleDescriptor {
    * 不声明 = 咕咕还没核过这一家。形状与判据见 `HarnessSelfUpdateControl`。
    */
   selfUpdate?: HarnessSelfUpdateControl;
+  /** How this harness's own question tool is turned off, per surface. See `NativeAskControl`. */
+  nativeAsk?: NativeAsk;
   /**
    * Turn off what this harness sends to its vendor by itself (telemetry, transcript upload): sessions
    * carry Gugu chat content and identity. Read through `harnessPinnedEnv`, so every process Gugu starts

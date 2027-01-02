@@ -31,6 +31,9 @@ export const commandcodeSessionBundleDescriptor = {
   injectionMode: 'runtime',
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
+  nativeAsk: {
+    tui: { kind: 'hook', tools: ['ask_user_question'], evidence: 'command-code 1.100.4: the tool skips permission rules; PreToolUse can deny a tool.' },
+  },
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },
   units: {
     mcp: { kind: 'native', channel: 'workspace-config' },

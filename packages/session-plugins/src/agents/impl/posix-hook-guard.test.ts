@@ -3,11 +3,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PluginFs } from '@gugu/session-core/agents/plugins';
-import { GUGU_HOOK_MARKER, makeStdinHookCommand } from '@gugu/session-core/agents/plugins/helpers';
+import { GUGU_HOOK_MARKER, makeDenyNativeAskCommand, makeStdinHookCommand } from '@gugu/session-core/agents/plugins/helpers';
 import * as toml from 'smol-toml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { awaitPending } from '../../../../../tests/support/awaitFact';
 import { fixtureExecutable } from '../../../../../tests/support/fixtureExecutable';
+import { antigravityNativeAskHook } from './antigravity/hooks';
 import { makeCodexNotifyConfigOverride } from './codex/hooks';
 import { qwenHookSpecs } from './qwen/hooks';
 import { pluginRegistry } from '../registry';
@@ -67,11 +68,12 @@ afterAll(() => {
  * attached either way.
  */
 function consumesStdin(command: string): boolean {
-  return command.includes('-d @-') || command.includes('$(cat)');
+  return command.includes('-d @-') || command.includes('$(cat)') || command.includes('cat > /dev/null');
 }
 
 type RunResult = {
   stdout: string;
+  stderr: string;
   calls: string[];
   /** Non-null when the writer's pipe was torn down under it — an unread payload. */
   stdinError: NodeJS.ErrnoException | null;
@@ -115,13 +117,17 @@ function runHookCommand(
     });
 
     let stdout = '';
+    let stderr = '';
     let stdinError: NodeJS.ErrnoException | null = null;
 
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       stdout += chunk;
     });
-    child.stderr.resume();
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => {
+      stderr += chunk;
+    });
     // The whole point of the drain: a skip path that exits without reading tears
     // down the read end mid-write, and the writer learns about it here.
     child.stdin.on('error', (err: NodeJS.ErrnoException) => {
@@ -133,6 +139,7 @@ function runHookCommand(
     child.on('close', (code, signal) => {
       resolve({
         stdout,
+        stderr,
         calls: readFileSync(curlLog, 'utf8').split('\n').filter(Boolean),
         stdinError,
         code,
@@ -218,6 +225,8 @@ async function shippedHookCommands(): Promise<{ id: string; command: string }[]>
   return out;
 }
 
+const denyNativeAsk = makeDenyNativeAskCommand({ platform: 'linux' });
+
 describe.skipIf(process.platform === 'win32')('POSIX hook commands', () => {
   it('sweeps every hook-capable plugin, not an empty list', async () => {
     const commands = await shippedHookCommands();
@@ -244,7 +253,8 @@ describe.skipIf(process.platform === 'win32')('POSIX hook commands', () => {
   it('keeps the response body out of stdout when it does post', async () => {
     const commands = await shippedHookCommands();
 
-    for (const { id, command } of commands) {
+    // The question-tool refusal posts nothing; it has its own cases below.
+    for (const { id, command } of commands.filter((c) => c.command !== denyNativeAsk)) {
       const { stdout, calls } = await runHookCommand(command, {
         GUGU_HOOK_PORT: '48213',
         GUGU_HOOK_TOKEN: 'nonce',
@@ -257,6 +267,34 @@ describe.skipIf(process.platform === 'win32')('POSIX hook commands', () => {
       );
       expect(stdout, `${id} leaked the response body to stdout`).toBe('');
     }
+  });
+
+  // Larger than a pipe buffer, so a branch that leaves stdin unread breaks the writer.
+  const bigEvent = `{"tool_name":"ask","pad":"${'x'.repeat(256 * 1024)}"}`;
+
+  it('refuses the native question tool only in a process Gugu started that way', async () => {
+    const off = await runHookCommand(denyNativeAsk, {}, bigEvent);
+    expect(off).toMatchObject({ code: 0, stdout: '', stderr: '', stdinError: null });
+
+    const on = await runHookCommand(denyNativeAsk, { GUGU_NO_NATIVE_ASK: '1' }, bigEvent);
+    expect(on).toMatchObject({ code: 2, stdout: '', stdinError: null });
+    expect(on.stderr).toContain('session_ask_user');
+  });
+
+  it('refuses outright in a hook file only Gugu processes are given', async () => {
+    const run = await runHookCommand(makeDenyNativeAskCommand({ platform: 'linux', always: true }), {}, bigEvent);
+    expect(run).toMatchObject({ code: 2, stdout: '', stdinError: null });
+  });
+
+  it('answers Antigravity with a decision, whichever way', async () => {
+    const decision = async (env: Record<string, string>) => {
+      const run = await runHookCommand(antigravityNativeAskHook('linux'), env, bigEvent);
+      expect(run).toMatchObject({ code: 0, stdinError: null });
+      return (JSON.parse(run.stdout) as { decision: string }).decision;
+    };
+
+    expect(await decision({})).toBe('allow');
+    expect(await decision({ GUGU_NO_NATIVE_ASK: '1' })).toBe('deny');
   });
 
   it('drains a skipped stdin payload instead of breaking the writer pipe', async () => {

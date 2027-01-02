@@ -416,7 +416,7 @@ export class LocalSessionProvider implements SessionProvider {
       const colorEnv = await getTerminalColorEnv();
       mark('terminal-color');
       spawnToken.assertCurrent();
-      const { pty, hookSource, spawnEnv, spawnedAt, readHarnessSessionId } = this.spawnPreparedPty(
+      const { pty, hookSource, spawnEnv, readHarnessSessionId } = this.spawnPreparedPty(
         attempt, preparation, launch, colorEnv
       );
       this.watchPtyExit(attempt, pty);
@@ -435,7 +435,7 @@ export class LocalSessionProvider implements SessionProvider {
       });
       attempt.spawnAccepted = true;
       this.attachStartedPty(attempt, preparation, launch, {
-        pty, hookSource, spawnEnv, spawnedAt, readHarnessSessionId,
+        pty, hookSource, spawnEnv, readHarnessSessionId,
       });
       if (attempt.admission) {
         // Local-session delivery is ready only once its roster identity has been bound.
@@ -1036,7 +1036,6 @@ export class LocalSessionProvider implements SessionProvider {
       totalMs: Date.now() - startedAt,
       steps: Object.fromEntries(marks),
     });
-    const spawnedAt = Date.now();
     // 叠放顺序全产品**只有一处**(#5702):底座 env(白名单 + 平台补偿 + 用户设置里的 env)
     // → 这一家自己的命令 env → 独立配置根 → 每次调用才有的宿主注入。
     // ❌ 别在这里重排 —— 从前终端腿与聊天腿各排各的,同一个变量两条腿能给出不同的值。
@@ -1076,7 +1075,7 @@ export class LocalSessionProvider implements SessionProvider {
     if (sessionpageOverride?.startupGate && start === 'fresh') {
       setPtyStartupGate(pty, sessionpageOverride.startupGate);
     }
-    return { pty, hookSource, spawnEnv, spawnedAt, readHarnessSessionId: () => harnessSessionId };
+    return { pty, hookSource, spawnEnv, readHarnessSessionId: () => harnessSessionId };
   }
 
   private openLocalSessionAdmission(
@@ -1251,7 +1250,7 @@ export class LocalSessionProvider implements SessionProvider {
     attempt: LocalStart,
     preparation: LocalStartPreparation,
     { start }: PtyLaunch,
-    { pty, hookSource, spawnEnv, spawnedAt, readHarnessSessionId }: ReturnType<LocalSessionProvider['spawnPreparedPty']>,
+    { pty, hookSource, spawnEnv, readHarnessSessionId }: ReturnType<LocalSessionProvider['spawnPreparedPty']>,
   ): void {
     const { session, plugin, ptySessionId, spawnSize, tmuxEnabled } = attempt;
     const { compatibleRuntime } = preparation;
@@ -1273,7 +1272,6 @@ export class LocalSessionProvider implements SessionProvider {
       },
       metadata: {
         providerId: session.providerId,
-        ...(start === 'reattach' ? {} : { agentStartedAt: spawnedAt }),
       },
     });
     attempt.stopPresence = startPresenceInterrupt({

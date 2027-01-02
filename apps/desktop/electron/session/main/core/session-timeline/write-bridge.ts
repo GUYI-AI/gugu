@@ -1,8 +1,6 @@
 import { annotationPromptText } from '@gugu/session-core/acp/client';
 import type { InputAdmissionPayload } from './input-admission';
 import type { SessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
-import { questionAnswerDelivery } from '@gugu/core/shared/questionAnswer';
-import { questionAnswerError } from '@gugu/session-core/session-record';
 import { getAcpRuntimeClient } from '@main/core/acp/runtime-process/host';
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader';
 import { sendMessage } from '@main/core/sessions/sendMessage';
@@ -12,20 +10,15 @@ import { nativePersonalInputContext } from '@main/core/sessions/native-publicati
 import type { Session } from '@shared/core/sessions/sessions';
 import {
   remoteSettlementGap,
-  type QuestionAnswer,
   type SessionpageSessionCancelResult,
   type Settlement,
-  type SettlementQuestion,
 } from '@gugu/session-core/session-record/contract';
-import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry';
-import { writeKeyBeats } from '@main/core/pty/answer-question';
-import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 import { log } from '@main/lib/logger';
 
 /**
  * Keep admission on the conversation's original runtime. ACP queues text through Session Life.
  * The terminal uses sendMessage for provider encoding, deduplication and wake.
- * ACP answers permission RPCs. Terminal question replies use the provider's declared cancel key.
+ * ACP answers permission RPCs; a harness's own question has no reply channel here.
  */
 export class SessionWriteError extends Error {
   readonly code: string;
@@ -161,14 +154,10 @@ async function sendTerminalSessionText(
   };
   // 冷着的终端腿(app 重启后没起、被停过)由 session-direct 的路由自己唤醒再投(#6546),
   // 这里 ❌ 再拉一遍 —— owner 2026-09-06 真机撞的那格(codex 终端腿)现在走的是同一条恢复。
-  const saidAt = Date.now();
   const result = await sendMessage(params);
   if (result.status === 'outcome-unknown') {
     throw new SessionWriteError('session_not_live', '这条会话没有接住这条消息(投递结果未知)');
   }
-  // Sent at once, these words carry no mark of being the person's (one would make a resend look like another message), so
-  // the question cards they answer are closed here; an after-turn send is marked and closes them when it is accepted.
-  if (!afterTurn) (await import('@main/core/asks')).withdrawHarnessQuestions(target.id, saidAt);
   return { accepted: result.status === 'queued' ? 'queued' : 'started' };
 }
 
@@ -222,7 +211,7 @@ export function permissionChannelError(
   return null;
 }
 
-/** 回答一个权限请求(ACP 腿)。提问走 `deliverQuestionAnswer`。 */
+/** 回答一个权限请求(ACP 腿)。 */
 export async function deliverPermissionDecision(
   target: SessionWriteTarget,
   input: { itemId: string; optionId: string; note?: string }
@@ -242,109 +231,4 @@ export async function deliverPermissionDecision(
       `ACP 拒绝了这次权限结算：${result.error.type}`
     );
   }
-}
-
-export type PreparedQuestionAnswer = {
-  /** 关掉选择器的那个键,与这家声明的重画节拍。 */
-  cancel: { key: string; settleMs: number; maxWaitMs: number };
-  /** 发给 agent 的回答;拒答 = null(只关选择器)。 */
-  text: string | null;
-};
-
-/** 写完取消键之后,最多等这么久让记录里出现这道题的结果(毫秒)。 */
-const QUESTION_CLOSE_WAIT_MS = 10_000;
-const QUESTION_CLOSE_POLL_MS = 200;
-
-/**
- * 终端提问的回答(#6798、#7035)。在认领结算、写任何字节**之前**调:这家没声明取消键 ⇒ `no_question_channel`;
- * 回答和题目对不上 ⇒ `answer_invalid`。
- */
-export function prepareQuestionAnswer(
-  target: SessionWriteTarget,
-  questions: readonly SettlementQuestion[],
-  answer: readonly QuestionAnswer[] | 'decline'
-): PreparedQuestionAnswer {
-  const plugin = isValidProviderId(target.providerId) ? getPlugin(target.providerId) : null;
-  const declared = plugin?.capabilities.sessionBundle.sessionTuiQuestionAnswer;
-  if (!declared) {
-    throw new SessionWriteError('no_question_channel', `${target.providerId} 没有声明终端提问的取消键,请在终端里回答`);
-  }
-  return {
-    cancel: { key: declared.cancel, settleMs: declared.settleMs, maxWaitMs: declared.maxWaitMs },
-    text: answer === 'decline' ? null : questionAnswerText(questions, answer),
-  };
-}
-
-/**
- * 把手机上的回答写成发给 agent 的一条消息:和聊天会话同一种回答块,记录与列表按读者的语言读它;块后那句只说给模型。
- * 回答与题目对不上(份数不同、选了不存在的选项、一题什么都没答)⇒ `answer_invalid`,❌ 猜着补。
- */
-export function questionAnswerText(questions: readonly SettlementQuestion[], answers: readonly QuestionAnswer[]): string {
-  if (answers.length !== questions.length) {
-    throw new SessionWriteError('answer_invalid', `答案有 ${answers.length} 份,题目有 ${questions.length} 道`);
-  }
-  const invalid = questionAnswerError(questions, answers);
-  if (invalid) throw new SessionWriteError('answer_invalid', invalid);
-  questions.forEach((question, index) => {
-    // 多选一项都不勾是合法回答;单选必须有一个选项或自己写的一段。
-    if (answers[index].skipped && !question.multiSelect) {
-      throw new SessionWriteError('answer_invalid', `第 ${index + 1} 题没有回答`);
-    }
-  });
-  return questionAnswerDelivery({ state: 'answered', questions: questions.map((question) => question.question), answers },
-    'The owner answered the question you just asked on their Gugu question card, which closed the terminal selector for them; they did not decline it.');
-}
-
-/**
- * 回答一道终端提问:往 pty 写一次取消键 → 等记录里这道题有了结果 → 有回答就当一条消息发过去。
- * `stillOpen` 由调用方给(记录读到文件尾、这道题还没有结果);`askedAt` 是记录里问出这道题的时刻。
- * 失败时带回取消键写进去没有(`written`)。
- */
-export async function deliverQuestionAnswer(
-  target: SessionWriteTarget,
-  prepared: PreparedQuestionAnswer,
-  question: { askedAt: number | undefined; stillOpen: () => Promise<boolean> }
-): Promise<{ ok: true } | { ok: false; error: SessionWriteError; written: number }> {
-  const ptySessionId = makePtySessionId(target.projectId, target.id, target.id);
-  const { key, settleMs, maxWaitMs } = prepared.cancel;
-  const result = await writeKeyBeats(ptySessionId, [key], { settleMs, maxWaitMs }, question);
-  if (!result.success) {
-    const { type, written } = result.error;
-    const message = {
-      not_found: '这条会话的终端已经不在了',
-      not_a_conversation: '这不是一条智能体会话的终端',
-      question_closed: '终端里的选择器已经关了(在终端里答过、拒过,或执行已停止)',
-      question_gone: '这道题问出来之后终端里的智能体重启过,选择器已经不在了',
-      render_timeout: '写了取消键之后终端没有重画',
-    }[type];
-    return { ok: false, error: new SessionWriteError(type === 'not_found' ? 'session_not_live' : type, message), written };
-  }
-  // 选择器关掉、记录里落下这道题的结果之后再发:先发的话,这句话会进到还开着的选择器里。
-  const deadline = Date.now() + QUESTION_CLOSE_WAIT_MS;
-  while (await question.stillOpen()) {
-    if (Date.now() > deadline) {
-      return {
-        ok: false,
-        error: new SessionWriteError('question_still_open', `写了取消键 ${QUESTION_CLOSE_WAIT_MS / 1000}s 后,记录里这道题还没有结果`),
-        written: 1,
-      };
-    }
-    await new Promise<void>((resolve) => globalThis.setTimeout(resolve, QUESTION_CLOSE_POLL_MS));
-  }
-  if (prepared.text === null) return { ok: true };
-  try {
-    await deliverSessionText(target, { text: prepared.text });
-  } catch (error) {
-    log.warn('[session-timeline] 终端提问的选择器已关,回答没有发出去', {
-      sessionId: target.id,
-      code: error instanceof SessionWriteError ? error.code : undefined,
-      error: errorMessage(error),
-    });
-    return {
-      ok: false,
-      error: new SessionWriteError('answer_not_delivered', '选择框已经关了,但回答没有发到智能体,请直接给它发一条消息'),
-      written: 1,
-    };
-  }
-  return { ok: true };
 }

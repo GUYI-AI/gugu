@@ -20,6 +20,9 @@ import { icon } from './icon';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
+  nativeAsk: {
+    tui: { kind: 'upstream-blocked', evidence: '--disabled-tools only applies to `zero exec`, and hooks run after ask_user. Read from the published source, not run' },
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },

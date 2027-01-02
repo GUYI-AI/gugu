@@ -4,8 +4,6 @@ export * from './api/errors';
 export * from './api/queries';
 export * from './api/runtime-contract';
 export * from './errors';
-export { harnessAskSchema, type HarnessAsk } from './harness-ask';
-export { codexQuestionItem } from './transport/codex-question-item';
 export * from './models';
 export { flattenSelectOptions } from './models/select-options';
 export { withDeclaredCategories } from './reducer/config-derive';

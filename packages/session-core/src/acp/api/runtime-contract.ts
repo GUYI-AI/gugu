@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { previewActivitySourceSchema } from '../../session-record/preview-activity';
 import { agentRunContextSchema } from '../../agents/agent-run-context';
 import { acpStartInputSchema } from './commands';
-import { harnessAskSchema } from '../harness-ask';
 import { terminalStateSchema } from '../models/terminals';
 import { promptInputSchema } from '../models/prompt';
 import { sessionNoticeCodeSchema, transcriptTurnSchema } from '../models/turns';
@@ -182,11 +181,6 @@ export const acpRuntimeApiContract = defineContract({
   promptSteered: eventStream({
     key: z.void(),
     event: z.object({ sessionId: z.string().min(1) }),
-  }),
-  /** A question the harness asked without waiting for it (`harness-ask.ts`). */
-  agentAsked: eventStream({
-    key: z.void(),
-    event: z.object({ sessionId: z.string().min(1), ask: harnessAskSchema }),
   }),
   /** A program in a sandboxed session reaches for a host: the person is asked there. `host: null` = no longer waited for. */
   sandboxHostAsked: eventStream({

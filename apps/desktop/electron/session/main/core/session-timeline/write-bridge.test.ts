@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionSummary } from '@gugu/session-core/acp';
-import { readQuestionAnswerDelivery } from '@gugu/session-core/session-record/question-answer';
 import type { SessionWriteTarget } from './write-bridge';
 
 /**
@@ -25,10 +24,7 @@ const state = vi.hoisted(() => ({
   warnings: [] as unknown[],
   /** session-life's queue entry: what an ACP reply hands over. */
   enqueued: [] as unknown[],
-  /** Sessions whose harness question cards were closed by the person's words. */
-  withdrawn: [] as string[],
 }));
-vi.mock('@main/core/asks', () => ({ withdrawHarnessQuestions: (sessionId: string) => state.withdrawn.push(sessionId) }));
 vi.mock('@main/core/sessions/session-life', () => ({
   sessionLife: () => ({ stopTurn: (id: string) => state.calls.push(`stop:${id}`), enqueue: (input: unknown) => { state.enqueued.push(input); return { seq: 1, state: 'queued' }; } }),
 }));
@@ -41,12 +37,6 @@ vi.mock('@main/core/acp/runtime-process/host', () => ({
 }));
 vi.mock('@main/core/acp/session-summary-reader', () => ({
   readAcpSessionSummaries: async () => state.summaries,
-}));
-vi.mock('@main/core/pty/answer-question', () => ({
-  writeKeyBeats: async (_pty: string, writes: string[]) => {
-    state.calls.push(`key:${JSON.stringify(writes)}`);
-    return state.cancelResult;
-  },
 }));
 vi.mock('@main/core/sessions/sendMessage', () => ({
   sendMessage: async (params: { text: string }) => {
@@ -203,107 +193,6 @@ describe('确认 ACP 引擎活着（参数与审批入口）', () => {
 });
 
 // #7035 终端提问:写取消键关掉选择器 → 等记录里有结果 → 回答当消息发出去。
-describe('终端提问:取消键 + 把回答当消息发回', () => {
-  const questions = [
-    { question: '去哪?', multiSelect: false, options: [{ optionId: '北京', name: '北京' }, { optionId: '上海', name: '上海' }] },
-    { question: '带谁?', multiSelect: true, options: [{ optionId: '猫', name: '猫' }, { optionId: '狗', name: '狗' }, { optionId: '鸟', name: '鸟' }] },
-  ];
-  const claudeTarget = { ...ptyTarget, providerId: 'claude' } as unknown as SessionWriteTarget;
-  /** 记录:前 `openPolls` 次问还开着,之后关上。 */
-  function closesAfter(openPolls: number) {
-    let polls = 0;
-    return async () => {
-      state.calls.push('poll');
-      polls += 1;
-      return polls <= openPolls;
-    };
-  }
-
-  /** 记录与列表认得这一块,才会按读者的语言画回执;认不得就整段原样露出来。 */
-  const answerBlock = (text: string) => {
-    expect(readQuestionAnswerDelivery(text)).toBeDefined();
-    return JSON.parse(text.split('\n')[1]!) as unknown;
-  };
-
-  it('回答写成和聊天会话同一种回答块', () => {
-    const answers = [{ selected: [], other: ' 紫禁城 ' }, { selected: ['猫', '鸟'] }];
-    const text = bridge.questionAnswerText(questions, answers);
-    expect(answerBlock(text)).toEqual({ state: 'answered', questions: ['去哪?', '带谁?'], answers });
-    expect(text).not.toContain('咕咕的提问卡');
-  });
-
-  it('多选一项都不勾是合法回答,也能跳过', () => {
-    for (const second of [{ selected: [] }, { selected: [], skipped: true as const }]) {
-      const answers = [{ selected: ['上海'] }, second];
-      expect(answerBlock(bridge.questionAnswerText(questions, answers))).toMatchObject({ answers });
-    }
-  });
-
-  it('回答与题目对不上 ⇒ answer_invalid,❌ 猜着补', () => {
-    for (const answers of [
-      [{ selected: ['北京'] }],
-      [{ selected: ['广州'] }, { selected: ['猫'] }],
-      [{ selected: [], other: '  ' }, { selected: ['猫'] }],
-    ]) {
-      expect(() => bridge.questionAnswerText(questions, answers)).toThrow(expect.objectContaining({ code: 'answer_invalid' }));
-    }
-  });
-
-  it('prepare:取消键取自声明,拒答没有回答正文', () => {
-    const prepared = bridge.prepareQuestionAnswer(claudeTarget, questions, 'decline');
-    expect(prepared).toEqual({ cancel: { key: '\u001b', settleMs: 20, maxWaitMs: 2000 }, text: null });
-  });
-
-  it('没声明取消键的家 ⇒ no_question_channel', () => {
-    const copilot = { ...ptyTarget, providerId: 'copilot' } as unknown as SessionWriteTarget;
-    expect(() => bridge.prepareQuestionAnswer(copilot, questions, 'decline')).toThrow(expect.objectContaining({ code: 'no_question_channel' }));
-  });
-
-  it('次序:先写取消键,等记录里这道题关上,才发回答', async () => {
-    const prepared = bridge.prepareQuestionAnswer(claudeTarget, questions, [{ selected: ['北京'] }, { selected: ['狗'] }]);
-    const result = await bridge.deliverQuestionAnswer(claudeTarget, prepared, { askedAt: 1, stillOpen: closesAfter(2) });
-    expect(result).toEqual({ ok: true });
-    expect(state.calls).toEqual(['key:["\\u001b"]', 'poll', 'poll', 'poll', 'send']);
-    expect(state.sentTexts[0]).toContain('"answers":[{"selected":["北京"]},{"selected":["狗"]}]');
-  });
-
-  it('拒答:只关选择器,不发消息', async () => {
-    const prepared = bridge.prepareQuestionAnswer(claudeTarget, questions, 'decline');
-    expect(await bridge.deliverQuestionAnswer(claudeTarget, prepared, { askedAt: 1, stillOpen: closesAfter(0) })).toEqual({ ok: true });
-    expect(state.calls).toEqual(['key:["\\u001b"]', 'poll']);
-  });
-
-  it('取消键没写进去 ⇒ 原因带回,❌ 发回答', async () => {
-    state.cancelResult = { success: false, error: { type: 'question_closed', written: 0 } };
-    const prepared = bridge.prepareQuestionAnswer(claudeTarget, questions, [{ selected: ['北京'] }, { selected: ['狗'] }]);
-    const result = await bridge.deliverQuestionAnswer(claudeTarget, prepared, { askedAt: 1, stillOpen: closesAfter(0) });
-    expect(result).toMatchObject({ ok: false, written: 0, error: { code: 'question_closed' } });
-    expect(state.sentTexts).toEqual([]);
-  });
-
-  it('写了取消键、记录里迟迟没有结果 ⇒ question_still_open,❌ 发回答', async () => {
-    vi.useFakeTimers();
-    try {
-      const prepared = bridge.prepareQuestionAnswer(claudeTarget, questions, [{ selected: ['北京'] }, { selected: ['狗'] }]);
-      const pending = bridge.deliverQuestionAnswer(claudeTarget, prepared, { askedAt: 1, stillOpen: async () => true });
-      await vi.advanceTimersByTimeAsync(11_000);
-      expect(await pending).toMatchObject({ ok: false, written: 1, error: { code: 'question_still_open' } });
-      expect(state.sentTexts).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('选择器关了、回答没发出去 ⇒ answer_not_delivered,带上原因', async () => {
-    state.ptyNotLiveTimes = 1;
-    const prepared = bridge.prepareQuestionAnswer(claudeTarget, questions, [{ selected: ['北京'] }, { selected: ['狗'] }]);
-    const result = await bridge.deliverQuestionAnswer(claudeTarget, prepared, { askedAt: 1, stillOpen: closesAfter(0) });
-    expect(result).toMatchObject({ ok: false, written: 1, error: { code: 'answer_not_delivered' } });
-    // 原因进日志,文案只留下一步(user-copy-leak-check)。
-    expect(state.warnings).toEqual([expect.objectContaining({ error: expect.stringContaining('SESSION_DIRECT_NOT_LIVE') })]);
-  });
-});
-
 it('ACP custody keeps the caption as sent until Life admits it', async () => {
   await bridge.deliverSessionText(target, { text: 'original caption', clientMessageId: 'queued-file' });
   await bridge.deliverSessionText(target, { text: 'following text', clientMessageId: 'queued-text' });
@@ -311,21 +200,6 @@ it('ACP custody keeps the caption as sent until Life admits it', async () => {
     expect.objectContaining({ text: 'original caption', delivery: { queue: true, origin: 'manual' } }),
     expect.objectContaining({ text: 'following text' }),
   ]);
-});
-
-describe('words typed for a terminal session close the question its harness is asking', () => {
-  it.each([
-    ['sent at once', {}, 'accepted', ['conv-1']],
-    ['queued by the router', {}, 'queued', ['conv-1']],
-    // Marked as the person's, so it closes the card when it is accepted after the turn.
-    ['held until the turn ends', { afterTurn: true }, 'queued', []],
-    ['with no receipt', {}, 'outcome-unknown', []],
-  ] as const)('%s', async (_name, extra, status, closed) => {
-    state.withdrawn.length = 0;
-    state.sendStatus = status;
-    await bridge.deliverSessionText(ptyTarget, { text: 'words', ...extra }).catch(() => {});
-    expect(state.withdrawn).toEqual(closed);
-  });
 });
 
 describe('session text admission fencing', () => {

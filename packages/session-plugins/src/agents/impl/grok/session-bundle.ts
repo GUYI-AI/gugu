@@ -29,6 +29,10 @@ const unverifiedExtension = unverified('extension');
 
 export const grokSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'launch', env: { GROK_ASK_USER_QUESTION: '0' }, evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'launch', args: ['--no-ask-user'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   platform: PLATFORM_NOT_WIRED,
   shellEnv: {
     passThrough: [
@@ -153,7 +157,6 @@ export const grokSessionBundleDescriptor = {
     //   终端腿**没有** event-stream 通道:交互 TUI 没有会话级 hooks 通道,hooks 声明 none(#6195,见 index.ts)。
     pause: { kind: 'native', channel: 'protocol-cancel' },
     observability: { kind: 'native', channel: 'acp-update' },
-    askUser: { kind: 'native', channel: 'permission-ask' },
     todo: { kind: 'native', channel: 'acp-plan' },
     // 下面这条读的是**用户自己的** `~/.grok/config.toml` `[mcp_servers]`:`grokMcpAdapter().readServers`
     // 把整张表原样读出来交给 McpService.loadAll(),里头咕咕没写过的条目照样出现在清单里。

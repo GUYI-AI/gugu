@@ -1,3 +1,4 @@
+import { nativeAskTools } from '@gugu/session-core/agents/plugins';
 import {
   PLATFORM_NOT_WIRED,
   definePlugin,
@@ -25,6 +26,10 @@ const sessionBundle = {
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['FACTORY_API_KEY'] },
   surfaces: ['acp', 'tui'],
+  nativeAsk: {
+    acp: { kind: 'launch', args: ['--remove-tools', 'AskUser'], evidence: 'droid exec --help: --remove-tools <ids>. Tool id AskUser.' },
+    tui: { kind: 'hook', tools: ['AskUser'], evidence: 'The terminal UI takes no --remove-tools; a PreToolUse hook refuses the call.' },
+  },
   sessionpage: {
     // 加一家 = 本声明行(spec session-injection 加家判据;A/B 见该节点 droid-task-acp-onboarding
     // eval)。ACP 腿走宿主共用的会话页管子;时机档 next-tool-call 有专项读数 —— 忙时第二条
@@ -183,7 +188,7 @@ export const provider = registerPluginBehavior(plugin, {
         cliSessionIdOnResumeOnly: true,
       }),
   },
-  hooks: buildDroidHookConfig(),
+  hooks: buildDroidHookConfig(nativeAskTools(sessionBundle, 'tui')),
   mcp: droidMcpAdapter(),
   sessions: { validateProviderSessionId },
 });

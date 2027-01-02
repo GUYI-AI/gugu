@@ -20,6 +20,9 @@ import { icon } from './icon';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
+  nativeAsk: {
+    tui: { kind: 'upstream-blocked', evidence: 'No flag, setting or hook reaches ask_user. Read from the published source, not run' },
+  },
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['CODEBUFF_API_KEY'] },
   surfaces: ['tui'],

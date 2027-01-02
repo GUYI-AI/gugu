@@ -17,10 +17,14 @@ import {
   parseOpenCodeFamilyConfig,
   type OpenCodeFamilyConfigSpec,
 } from './opencode-family-session-config';
+import { nativeAskTools, type NativeAsk } from '@gugu/session-core/agents/plugins';
+import { denyOpenCodeFamilyTools } from './opencode-family-permission-config';
 
 /** What differs between OpenCode and a fork that follows its serve/attach + ACP session contract. */
 export interface OpenCodeFamilySessionBrand {
   readonly adapterId: string;
+  /** The fork's `nativeAsk`: its `config` tools are denied in the permission rules. */
+  readonly nativeAsk: NativeAsk;
   readonly configSpec: OpenCodeFamilyConfigSpec;
   readonly surfaces: readonly HarnessSessionSurface[];
   readonly credentialLifecycle: (surface: HarnessSessionSurface) => SessionCredentialLifecycle;
@@ -153,7 +157,9 @@ export function materializeOpenCodeFamilySession(
     : { buffer: threshold.reserve });
   const compaction = compactionSetting
     ? { compaction: { ...baseConfig.compaction as Record<string, unknown> | undefined, ...compactionSetting } } : {};
-  env[spec.configEnvKey] = JSON.stringify({ ...configWithToggles, ...smallModel, ...compaction });
+  env[spec.configEnvKey] = JSON.stringify(
+    denyOpenCodeFamilyTools({ ...configWithToggles, ...smallModel, ...compaction }, nativeAskTools(brand, ctx.surface)),
+  );
   const createPatch = brand.sessionCreatePatch?.(bundle.autonomy);
 
   // @@@no-workspace-plugin-4895 — event module 不再投放到**任何** task surface。

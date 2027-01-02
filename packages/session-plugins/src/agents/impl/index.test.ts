@@ -1209,6 +1209,14 @@ describe('pluginRegistry', () => {
     expect(compat?.['acp']).toMatchObject({ supportedFloor: '0.136.0' });
   });
 
+  it.each([['qwen', '0.4.0'], ['mistral', '2.19.1']])('gates the %s terminal leg on the first version taking its launch argument', (id, supportedFloor) => {
+    expect(pluginRegistry.get(id)!.capabilities.sessionBundle.runtimeCompatibility?.['tui']).toEqual({
+      kind: 'semver-supported-floor',
+      supportedFloor,
+      versionArgs: ['--version'],
+    });
+  });
+
   // #6953 (2026-10-06 measured, qwen 0.24.4): `set_config_option mode` reads the mode back and takes effect inside the
   // running turn (re-measured by effect in #4846). Without this dimension a qwen Work session opened only in full access — on qwen's own
   // `auto`, which the mode table leaves out — and every stricter tier failed to start.
@@ -1423,9 +1431,13 @@ describe('pluginRegistry', () => {
     // in `GUGU_OPENCODE_FIRST_PROMPT` (+32); every other provider keeps its bytes.
     // claude blanks CLAUDE_CODE_EFFORT_LEVEL on every launch: `"--settings","{\"env\":{…}}",` (+61); every other
     // provider keeps its bytes (the snapshot without that pair hashes as before).
-    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16 + 32 + 61);
+    // Native question tools off at launch: copilot and grok gain `"--no-ask-user",`, qwen its `--exclude-tools=…`,
+    // mistral `--disabled-tools`, auggie `--remove-tool` (+178); without those pairs the snapshot hashes as before.
+    // claude, codebuddy and qoder now carry their flag in the command, cursor gains `--exclude-tools …` and continue
+    // `--exclude AskQuestion` (+343).
+    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16 + 32 + 61 + 178 + 343);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
-      'c5e5aa2fbcf556fdcedd2c9099e224c844c5fdc0c9ad24e5672a835fa57983f5'
+      'ff3c3405168635f386a199f6e17d778e3207fef75bba6a9f11c2f678bb374ef4'
     );
   });
 
@@ -1443,6 +1455,7 @@ describe('pluginRegistry', () => {
     expect(command).toEqual({
       command: '/bin/claude',
       args: [
+        '--disallowedTools=AskUserQuestion',
         '--session-id',
         'n3-fresh-session',
         '--dangerously-skip-permissions',
@@ -1655,17 +1668,6 @@ describe('pluginRegistry', () => {
       )
       .map((provider) => provider.metadata.id);
     expect(orphans).toEqual([]);
-  });
-
-  // #6798、#7035:哪几家的终端提问能从提问卡回答,只看声明里的取消键。
-  it('声明 sessionTuiQuestionAnswer 的家都带着取消键', () => {
-    const declared = pluginRegistry
-      .getAll()
-      .filter((provider) => provider.capabilities.sessionBundle.sessionTuiQuestionAnswer)
-      .map((provider) => [provider.metadata.id, provider.capabilities.sessionBundle.sessionTuiQuestionAnswer?.cancel])
-      .sort(([a], [b]) => String(a).localeCompare(String(b)));
-    // 阳控:字段被 zod 剥掉时这里是空表,写成「每一家都带键」照样绿。
-    expect(declared).toEqual([['claude', '\u001b'], ['codex', '\u001b'], ['opencode', '\u001b']]);
   });
 
   it('fails loudly for every resumable harness without a verified fork adapter', () => {
@@ -2020,7 +2022,7 @@ describe('pluginRegistry', () => {
 
     expect(result).toEqual({
       command: 'grok',
-      args: ['--always-approve', 'Fix the bug'],
+      args: ['--no-ask-user', '--always-approve', 'Fix the bug'],
       env: {},
       // argv 上真的有 auto-approve flag(spec hook-status-derivation 的事实源)。
       autoApproved: true,
@@ -2045,7 +2047,7 @@ describe('pluginRegistry', () => {
       model: 'my-model',
     });
 
-    expect(result.args).toEqual(['--always-approve', '-m', 'my-model', 'Fix the bug']);
+    expect(result.args).toEqual(['--no-ask-user', '--always-approve', '-m', 'my-model', 'Fix the bug']);
   });
 
   it('Antigravity 不再钉静态模型表 —— 模型目录由运行中的 ACP 服务自报;终端腿首句等 gugu MCP 就绪后经 local-session 注入(#6335)', () => {
@@ -2156,7 +2158,7 @@ describe('pluginRegistry', () => {
 
     expect(result).toEqual({
       command: 'vibe',
-      args: ['--agent', 'auto-approve', 'Fix the bug'],
+      args: ['--disabled-tools', 'ask_user_question', '--agent', 'auto-approve', 'Fix the bug'],
       env: { VIBE_ACTIVE_MODEL: 'mistral-medium-3.5' },
       // argv 上真的有 auto-approve flag(spec hook-status-derivation 的事实源)。
       autoApproved: true,
@@ -2273,7 +2275,7 @@ describe('pluginRegistry', () => {
 
     expect(fresh).toEqual({
       command: 'qodercli',
-      args: ['--yolo', 'Fix the bug'],
+      args: ['--disallowed-tools=AskUserQuestion', '--yolo', 'Fix the bug'],
       env: {},
       // argv 上真的有 auto-approve flag(spec hook-status-derivation 的事实源)。
       autoApproved: true,
@@ -2289,7 +2291,7 @@ describe('pluginRegistry', () => {
       model: '',
     });
 
-    expect(resumed.args).toEqual(['-r', 'qoder-session-1', '--yolo']);
+    expect(resumed.args).toEqual(['--disallowed-tools=AskUserQuestion', '-r', 'qoder-session-1', '--yolo']);
   });
 });
 

@@ -10,6 +10,7 @@ import {
   openCodeFamilyModePermissionConfig,
   type OpenCodeFamilyPermissionSpec,
   openCodeFamilyTextOnly,
+  denyOpenCodeFamilyTools,
 } from '../../helpers/opencode-family-permission-config';
 import { opencodeIs2x } from '../../helpers/opencode-family-catalog-probe';
 import { parseOpenCodeFamilyConfig, type OpenCodeFamilyConfigSpec } from '../../helpers/opencode-family-session-config';
@@ -17,6 +18,7 @@ import {
   materializeOpenCodeFamilySession,
   type OpenCodeFamilySessionBrand,
 } from '../../helpers/opencode-family-session-bundle';
+import { nativeAskTools } from '@gugu/session-core/agents/plugins';
 import { resolveSessionCredentialLifecycle } from '@gugu/session-core/agents/plugins';
 import type {
   CapabilityPackage,
@@ -54,6 +56,10 @@ export const OPENCODE_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
 
 export const opencodeSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'config', tools: ['question'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'config', tools: ['question'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   platform: harnessPlatform,
   // ❌ `OPENCODE_CONFIG(_DIR)`:配置根归咕咕给(`configRootEnv`);`OPENCODE_SERVER_*` 只管 `opencode serve` / `web`,咕咕从不起这两个子命令。
   shellEnv: {
@@ -197,18 +203,6 @@ export const opencodeSessionBundleDescriptor = {
       + 'packages/tui/src/component/prompt/index.tsx:408-419 连按计数、5s 清零、>=2 才 '
       + 'session.abort。真机 1.18.23(2026-08-28):单发不停、双发立即复位且 idle 事件同秒上报',
   },
-  /**
-   * 终端腿的 `question` 选择器能从咕咕的提问卡回答(#7035):Esc = 拒绝这道题(工具结果「dismissed」,本轮结束),
-   * 再把回答当消息发过去。
-   */
-  sessionTuiQuestionAnswer: {
-    cancel: '\u001b',
-    settleMs: 20,
-    maxWaitMs: 2000,
-    evidence:
-      'anomalyco/opencode@388406238bd5 packages/tui/src/routes/session/question.tsx:253 keybind escape「Reject question」→ :57 reject();'
-      + ' Esc 后再发消息 agent 照答:实测 1.18.28,6/6;取证 2026-10-09',
-  },
   coexistence: {
     // 一条由 ACP 腿(surfaces 含 'acp',provider.acp 的 buildSpawn `opencode acp`
     // + connectStdioAcp)提供。双腿家的 pause 记 ACP 腿更强的 protocol-cancel,TUI 腿的
@@ -236,14 +230,6 @@ export const opencodeSessionBundleDescriptor = {
     // ⚠️ 只取 acp-update 一个 channel:终端腿的状态插件(status-plugin-file.ts)是第二条通道,
     //    但一维只能记一个,ACP 腿这条更全,取它。
     observability: { kind: 'native', channel: 'acp-update' },
-    //  · session/request_permission 经 agent-client.ts:57 → session-manager.ts:641 → cell.ts:318
-    //    落进 pendingPermissions → session-chat-ui/src/state/chat-state.ts:364 摆到界面 →
-    //    cell.ts:299 由人点选回填,是带 options 的往返、❌ 不是单向通知。
-    //    ⚠️ 证据分级:与 claude 不同,本目录没有可用的真机 transcript
-    //    (__snapshots__ 那份是 #2804 并入时留下的孤儿快照,那一跑 agent 一句都没答上来),
-    //    所以判「通」的依据是**咕咕侧从客户端半边到界面回填没有任何截断点**,不是逐字录到过这次往返。
-    // ❌ 不是澄清型的 mcp-elicitation / native-tool:咕咕没有那条路。
-    askUser: { kind: 'native', channel: 'permission-ask' },
     // opencodeMcpAdapter()(impl/opencode/index.ts 的 provider.mcp)的 readServers 扫
     // ~/.config/opencode/opencode.json 的 `mcp` 键(外加只读的旧路径 ~/.opencode/config.json),
     // 报出的是**用户自己写的**那些 server —— 不启引擎、纯读配置。
@@ -340,7 +326,10 @@ export function opencodePermissionReloadTarget(env: Readonly<Record<string, stri
   const { agent } = parseOpenCodeFamilyConfig(spec, env[spec.configEnvKey]);
   if (!agent || typeof agent !== 'object') return undefined;
   const { general, explore } = agent as Record<string, unknown>;
-  return isDeepStrictEqual({ general, explore }, OPENCODE_1X_SUBAGENTS)
+  // What was spawned also carries the question-tool deny.
+  const spawned = denyOpenCodeFamilyTools(
+    { agent: OPENCODE_1X_SUBAGENTS }, nativeAskTools(opencodeSessionBundleDescriptor, 'acp')).agent;
+  return isDeepStrictEqual({ general, explore }, spawned)
     ? OPENCODE_PERMISSION_MODES['full-access'].id : undefined;
 }
 
@@ -360,6 +349,7 @@ function permissionConfig(
 
 const OPENCODE_SESSION_BRAND: OpenCodeFamilySessionBrand = {
   adapterId: 'opencode',
+  nativeAsk: opencodeSessionBundleDescriptor.nativeAsk,
   configSpec: OPENCODE_FAMILY_CONFIG_SPEC,
   surfaces: opencodeSessionBundleDescriptor.surfaces,
   credentialLifecycle: opencodeCredentialLifecycle,

@@ -1,8 +1,10 @@
-import type { CanonicalHookEvent, HookRegistration, PluginFs } from '@gugu/session-core/agents/plugins';
+import { NATIVE_ASK_HOOK_ENV, type CanonicalHookEvent, type HookRegistration, type PluginFs } from '@gugu/session-core/agents/plugins';
 import {
   defaultHookEventParser,
   isGuguHookText,
   makeStdinHookCommand,
+  makeWindowsNativeAskDecisionCommand,
+  NATIVE_ASK_REFUSAL,
   readJsonConfig,
   writeJsonConfig,
 } from '@gugu/session-core/agents/plugins/helpers';
@@ -71,10 +73,24 @@ const ANTIGRAVITY_HOOK_SPECS = [
   { event: 'Stop', command: execSafeHookCommand(makeStdinHookCommand('stop')) },
 ] as const;
 
-function guguGroup(): Record<string, unknown> {
-  return Object.fromEntries(
-    ANTIGRAVITY_HOOK_SPECS.map(({ event, command }) => [event, [{ type: 'command', command }]])
+// A tool event groups handlers under a matcher. Both branches answer with a `decision`, and the event on stdin is read.
+// Windows runs chat only and has no /bin/sh.
+export function antigravityNativeAskHook(platform: NodeJS.Platform): string {
+  if (platform === 'win32') return makeWindowsNativeAskDecisionCommand();
+  return execSafeHookCommand(
+    `cat > /dev/null; if [ -n "$${NATIVE_ASK_HOOK_ENV}" ]; `
+    + `then echo '${JSON.stringify({ decision: 'deny', reason: NATIVE_ASK_REFUSAL })}'; `
+    + `else echo '${JSON.stringify({ decision: 'allow' })}'; fi`,
   );
+}
+
+// The status events serve the terminal, which Windows does not offer.
+function guguGroup(askTools: readonly string[], platform: NodeJS.Platform): Record<string, unknown> {
+  const status = platform === 'win32' ? [] : ANTIGRAVITY_HOOK_SPECS;
+  return {
+    ...Object.fromEntries(status.map(({ event, command }) => [event, [{ type: 'command', command }]])),
+    PreToolUse: [{ matcher: `^(${askTools.join('|')})$`, hooks: [{ type: 'command', command: antigravityNativeAskHook(platform) }] }],
+  };
 }
 
 function isGuguGroup(group: unknown): boolean {
@@ -94,13 +110,13 @@ function parseAntigravityHookEvent(eventType: string, body: Record<string, unkno
 }
 
 /**
- * 写入器 —— `hooks.scope = 'agent-home'`:宿主在起终端腿之前经 `ensureHooksInstalled` 调它,`fs` 锚在
+ * 写入器 —— `hooks.scope = 'agent-home'`:宿主在起终端腿和聊天腿之前经 `ensureHooksInstalled` 调它,`fs` 锚在
  * 咕咕的影子 home(解析回用户真 HOME 会被宿主响亮拒绝,见 `hook-config-service.ts`)。
  *
  * key 级合并:只重写咕咕那一组,用户的组逐字保留(`readJsonConfig(…,'user')` 读不动就抛,
  * ❌ 不把一份读不懂的用户文件当成空的再覆盖掉)。
  */
-export function buildAntigravityHookConfig() {
+export function buildAntigravityHookConfig(askTools: readonly string[], platform: NodeJS.Platform = process.platform) {
   return {
     parseHookEvent: parseAntigravityHookEvent,
     async readHooks(fs: PluginFs): Promise<HookRegistration[]> {
@@ -118,7 +134,7 @@ export function buildAntigravityHookConfig() {
           `Antigravity hooks group '${ANTIGRAVITY_GUGU_HOOK_GROUP}' in ${ANTIGRAVITY_HOOKS_PATH} is not Gugu-owned; rename it`
         );
       }
-      await writeJsonConfig(fs, ANTIGRAVITY_HOOKS_PATH, { ...config, [ANTIGRAVITY_GUGU_HOOK_GROUP]: guguGroup() }, 'user');
+      await writeJsonConfig(fs, ANTIGRAVITY_HOOKS_PATH, { ...config, [ANTIGRAVITY_GUGU_HOOK_GROUP]: guguGroup(askTools, platform) }, 'user');
       return [ANTIGRAVITY_HOOKS_PATH];
     },
     async deleteHooks(fs: PluginFs): Promise<void> {

@@ -168,3 +168,27 @@ export function openCodeFamilyTextOnly(configEnvKey: string, spec: OpenCodeFamil
   const config = { permission, default_agent: agentId, agent: { [agentId]: { permission } } };
   return { env: { [configEnvKey]: JSON.stringify(config) } };
 }
+
+/**
+ * Removes the family's native question tools: questions go through session_ask_user. An agent's own `'*': allow`
+ * outranks the top-level rules and the last match wins, so the deny is written into both, after everything else.
+ */
+export function denyOpenCodeFamilyTools(
+  config: Record<string, unknown>,
+  tools: readonly string[],
+): Record<string, unknown> {
+  const denied = (permission: unknown) => {
+    const rules = typeof permission === 'string' ? { '*': permission } : { ...permission as object | undefined };
+    for (const tool of tools) delete (rules as Record<string, unknown>)[tool];
+    return { ...rules, ...Object.fromEntries(tools.map((tool) => [tool, 'deny'])) };
+  };
+  const agents = config.agent as Record<string, { permission?: unknown }> | undefined;
+  return {
+    ...config,
+    permission: denied(config.permission),
+    ...(agents && {
+      agent: Object.fromEntries(Object.entries(agents).map(([id, agent]) =>
+        [id, agent.permission === undefined ? agent : { ...agent, permission: denied(agent.permission) }])),
+    }),
+  };
+}

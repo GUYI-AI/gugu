@@ -19,7 +19,7 @@ import { attachInteractive } from './live-feed';
 import { convertJournalOnce } from './convert-journals';
 import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
-import { opensOnJournal, locateRow, readSessionRow, remoteAnswerFor, timelineRecords } from './session-rows';
+import { opensOnJournal, locateRow, readSessionRow, timelineRecords } from './session-rows';
 import { summaryRuntime } from '../sessions/session-row-readers';
 import { withTimeout } from '../../lib/timeout';
 import type { TranscriptTurn } from '@gugu/session-core/acp/client';
@@ -213,7 +213,7 @@ async function acquireRow(conversationId: string, row: SessionRow, cachedOnly: b
     if (!opened.entry && foldProcessEnd(conversationId, error)) opened.ended ??= error;
     else recordFailed(conversationId, error, opened.entry);
   };
-  const promise = (journal ? ensureJournal(conversationId).then(() => convertJournalOnce(conversationId)) : Promise.resolve()).then(() => factory({ ...timelineRecords(row, location), journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
+  const promise = (journal ? ensureJournal(conversationId).then(() => convertJournalOnce(conversationId)) : Promise.resolve()).then(() => factory({ ...timelineRecords(row, location), journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId,
     onError })).then((timeline) => registerOpenedTimeline(timeline, conversationId, resetAt, location, row, once, opened));
   opening.set(conversationId, promise);
   try {

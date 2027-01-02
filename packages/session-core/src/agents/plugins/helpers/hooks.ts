@@ -25,7 +25,8 @@ export function filterUserHooks<T>(entries: T[]): T[] {
     const nested = (entry as { hooks?: unknown } | null)?.hooks;
     if (Array.isArray(nested)) {
       const hooks = filterUserHooks(nested);
-      return hooks.length ? [{ ...entry, hooks } as T] : [];
+      // A group the user left empty stays; one goes only when removing Gugu's handlers emptied it.
+      return hooks.length || !nested.length ? [{ ...entry, hooks } as T] : [];
     }
     return isGuguHookText(JSON.stringify(entry)) ? [] : [entry];
   });
@@ -165,6 +166,40 @@ export function makeHookPostCommand(
   return (opts.platform ?? process.platform) === 'win32'
     ? makeWindowsHookPostCommand(eventType, payload)
     : makePosixHookPostCommand(eventType, payload);
+}
+
+/** What a hook answers when it refuses the harness's own question tool. */
+export const NATIVE_ASK_REFUSAL = 'Ask the user with session_ask_user instead (用 session_ask_user).';
+
+/**
+ * Refuses a tool call (exit 2, reason on stderr) in a process Gugu started with `GUGU_NO_NATIVE_ASK`; anywhere else it
+ * exits 0 and says nothing. The event on stdin is read either way, so the agent writing it never hits a closed pipe.
+ * `GUGU_HOOK_PORT` in the text marks the entry as Gugu's. `always` is for a hook file only Gugu's processes are given,
+ * which refuses without looking at the environment.
+ */
+export function makeDenyNativeAskCommand(opts: HookCommandOptions & { always?: boolean } = {}): string {
+  if ((opts.platform ?? process.platform) !== 'win32') {
+    const refuse = `{ echo '${NATIVE_ASK_REFUSAL}' >&2; exit 2; }`;
+    return `cat > /dev/null; ${opts.always ? refuse : `[ -z "$GUGU_NO_NATIVE_ASK" ] || ${refuse}`} # GUGU_HOOK_PORT`;
+  }
+  // ASCII only: the console code page decides how anything else on stderr arrives.
+  const reason = quotePowerShell('Ask the user with session_ask_user instead.');
+  return makeWindowsPowerShellHookCommand([
+    `${POWERSHELL_STDIN_TEXT} | Out-Null`,
+    ...(opts.always ? [] : [`if (-not ${powerShellEnv('GUGU_NO_NATIVE_ASK')}) { exit 0 }`]),
+    `[Console]::Error.WriteLine(${reason})`,
+    'exit 2 # GUGU_HOOK_PORT',
+  ].join('; '));
+}
+
+/** The Windows form for a hook that answers with a JSON `decision` instead of an exit code. */
+export function makeWindowsNativeAskDecisionCommand(): string {
+  const reason = quotePowerShell('Ask the user with session_ask_user instead.');
+  return makeWindowsPowerShellHookCommand([
+    `${POWERSHELL_STDIN_TEXT} | Out-Null`,
+    `if (${powerShellEnv('GUGU_NO_NATIVE_ASK')}) { @{ decision = 'deny'; reason = ${reason} } | ConvertTo-Json -Compress } `
+    + `else { @{ decision = 'allow' } | ConvertTo-Json -Compress } # GUGU_HOOK_PORT`,
+  ].join('; '));
 }
 
 // ── Public command builders ─────────────────────────────────────────────────

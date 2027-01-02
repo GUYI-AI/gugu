@@ -10,6 +10,7 @@ import {
 import {
   openCodeFamilyModePermissionConfig,
   type OpenCodeFamilyPermissionSpec,
+  denyOpenCodeFamilyTools,
 } from '../../helpers/opencode-family-permission-config';
 import {
   definedEnv,
@@ -27,6 +28,7 @@ import type {
   SessionMaterialization,
   SessionMaterializationContext,
 } from '@gugu/session-core/agents/plugins';
+import { nativeAskTools } from '@gugu/session-core/agents/plugins';
 import { resolveSessionCredentialLifecycle as resolveCredentialLifecycle } from '@gugu/session-core/agents/plugins';
 
 /** 承载整份配置文档的环境变量。opencode 那家叫 OPENCODE_CONFIG_CONTENT，只有名字不同。 */
@@ -60,6 +62,10 @@ export const mimocodeSessionBundleDescriptor = {
   //    `data/trusted-workspaces.json`)。这个缺口后来以运行时通道补上(#4975):
   //    TUI 的官方旗标 `--trust`,单次 spawn、零落盘,见 ./trust.ts。❌ 不拿托管侧换回来。
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'config', tools: ['question'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'config', tools: ['question'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   platform: harnessPlatform,
   shellEnv: { passThrough: ['MIMOCODE_HOME'] },
   /**
@@ -181,12 +187,6 @@ export const mimocodeSessionBundleDescriptor = {
     //    (session.idle / session.error POST 到 GUGU_HOOK_PORT,由
     //    宿主 agent-hook-service 的 deriveAgentStatus 消费)。两条都在时取 acp-update:它报「在飞」,
     //    hook 链主要报「转空闲」。
-    //  · 问人:走**授权型**——cell.ts 的 requestPermission → resolvePermission,
-    //    pendingPermissions 由 session-chat-ui/src/state/chat-state.ts 的 setPermissions 递到界面。
-    //    ❌ 澄清型(mcp-elicitation / native-tool)咕咕没通,不在此声明。
-    pause: { kind: 'native', channel: 'protocol-cancel' },
-    observability: { kind: 'native', channel: 'acp-update' },
-    askUser: { kind: 'native', channel: 'permission-ask' },
     // ⚠️ todo 单独排除:**咕咕经这条腿收不到结构化 plan**。依据 #3889 横向发现②
     //    ——「『原生能力』和『经 ACP 拿得到的能力』必须分两栏,且不能互推」:
     //    opencode / goose / letta 的 ACP 桥不发 plan,grok / mistral / hermes 发,3:3,
@@ -262,7 +262,7 @@ function configureMimocodeCompaction(
   bundle: SessionCapabilityBundle,
   config: Record<string, unknown>,
   env: Record<string, string>,
-): boolean {
+): void {
   const modelWindow = bundle.model?.contextWindow;
   const window = contextWindowOverride(bundle.env, modelWindow);
   const threshold = contextCompactionSettings(bundle.env, window ?? modelWindow);
@@ -270,9 +270,8 @@ function configureMimocodeCompaction(
     // MiMo floors working window times the trigger ratio, including one-token boundaries.
     env.MIMOCODE_COMPACTION_TRIGGER_RATIO = String((threshold.tokens + 0.5) / (threshold.tokens + threshold.reserve));
   }
-  if (!window) return false;
+  if (!window) return;
   config.compaction = { ...config.compaction as Record<string, unknown> | undefined, max_context: window };
-  return true;
 }
 
 /**
@@ -351,8 +350,7 @@ export function materializeMimocodeSessionBundle(
   const merge = (base: Record<string, unknown>, patch: Record<string, unknown>) =>
     mergeOpenCodeFamilyOwnedConfig(MIMOCODE_FAMILY_CONFIG_SPEC, base, patch);
   // ⚠️ 一个 MCP server 都没有时**不写** `mcp` 键：写个 `{}` 进去是往调用方的配置文档里
-  //    塞一个咕咕并不需要的键。这条与下面「四样全空就一个字都不发」是同一个纪律 ——
-  //    没有能力可投递的会话，应当让用户的环境**原样不动**。
+  //    塞一个咕咕并不需要的键。
   const mcpPatch = bundle.mcpServers.length > 0
     ? { mcp: openCodeFamilyMcpConfig(MIMOCODE_FAMILY_CONFIG_SPEC, bundle) }
     : {};
@@ -374,12 +372,10 @@ export function materializeMimocodeSessionBundle(
   );
 
   const env = definedEnv(bundle.env);
-  const changedWindow = configureMimocodeCompaction(bundle, config, env);
-  // 没有会话能力要交付时，保留调用方环境中的原配置文档。
-  const ownsConfig =
-    Boolean(bundle.model) || Boolean(bundle.autonomy)
-    || bundle.mcpServers.length > 0 || Boolean(instructionsPath) || changedWindow;
-  if (ownsConfig) env[MIMOCODE_CONFIG_ENV] = JSON.stringify(config);
+  configureMimocodeCompaction(bundle, config, env);
+  // Questions go through session_ask_user. The config is written for every session so the deny always applies;
+  // it is merged over the caller's own document.
+  env[MIMOCODE_CONFIG_ENV] = JSON.stringify(denyOpenCodeFamilyTools(config, nativeAskTools(mimocodeSessionBundleDescriptor, ctx.surface)));
   if (instructionsPath) {
     // ⚠️ 少了这一行，上面那份 `instructions` 一个字都不会进系统提示，而且不报错。
     //    见 units.promptBlocks 的注释：整个加载器关在这个 gate 后面。

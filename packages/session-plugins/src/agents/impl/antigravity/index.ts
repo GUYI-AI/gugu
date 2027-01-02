@@ -1,3 +1,4 @@
+import { nativeAskTools } from '@gugu/session-core/agents/plugins';
 import {
   definePlugin,
   registerPluginBehavior,
@@ -380,7 +381,7 @@ export const provider = registerPluginBehavior(plugin, {
   // 终端腿:`agy` 外面包一层只换 `agy` 自己 HOME 的启动器(见 `buildAntigravityCommand`)。
   prompt: { buildCommand: buildAntigravityCommand },
   // 终端腿的回合边界与原生会话 id(写进托管根的 hooks.json,见 ./hooks.ts)。
-  hooks: buildAntigravityHookConfig(),
+  hooks: buildAntigravityHookConfig(nativeAskTools(antigravitySessionBundleDescriptor, 'tui')),
   // 信任由 configRoot.firstRunState 在托管配置根里落,这里没有第二个写者。
   trust: { channel: 'first-run-state' },
 });

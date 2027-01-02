@@ -45,6 +45,10 @@ const MCP_CONFIG_FILE = 'gugu-session-mcp.json';
 
 export const codebuddySessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'absent', evidence: 'No AskUserQuestion in the tool list over ACP. Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'launch', args: ['--disallowedTools=AskUserQuestion'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: {
     envVar: 'CODEBUDDY_CONFIG_DIR',
@@ -117,7 +121,6 @@ export const codebuddySessionBundleDescriptor = {
   coexistence: {
     pause: { kind: 'native', channel: 'protocol-cancel' },
     observability: { kind: 'native', channel: 'acp-update' },
-    askUser: { kind: 'native', channel: 'permission-ask' },
     todo: { kind: 'native', channel: 'acp-plan' },
     introspection: { kind: 'native', channel: 'config-scan' },
     memory: { kind: 'native', channel: 'vendor-file' },

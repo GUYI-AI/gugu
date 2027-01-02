@@ -29,6 +29,10 @@ const unverifiedExtension = unverified('extension');
 
 export const auggieSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'absent', evidence: 'Read from the published source, not run' },
+    tui: { kind: 'launch', args: ['--remove-tool', 'ask-user'], evidence: 'The argument is accepted; the tool list needs a signed-in account. 2027-01-02' },
+  },
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['AUGMENT_SESSION_AUTH'] },
   surfaces: ['acp', 'tui'],
@@ -119,8 +123,6 @@ export const auggieSessionBundleDescriptor = {
     pause: { kind: 'native', channel: 'protocol-cancel' },
     /** `session/update` 驱动 `lifecycle: 'working'` / `isGenerating` —— 咕咕观测得到「本轮在飞」。 */
     observability: { kind: 'native', channel: 'acp-update' },
-    /** `session/request_permission` 落进 `pendingPermissions`,由人在会话界面选项后 `resolvePermission` 回填。 */
-    askUser: { kind: 'native', channel: 'permission-ask' },
     /**
      * ACP `plan` 更新归一成结构化 `entries`,不是纯 markdown。
      *

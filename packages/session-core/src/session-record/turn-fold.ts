@@ -168,7 +168,6 @@ export type TurnFoldDeps = {
   journalPrimary?: boolean;
   hostPrompts?: HostPromptReceipts;
   promptTurns?: PromptTurnReceipts;
-  answerableQuestions?: boolean;
   checkpoint?: FoldCheckpoint | null;
   /** The record of several this fold reads (`FoldSegment`); a checkpoint's own is read on instead. */
   segment?: FoldSegment;
@@ -1784,14 +1783,14 @@ export class TurnFold {
    * 答没答按工具判,判据只在 `questionAnswered`。A host's claim on it is the host's own (`SessionTimeline.settle`).
    */
   private trackQuestion(update: NormalizedEvent, at: number): void {
-    if (update.kind === 'tool_call') this.openQuestion(update, at);
+    if (update.kind === 'tool_call') this.openQuestion(update);
     else if (update.kind === 'tool_update') {
-      this.fillLateQuestion(update, at);
+      this.fillLateQuestion(update);
       this.closeQuestion(update, at);
     }
   }
 
-  private openQuestion(update: Extract<NormalizedEvent, { kind: 'tool_call' }>, at: number): void {
+  private openQuestion(update: Extract<NormalizedEvent, { kind: 'tool_call' }>): void {
     const question = readQuestion(update);
     if (!question || this.questionMap.has(question.itemId)) return;
     if (question.kind === 'question' && !question.questions) this.questionsAwaitingInput.set(question.itemId, question.toolName);
@@ -1802,13 +1801,11 @@ export class TurnFold {
       title: question.title,
       ...(question.detail !== undefined ? { detail: question.detail } : {}),
       ...(question.options.length > 0 ? { options: question.options } : {}),
-      // 只有宿主能代答的提问才带整份题目(#6798);有它 ⇔ 手机能答。
-      ...(question.questions && this.deps.answerableQuestions ? { questions: question.questions, askedAt: at } : {}),
       ...PENDING_RESOLUTION,
     });
   }
 
-  private fillLateQuestion(update: Extract<NormalizedEvent, { kind: 'tool_update' }>, at: number): void {
+  private fillLateQuestion(update: Extract<NormalizedEvent, { kind: 'tool_update' }>): void {
     const awaiting = this.questionsAwaitingInput.get(update.toolCallId);
     if (awaiting === undefined || update.rawInput === undefined) return;
     const late = readQuestion({ toolCallId: update.toolCallId, title: awaiting, rawInput: update.rawInput ?? undefined });
@@ -1821,17 +1818,15 @@ export class TurnFold {
       title: late.title,
       ...(late.detail !== undefined ? { detail: late.detail } : {}),
       ...(late.options.length > 0 ? { options: late.options } : {}),
-      ...(this.deps.answerableQuestions ? { questions: late.questions, askedAt: at } : {}),
     });
   }
 
   private closeQuestion(update: Extract<NormalizedEvent, { kind: 'tool_update' }>, at: number): void {
     const existing = this.questionMap.get(update.toolCallId);
     if (!existing || existing.state !== 'pending' || (update.status !== 'completed' && update.status !== 'failed')) return;
-    // 能代答的提问记下「选择器关了」;有人答了的是在别处答的,没答的才是「这条已经不需要回答了」。
+    // 有人答了的是在别处答的,没答的才是「这条已经不需要回答了」。
     this.putQuestion({
       ...existing,
-      ...(existing.questions ? { resultRecorded: true } : {}),
       state: questionAnswered(this.questionToolName(update.toolCallId), update) ? 'resolved' : 'cancelled',
       optionId: null,
       resolvedBy: null,

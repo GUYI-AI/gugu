@@ -30,6 +30,10 @@ const unverified = (unit: string): Degradation => ({
 
 export const copilotSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  nativeAsk: {
+    acp: { kind: 'launch', args: ['--excluded-tools=ask_user'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+    tui: { kind: 'launch', args: ['--no-ask-user'], evidence: 'Checked with the real CLI against a fake model endpoint, 2027-01-02' },
+  },
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: { envVar: 'COPILOT_HOME', userPath: '.copilot', evidence: '@github/copilot:配置根整个由 COPILOT_HOME 挪走,默认 ~/.copilot' } satisfies NativeHome,
   platform: harnessPlatform,
@@ -223,10 +227,6 @@ export const copilotSessionBundleDescriptor = {
     // session-runtime/src/acp-agents/machine/machine.ts 的 projectSessionState 产出
     // isGenerating / canCancel / backgroundAgentCount。
     observability: { kind: 'native', channel: 'acp-update' },
-    // 授权型问话已真通:cell.ts 的 requestPermission 把带选项的请求挂进 pendingPermissions,
-    // 用户点完由 resolvePermission(requestId, optionId) 回填 —— 一条完整的「通到人」往返。
-    // ❌ 澄清型(「选 A 还是 B」)没通:mcp-elicitation / native-tool 均不许声明。
-    askUser: { kind: 'native', channel: 'permission-ask' },
     // 同一条原生腿上,plan 更新原样进咕咕的 reducer,落到结构化的 `{ kind: 'plan', entries }`
     // (session-core/src/acp/reducer/normalized-event.ts)。没有中间桥会把它降级成 thought 文本。
     // ⚠️ `todo` 曾按「surfaces 含 acp ⇒ 收得到结构化 plan」声明过,已撤 —— 那是横切外推,

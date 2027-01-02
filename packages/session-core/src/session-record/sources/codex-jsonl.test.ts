@@ -25,7 +25,7 @@ import { sentChatMessagesOf } from '../sent-message';
 import { SessionRecordNotFoundError } from './shared';
 import { questionAnswerDelivery } from '@gugu/core/shared/questionAnswer';
 import { humanToolResultText } from '@gugu/core/shared/humanToolResult';
-import { CODEX_QUESTION_REPLY_TAG, questionReplyText } from '../question-answer';
+import { CODEX_QUESTION_REPLY_TAG } from '../question-answer';
 
 const FIXTURE = fileURLToPath(new URL('../__fixtures__/codex-rollout.jsonl', import.meta.url));
 const THREAD_ID = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
@@ -560,7 +560,7 @@ describe('codex rollout 记录源', () => {
 
   it('keeps the answer to a question typed into the terminal, in either envelope', async () => {
     const answers = [questionAnswerDelivery({ state: 'answered', answers: [{ selected: ['Noodles'] }] }, 'The owner answered.'),
-      questionReplyText({ tag: CODEX_QUESTION_REPLY_TAG, questionIds: ['a'] }, ['Lunch?'], [{ selected: ['Noodles'] }])];
+      `<${CODEX_QUESTION_REPLY_TAG}>\n[{"answer":"Noodles","question":"Lunch?","questionItemId":"a"}]\n</${CODEX_QUESTION_REPLY_TAG}>`];
     const { root } = await stage(answers.map((text, index) => JSON.stringify({ timestamp: `2026-09-07T10:00:0${index}.000Z`,
       type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } })));
     const entries = await start(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }));
@@ -1126,52 +1126,23 @@ describe('codex rollout 记录源', () => {
         call_id: CALL,
       },
     });
-    const aborted = JSON.stringify({
-      timestamp: '2026-10-08T16:45:25.567Z',
-      type: 'response_item',
-      payload: { type: 'function_call_output', call_id: CALL, output: 'aborted by user after 1.5s' },
-    });
-
-    async function open(lines: string[], answerableQuestions: boolean) {
+    async function open(lines: string[]) {
       const staged = await stage([...(await fixtureLines()), ...lines]);
       const source = createCodexJsonlSource(
         { harness: 'codex', providerSessionId: THREAD_ID, roots: [staged.root] },
         { pollIntervalMs: 60_000 }
       );
-      const timeline = await createSessionTimeline(source, { sessionId: 'conv-codex', answerableQuestions });
+      const timeline = await createSessionTimeline(source, { sessionId: 'conv-codex' });
       disposers.push(() => timeline.dispose());
       const settlement = async () => (await timeline.getSnapshot()).settlements.find((s) => s.itemId === CALL);
       return { ...staged, timeline, settlement };
     }
 
-    it('问出来:题目原样带上,选择器开着', async () => {
-      const { timeline, settlement } = await open([asked], true);
+    it('问出来 ⇒ 一条待答的提问', async () => {
+      const { settlement } = await open([asked]);
       expect((await settlement())).toMatchObject({
-        kind: 'question',
-        origin: { source: 'harness-question' },
-        state: 'pending',
-        questions: [{
-          question: 'Which color do you prefer?',
-          header: 'Color',
-          multiSelect: false,
-          options: [{ optionId: 'Red', description: 'Choose red.' }, { optionId: 'Blue', description: 'Choose blue.' }],
-        }],
+        kind: 'question', origin: { source: 'harness-question' }, state: 'pending', title: 'Which color do you prefer?',
       });
-      expect(timeline.questionOpen(CALL)).toBe(true);
-    });
-
-    it('Esc 打断后记录里有了「aborted by user」⇒ 选择器关了', async () => {
-      const { file, timeline, settlement } = await open([asked], true);
-      await appendFile(file, aborted + '\n');
-      await timeline.catchUp();
-      expect(timeline.questionOpen(CALL)).toBe(false);
-      expect((await settlement())).toMatchObject({ resultRecorded: true });
-    });
-
-    it('阴性对照:宿主答不了 ⇒ 不带题目', async () => {
-      const { settlement } = await open([asked], false);
-      expect((await settlement())).toMatchObject({ kind: 'question', state: 'pending' });
-      expect((await settlement())?.questions).toBeUndefined();
     });
 
     // 10-12 评审:没人在咕咕里认领、codex 自己做完的一问,答没答不能看「正常结束」—— codex 没答的几种结局都是正常输出。
@@ -1184,14 +1155,14 @@ describe('codex rollout 记录源', () => {
       ['fenced JSON is display text, not a recorded answer', '```json\n{"answers":{"color":{"answers":["Blue"]}}}\n```', 'cancelled'],
       ['真回答(1 次)', '{"answers":{"color":{"answers":["Blue"]}}}', 'resolved'],
     ] as const)('没人认领、codex 做完:%s ⇒ %s', async (_case, output, state) => {
-      const { file, timeline, settlement } = await open([asked], true);
+      const { file, timeline, settlement } = await open([asked]);
       await appendFile(file, JSON.stringify({
         timestamp: '2026-10-08T16:45:25.567Z',
         type: 'response_item',
         payload: { type: 'function_call_output', call_id: CALL, output },
       }) + '\n');
       await timeline.catchUp();
-      expect((await settlement())).toMatchObject({ state, resolvedBy: null, resultRecorded: true });
+      expect((await settlement())).toMatchObject({ state, resolvedBy: null });
     });
   });
 });
