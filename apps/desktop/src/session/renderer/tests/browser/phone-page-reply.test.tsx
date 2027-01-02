@@ -45,8 +45,8 @@ it('sends a page button once a click, into the session it is drawn in, as the se
   const show = (sessionId: string, words: string, onSend: typeof first, stopping = false) => renderWithAppProviders(harness!,
     <SessionConversation timeline={pageOf(words)} deviceId="device" sessionId={sessionId} agentName="Agent" sessionRuntime="acp"
       respondingItemId={null} onRespond={vi.fn()} onSend={onSend} agentWorking={false} onStop={vi.fn()} stopping={stopping} onLoadOlder={async () => {}} />, { contacts: {} })
-  const press = async (words: string) => {
-    waited += 6000
+  const press = async (words: string, later = 6000) => {
+    waited += later
     await page.frameLocator(page.getByTitle('Rendered page')).getByText(words).click()
   }
   const settle = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 200)))
@@ -62,7 +62,7 @@ it('sends a page button once a click, into the session it is drawn in, as the se
   expect(first).not.toHaveBeenCalled() // stopping, as the send button
 
   await show('one', 'Ship', first)
-  await press('Ship')
+  await press('Ship', 0) // a refused click does not use up the page's quiet time
   await until('it goes', () => first.mock.calls.length === 1)
   await press('Ship') // one send on its way: as the send button
   await settle()

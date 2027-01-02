@@ -66,9 +66,8 @@ export type FigureHost = {
   servePage?(): ServedPage;
 };
 
-/** `label` says over the offered words that they will go out as the reader's own. */
-/** Sends words a page offered, as the reader's own. */
-export type PageReply = (text: string) => void;
+/** Sends words a page offered, as the reader's own. `false`: not taken now, so it does not count against the page. */
+export type PageReply = (text: string) => false | void;
 
 /** A click stays a live user activation for this long: a page gets one message out of it, however often it asks. */
 const REPLY_QUIET_MS = 5000;
@@ -195,7 +194,7 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
   focus(): void;
   escape(): void;
   openLink(url: string): void;
-  reply(text: string): void;
+  reply: PageReply;
   gesture(data: unknown): void;
 }) {
   // Scripts run, but the page reaches neither this window, its storage, popups nor top navigation: its origin is its own
@@ -230,8 +229,7 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
     if (url) callbacks.openLink(url);
     const reply = readHtmlRenderReplyRequest(event.data, frame);
     if (reply && performance.now() - replied >= REPLY_QUIET_MS) {
-      replied = performance.now();
-      callbacks.reply(reply);
+      if (callbacks.reply(reply) !== false) replied = performance.now();
     }
   };
   load();
