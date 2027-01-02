@@ -82,9 +82,9 @@ export async function projectionClient(host: ProjectionHost, id: string, options
     if (peer) { video.pause(); video.dispatchEvent(new Event(PROJECTION_HOLD)); }
     peer?.close(); peer = null; channel = null; names.clear(); onScreen = null;
   };
-  const connect = async (of: string, offer: string) => {
+  const connect = async (of: string, offer: string, iceServers: RTCIceServer[]) => {
     hangUp();
-    const connection = peer = new RTCPeerConnection();
+    const connection = peer = new RTCPeerConnection({ iceServers });
     const current = () => !closed && peer === connection && generation === of;
     const failed = (error: unknown) => { if (current()) { ready = false; shown(null); options.error?.(error); } };
     connection.ontrack = event => {
@@ -142,7 +142,7 @@ export async function projectionClient(host: ProjectionHost, id: string, options
     const of = packet.generation;
     signalling = signalling.then(async () => {
       if (closed || generation !== of) return;
-      if ('offer' in packet) await connect(of, packet.offer);
+      if ('offer' in packet) await connect(of, packet.offer, packet.iceServers);
       else await peer?.addIceCandidate(packet.candidate);
     }).catch((error: unknown) => {
       if (closed || generation !== of) return;

@@ -104,7 +104,7 @@ describe('a task page watched from another computer', () => {
     const viewer = await connectSessionAppPageScreen('task-screen-replaced', async () => page, packet => packets.push(packet));
     await tick();
     const generation = (packets[0] as { generation: string }).generation;
-    expect(packets.filter(packet => packet.type === 'peer')).toEqual([{ type: 'peer', generation, offer: 'offer' }]);
+    expect(packets.filter(packet => packet.type === 'peer')).toEqual([{ type: 'peer', generation, offer: 'offer', iceServers: [] }]);
     await viewer.receive({ type: 'peer', generation: 'the-replaced-one', answer: 'late' });
     expect(pictures.viewers.get(generation)!.answers).toEqual([]);
     await viewer.receive({ type: 'peer', generation, answer: 'mine' });

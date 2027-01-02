@@ -109,7 +109,7 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
     const viewer = await watch(packets, c.resource.id);
     await tick();
     const generation = packets[0]!.type === 'state' ? packets[0]!.generation : '';
-    expect(packets.filter(p => p.type === 'peer')).toEqual([{ type: 'peer', generation, offer: 'offer' }]);
+    expect(packets.filter(p => p.type === 'peer')).toEqual([{ type: 'peer', generation, offer: 'offer', iceServers: [] }]);
     await viewer.receive({ type: 'peer', generation, answer: 'mine' });
     expect(pictures.viewers.get(generation)!.answers).toEqual(['mine']);
     c.publish(1);

@@ -56,7 +56,7 @@ export type ProjectionHostPacket =
   /** `connecting` opens a connection; the viewer is live once it shows a named picture. */
   | { type: 'state'; generation: string; state: 'connecting' | 'closed'; reason?: string; sourceId?: string }
   /** The source's side of the video connection. */
-  | { type: 'peer'; generation: string; offer: string }
+  | { type: 'peer'; generation: string; offer: string; iceServers: RTCIceServer[] }
   | { type: 'peer'; generation: string; candidate: ProjectionCandidate }
   | ProjectionPresentationPacket
   /** What the page asks of this viewer now; `null` once it asks nothing. */

@@ -48,7 +48,7 @@ export function videoSource(emit: (packet: ProjectionHostPacket) => void) {
       const offer = await sender().offer(source, mine, []);
       if (viewer !== mine) return;
       offered = true;
-      emit({ type: 'peer', generation: next, offer });
+      emit({ type: 'peer', generation: next, offer, iceServers: [] });
       for (const candidate of early) found(candidate);
     },
     draw({ data, ...frame }: ProjectionFrame): Promise<void> { return sender().draw(source, frame, data); },

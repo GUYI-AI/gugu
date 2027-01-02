@@ -35,10 +35,10 @@ export class ProjectionViewer {
   }
 
   /** Open this viewer's connection to the source's video. */
-  join(sender: PictureSender, source: string, shown: () => void): void {
-    if (this.abort.signal.aborted) return;
+  join(sender: PictureSender, source: string, servers: Promise<RTCIceServer[]>, shown: () => void): void {
     const generation = this.generation;
-    this.link = sender.join(source, generation, [], event => {
+    let iceServers: RTCIceServer[] = [];
+    this.link = servers.then(found => sender.join(source, generation, iceServers = found, event => {
       // After the offer it belongs to: a browser can find a candidate before the offer is handed back.
       if ('candidate' in event) void this.link.then(link => { if (link) this.post({ type: 'peer', generation, candidate: event.candidate as { candidate: string } }); });
       else if ('shown' in event) {
@@ -48,9 +48,9 @@ export class ProjectionViewer {
         shown();
       }
       else this.close('The picture connection failed');
-    }).then(link => {
+    })).then(link => {
       if (this.abort.signal.aborted) { link.leave(); return null; }
-      this.post({ type: 'peer', generation, offer: link.offer });
+      this.post({ type: 'peer', generation, offer: link.offer, iceServers });
       return link;
     }).catch((error: unknown) => {
       this.close(error instanceof Error ? error.message : String(error));

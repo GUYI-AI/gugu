@@ -49,7 +49,7 @@ function host() {
     /** The source opens a connection of this generation, and its data channel. */
     async connect(generation: string, sourceId?: string) {
       emit({ type: 'state', generation, state: 'connecting', ...(sourceId ? { sourceId } : {}) });
-      emit({ type: 'peer', generation, offer: 'offer' });
+      emit({ type: 'peer', generation, offer: 'offer', iceServers: [] });
       await flush();
       channel = { readyState: 'open', send: value => told.push(value) };
       Peer.all.at(-1)!.ondatachannel!({ channel });
@@ -124,7 +124,7 @@ describe('the watched picture and input routing', () => {
     h.picture(1);
     await expect(client.input({ kind: 'text', text: 'late' })).rejects.toThrow(/not ready/);
     await h.connect('new');
-    h.emit({ type: 'peer', generation: 'old', offer: 'stale' });
+    h.emit({ type: 'peer', generation: 'old', offer: 'stale', iceServers: [] });
     await flush();
     expect(Peer.all).toHaveLength(2);
     h.picture(3);

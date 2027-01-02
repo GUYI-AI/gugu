@@ -100,4 +100,26 @@ describe('a viewer\'s connection', () => {
     await tick();
     expect(packets.slice(1)).toEqual([expect.objectContaining({ offer: 'offer' }), expect.objectContaining({ candidate: { candidate: 'early' } })]);
   });
+
+  it('to another computer carries the account\'s connection servers to both ends; one on this computer needs none', async () => {
+    const video = fakePictureSender();
+    const joined: RTCIceServer[][] = [];
+    const join = video.sender.join;
+    video.sender.join = (source, viewer, iceServers, on) => { joined.push(iceServers); return join(source, viewer, iceServers, on); };
+    const servers = [{ urls: ['turn:turn.example:3478'], username: '1:user', credential: 'x' }];
+    const ask = vi.fn(async () => servers);
+    const resources = new AppProjections(() => {}, video.sender, ask);
+    const resource = resources.open(owner, { input: async () => {}, disconnect: async () => {}, refresh: () => {}, close: () => {} });
+    const offers = async (transport: 'local' | 'device') => {
+      const packets: ProjectionHostPacket[] = [];
+      resources.connect(owner, resource.id, { transport, send: packet => packets.push(packet), onClose: () => () => {} });
+      await tick();
+      await tick();
+      return packets.filter(packet => packet.type === 'peer' && 'offer' in packet);
+    };
+    expect(await offers('device')).toEqual([expect.objectContaining({ iceServers: servers })]);
+    expect(await offers('local')).toEqual([expect.objectContaining({ iceServers: [] })]);
+    expect(joined).toEqual([servers, []]);
+    expect(ask).toHaveBeenCalledOnce();
+  });
 });
