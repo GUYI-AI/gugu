@@ -43,7 +43,25 @@ it('installs what is missing, stands the Apps first in the order given and keeps
   await until('the Apps are set', () => done.mock.calls.length > 0)
   expect(rpc.extensions.installFromMarket.mock.calls.map(([{ ref }]) => ref.extensionId)).toEqual(['calendar', 'calendar', 'mail', 'gone'])
   expect(machine.dock).toEqual(['calendar', 'notes', 'market'])
-  expect(done).toHaveBeenCalledOnce()
+  // `mail` waits for the person; only `gone` is still to be given.
+  expect(done.mock.calls).toEqual([[['gone']]])
+})
+
+it('asks again for an App that did not go in, and moves the rail for it only once it has', async () => {
+  const first = vi.fn(), retried = vi.fn()
+  await harness.render(<StartingApps useApps={() => ({ apps: ['gone'], done: first })} />)
+  await until('the first try is over', () => first.mock.calls.length > 0)
+  expect(first).toHaveBeenCalledWith(['gone'])
+  expect(rpc.extensions.setDock).not.toHaveBeenCalled()
+  expect(machine.dock).toEqual(['market', 'notes'])
+
+  // The next launch, with the network back.
+  harness.cleanup(); harness = createReactHarness()
+  machine.market.gone = tab('gone')
+  await harness.render(<StartingApps useApps={() => ({ apps: ['gone'], done: retried })} />)
+  await until('it went in', () => retried.mock.calls.length > 0)
+  expect(retried).toHaveBeenCalledWith([])
+  expect(machine.dock).toEqual(['gone', 'market', 'notes'])
 })
 
 it('is left for the next time when the rail could not be written', async () => {

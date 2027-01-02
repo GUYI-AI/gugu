@@ -147,10 +147,11 @@ export interface RendererEdition {
       }>
     } | null
     /**
-     * The Apps an account's organization starts it with, first on the rail in this order. Asked for once on a computer:
-     * the shell puts in those that need no permission, stands them on the rail and calls `done`. null: none.
+     * The Apps an account's organization starts it with and has not yet given it on this computer, first on the rail in
+     * this order. The shell puts in those that need no permission, stands them on the rail and calls `done` with those
+     * that did not go in, which are asked for again the next time the app opens. null: none.
      */
-    useStartingApps?: () => { apps: readonly string[]; done: () => void } | null
+    useStartingApps?: () => { apps: readonly string[]; done: (failed: readonly string[]) => void } | null
     /** Whether the signed-in account's organization lets this phone's location be read. Throws when that cannot be told. */
     locationAllowed?: () => Promise<boolean>
     /** Starts what the edition listens to for as long as the window lives; returns the stop. */
