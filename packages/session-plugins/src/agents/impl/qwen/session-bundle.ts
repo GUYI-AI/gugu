@@ -44,6 +44,10 @@ const QWEN_NATIVE_HOME = {
 
 export const qwenSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
+  // The terminal command passes `--exclude-tools`; Qwen Code below 0.4.0 exits on the unknown argument.
+  runtimeCompatibility: {
+    'tui': { kind: 'semver-supported-floor', supportedFloor: '0.4.0', versionArgs: ['--version'] },
+  },
   skills: { configRoot: ['skills'], project: [], evidence: 'Qwen Code reads $QWEN_HOME/skills with --experimental-skills (index.ts launch flag); a project folder is not verified.' },
   nativeHome: QWEN_NATIVE_HOME,
   configRoot: {

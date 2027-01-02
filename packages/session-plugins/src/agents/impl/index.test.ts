@@ -1209,6 +1209,14 @@ describe('pluginRegistry', () => {
     expect(compat?.['acp']).toMatchObject({ supportedFloor: '0.136.0' });
   });
 
+  it.each([['qwen', '0.4.0'], ['mistral', '2.19.1']])('gates the %s terminal leg on the first version taking its launch argument', (id, supportedFloor) => {
+    expect(pluginRegistry.get(id)!.capabilities.sessionBundle.runtimeCompatibility?.['tui']).toEqual({
+      kind: 'semver-supported-floor',
+      supportedFloor,
+      versionArgs: ['--version'],
+    });
+  });
+
   // #6953 (2026-10-06 measured, qwen 0.24.4): `set_config_option mode` reads the mode back and takes effect inside the
   // running turn (re-measured by effect in #4846). Without this dimension a qwen Work session opened only in full access — on qwen's own
   // `auto`, which the mode table leaves out — and every stricter tier failed to start.
