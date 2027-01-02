@@ -282,6 +282,28 @@ export async function updateAgentIfPresent(
   }
 }
 
+/** The one rule of a name write, on a record already read under the lock; `changed`: it needs saving. */
+function applyAgentName(
+  agent: LocalAgentRecord,
+  next: string,
+  origin: 'local' | 'published' | 'cloud',
+  over?: string
+): { changed: boolean; renamed: boolean } {
+  const kept = { changed: false, renamed: false }
+  const pending = agent.cache?.name_pending === true
+  if (origin === 'cloud' && pending) return kept
+  if (over !== undefined && agent.name !== over) return kept
+  if (origin === 'published' && agent.name !== next) return kept
+  const before = agent.name
+  agent.name = origin === 'published' ? agent.name : next
+  const cache = { ...(agent.cache ?? {}) }
+  if (origin === 'local') cache.name_pending = true
+  else delete cache.name_pending
+  agent.cache = cache
+  const renamed = before !== agent.name
+  return { changed: renamed || pending !== (cache.name_pending === true), renamed }
+}
+
 /**
  * The only writer of an agent's name on the roster (the local mirror of its identity name).
  * - `local`: renamed on this device; pending until published.
@@ -305,19 +327,37 @@ export async function writeAgentName(
     const payload = await loadAgentsPayload(env)
     const agent = payload.agents.find((item) => item.gugu_user_id === guguUserId)
     if (!agent) throw new Error(`Agent '${guguUserId}' does not exist`)
-    const pending = agent.cache?.name_pending === true
-    if (origin === 'cloud' && pending) return false
-    if (over !== undefined && agent.name !== over) return false
-    if (origin === 'published' && agent.name !== next) return false
-    const before = agent.name
-    agent.name = origin === 'published' ? agent.name : next
-    const cache = { ...(agent.cache ?? {}) }
-    if (origin === 'local') cache.name_pending = true
-    else delete cache.name_pending
-    agent.cache = cache
-    if (before === agent.name && pending === (cache.name_pending === true)) return false
-    await saveAgentsPayload(payload, env)
-    return before !== agent.name
+    const named = applyAgentName(agent, next, origin, over)
+    if (named.changed) await saveAgentsPayload(payload, env)
+    return named.renamed
+  } finally {
+    await release()
+  }
+}
+
+/**
+ * Cloud names for many agents in one locked read and write, each only over the name it was asked about (`over`) and
+ * never over a pending one. Answers that change no name cost nothing; an agent gone since it was asked about is passed over.
+ */
+export async function adoptAgentNames(
+  answers: readonly { guguUserId: string; name: string; over: string }[],
+  env: NodeJS.ProcessEnv = process.env
+): Promise<void> {
+  const renames = new Map(answers.flatMap((answer) => {
+    const name = answer.name.trim()
+    if (!name) throw new Error(`Agent '${answer.guguUserId}' cannot be given an empty name`)
+    return name === answer.over ? [] : [[answer.guguUserId, { name, over: answer.over }] as const]
+  }))
+  if (!renames.size) return
+  const release = await acquireAgentsLock(env)
+  try {
+    const payload = await loadAgentsPayload(env)
+    let changed = false
+    for (const agent of payload.agents) {
+      const rename = renames.get(agent.gugu_user_id)
+      if (rename && applyAgentName(agent, rename.name, 'cloud', rename.over).changed) changed = true
+    }
+    if (changed) await saveAgentsPayload(payload, env)
   } finally {
     await release()
   }
