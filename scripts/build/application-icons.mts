@@ -68,8 +68,8 @@ export async function opaqueIconPng(input: string | Buffer): Promise<Buffer> {
   const bytes = typeof input === 'string' ? await readFile(input) : input
   const image = sharp(bytes, { limitInputPixels: 1024 * 1024 })
   const meta = await image.metadata()
-  if (meta.format !== 'png' || meta.width !== 1024 || meta.height !== 1024 || meta.hasAlpha || (meta.pages ?? 1) !== 1) {
-    throw new Error('Expected a single opaque 1024 × 1024 PNG without an alpha channel')
+  if (meta.format !== 'png' || meta.width !== 1024 || meta.height !== 1024 || meta.hasAlpha) {
+    throw new Error('Expected an opaque 1024 × 1024 PNG without an alpha channel')
   }
   return image.toColourspace('srgb').png().toBuffer()
 }
