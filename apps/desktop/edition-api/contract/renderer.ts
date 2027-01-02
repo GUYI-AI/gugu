@@ -183,6 +183,11 @@ export interface RendererEdition {
       pick: (id:string) => Promise<File[] | null>
       open?: (id:string) => Promise<{ files: File[]; read: () => Promise<File[]> } | null>
     }) => () => void
+    /**
+     * Around the session page, which is its own React root: what `accountFrame` provides does not reach it. Gives that
+     * tree what the edition's hooks read, with none of the frame's effects; renders its children for every account.
+     */
+    PageScope?: ComponentType<{ children: ReactNode }>
     /** An optional additional shelf, using the same installation and consent path as the main market. */
     useMarketShelf?: () => MarketShelf | null
     /** Whether the signed-in account's organization lets this phone's location be read. Throws when that cannot be told. */
