@@ -40,3 +40,11 @@ it('answers what main asks, with the same rule', async () => {
   await vi.waitFor(() => expect(main.eventSend).toHaveBeenCalledWith('files:may-keep:answer', { id: 'ask', ok: false }))
   expect(checkDownload).toHaveBeenCalledWith('a.pdf', 'message', null)
 })
+
+it('checks the name of a link or an output too, and records no chat file for it', async () => {
+  const checkDownload = vi.fn(async () => true)
+  uninstall = installInteractionPolicy(policy({ checkDownload }))
+  await keepFile([{ name: 'b.zip' }], async () => ({ saved: true }))
+  expect(checkDownload).toHaveBeenCalledWith('b.zip', null, null)
+  expect(told).not.toHaveBeenCalled()
+})

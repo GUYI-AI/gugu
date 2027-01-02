@@ -1,7 +1,7 @@
 import { basename } from 'path'
 import type { FileContext, FileMetadata } from '@gugu/core/shared/fileResolver'
 import type { ChatFileActions, FileOption, FilePick } from '../shared/chat-file-actions'
-import type { ChatFile, Keeping } from '../shared/keeping'
+import type { KeptFile, Keeping } from '../shared/keeping'
 import type { HostCatalog } from '../shared/host-localization'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
 
@@ -9,8 +9,8 @@ type Options = {
   labels(): HostCatalog['fileActions']
   metadata(context: FileContext): Promise<FileMetadata>
   local(context: FileContext, sha: string): Promise<string | null>
-  /** The one way out for the window `scope` (@@@keeping): `keepInWindow`. */
-  keep(scope: number, file: ChatFile, run: (leave: Keeping) => Promise<{ saved: boolean }>): Promise<{ saved: boolean }>
+  /** The one way out (@@@keeping): `keepInWindow`. */
+  keep(file: KeptFile, run: (leave: Keeping) => Promise<{ saved: boolean }>): Promise<{ saved: boolean }>
   /** False: the person cancelled. */
   download(leave: Keeping, context: FileContext, name: string, sha: string, scope: number): Promise<boolean>
   programs(path: string | null, name: string): Promise<{ id: string; label: string; icon?: string }[]>
@@ -83,12 +83,11 @@ async function runFileAction(options: Options, context: FileContext, name: strin
     case 'download':
     case 'saveAs':
       if (scope === undefined || (pick.action === 'saveAs') !== !!path) break
-      await options.keep(scope, { ref: context.ref, name, actor: context.actor }, async leave => ({ saved: await options.download(leave, context, name, sha, scope) }))
+      await options.keep({ ref: context.ref, name, actor: context.actor }, async leave => ({ saved: await options.download(leave, context, name, sha, scope) }))
       return
     case 'open': {
-      if (scope === undefined) break
       const open = (file: string) => options.open(file, pick.handler)
-      await options.keep(scope, { ref: context.ref, name, actor: context.actor }, async leave => {
+      await options.keep({ ref: context.ref, name, actor: context.actor }, async leave => {
         await (path ? open(path) : options.withFile(leave, context, name, sha, open))
         return { saved: true }
       })

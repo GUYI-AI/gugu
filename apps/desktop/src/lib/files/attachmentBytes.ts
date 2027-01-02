@@ -7,7 +7,7 @@ import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/a
 import { transferBudgetText } from './transferBudgetText'
 import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, matchAttachment, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
 import { keepFile } from './keepFile'
-import type { ChatFile, Keeping } from '../../../shared/keeping'
+import type { KeptFile, Keeping } from '../../../shared/keeping'
 import { fullKey, hasLocalAttachmentCopy, keptAttachmentCopy, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
 import { onAccountChange, replica } from '../replica'
 import { unreadableHolder, type UnreadableHolder } from '../fileHost'
@@ -800,10 +800,10 @@ async function savedByMain(source: AttachmentSource, fileName: string, leave: Ke
   return saved
 }
 
-/** The chat files an attachment is: none for a link or a session's output. */
-export function chatFiles(source: AttachmentSource, name: string): ChatFile[] {
+/** An attachment on its way out (@@@keeping): a link or a session's output has a name and no ref. */
+export function keptFiles(source: AttachmentSource, name: string): KeptFile[] {
   const ref = attachmentFileRef(source)
-  return ref ? [{ ref, name, actor: readerOf(source) }] : []
+  return [ref ? { ref, name, actor: readerOf(source) } : { name }]
 }
 
 /**
@@ -811,7 +811,7 @@ export function chatFiles(source: AttachmentSource, name: string): ChatFile[] {
  * (`nativeDownload`), the page elsewhere. A deleted entry throws.
  */
 export async function downloadAttachment(source: AttachmentSource, fileName: string): Promise<void> {
-  await keepFile(chatFiles(source, fileName), (leave) => saveWithFeedback(sourceKeyOf(source), fileName, leave, async (task) => {
+  await keepFile(keptFiles(source, fileName), (leave) => saveWithFeedback(sourceKeyOf(source), fileName, leave, async (task) => {
     const main = await savedByMain(source, fileName, leave)
     if (main) return { saved: main.saved, announced: true }
     const bytes = await attachmentBytes(source, 'full', undefined, undefined, task.progress)
@@ -826,9 +826,10 @@ export async function downloadAttachment(source: AttachmentSource, fileName: str
  */
 export async function openAttachmentInSystemApp(source: AttachmentSource, fileName: string, folder?: string | null): Promise<void> {
   if (!platform.capabilities.externalFileOpen) throw new Error('External file open is unavailable on this platform')
-  await keepFile(chatFiles(source, fileName), async (leave) => {
+  await keepFile(keptFiles(source, fileName), async (leave) => {
     const main = await savedByMain(source, fileName, leave, folder ? { folder } : {})
-    if (main) return main
+    // Main opened it, whether it wrote a copy or reopened the one it had (`saved: false`).
+    if (main) return { saved: true }
     return { saved: await withHandoverNotice(i18n.t('forward.preparingOpen', { ns: 'messaging' }), async (signal, open) => {
       const file = await open((progress) => resolveAttachment(source, { progress }))
       if (file.status !== 'ready') throw new Error(file.status)

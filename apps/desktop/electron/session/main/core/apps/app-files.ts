@@ -53,7 +53,7 @@ import {
 import { appsService } from '@main/core/apps/apps-root';
 import { keepInWindow } from '@main/core/keep-in-window';
 import type { Keeping } from '../../../../../shared/keeping';
-import { dialogWindowFor, getMainWindow } from '@main/app/window';
+import { dialogWindowFor } from '@main/app/window';
 import { askSaveTarget } from '@main/core/save-dialog';
 import { fileSync, localFileService } from '@main/core/apps/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/apps/local-files';
@@ -1276,16 +1276,14 @@ export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unkno
       downloads.delete(key);
     }
   };
-  // The main window holds the team's restriction, whichever window the dialog sits on.
-  const asked = getMainWindow()?.webContents;
-  // Every write below goes out through it (@@@keeping), which records a chat's file. A working copy's is not one.
+  // Every write below goes out through the main window (@@@keeping), which records a chat's file. A working copy's is not one.
   const chatFiles = (source: SaveSource) => 'id' in source ? [{ ref: { item_id: source.id }, name: source.name }] : [];
   if (args.folder === true) {
     const ref = fileRefOf(args.ref);
     if (isChat(ref)) throw new AppFileError('invalid', "Only a working copy's folder is saved whole");
     await mayRead(page, ref, 'saving');
     let skipped: string[] = [];
-    const kept = await keepInWindow(asked, [], async (leave) => {
+    const kept = await keepInWindow([], async (leave) => {
       const options = { properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> };
       const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
       const into = picked.canceled ? null : picked.filePaths[0];
@@ -1301,14 +1299,14 @@ export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unkno
     const refs = args.refs;
     if (refs.length === 0) throw new AppFileError('invalid', 'files.download(files): give one file or more');
     let count = 0;
-    await keepInWindow(asked, [], async () => {
+    await keepInWindow([], async () => {
       const options = { properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> };
       const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
       const folder = picked.canceled ? null : picked.filePaths[0];
       if (!folder) return { saved: false };
       for (const ref of refs) {
         const source = await downloadSourceOf(page, ref);
-        const kept = await keepInWindow(asked, chatFiles(source), async (leave) => {
+        const kept = await keepInWindow(chatFiles(source), async (leave) => {
           await atFreeName(folder, source.name, (at) => saveTo(leave, source, at, 'wx'));
           return { saved: true };
         });
@@ -1321,7 +1319,7 @@ export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unkno
   }
   const source = await downloadSourceOf(page, args.ref);
   let done = 0, target: string | null = null;
-  const kept = await keepInWindow(asked, chatFiles(source), async (leave) => {
+  const kept = await keepInWindow(chatFiles(source), async (leave) => {
     target = await saveAsked(window, source, (filePath) => following(() => saveTo(leave, source, filePath, 'w', { signal: stop.signal, saved: (bytes, size) => told(done += bytes, size) })));
     return { saved: !!target };
   });

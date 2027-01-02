@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { chatFileActions } from '../../../../apps/desktop/electron/chatFileActions'
 import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import type { FileContext, FileMetadata } from '@gugu/core/shared/fileResolver'
-import type { ChatFile, Keeping } from '../../../../apps/desktop/shared/keeping'
+import type { KeptFile, Keeping } from '../../../../apps/desktop/shared/keeping'
 
 const sha = '0'.repeat(64)
 const source = { actor: { accountId: 'viewer', actorId: 'viewer' }, ref: { item_id: 'item' } }
@@ -14,7 +14,7 @@ function host() {
   const open = vi.fn(async () => {})
   const copy = vi.fn(), reveal = vi.fn(), download = vi.fn(async () => true)
   const leave = {} as Keeping
-  const keep = vi.fn(async (_scope: number, _file: ChatFile, run: (leave: Keeping) => Promise<{ saved: boolean }>) => run(leave))
+  const keep = vi.fn(async (_file: KeptFile, run: (leave: Keeping) => Promise<{ saved: boolean }>) => run(leave))
   const withFile = vi.fn(async (_leave: Keeping, _context: FileContext, _name: string, _sha: string, run: (file: string) => Promise<void>) => run(path))
   const programs = vi.fn(async () => [{ id: 'player', label: 'Player', icon: 'data:image/png;base64,YQ==' }])
   const menu = chatFileActions({ labels: () => hostCatalog('en-US').fileActions,
@@ -28,7 +28,7 @@ describe('chat file menu', () => {
     await h.menu(source)
     await h.menu(source, { action: 'download', sha }, 5)
     const file = { ref: source.ref, name: 'clip.mp4', actor: source.actor }
-    expect(h.keep.mock.calls.map(([scope, given]) => [scope, given])).toEqual([[5, file]])
+    expect(h.keep.mock.calls.map(([given]) => given)).toEqual([file])
     await h.menu(source, { action: 'open', handler: 'player', sha }, 5)
     h.local.mockResolvedValue(path)
     await h.menu(source, { action: 'reveal', sha }, 5)

@@ -167,7 +167,10 @@ export async function answerPhoneAppDownload(args: Record<string, unknown>, surf
         })
         return { saved: true }
       })
-      if (!saved) handed = 0
+      if (!saved) {
+        handed = 0
+        await Promise.all(sources.map((source) => (source.kind === 'file' ? source.file.dispose() : undefined)))
+      }
     })
     return shared ? handed : 0
   }
@@ -175,9 +178,13 @@ export async function answerPhoneAppDownload(args: Record<string, unknown>, surf
     // The one save every 「保存」 takes (platform.saveFile: the system's 「保存到…」 on the phone), under the file's
     // own name — a file in OSS has a link named by its hash (#7290). Cancelled in the system picker = false.
     try {
-      return (await keepFile([{ ref: { item_id: source.id }, name: source.name }], (leave) => saveWithFeedback(`app:${JSON.stringify(args.ref)}`, source.name, leave, async (task) => task.save(
+      let ran = false
+      const { saved } = await keepFile([{ ref: { item_id: source.id }, name: source.name }], (leave) => { ran = true; return saveWithFeedback(`app:${JSON.stringify(args.ref)}`, source.name, leave, async (task) => task.save(
         source.kind === 'file' ? await fileBlob(source.file) : new Blob([source.text], { type: 'text/plain;charset=utf-8' }), source.name,
-      )))).saved
+      )) })
+      // Refused: nothing else gives the handle back.
+      if (!ran && source.kind === 'file') await source.file.dispose()
+      return saved
     } catch (error) {
       // The App hears the refusal; the person who tapped is told too.
       notify({ title: i18n.t('chatArea.downloadFailed', { ns: 'messaging' }), description: messageForUser(error), tier: 'error' })

@@ -11,7 +11,7 @@ import { useToast } from '../toastContext'
 import type { MessageActionTarget, MessageMenuAbout } from './messageActionItems'
 import { downloadSendFiles } from './messageAlbumDownload'
 import { keepFile } from '@/lib/files/keepFile'
-import { chatFiles } from '@/lib/files/attachmentBytes'
+import { keptFiles } from '@/lib/files/attachmentBytes'
 import { saveWithFeedback } from '@/lib/files/saveFeedback'
 import { transferBudgetText } from '@/lib/files/transferBudgetText'
 import { notifyDownloadLimit } from '@/lib/files/fileLimitNotice'
@@ -117,7 +117,7 @@ export function messageFileActions(file: MenuFile | null, { hasWords, mobile, gr
     stickerSource: file.sticker,
     onDownload: read ? () => {
       // Without a way of its own it is the file's bytes under its name, keyed by where they come from.
-      void (download ? download() : keepFile(source ? chatFiles(source, file.fileName) : [], (leave) => saveWithFeedback(source ? JSON.stringify(source) : file.fileName, file.fileName, leave, async task => task.save(await read(), file.fileName))))
+      void (download ? download() : keepFile(source ? keptFiles(source, file.fileName) : [], (leave) => saveWithFeedback(source ? JSON.stringify(source) : file.fileName, file.fileName, leave, async task => task.save(await read(), file.fileName))))
         .catch((error: unknown) => { if (!notifyDownloadLimit(file.fileName, error)) failed(error) })
       close()
     } : undefined,

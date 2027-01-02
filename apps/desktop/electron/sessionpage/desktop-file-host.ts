@@ -126,7 +126,7 @@ export function installDesktopFileHost({
       const home = resolveGuguHome(process.env)
       return await savedCopy(home, context.actor.accountId, sha) ?? openedCopy(home, downloads, sha)
     },
-    keep: (scope, file, run) => keepInWindow(webContents.fromId(scope), [file], run),
+    keep: (file, run) => keepInWindow([file], run),
     download: async (leave, { ref, actor }, name, sha, scope) => {
       const saved = await desktopFiles.download(leave, ref, actor, async revision => {
         const owner = webContents.fromId(scope)

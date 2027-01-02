@@ -8,5 +8,8 @@ declare const leave: unique symbol
  */
 export type Keeping = { readonly [leave]: true }
 
-/** A chat file a copy is made of. A way out names them; `[]` says what it writes is none (a CSV, a poster, a session's file). */
-export type ChatFile = { ref: FileRef; name: string; actor?: FileActor }
+/**
+ * A file on its way out: its name is what the team's check looks at, and one with a `ref` is a chat file, recorded after.
+ * `[]` says the bytes are the product's own (a CSV, a poster): only the restriction is asked.
+ */
+export type KeptFile = { name: string; ref?: FileRef; actor?: FileActor }
