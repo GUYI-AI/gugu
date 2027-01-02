@@ -74,7 +74,7 @@ export function BotCreateDialog({ create: make, error, initial, onClose, onCreat
   }
   const enter = (event: React.KeyboardEvent) => { if (event.key === 'Enter' && !isImeComposing(event)) void create() }
   return (
-    <WebhookDialog testId="group-bot-create" onClose={onClose} title={t('group.bots.createTitle')}
+    <WebhookDialog testId="group-bot-create" closeBesideWhenNested onClose={onClose} title={t('group.bots.createTitle')}
       body={<>
         {identity.editor}
         <Field.Root>

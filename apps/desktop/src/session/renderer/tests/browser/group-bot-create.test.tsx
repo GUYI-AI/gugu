@@ -2,6 +2,7 @@ import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { BotCreateDialog } from '@/components/chat/BotPages'
+import { WebhookDialog } from '@/components/chat/GroupWebhookPages'
 import { Sheet } from '@/components/ui/Sheet'
 import { clickElement, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -33,8 +34,18 @@ it('closes on a press beside it when it was opened inside a page modal', async (
     <BotCreateDialog create={vi.fn()} error={null} onClose={onClose} onCreated={() => {}} />
   </Sheet>)
   await until('both open', () => !!byId('group-bot-create'))
+  expect(document.querySelectorAll('[data-slot="dialog-overlay"]')).toHaveLength(1)
   // A pointer press over the page modal's own area, clear of the dialog, on whatever is on top there.
   await act(async () => { await page.elementLocator(document.body).click({ position: { x: 140, y: 450 } }) })
   await until('dialog closed', () => onClose.mock.calls.length === 1)
   expect(closePage).not.toHaveBeenCalled()
+})
+
+it('leaves other nested dialogs without a backdrop, so a stray press drops nothing under way', async () => {
+  h = createReactHarness()
+  await renderWithAppProviders(h, <Sheet onClose={() => {}}>
+    <WebhookDialog testId="under-way" title="Signing in" actions={null} onClose={() => {}} />
+  </Sheet>)
+  await until('open', () => !!byId('under-way'))
+  expect(document.querySelectorAll('[data-slot="dialog-overlay"]')).toHaveLength(0)
 })

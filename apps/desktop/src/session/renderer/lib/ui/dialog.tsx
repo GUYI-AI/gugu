@@ -23,9 +23,6 @@ function DialogPortal(props: React.ComponentProps<typeof CommonDialog.Portal>) {
 function DialogOverlay({ className, ...props }: React.ComponentProps<typeof CommonDialog.Backdrop>) {
   return (
     <CommonDialog.Backdrop
-      // A dialog opened inside another one (New bot over the marketplace) would have none: a press beside it reached the
-      // surface under it and closed nothing. Same as Sheet.
-      forceRender
       style={{ zIndex: useUiPopupZIndex() }}
       data-slot="dialog-overlay"
       className={cn(
@@ -40,12 +37,17 @@ function DialogOverlay({ className, ...props }: React.ComponentProps<typeof Comm
 function DialogContent({
   className,
   children,
+  closeBesideWhenNested,
   ...props
-}: React.ComponentProps<typeof CommonDialog.Surface>) {
+}: React.ComponentProps<typeof CommonDialog.Surface> & {
+  /** Opened inside another dialog, it gets no backdrop of its own and a press beside it closes nothing. A form that may
+   * be left that way asks for one; a sign-in or authorization under way must not be dropped by a stray press. */
+  closeBesideWhenNested?: boolean;
+}) {
   const zIndex = useUiPopupZIndex();
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay forceRender={closeBesideWhenNested} />
       <CommonDialog.Surface
         style={{ zIndex }}
         data-slot="dialog-content"
