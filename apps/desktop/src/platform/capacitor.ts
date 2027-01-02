@@ -5,7 +5,7 @@ import { nativeAndroidAccountClosure } from './androidAccountClosure'
 import { nativeAndroidAccountClosureV2 } from './androidAccountClosureV2'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
 import { localNotificationTap, schedulePhoneNotification } from './phoneNotificationOutlet'
-import { showPlainCard, updateWaits, conversationNotificationsAvailable, listConversationNotifications, readConversationNotifications, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
+import { showPlainCard, bindWaitOwner, conversationNotificationsAvailable, listConversationNotifications, readConversationNotifications, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
 import { pluginSubscription } from './pluginSubscription'
 import { registerPlugin, type PermissionState } from '@capacitor/core'
 import { nativeTextSelection } from './nativeTextSelection'
@@ -242,13 +242,17 @@ export const capacitorPlatform: AppPlatform = {
       return App.addListener('appStateChange', (state) => { if (live()) listener(state.isActive) })
     })
   },
-  get updateWaitCard() {
+  get openWaitCard() {
     if (!conversationNotificationsAvailable()) return undefined
-    return async (accountId: string, lines: string[], alert: boolean, silent: boolean) => {
-      if (alert && androidPushConfirmed() && suppressAndroidLocalPushNotification(true, (await App.getState()).isActive, null, 'task_attention')) return
-      if (lines.length && await checkSystemPermission('notifications') !== 'granted') return
-      const quiet = lines.length ? await ensureNotificationChannels() : ''
-      await updateWaits(accountId, lines, alert, silent ? quiet : ALERT_CHANNEL_ID)
+    return (accountId: string, signal: AbortSignal) => {
+      const send = bindWaitOwner(accountId, signal)
+      return async (lines: string[], alert: boolean, silent: boolean) => {
+        if (alert && androidPushConfirmed() && suppressAndroidLocalPushNotification(true, (await App.getState()).isActive, null, 'task_attention')) return
+        if (lines.length && await checkSystemPermission('notifications') !== 'granted') return
+        if (signal.aborted) return
+        const quiet = lines.length ? await ensureNotificationChannels() : ''
+        await send(lines, alert, silent ? quiet : ALERT_CHANNEL_ID)
+      }
     }
   },
   async showNotification(payload) {

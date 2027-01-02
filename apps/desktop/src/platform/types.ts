@@ -217,7 +217,7 @@ export interface AppPlatform {
   // @@@scan (#537-A) - native camera QR/barcode scan; resolves the decoded raw string a user would
   // otherwise paste, or null if cancelled. Only the capacitor adapter implements it (capability gate).
   scanQrCode: () => Promise<string | null>
-  updateWaitCard?: (accountId: string, lines: string[], alert: boolean, silent: boolean) => Promise<void>
+  openWaitCard?: (accountId: string, signal: AbortSignal) => (lines: string[], alert: boolean, silent: boolean) => Promise<void>
   showNotification: (payload: { plainCardAccount?: string; title: string; body?: string; chatId?: string | null; messageId?: string; silent?: boolean; kind?: 'chat_message' | 'task_attention'; presentation?: ChatNotificationPresentation; replaces?: string }) => Promise<unknown>
   /** iPhone only: how a notification shows while the phone is in use; 'none' = no banner. */
   readBannerStyle?: () => Promise<'banner' | 'alert' | 'none'>

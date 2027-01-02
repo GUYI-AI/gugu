@@ -81,7 +81,7 @@ export async function notify(message: MessageArrival, chat: ChatItem, at: {
   // Pass only the already-filtered text, never resolve a shortcut or an identity for it.
   const plain = (title: string, body: string) => platform.showNotification({
     ...payload, title, body,
-    ...(platform.updateWaitCard ? { plainCardAccount: at.accountId } : {}),
+    ...(platform.openWaitCard ? { plainCardAccount: at.accountId } : {}),
   })
   const policy = currentInteractionPolicy()
   if (policy?.accountId === at.accountId && policy.preview !== 'full') {
@@ -98,7 +98,7 @@ export async function notify(message: MessageArrival, chat: ChatItem, at: {
         createNotificationFaceSources(), PRESENTATION_BUDGET_MS)).catch(failed('chat notification presentation failed'))
     : null
   if (presented) await platform.showNotification({ ...payload, presentation: presented.presentation })
-  else if (platform.updateWaitCard) await plain(payload.title, payload.body ?? '')
+  else if (platform.openWaitCard) await plain(payload.title, payload.body ?? '')
   else await platform.showNotification(payload)
   // Late pictures refresh the banner that is still up: same message, no new alert, never for another account.
   void presented?.refresh?.then(presentation => at.isCurrent() ? platform.showNotification({ ...payload, presentation }) : undefined)

@@ -9,7 +9,8 @@ import { pluginSubscription } from './pluginSubscription'
 // nothing here, or in a push payload, looks anyone up.
 const native = registerPlugin<{
   plain(options: { accountId: string; title: string; body: string; channelId: string }): Promise<{ displayed: boolean }>
-  waits(options: { accountId: string; lines: string[]; alert: boolean; channelId: string }): Promise<void>
+  waitOwner(options: { accountId: string; scope: string; active: boolean }): Promise<void>
+  waits(options: { accountId: string; scope: string; lines: string[]; alert: boolean; channelId: string }): Promise<void>
   show(options: {
     channelId: string
     body: string
@@ -31,8 +32,16 @@ const native = registerPlugin<{
 export const showPlainCard = async (accountId: string, title: string, body: string, channelId: string) =>
   ({ success: true, ...await native.plain({ accountId, title, body, channelId }) })
 
-export const updateWaits = (accountId: string, lines: string[], alert: boolean, channelId: string) =>
-  native.waits({ accountId, lines, alert, channelId })
+export function bindWaitOwner(accountId: string, signal: AbortSignal) {
+  const scope = crypto.randomUUID()
+  const ready = native.waitOwner({ accountId, scope, active: true }).then(() => true, () => false)
+  signal.addEventListener('abort', () => {
+    void native.waitOwner({ accountId, scope, active: false }).catch(() => undefined)
+  }, { once: true })
+  return async (lines: string[], alert: boolean, channelId: string) => {
+    if (await ready && !signal.aborted) await native.waits({ accountId, scope, lines, alert, channelId })
+  }
+}
 
 export const conversationNotificationsAvailable = () =>
   Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('GuguChatNotifications')

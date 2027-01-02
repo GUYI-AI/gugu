@@ -76,15 +76,18 @@ export function useAgentWatchAlerts(devices: readonly Device[], { rosterRead = t
       return appActiveRef.current && current !== null && current.deviceId === deviceId && current.sessionId === sessionId
     }
     const pending = new Map<string, Map<string, string>>()
-    const update = platform.updateWaitCard
+    const lifetime = new AbortController()
+    const update = ownerId ? platform.openWaitCard?.(ownerId, lifetime.signal) : undefined
     let queue = Promise.resolve()
     const publish = (alert: boolean) => {
       if (!ownerId || !update) return
       const lines = Array.from(pending.values()).flatMap(rows => [...rows.values()])
-      queue = queue.then(() => update(ownerId, lines, alert, !readDevicePreferences().chatSound)).catch(() => undefined)
+      queue = queue.then(() => {
+        if (!lifetime.signal.aborted) return update(lines, alert, !readDevicePreferences().chatSound)
+      }).catch(() => undefined)
     }
     const waits = watchSessionWaits((deviceId, alerts) => {
-      if (!watchedRef.current.has(deviceId)) return
+      if (!ownerId || !watchedRef.current.has(deviceId)) return
       const rows = pending.get(deviceId) ?? new Map<string, string>()
       for (const alert of alerts) {
         const line = tRef.current('agentWatch.notify.status', { name: alert.title, status: agentStatusText(alert.label) })
@@ -104,7 +107,7 @@ export function useAgentWatchAlerts(devices: readonly Device[], { rosterRead = t
       if (rows.size !== before) publish(false)
     })
     waitsRef.current = waits
-    return () => { waits.stop(); waitsRef.current = null; pending.clear(); publish(false) }
+    return () => { lifetime.abort(); waits.stop(); waitsRef.current = null; pending.clear() }
   }, [ownerId])
   useEffect(() => {
     // Only a list that was read says a machine is gone (one not read yet, or whose read failed, may be empty or old):

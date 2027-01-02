@@ -55,7 +55,18 @@ final class GuguOngoingNotification {
         redraw(context, alert, false);
     }
 
-    static synchronized void waiting(Context context, String tag, List<String> lines, String channel, boolean alert) {
+    private static final WaitOwner waitOwner = new WaitOwner();
+
+    static synchronized void waitOwner(Context context, String tag, String scope, boolean active) {
+        if (!waitOwner.change(tag, scope, active)) return;
+        if (!active && !tag.equals(ownerTag)) return;
+        if (waits.isEmpty()) return;
+        waits.clear();
+        redraw(context, false, false);
+    }
+
+    static synchronized void waiting(Context context, String tag, String scope, List<String> lines, String channel, boolean alert) {
+        if (!waitOwner.accepts(tag, scope)) return;
         if (lines.isEmpty() && (!tag.equals(ownerTag) || waits.isEmpty())) return;
         selectOwner(tag);
         waits = lines;
@@ -64,6 +75,7 @@ final class GuguOngoingNotification {
     }
 
     static synchronized void remove(Context context, String tag, boolean all) {
+        if (all) waitOwner.revoke(tag);
         if (!tag.equals(ownerTag)) return;
         if (chat == null && (!all || waits.isEmpty())) return;
         chat = null;

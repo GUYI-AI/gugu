@@ -6,6 +6,7 @@ import type { SessionpageSessionSummary } from '@gugu/session-core/session-recor
 import { createNode, createReactHarness } from '../../support/testHarness'
 
 const mocks = vi.hoisted(() => ({
+  owner: 'owner',
   unified: false,
   waits: vi.fn(),
   toast: vi.fn(),
@@ -21,10 +22,16 @@ const mocks = vi.hoisted(() => ({
 
 // 提醒不该再碰提示条 —— 这个 mock 在这里是**探针**:它被调用一次就说明第二个通道又长回来了。
 vi.mock('@/components/toastContext', () => ({ useToast: () => ({ toast: mocks.toast }) }))
-vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }))
+vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: mocks.owner ? { id: mocks.owner } : null }) }))
 vi.mock('@/platform', () => ({
   platform: {
-    get updateWaitCard() { return mocks.unified ? mocks.waits : undefined },
+    get openWaitCard() {
+      return mocks.unified ? (owner: string, signal: AbortSignal) => {
+        const send = mocks.waits.bind(null, owner)
+        signal.addEventListener('abort', () => send([], false, false))
+        return send
+      } : undefined
+    },
     get systemPermissions() { return mocks.systemPermissions },
     capabilities: { get backgroundWatch() { return mocks.backgroundWatch } },
     setBackgroundWatch: (watch: object | null) => mocks.setBackgroundWatch(watch),
@@ -94,6 +101,7 @@ let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
   writeDevicePreferences({ chatSound: true })
+  mocks.owner = 'owner'
   mocks.unified = false
   mocks.waits.mockReset()
   mocks.toast.mockReset()
@@ -134,6 +142,23 @@ async function mountAndAsk(focus: { deviceId: string; sessionId: string } | null
  * 这组断言钉的就是「只有一个通道」:提示条被调用一次就算回潮。
  */
 describe('agent watch alert delivery', () => {
+  it.each(['other', 'owner'])('drops queued waits after logout and login as %s', async next => {
+    mocks.unified = true
+    const gate = Promise.withResolvers<void>()
+    mocks.waits.mockReturnValueOnce(gate.promise)
+    await mountAndAsk()
+    await finishTurn()
+    await askApproval()
+    mocks.owner = ''
+    await mount()
+    mocks.owner = next
+    await mountAndAsk()
+    const before = mocks.waits.mock.calls.map(([id, lines]) => [id, lines.length])
+    expect(before).toEqual([['owner', 1], ['owner', 0], [next, 1]])
+    await act(async () => { gate.resolve(); await gate.promise })
+    expect(mocks.waits).toHaveBeenCalledTimes(3)
+  })
+
   it('updates one Android card per batch and silently removes resolved waits', async () => {
     mocks.unified = true
     const second = (state: string) => ({ ...session(state), conversationId: 'other', title: 'Editor' })

@@ -10,6 +10,8 @@ const watching = (computers: number) => ({ computers, messages: false, phone: fa
 
 const mocks = vi.hoisted(() => ({
   appState: vi.fn(),
+  waitOwner: vi.fn(),
+  waits: vi.fn(),
   notificationsCheck: vi.fn(),
   notificationsRequest: vi.fn(),
   createChannel: vi.fn(),
@@ -35,7 +37,8 @@ vi.mock('@capacitor/core', async importOriginal => {
   const actual = await importOriginal<typeof import('@capacitor/core')>()
   return {
     ...actual,
-    registerPlugin: (name: string) => name === 'GuguNotificationChannels' ? {
+    Capacitor: { ...actual.Capacitor, getPlatform: () => 'android', isPluginAvailable: (name: string) => name === 'GuguChatNotifications' || actual.Capacitor.isPluginAvailable(name) },
+    registerPlugin: (name: string) => name === 'GuguChatNotifications' ? { waitOwner: mocks.waitOwner, waits: mocks.waits } : name === 'GuguNotificationChannels' ? {
       ensureQuietChannel: mocks.ensureQuietChannel,
       readStatus: mocks.readNotificationStatus,
       openSettings: mocks.openNotificationChannel,
@@ -338,4 +341,23 @@ describe('capability gate', () => {
     await expect(electronPlatform.checkSystemPermission('notifications')).resolves.toBe('unreadable')
     await expect(webPlatform.checkSystemPermission('notifications')).rejects.toThrow()
   })
+})
+
+it.each(['other', 'owner'])('does not deliver an old wait after permission resolves under a new login as %s', async next => {
+  mocks.waitOwner.mockResolvedValue(undefined)
+  mocks.waits.mockResolvedValue(undefined)
+  const pending = Promise.withResolvers<{ display: string }>()
+  mocks.notificationsCheck.mockReturnValueOnce(pending.promise).mockResolvedValue({ display: 'granted' })
+  const old = new AbortController()
+  const first = capacitorPlatform.openWaitCard!('owner', old.signal)(['old'], true, false)
+  expect(mocks.notificationsCheck).toHaveBeenCalledOnce()
+  old.abort()
+  const current = new AbortController()
+  await capacitorPlatform.openWaitCard!(next, current.signal)(['new'], true, false)
+  pending.resolve({ display: 'granted' })
+  await first
+  expect(mocks.waits).toHaveBeenCalledOnce()
+  expect(mocks.waits).toHaveBeenCalledWith(expect.objectContaining({ accountId: next, lines: ['new'] }))
+  expect(mocks.waitOwner.mock.calls[0][0].scope).not.toBe(mocks.waitOwner.mock.calls[2][0].scope)
+  current.abort()
 })

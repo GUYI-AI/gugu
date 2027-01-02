@@ -44,6 +44,18 @@ public final class GuguChatNotificationsPlugin extends Plugin {
         }
     }
 
+    @PluginMethod public void waitOwner(PluginCall call) {
+        String account = call.getString("accountId", "");
+        String scope = call.getString("scope", "");
+        if (account.isEmpty() || scope.isEmpty()) {
+            call.reject("Missing wait owner");
+            return;
+        }
+        GuguOngoingNotification.waitOwner(getContext(), ChatConversationNotification.cardTag(account),
+            scope, call.getBoolean("active", false));
+        call.resolve();
+    }
+
     @PluginMethod public void waits(PluginCall call) {
         String account = call.getString("accountId", "");
         String channel = call.getString("channelId", "");
@@ -59,7 +71,7 @@ public final class GuguChatNotificationsPlugin extends Plugin {
         }
         try {
             GuguOngoingNotification.waiting(getContext(), ChatConversationNotification.cardTag(account),
-                lines, channel, call.getBoolean("alert", false));
+                call.getString("scope", ""), lines, channel, call.getBoolean("alert", false));
             call.resolve();
         } catch (SecurityException denied) {
             call.reject("Notifications unavailable", denied);
