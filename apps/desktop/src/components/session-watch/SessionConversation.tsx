@@ -125,7 +125,7 @@ const composerSlot = (composer: ReactNode, closedNotice: ReactNode) => closedNot
 
 type SessionLocation = Pick<SessionConversationProps, 'deviceId' | 'sessionId'> & { local: boolean; phoneHost: boolean }
 type SessionSendTarget = Pick<SessionConversationProps, 'deviceId' | 'sessionId' | 'onSend' | 'onBeforeSend'>
-type SessionSubmission = { attachments: ReadonlySet<string> }
+type SessionSubmission = { attachments: Set<string> }
 type SubmissionFailure = { revision: object; attachmentIds: string; notice: ReturnType<typeof messageFailureNotice> }
 type InFlightSubmission = RefObject<SessionSubmission | null>
 type EditorRef = RefObject<PromptEditorRef | null>
@@ -211,6 +211,8 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     if (workSlashCommand(editor.current?.getText() ?? '')) editor.current?.clear()
     workView.current(command)
   }
+  const pageReply = useRef((_text: string) => {})
+  pageReply.current = text => void oneSend(inFlight, stopping, () => sendSessionPageReply(sendTarget.current, text))
   const outputs = useSessionConversationOutputs(deviceId, sessionId, local, setDraftText)
   const { openFile, handlers: outputHandlers } = outputs
   const background = usePhoneBackgroundTasks(deviceId, sessionId, timeline.turns, dismissals, !phoneHost, timeline.subagents, local, timeline.runtime)
@@ -227,7 +229,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     machine: local ? null : machineLabel ?? null, onError: setBackgroundError })
   const commands = useSessionTranscriptCommands(
     { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
-    { hostReachable, giveBack: composerDraft.restoreNote, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart: startFailure.retry, sendTarget },
+    { hostReachable, giveBack: composerDraft.restoreNote, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart: startFailure.retry, pageReply },
   )
   const approval = useSettlementApproval({ sessionId, settlements: timeline.settlements, runtime: sessionRuntime, mobile: true, harness, respond: onRespond, restoreNote: composerDraft.restoreNote })
   const composer = renderSessionComposer(
@@ -402,8 +404,7 @@ function sessionSubmit(target: SessionSendTarget & Pick<SessionConversationProps
   const { attachments, attachmentsRef, setAttachments } = attachmentState
   const currentSendTarget = () => conversationSendTarget(sendTarget.current, target)
   const checkBeforeSend = (attempt: MessageFailureAttempt) => checkSessionSend(currentSendTarget, attempt, opensFiles, attachmentsRef.current)
-  const submit = async (value: string) => {
-    if (stopping || inFlight.current) return
+  return (value: string) => oneSend(inFlight, stopping, async submission => {
     const annotated = annotationDraft.items
     const retained = currentAnnotationImages(annotated, attachmentsRef.current)
     uploads.keepOnly(new Set(retained.map(item => item.id))); setAttachments(retained)
@@ -417,35 +418,41 @@ function sessionSubmit(target: SessionSendTarget & Pick<SessionConversationProps
     if (!checkBeforeSend(attempt)) return
     // Keep the source for the next ordinary message when this submission is a known command.
     const quote = slash.query && (CONTEXT_COMMAND.test(value) || matchesAdvertisedCommand(value, slash.advertised)) ? null : quotes.quote.take()
-    const submission = { attachments: new Set(attachmentsRef.current.map(file => file.id)) }
-    inFlight.current = submission
+    for (const file of attachmentsRef.current) submission.attachments.add(file.id)
+    // A file that did not go in says so on its chip: the turn is not sent without it. One still going in goes with it.
+    if (uploads.failed([...submission.attachments])) return
+    const sentAttachments = attachmentsRef.current.filter(file => submission.attachments.has(file.id))
+    const fileOf = await uploads.handOver(sentAttachments.map(file => file.id))
+    const files = sentAttachments.flatMap(file => fileOf.get(file.id) ?? [])
+    const { text, annotations } = annotatedSend(value, annotated, resolvedLocale)
+    if (!(text || files.length || annotations)) return
     try {
-      // A file that did not go in says so on its chip: the turn is not sent without it. One still going in goes with it.
-      if (uploads.failed([...submission.attachments])) return
-      const sentAttachments = attachmentsRef.current.filter(file => submission.attachments.has(file.id))
-      const fileOf = await uploads.handOver(sentAttachments.map(file => file.id))
-      const files = sentAttachments.flatMap(file => fileOf.get(file.id) ?? [])
-      const { text, annotations } = annotatedSend(value, annotated, resolvedLocale)
-      if (!(text || files.length || annotations)) return
-      try {
-        // A later reader gesture supersedes this local send, including while its commit waits.
-        view.current?.setScrollMode({ kind: 'tail' })
-        // The words carry the files' links (`fileLinkLines`): drawn from here, put in the agent's folder as the turn goes.
-        await currentSendTarget().onSend(withFileLinkLines(quotes.quote.prompt(text, quote), files), annotations)
-        if (getRendererSession()?.user.id !== ownerId) return
-        completeSessionSubmission({
-          failure, attempt, scope, failures: submissionFailures.current, quotes, quote, annotationDraft, annotated,
-          composerDraft, value, setAttachments, sentAttachments, uploads,
-        })
-      } catch (error) {
-        if (getRendererSession()?.user.id !== ownerId) return
-        reportSendFailure(error, attempt)
-      }
-    } finally {
-      if (inFlight.current === submission) inFlight.current = null
+      // A later reader gesture supersedes this local send, including while its commit waits.
+      view.current?.setScrollMode({ kind: 'tail' })
+      // The words carry the files' links (`fileLinkLines`): drawn from here, put in the agent's folder as the turn goes.
+      await currentSendTarget().onSend(withFileLinkLines(quotes.quote.prompt(text, quote), files), annotations)
+      if (getRendererSession()?.user.id !== ownerId) return
+      completeSessionSubmission({
+        failure, attempt, scope, failures: submissionFailures.current, quotes, quote, annotationDraft, annotated,
+        composerDraft, value, setAttachments, sentAttachments, uploads,
+      })
+    } catch (error) {
+      if (getRendererSession()?.user.id !== ownerId) return
+      reportSendFailure(error, attempt)
     }
+  })
+}
+
+/** This panel's one gate on sending, for the composer and a page's button alike: one send at a time, none while the turn is stopping. */
+async function oneSend(inFlight: InFlightSubmission, stopping: boolean, send: (submission: SessionSubmission) => Promise<void>) {
+  if (stopping || inFlight.current) return
+  const submission: SessionSubmission = { attachments: new Set() }
+  inFlight.current = submission
+  try {
+    await send(submission)
+  } finally {
+    if (inFlight.current === submission) inFlight.current = null
   }
-  return submit
 }
 
 function conversationSendTarget(current: SessionSendTarget, original: SessionSendTarget) {
@@ -592,8 +599,8 @@ function useSessionUserAttachments(deviceId: string, local: boolean, openFile: S
 function useSessionTranscriptCommands(
   { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown }:
     SessionLocation & { nativeRecord: boolean } & Pick<SessionConversationProps, 'projectId' | 'agentUserId' | 'agentName' | 'onStop' | 'onHeldShown'>,
-  { hostReachable, giveBack, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart, sendTarget }: {
-    sendTarget: RefObject<SessionSendTarget>
+  { hostReachable, giveBack, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart, pageReply }: {
+    pageReply: RefObject<(text: string) => void>
     hostReachable: boolean | undefined
     giveBack: ConversationDraft['restoreNote']
     lifeView: ReceivedInputs['lifeView']
@@ -635,7 +642,7 @@ function useSessionTranscriptCommands(
     onOpenWebLink: href => refuseUnopenableLink(href),
     onUnopenableLink: () => refuseLink(null),
     onOpenLink: href => followConversationLink(href, page), conversationPage: () => page, onOpenSender: openMessageSender,
-    onPageReply: text => void sendSessionPageReply(sendTarget.current, text),
+    onPageReply: text => pageReply.current(text),
     onOpenFile: ({ path, source }) => openFile(path, source),
     // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
     readToolImage: async (itemId, index) => {
@@ -654,7 +661,7 @@ function useSessionTranscriptCommands(
       setBackgroundError(null)
       void (localClient?.stopBackgroundTask ?? stopBackgroundTask)(deviceId, sessionId, stopId).catch(error => setBackgroundError(messageForUser(error)))
     },
-  }) }, [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, lifeView, setDismissals, setBackgroundError, hostReachable, retryStart, sendTarget])
+  }) }, [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, lifeView, setDismissals, setBackgroundError, hostReachable, retryStart, pageReply])
   return commands
 }
 
