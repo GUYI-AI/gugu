@@ -1,10 +1,11 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 
-const { send, heard } = vi.hoisted(() => ({ send: vi.fn(), heard: { tell: (_method: string, _params: object) => {} } }))
+const { send, heard, cleanup } = vi.hoisted(() => ({ cleanup: vi.fn(async () => {}), send: vi.fn(), heard: { tell: (_method: string, _params: object) => {} } }))
 vi.mock('electron', () => ({ nativeImage: {} }))
-vi.mock('@main/core/browser/leased-page-protocol', () => ({ leasePageProtocol: () => ({ protocol: { send, close: vi.fn(), onMessage: (listener: typeof heard.tell) => { heard.tell = listener } }, cleanup: vi.fn() }) }))
+vi.mock('@main/core/browser/leased-page-protocol', () => ({ leasePageProtocol: () => ({ protocol: { send, close: vi.fn(), onMessage: (listener: typeof heard.tell) => { heard.tell = listener } }, cleanup }) }))
 
+import { injectInput } from '../../../../apps/desktop/electron/foundation/person-input'
 import { computerPageView } from '@main/core/browser/computer-page-view'
 
 const signal = new AbortController().signal
@@ -15,11 +16,80 @@ function open(answers: Record<string, (params: Record<string, never>, session?: 
   send.mockReset()
   send.mockImplementation(async (method: string, params: Record<string, never>, session?: string, signal?: AbortSignal) => answers[method]?.(params, session, signal) ?? {})
   const page = Object.assign(new EventEmitter(), { getTitle: () => 'Tea', getURL: () => 'https://tea.example/', isDestroyed: () => false, isLoadingMainFrame: () => false })
-  return computerPageView(page as never, { ready: Promise.resolve(), capture: async () => ({}), touch, dialogs })
+  return { page, ...computerPageView(page as never, { ready: Promise.resolve(), capture: async () => ({}), touch, dialogs }) }
 }
 const sent = (method: string) => send.mock.calls.filter(([name]) => name === method)
 
 describe('working a page', () => {
+  it('stops an undispatched Enter on a local press, even after undo, blur and another read', async () => {
+    const ready = Promise.withResolvers<void>()
+    const png = Buffer.from('89504e470d0a1a0a0000000d494844520000006400000064', 'hex').toString('base64')
+    const view = open({
+      'Page.enable': () => ready.promise,
+      'Accessibility.getFullAXTree': () => ({ nodes: [node(1, 'RootWebArea', 'Tea')] }),
+      'Page.getLayoutMetrics': () => ({ cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 100, clientHeight: 100 }, cssContentSize: { x: 0, y: 0, width: 100, height: 100 } }),
+      'Page.getFrameTree': () => ({ frameTree: { frame: { id: 'main' } } }),
+      'Page.createIsolatedWorld': () => ({ executionContextId: 1 }),
+      'Runtime.evaluate': () => ({ result: { value: [100, 100] } }),
+      'Page.captureScreenshot': () => ({ data: png }),
+    })
+    const enter = { kind: 'key', index: null, key: 'Enter' } as const
+    const pending = view.act(enter, signal)
+    view.page.emit('before-input-event', {}, { type: 'keyDown', key: 'q' })
+    view.page.emit('before-input-event', {}, { type: 'keyDown', key: 'z', control: true })
+    view.page.emit('blur')
+    ready.resolve()
+    await expect(pending).rejects.toThrow('person took over')
+    await expect(view.act({ kind: 'ax', full: true }, signal)).rejects.toThrow('person took over')
+    await expect(view.act(enter, signal)).rejects.toThrow('person took over')
+    expect(sent('Input.dispatchKeyEvent')).toHaveLength(0)
+    await view.release()
+    expect(view.page.listenerCount('before-input-event')).toBe(1)
+    expect(() => view.assertControl()).toThrow('person took over')
+    for (const read of [{ kind: 'picture' }, { kind: 'ax', full: true }] as const) {
+      const fresh = computerPageView(view.page as never, { ready: Promise.resolve(), capture: async () => ({}) })
+      await expect(fresh.act(enter, signal)).rejects.toThrow()
+      expect(await fresh.act(read, signal)).toContain(read.kind === 'picture' ? png : 'Tea')
+      await expect(fresh.act(enter, signal)).rejects.toThrow('person took over')
+      expect(() => fresh.assertControl()).toThrow('person took over')
+      await fresh.release()
+    }
+    expect(sent('Input.dispatchKeyEvent')).toHaveLength(0)
+  })
+
+  it.each([['before-input-event', 'keyDown'], ['before-mouse-event', 'mouseDown']])('keeps a %s between leases on that page', async (event, type) => {
+    const first = open({})
+    const borrow = () => computerPageView(first.page as never, { ready: Promise.resolve(), capture: async () => ({}) })
+    await first.release()
+    for (let i = 0; i < 3; i++) {
+      const idle = borrow()
+      expect(() => idle.assertControl()).not.toThrow()
+      await idle.release()
+    }
+    first.page.emit(event, {}, { type })
+    first.page.emit('blur')
+    const next = borrow()
+    await expect(next.act({ kind: 'key', index: null, key: 'Enter' }, signal)).rejects.toThrow('person took over')
+    expect(() => next.assertControl()).toThrow('person took over')
+    expect(sent('Input.dispatchKeyEvent')).toHaveLength(0)
+    await next.release()
+    expect(first.page.listenerCount(event)).toBe(1)
+    first.page.emit('destroyed')
+    expect(first.page.listenerCount('before-input-event')).toBe(0)
+    expect(first.page.listenerCount('before-mouse-event')).toBe(0)
+  })
+
+  it('does not mistake injected events or a passing cursor for a takeover', async () => {
+    const view = open({})
+    injectInput(() => view.page.emit('before-input-event', {}, { type: 'keyDown' }))
+    view.page.emit('before-mouse-event', {}, { type: 'mouseMove' })
+    await view.act({ kind: 'type', index: null, text: 'once' }, signal)
+    view.page.emit('before-mouse-event', {}, { type: 'mouseDown' })
+    await expect(view.act({ kind: 'type', index: null, text: 'twice' }, signal)).rejects.toThrow('person took over')
+    expect(sent('Input.insertText')).toHaveLength(1)
+    await view.release()
+  })
+
   it('sends a picture too large as a PNG as a JPEG of the same pixels', async () => {
     const probe = Buffer.from('89504e470d0a1a0a0000000d494844520000006400000064', 'hex').toString('base64')
     let png = 'A'.repeat(5 * 1024 * 1024)

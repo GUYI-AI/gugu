@@ -82,6 +82,8 @@ describe('the js tool’s session', () => {
     expect(cancelled).toBe(true)
     expect(leases[0]!.signal.aborted).toBe(true)
     expect(said(await js('kept'))).toBe('5')
+    expect((await js('await tab.pressKey("Enter")')).error).toContain('Control of that tab ended')
+    expect(leases).toHaveLength(1)
   })
 
   it('ends a script that will not stop, says its variables are gone, and starts afresh', async () => {
@@ -100,6 +102,25 @@ describe('the js tool’s session', () => {
     grant.abort()
     await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow())
     expect(existsSync(`/proc/${pid}/fd`)).toBe(false)
+  })
+
+  it('does not submit, retarget or close through a tab handle after control was lost', async () => {
+    const { js, borrow, leases, act } = session()
+    await js('var old = await cua.getTab("x"); await old.typeText("before")')
+    leases[0]!.abort()
+    act.mockClear()
+    for (const action of ['pressKey("Enter")', 'click([20,20])', 'close()']) {
+      expect((await js('await old.' + action)).error).toContain('Control of that tab ended')
+    }
+    expect(act).not.toHaveBeenCalled()
+    expect(borrow).toHaveBeenCalledTimes(1)
+    expect(said(await js('await old.getAXState()'))).toBe('did ax')
+    expect((await js('await old.pressKey("Enter")')).error).toContain('Control of that tab ended')
+    await js('var fresh = await cua.getTab("x"); await fresh.getAXState()')
+    expect((await js('await old.pressKey("Enter")')).error).toContain('given back')
+    expect(said(await js('await fresh.pressKey("Enter")'))).toBe('did key')
+    expect(act.mock.calls.map(([action]) => action.kind)).toEqual(['ax', 'ax', 'key'])
+    expect(borrow).toHaveBeenCalledTimes(2)
   })
 
   it('gives a chat’s tab back soon after the last action, and keeps its own for people to watch', async () => {
@@ -121,27 +142,78 @@ describe('the js tool’s session', () => {
     expect(said(await js('(await cua.getState()).apps'))).toMatch(/No Computer Use here \(Only this computer's own software needs that\. Web tabs/)
   })
 
-  it('takes a launched app’s process from beside its windows, where Windows names it', async () => {
-    const use = vi.fn<ComputerUse>(async tool => ({ content: [{ type: 'text', text: tool }], structuredContent: tool === 'launch_app'
-      ? { pid: 44, windows: [{ window_id: 3, title: 'Untitled - Notepad', layer: 0, is_on_screen: true }] } : { snapshot_id: 's7' } }))
+  it('lists existing windows on first access, even before the driver has been prepared', async () => {
+    let downloaded = false
+    const use = vi.fn<ComputerUse>(async tool => {
+      if (tool === 'list_apps') downloaded = true
+      if (!downloaded) throw new Error('The Computer Use driver is not downloaded. Opening a program by name downloads it first.')
+      return { content: [], structuredContent: { windows: [{ window_id: 3, pid: 44, app_name: 'Notes', title: 'Shopping' }] } }
+    })
     const { js } = session(undefined, use)
-    expect((await js('var notepad = await cua.getApp("Notepad"); await notepad.getAXState()')).error).toBeUndefined()
-    expect(use.mock.calls.find(([tool]) => tool === 'get_window_state')?.[1]).toMatchObject({ pid: 44, window_id: 3 })
+    const guide = said(await js('(await cua.getState()).apps'))
+    expect(guide).toContain('read-only')
+    expect(guide).not.toContain('Opening a program')
+    expect(downloaded).toBe(false)
+    expect(said(await js('var notes = await cua.getApp("Notes"); notes.title'))).toBe('Shopping')
+    expect(use.mock.calls.map(([tool]) => tool)).toEqual(['list_windows', 'list_apps', 'list_windows'])
   })
 
-  it('works this computer’s software with the same words, numbered by its last read', async () => {
-    const use = vi.fn<ComputerUse>(async tool => ({ content: [{ type: 'text', text: tool }], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's7' }
-      : { windows: [{ window_id: 3, pid: 44, app_name: 'Notes', title: 'Shopping', layer: 0, is_on_screen: true }, { window_id: 9, pid: 44, title: 'A menu', layer: 101 }] } }))
+  it('does not launch, choose the first matching app or redirect to a different window', async () => {
+    const windows = [3, 5].map(window_id => ({ pid: 44, window_id, app_name: 'Notes', title: 'Note ' + window_id }))
+    const use = vi.fn<ComputerUse>(async () => ({ content: [], structuredContent: { windows } }))
     const { js } = session(undefined, use)
-    expect(said(await js('(await cua.getState()).apps'))).toContain("[ { app: 'Notes', title: 'Shopping', windowId: 3 } ]")
-    expect((await js('var notes = await cua.getApp("Notes"); await notes.click(5)')).error).toMatch(/Read getAXState/)
-    await js('await notes.getAXState(); await notes.click(5); await notes.pressKey(null, "Meta+Enter"); await notes.typeText(6, "tea"); await notes.getAXState()')
-    expect(use.mock.calls.slice(1).filter(([tool]) => tool !== 'list_windows').map(([tool, args]) => [tool, args])).toEqual([
-      ['launch_app', { name: 'Notes' }], ['get_window_state', { pid: 44, window_id: 3, include_screenshot: false }],
-      ['click', { element_token: 's7:5' }], ['hotkey', { pid: 44, window_id: 3, keys: ['cmd', 'return'] }], ['type_text', { element_token: 's7:6', text: 'tea' }],
-      ['get_window_state', { pid: 44, window_id: 3, include_screenshot: false, since: 'latest' }],
-    ])
-    expect((await js('await notes.goto("https://example.com")')).error).toMatch(/Only a web page/)
+    expect((await js('await cua.getApp("Missing")')).error).toContain('not open')
+    expect((await js('await cua.getApp("Notes")')).error).toContain('unique window')
+    expect((await js('await cua.getApp({ windowId: 8 })')).error).toContain('not open')
+    expect(said(await js('(await cua.getApp({ windowId: 5 })).title'))).toBe('Note 5')
+    expect(use.mock.calls.every(([tool]) => tool === 'list_apps' || tool === 'list_windows')).toBe(true)
+  })
+
+  it.each([0, 500])('never dispatches desktop input, including after a fresh read or a retry (offset %i)', async x => {
+    const bounds = { x: 0, y: 0, width: 400, height: 250 }
+    const target = { pid: 44, window_id: 3, app_name: 'Notes', title: 'Document', z_index: 1, is_on_screen: true, bounds }
+    const top = { ...target, window_id: 4, z_index: 2, bounds: { ...bounds, x } }
+    const use = vi.fn<ComputerUse>(async tool => {
+      if (tool === 'list_apps' || tool === 'list_windows') return { content: [], structuredContent: { windows: [top, target] } }
+      if (tool === 'get_window_state') return {
+        content: [{ type: 'text', text: '- [1] AXTextField "Document"' }], structuredContent: { snapshot_id: 's' },
+      }
+      return { isError: true, content: [], structuredContent: {
+        code: 'target_occluded', covering_window: 4, covering_bounds: bounds, screen_point: [30, 20],
+      } }
+    })
+    const { js } = session(undefined, use)
+    expect(said(await js('var win = await cua.getApp({ windowId: 3 }); await win.getAXState()'))).toContain('Document')
+    use.mockClear()
+    const actions = [
+      'click([30,20])', 'click(1)', 'click(1,{clickCount:2})', 'click([30,20],{mouseButton:"right"})',
+      'drag([30,20],[50,40])', 'scroll(null,"down")', 'setValue(1,"a")', 'typeText("a")',
+      'paste([30,20],"x")', 'pressKey("Enter")', 'pressKey(1,"Meta+Enter")', 'pressKey([30,20],"Return")',
+      'answerDialog(true)', 'close()', 'selectText(1,"x")', 'goto("https://example.com")', 'click([30,20])',
+    ]
+    for (const action of actions) {
+      expect((await js('await win.' + action)).error, action).toMatch(/read-only.*Nothing was sent/)
+    }
+    expect(use).not.toHaveBeenCalled()
+    await js('await win.getAXState({ disableDiffing: true })')
+    use.mockClear()
+    expect((await js('await win.pressKey("Enter")')).error).toContain('read-only')
+    expect(use).not.toHaveBeenCalled()
+  })
+
+  it('never treats a native field read as permission to submit, even after the value changes back', async () => {
+    let field = 'FORM'
+    const use = vi.fn<ComputerUse>(async tool => tool === 'get_window_state'
+      ? { content: [{ type: 'text', text: '- [1] AXTextField "' + field + '"' }], structuredContent: { snapshot_id: 's' } }
+      : { content: [], structuredContent: { windows: [{ pid: 44, window_id: 3, app_name: 'Notes' }] } })
+    const { js } = session(undefined, use)
+    expect((await js('var app = await cua.getApp("Notes")')).error).toBeUndefined()
+    for (field of ['FORM', 'FORMH', 'FORM', '••••']) {
+      expect(said(await js('await app.getAXState({ disableDiffing: true })'))).toContain(field)
+      use.mockClear()
+      expect((await js('await app.pressKey("Enter")')).error).toContain('read-only')
+      expect(use).not.toHaveBeenCalled()
+    }
   })
 
   it('tells the agent what the App says with a picture, once a call, and leaves out the driver’s own lines', async () => {
@@ -167,48 +239,16 @@ describe('the js tool’s session', () => {
 
   it('says a refusal of the driver in words this agent has', async () => {
     const told = async (text: string) => (await session(undefined, vi.fn<ComputerUse>(async () => ({ isError: true, content: [{ type: 'text', text }] }))).js('await cua.getApp("notepad")')).error
-    expect(await told('Background minimized launch is unavailable. Launch without start_minimized only when asked.')).toMatch(/Ask the person to open it, wait for them/)
+    expect(await told('Background minimized launch is unavailable. Launch without start_minimized only when asked.')).not.toContain('start_minimized')
     expect(await told('No screenshot frame for window 6: call get_window_state(pid:2, window_id:6) and take x,y from that image.')).toMatch(/call getScreenshot\(\) and take/)
     expect(await told('element_outside_target_window; take a fresh get_window_state snapshot')).toMatch(/fresh getAXState\(\) snapshot/)
     // The agent gets every line of a refusal, not only the first.
     const both = await told('Background click was refused.\nIf it did not land, re-call with delivery_mode:"foreground".')
-    expect(both).toMatch(/^Error: Background click was refused\.\nIf it did not land, look again with getScreenshot\(\)\. Never bring the window forward/)
+    expect(both).toMatch(/^Error: Background click was refused\.\nNever bring the window forward/)
     expect(both).not.toMatch(/delivery_mode/)
   })
 
-  it('types at a point or at the cursor however the place is given', async () => {
-    const use = vi.fn<ComputerUse>(async tool => ({ content: [{ type: 'text', text: tool }], structuredContent: { windows: [{ window_id: 3, pid: 44, app_name: 'WeChat', title: 'WeChat', layer: 0, is_on_screen: true }] } }))
-    const { js } = session(undefined, use)
-    await js('var chat = await cua.getApp("WeChat"); await chat.typeText("hi"); await chat.typeText([10, 20], "there"); await chat.pressKey([10, 20], "Enter"); await chat.paste(undefined, "end"); await chat.pressKey("Escape")')
-    const target = { pid: 44, window_id: 3 }
-    // A point goes with the input in one call: the driver types only where its click took the focus.
-    expect(use.mock.calls.slice(1).filter(([tool]) => tool !== 'list_windows').map(([tool, args]) => [tool, args])).toEqual([
-      ['type_text', { ...target, text: 'hi' }],
-      ['type_text', { ...target, x: 10, y: 20, text: 'there' }],
-      ['press_key', { ...target, x: 10, y: 20, key: 'return' }],
-      ['type_text', { ...target, text: 'end' }],
-      ['press_key', { ...target, key: 'escape' }],
-    ])
-    // Whatever is wrong is said before anything reaches the window.
-    use.mockClear()
-    for (const call of ['chat.typeText([10, 20])', 'chat.pressKey([10, 20], "")', 'chat.typeText([10, 20], 5)']) {
-      expect((await js(`await ${call}`)).error).toMatch(/Invalid|expected/)
-    }
-    expect(use).not.toHaveBeenCalled()
-  })
-
-  it('never passes on the driver’s offer to bring the window forward', async () => {
-    const use = vi.fn<ComputerUse>(async tool => tool === 'type_text'
-      ? { content: [{ type: 'text', text: 'Sent (unverified) 3 char(s) via CGEvent. Verify via screenshot, and re-call with delivery_mode:"foreground" if it didn\'t.' }] }
-      : { content: [], structuredContent: { windows: [{ window_id: 3, pid: 44, title: 'A page', is_on_screen: true }] } })
-    const { js } = session(undefined, use)
-    const text = said(await js('var page = await cua.getApp("Google Chrome"); await page.typeText(null, "abc")'))
-    expect(text).toContain('Sent (unverified) 3 char(s) via CGEvent.')
-    expect(text).not.toMatch(/delivery_mode|re-call/)
-    expect(text).toMatch(/Never bring the window forward or work it with osascript, System Events/)
-  })
-
-  it('works an app’s own popup while it is open, and the window again after', async () => {
+  it('reads an app’s own popup while it is open, and the window again after', async () => {
     const bounds = { x: 200, y: 400, width: 480, height: 352 }
     const main = { window_id: 3, pid: 44, app_name: 'Telegram', title: 'Telegram', layer: 0, z_index: 0, is_on_screen: true, bounds }
     const menu = { window_id: 9, pid: 44, title: '', layer: 1000, z_index: 1, is_on_screen: true, bounds: { x: 216, y: 480, width: 202, height: 132 } }
@@ -216,19 +256,18 @@ describe('the js tool’s session', () => {
     const use = vi.fn<ComputerUse>(async (tool, args) => ({ content: tool === 'get_window_state' ? [{ type: 'text', text: `part of ${args.window_id}` }, { type: 'image', data: 'cG5n', mimeType: 'image/png' }] : [{ type: 'text', text: tool }],
       structuredContent: tool === 'get_window_state' ? { snapshot_id: `s${args.window_id}` } : { windows: 'pid' in args ? [main, ...popups] : [main] } }))
     const { js } = session(undefined, use)
-    const sent = () => use.mock.calls.filter(([tool]) => tool !== 'list_windows' && tool !== 'launch_app').map(([tool, args]) => [tool, args.window_id ?? args.element_token, args.x])
+    const sent = () => use.mock.calls.filter(([tool]) => tool === 'get_window_state').map(([tool, args]) => [tool, args.window_id ?? args.element_token, args.x])
     await js('var app = await cua.getApp("Telegram")')
     // The tooltip and the floating panel are not what the app is asking about; the menu is.
     expect(said(await js('await app.getAXState()'))).toBe('A popup of this app is open over the window. This is the popup:\npart of 9')
-    await js('await app.getScreenshot(); await app.click([60, 49]); await app.click(2)')
-    expect(sent()).toEqual([['get_window_state', 9, undefined], ['get_window_state', 9, undefined], ['click', 9, 60], ['click', 's9:2', undefined]])
+    await js('await app.getScreenshot()')
+    expect(sent()).toEqual([['get_window_state', 9, undefined], ['get_window_state', 9, undefined]])
     popups = []
     use.mockClear()
-    // A point read off the popup is not a point of the window.
-    expect((await js('await app.click([60, 49])')).error).toMatch(/popup has closed or changed; nothing was sent/)
+    expect((await js('await app.click([60, 49])')).error).toContain('read-only')
+    expect(use).not.toHaveBeenCalled()
     expect(said(await js('await app.getAXState()'))).toBe('part of 3')
-    await js('await app.click([60, 49])')
-    expect(sent()).toEqual([['get_window_state', 3, undefined], ['click', 3, 60]])
+    expect(sent()).toEqual([['get_window_state', 3, undefined]])
     expect(use.mock.calls.find(([tool]) => tool === 'get_window_state')![1]).not.toHaveProperty('since')
   })
 
@@ -241,28 +280,12 @@ describe('the js tool’s session', () => {
     const { js } = session(undefined, use)
     const text = said(await js('var app = await cua.getApp("Notes"); await app.getAXState()'))
     expect(text).toMatch(/system menu[\s\S]*\[7\] AXMenuItem "Pin"/)
-    await js('await app.click(7)')
-    expect(use.mock.calls.at(-1)!.slice(0, 2)).toEqual(['click', { element_token: 's4:7' }])
-  })
-
-  it('keeps keys and text on the window while a menu or list is open, and gives them to a modal panel', async () => {
-    const bounds = { x: 200, y: 400, width: 480, height: 352 }
-    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'Notes', layer: 0, z_index: 0, is_on_screen: true, bounds }
-    const over = { window_id: 9, pid: 44, title: '', z_index: 1, is_on_screen: true, bounds: { x: 216, y: 480, width: 202, height: 132 } }
-    let layer = 101
-    const use = vi.fn<ComputerUse>(async (tool, args) => ({ content: [{ type: 'text', text: tool }], structuredContent: { windows: 'pid' in args ? [main, { ...over, layer }] : [main] } }))
-    const { js } = session(undefined, use)
-    const sent = () => use.mock.calls.filter(([tool]) => tool !== 'list_windows' && tool !== 'launch_app').map(([tool, args]) => [tool, args.window_id])
-    const keys = 'await app.pressKey(null, "Escape"); await app.typeText(null, "te"); await app.pressKey(null, "Meta+A")'
-    await js(`var app = await cua.getApp("Notes"); ${keys}`)
-    expect(sent()).toEqual([['press_key', 3], ['type_text', 3], ['hotkey', 3]])
-    layer = 8
     use.mockClear()
-    await js(keys)
-    expect(sent()).toEqual([['press_key', 9], ['type_text', 9], ['hotkey', 9]])
+    expect((await js('await app.click(7)')).error).toContain('read-only')
+    expect(use).not.toHaveBeenCalled()
   })
 
-  it('works a sheet in front of the window, sends a file panel nothing by point, and leaves another window alone', async () => {
+  it('reads a sheet in front of the window, sends a file panel nothing by point, and leaves another window alone', async () => {
     const bounds = { x: 200, y: 400, width: 480, height: 452 }
     const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'Notes', layer: 0, z_index: 0, is_on_screen: true, bounds }
     const panel = { ...main, window_id: 9, title: 'Open', z_index: 1, bounds: { x: 0, y: 460, width: 880, height: 448 } }
@@ -271,20 +294,18 @@ describe('the js tool’s session', () => {
     const held = [{ role: 'AXSheet', frame: { x: panel.bounds.x, y: panel.bounds.y, w: panel.bounds.width, h: panel.bounds.height } }]
     const use = vi.fn<ComputerUse>(async (tool, args) => ({ content: [{ type: 'text', text: tool === 'get_window_state' && args.window_id === 9 ? other : tool }],
       structuredContent: tool === 'get_window_state' ? { snapshot_id: `s${args.window_id}`, ...(args.tree_format ? { elements: held } : {}) } : { windows: 'pid' in args ? [main, panel] : [main] } }))
-    const sent = () => use.mock.calls.filter(([tool]) => tool === 'click' || tool === 'press_key').map(([tool, args]) => [tool, args.window_id ?? args.element_token])
     const first = session(undefined, use)
-    await first.js('var app = await cua.getApp("Notes"); await app.getAXState(); await app.click([5, 5])')
-    expect(sent()).toEqual([['click', 3]])
+    expect(said(await first.js('var app = await cua.getApp("Notes"); await app.getAXState()'))).not.toMatch(/system file panel/)
 
     other = '- [0] AXSheet (open) [id=open-panel actions=[raise]]'
     use.mockClear()
     const { js } = session(undefined, use)
     expect(said(await js('var app = await cua.getApp("Notes"); await app.getAXState()'))).toMatch(/system file panel[\s\S]*AXSheet/)
-    expect((await js('await app.click([60, 49])')).error).toContain('does not reach a system file panel; nothing was sent')
-    await js('await app.click(4); await app.pressKey(null, "Escape")')
-    expect(sent()).toEqual([['click', 's9:4'], ['press_key', 9]])
-    // It is asked what it is once: a second ask would replace the numbers just read.
-    expect(use.mock.calls.filter(([tool, args]) => tool === 'get_window_state' && args.max_elements === 1)).toHaveLength(1)
+    use.mockClear()
+    for (const action of ['click([60, 49])', 'click(4)', 'pressKey(null, "Escape")']) {
+      expect((await js('await app.' + action)).error).toContain('read-only')
+    }
+    expect(use).not.toHaveBeenCalled()
   })
 
   it('leaves a sheet of another window of the same app alone', async () => {
@@ -296,43 +317,7 @@ describe('the js tool’s session', () => {
       structuredContent: tool === 'get_window_state' ? { snapshot_id: `s${args.window_id}`, ...(args.tree_format ? { elements: [] } : {}) } : { windows: 'pid' in args ? [main, second, panel] : [main] } }))
     const { js } = session(undefined, use)
     expect(said(await js('var app = await cua.getApp("Notes"); await app.getAXState()'))).toContain('AXWindow "3"')
-    await js('await app.click(4); await app.typeText(null, "hello"); await app.pressKey(null, "Return")')
-    expect(use.mock.calls.filter(([tool]) => ['click', 'type_text', 'press_key'].includes(tool)).map(([tool, args]) => [tool, args.window_id ?? args.element_token]))
-      .toEqual([['click', 's3:4'], ['type_text', 3], ['press_key', 3]])
-    // Asked once: each ask replaces the numbers the agent holds for the window.
     expect(use.mock.calls.filter(([, args]) => args.tree_format)).toHaveLength(1)
-  })
-
-  it('does not report a press that opened a menu as failed', async () => {
-    const bounds = { x: 200, y: 400, width: 480, height: 352 }
-    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'Notes', layer: 0, is_on_screen: true, bounds }
-    const menu = { window_id: 9, pid: 44, title: '', layer: 101, is_on_screen: true, bounds: { x: 460, y: 500, width: 88, height: 58 } }
-    let opened = false
-    const use = vi.fn<ComputerUse>(async (tool, args) => tool === 'click'
-      ? { isError: true, content: [{ type: 'text', text: 'AX action failed: AXUIElementPerformAction(AXPress) returned -25204' }] }
-      : { content: [], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's1' } : { windows: 'pid' in args && opened ? [main, menu] : [main] } })
-    const { js } = session(undefined, use)
-    await js('var app = await cua.getApp("Notes"); await app.getAXState()')
-    expect((await js('await app.click(1)')).error).toContain('-25204')
-    opened = true
-    expect((await js('await app.click(1)')).error).toBeFalsy()
-  })
-
-  it('reports a press that failed inside a popup which then closed', async () => {
-    const bounds = { x: 200, y: 400, width: 480, height: 352 }
-    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'Notes', layer: 0, is_on_screen: true, bounds }
-    const menu = { window_id: 9, pid: 44, title: '', layer: 101, is_on_screen: true, bounds: { x: 460, y: 500, width: 88, height: 58 } }
-    let opened = true
-    const use = vi.fn<ComputerUse>(async (tool, args) => {
-      if (tool === 'click') {
-        opened = false
-        return { isError: true, content: [{ type: 'text', text: 'AX action failed: AXUIElementPerformAction(AXPress) returned -25204' }] }
-      }
-      return { content: [], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's1' } : { windows: 'pid' in args && opened ? [main, menu] : [main] } }
-    })
-    const { js } = session(undefined, use)
-    await js('var app = await cua.getApp("Notes"); await app.getAXState()')
-    expect((await js('await app.click(1)')).error).toContain('-25204')
   })
 
   it('takes neither of two sheets at one place, and the front one of a sheet on a sheet', async () => {
@@ -345,50 +330,12 @@ describe('the js tool’s session', () => {
         structuredContent: tool === 'get_window_state' ? { snapshot_id: `s${args.window_id}`, ...(args.tree_format ? { elements: held.map(frame) } : {}) } : { windows: 'pid' in args ? [main, ...over] : [main] } }))
       const { js } = session(undefined, use)
       const outline = said(await js('var app = await cua.getApp("Notes"); await app.getAXState()'))
-      await js('await app.pressKey(null, "Return")')
-      return [outline, use.mock.calls.find(([tool]) => tool === 'press_key')![1].window_id] as const
+      return outline
     }
-    // Another window exactly behind this one has a panel of the same size.
     const theirs = { ...panel, window_id: 10, z_index: 2 }
-    const [twins, sentTo] = await run([panel, theirs], [panel])
-    expect(twins).toContain('AXWindow "3"')
-    expect(sentTo).toBe(3)
-    // "Replace?" over the Save panel: both are the window's own, and the front one is the one to answer.
+    expect(await run([panel, theirs], [panel])).toContain('AXWindow "3"')
     const alert = { ...panel, window_id: 11, title: '', z_index: 2, bounds: { x: 310, y: 560, width: 260, height: 180 } }
-    const [nested, answered] = await run([panel, alert], [panel, alert])
-    expect(nested).toContain('AXSheet of 11')
-    expect(answered).toBe(11)
-  })
-
-  it('takes a point under an app’s own dropdown to the dropdown', async () => {
-    const use = vi.fn<ComputerUse>(async (tool, args) => tool === 'click' && args.window_id === 3
-      ? { isError: true, content: [{ type: 'text', text: 'Background pointer press refused' }], structuredContent: { code: 'target_occluded', covering_window: 9, covering_bounds: { x: 199, y: 125, width: 738, height: 218 }, screen_point: [384, 205] } }
-      : { content: [{ type: 'text', text: `${tool} ${args.window_id}` }], structuredContent: tool === 'get_window_state' ? { screenshot_width: 1476 } : { windows: [{ window_id: 3, pid: 44, title: 'A page', is_on_screen: true }] } })
-    const { js } = session(undefined, use)
-    expect(said(await js('var page = await cua.getApp("Google Chrome"); await page.click([284, 105])'))).toMatch(/popup of this app was open over that point[\s\S]*click 9/)
-    expect(use.mock.calls.filter(([tool]) => tool === 'get_window_state' || tool === 'click').map(([tool, args]) => [tool, args.window_id, args.x, args.y])).toEqual([
-      ['click', 3, 284, 105], ['get_window_state', 9, undefined, undefined], ['click', 9, 370, 160],
-    ])
-  })
-
-  it('tells the person how to let a closed, hidden or far window be worked from behind', async () => {
-    const told = async (now: object[]) => {
-      const use = vi.fn<ComputerUse>(async (tool, args) => tool === 'click'
-        ? { isError: true, content: [{ type: 'text', text: 'Background input refused (off_space_or_ax_unresolved): window 3 is not among the process\'s current AXWindows' }] }
-        : { content: [], structuredContent: { windows: 'pid' in args ? now : [{ window_id: 3, pid: 44, app_name: '微信', title: '微信', is_on_screen: true }] } })
-      return (await session(undefined, use).js('var chat = await cua.getApp("微信"); await chat.click([5, 5])')).error
-    }
-    expect(await told([])).toMatch(/「微信的窗口关掉了：请先打开它的窗口/)
-    expect(await told([{ window_id: 3, pid: 44, is_on_screen: false, on_current_space: false }])).toMatch(/「微信的窗口在另一个桌面或全屏里/)
-    expect(await told([{ window_id: 3, pid: 44, is_on_screen: false, on_current_space: true }])).toMatch(/「微信的窗口被最小化或隐藏了/)
-    expect(await told([{ window_id: 3, pid: 44, is_on_screen: true, on_current_space: true }])).toMatch(/Read it again with getAXState\(\)/)
-    // What the listing does not say is not guessed: read again.
-    expect(await told([{ window_id: 3, pid: 44 }])).toMatch(/Read it again with getAXState\(\)/)
-    expect(await told([{ window_id: 3, pid: 44, is_on_screen: false }])).toMatch(/Read it again with getAXState\(\)/)
-    const silent = vi.fn<ComputerUse>(async (tool, args) => tool === 'click'
-      ? { isError: true, content: [{ type: 'text', text: 'Background input refused (off_space_or_ax_unresolved)' }] }
-      : { content: [], ...('pid' in args ? {} : { structuredContent: { windows: [{ window_id: 3, pid: 44, app_name: '微信', is_on_screen: true }] } }) })
-    expect((await session(undefined, silent).js('var chat = await cua.getApp("微信"); await chat.click([5, 5])')).error).toMatch(/Read it again with getAXState\(\)/)
+    expect(await run([panel, alert], [panel, alert])).toContain('AXSheet of 11')
   })
 
   it('says why there is no software to work, and still lists the tabs', async () => {

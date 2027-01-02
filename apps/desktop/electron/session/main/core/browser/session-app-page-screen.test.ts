@@ -4,6 +4,7 @@ import { type ProjectionHostPacket, type ProjectionInput } from '@shared/extensi
 import { PROJECTION_COPY_LENGTH } from '@shared/extensions/projection-ask';
 import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
 import type { SessionAppPageScreenFrame, SessionAppPageScreenTarget } from './server-session-browser';
+import { watchPageHandover } from './page-handover';
 import { connectSessionAppPageScreen, releaseHeld, sessionAppPageInput, type HeldInput } from './session-app-page-screen';
 
 const frame = { width: 1280, height: 720 };
@@ -94,6 +95,30 @@ describe('a task page watched from another computer', () => {
     // The held button is released, and nobody watching means no painting.
     expect(page.input).toHaveBeenLastCalledWith('Input.dispatchMouseEvent', expect.objectContaining({ type: 'mouseReleased', button: 'left' }));
     expect(page.stopScreen).toHaveBeenCalled();
+  });
+
+  it('pauses only the borrowed page the person edits, before forwarding their text', async () => {
+    const { page, paint } = fakePage();
+    const target = new EventEmitter();
+    const hand = watchPageHandover(target as never), other = watchPageHandover(new EventEmitter() as never);
+    const watched = { ...page, surface: target };
+    const packets: ProjectionHostPacket[] = [];
+    const viewer = await connectSessionAppPageScreen('task-handover', async () => watched, packet => packets.push(packet));
+    try {
+      paint();
+      await tick();
+      const generation = (packets[0] as { generation: string }).generation;
+      await viewer.receive({ type: 'ack', generation, frame: 1 });
+      await viewer.receive({ type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'pointer', action: 'move', x: 0.1, y: 0.1, button: 'left' } });
+      expect(hand.signal.aborted).toBe(false);
+      await viewer.receive({ type: 'compose', generation });
+      expect(hand.signal.aborted).toBe(true);
+      const paused: boolean[] = [];
+      page.input.mockImplementation(async () => { paused.push(hand.signal.aborted); return {}; });
+      await viewer.receive({ type: 'input', generation, frame: 1, sequence: 2, input: { kind: 'text', text: '人', source: 'ime' } });
+      expect(paused).toEqual([true]);
+      expect(other.signal.aborted).toBe(false);
+    } finally { viewer.close(); hand.dispose(); other.dispose(); }
   });
 
   it('takes an ACK for the connection this one replaced as nothing to do, and still waits for its own', async () => {

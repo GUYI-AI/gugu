@@ -15,6 +15,8 @@ import { projectionPresentation, sameProjectionPicture, type ProjectionPresentat
 /** Supplied by the invoking tool/page's host binding, never by an App's parameters. */
 interface ProjectionPrincipal { extensionId: string; sessionId: string; projectId?: string }
 export interface ProjectionSource {
+  /** A viewer has acted, even if the input is still composing or waiting for dispatch. */
+  onPersonInput?(): void;
   input(input: ProjectionInput, context: { frame: ProjectionFrame; signal: AbortSignal; viewer: string;
     /** Tells the viewer whose input this is, whoever acts by then; nothing waits on it. */
     tell(value: unknown): void }): Promise<ProjectionInputOutcome | void>;
@@ -232,10 +234,12 @@ export class AppProjections {
           // Answered elsewhere, or moved to who acts now, while this answer was on its way: nothing is left to do.
           if (resource.actor !== viewer || resource.asked?.id !== packet.id) return;
           viewer.ask(null);
+          resource.source.onPersonInput?.();
           return answer(packet.id, packet.choice);
         }
         if (packet.type === 'compose') {
           const driver = viewer.named(packet.generation);
+          resource.source.onPersonInput?.();
           const taken = resource.queue.then(() => take(driver));
           resource.queue = taken.catch(() => undefined);
           return taken;
@@ -262,6 +266,7 @@ export class AppProjections {
           if (releasesThisViewer()) return releaseBarrier();
           throw error;
         }
+        if (acts(packet.input)) resource.source.onPersonInput?.();
         const driver = viewer.driver;
         const signal = anySignal([viewer.abort.signal, resource.controller.signal]);
         let started = false;

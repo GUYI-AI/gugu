@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { anySignal } from '@gugu/core/shared/anySignal'
+import { watchPageHandover } from './page-handover'
 import { ariaLines, centreOf, readNodes, type AXNode } from './page-outline'
 import { leasePageProtocol } from './leased-page-protocol'
 import type { LeasablePage } from './page-protocol'
@@ -99,6 +101,7 @@ export function computerPageView(page: LeasablePage, options: {
   dialogs?: Pick<PageDialogs, 'waiting' | 'answer'>
 }) {
   const { protocol, cleanup } = leasePageProtocol(page, options)
+  const hand = watchPageHandover(page)
   let counter = 0
   let shown = new Map<string, Line & { id: number }>()
   const turned = () => { shown = new Map() }
@@ -365,9 +368,21 @@ export function computerPageView(page: LeasablePage, options: {
     return png.length <= LARGEST_PNG ? png : (await cssPixelScreenshot(cdp, { format: 'jpeg', quality: 80 })).data
   }
 
+  // End the agent's pending commands and release held controls without closing the person's screen.
+  hand.signal.addEventListener('abort', () => { void cleanup().catch(() => { /* release awaits the same cleanup */ }) }, { once: true })
   return {
-    act,
+    assertControl: hand.assertControl,
+    async act(action: ComputerPageAction, request: AbortSignal) {
+      const signal = anySignal([request, hand.signal])
+      signal.throwIfAborted()
+      const reading = action.kind === 'ax' || action.kind === 'picture'
+      if (!reading) hand.assertControl()
+      const result = await act(action, signal)
+      signal.throwIfAborted()
+      return result
+    },
     async release() {
+      hand.dispose()
       page.removeListener('did-navigate', turned)
       page.removeListener('console-message', logged)
       try { await cleanup() } finally { protocol.close('The page was given back') }

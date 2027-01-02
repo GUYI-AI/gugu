@@ -46,7 +46,7 @@ describe('computer tabs on this computer', () => {
     vi.clearAllMocks()
     // Every tab of this window is lent through its page's runtime, which keeps it drawing.
     vi.mocked(acquireBrowserPage).mockReturnValue({ ready: Promise.resolve(), capture: vi.fn(), setActive: vi.fn(), dispose: vi.fn() } as never)
-    f.view.mockReturnValue({ act: f.act, release: f.giveBack })
+    f.view.mockReturnValue({ act: f.act, release: f.giveBack, assertControl: vi.fn() })
     f.read.mockResolvedValue([{ scope: 'chat', scopeId: 'group', kind: 'app', title: 'App', tabId: 'ui', slot: 'group-app-slot:group#ui' }])
     f.member.mockResolvedValue([{ kind: 'group', chat_id: 'group', name: 'Market' }])
   })
@@ -146,6 +146,9 @@ describe('computer tabs on this computer', () => {
       stopped.abort()
       await expect(waiting).rejects.toThrow('stopped')
 
+      f.view.mock.results[0]!.value.assertControl.mockImplementation(() => { throw new Error('person took over') })
+      await expect(lease.closeTab(request())).rejects.toThrow('person took over')
+      expect(sent.at(-1)).toBe('assertControl')
       await lease.release()
       expect([f.giveBack.mock.calls.length, dispose.mock.calls.length, web.listeners.size]).toEqual([1, 1, 0])
       expect(sent).toEqual(expect.arrayContaining(['panes', 'pages', 'open', 'act', 'stop', 'release']))
