@@ -345,8 +345,7 @@ export function materializeMimocodeSessionBundle(
   const merge = (base: Record<string, unknown>, patch: Record<string, unknown>) =>
     mergeOpenCodeFamilyOwnedConfig(MIMOCODE_FAMILY_CONFIG_SPEC, base, patch);
   // ⚠️ 一个 MCP server 都没有时**不写** `mcp` 键：写个 `{}` 进去是往调用方的配置文档里
-  //    塞一个咕咕并不需要的键。这条与下面「四样全空就一个字都不发」是同一个纪律 ——
-  //    没有能力可投递的会话，应当让用户的环境**原样不动**。
+  //    塞一个咕咕并不需要的键。
   const mcpPatch = bundle.mcpServers.length > 0
     ? { mcp: openCodeFamilyMcpConfig(MIMOCODE_FAMILY_CONFIG_SPEC, bundle) }
     : {};
