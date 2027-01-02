@@ -114,11 +114,28 @@ export async function mediaPreview(file: Blob, contentType: string): Promise<Blo
   finally { bitmap.close() }
 }
 
+/** createImageBitmap decodes no SVG, so an <img> does; being vector, it is drawn at the size asked for, larger or smaller. */
+async function scaleSvg(file: Blob, options: ScaleImage): Promise<ScaledImage> {
+  const stated = svgPixelSize(new Uint8Array(await file.slice(0, 4096).arrayBuffer()))
+  if (!stated) throw new Error('This SVG states no size')
+  const scale = options.max / (options.fit === 'width' ? stated.width : Math.max(stated.width, stated.height))
+  const url = URL.createObjectURL(file)
+  try {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    const bitmap = await createImageBitmap(image, { resizeWidth: Math.max(1, Math.round(stated.width * scale)), resizeHeight: Math.max(1, Math.round(stated.height * scale)) })
+    try { return await scaleBitmap(bitmap, options) }
+    finally { bitmap.close() }
+  } finally { URL.revokeObjectURL(url) }
+}
+
 /** Main's images, scaled here (the `images` renderer command; electron/imagePreview.ts asks). */
 export const imageCommandHandlers = {
   scale: async (params: unknown) => {
     const { bytes, contentType, ...options } = params as { bytes: Uint8Array; contentType: string } & ScaleImage
-    const scaled = await scaleImage(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType }), options)
+    const picture = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType })
+    const scaled = contentType === 'image/svg+xml' ? await scaleSvg(picture, options) : await scaleImage(picture, options)
     return { bytes: new Uint8Array(await scaled.blob.arrayBuffer()), type: scaled.blob.type, width: scaled.width, height: scaled.height }
   },
   mark: async (params: unknown) => {

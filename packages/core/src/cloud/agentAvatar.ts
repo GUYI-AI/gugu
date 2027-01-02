@@ -54,7 +54,7 @@ export type AgentAvatarStore<Saved> = {
 }
 
 /**
- * Both transports (the owner's settings, the agent's own profile_update) upload a picture they checked, in their own words,
+ * Both transports (the owner's settings, the agent's own avatar_set) upload a picture they checked, in their own words,
  * under a new key and save its URL: a new URL each time, so no cache shows the old picture as the new one (#6314). A save that
  * fails takes the uploaded bytes back.
  */
