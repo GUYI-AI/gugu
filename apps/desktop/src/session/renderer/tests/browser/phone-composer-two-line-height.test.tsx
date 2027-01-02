@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { cdp, page, userEvent } from 'vitest/browser'
 import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider } from '@/i18n'
@@ -102,3 +102,32 @@ for (const width of [320, 390]) for (const theme of ['dark', 'light'] as const) 
     expect(send).not.toHaveBeenCalled()
   })
 }
+
+it('pinyin being composed keeps the one-line composer; words being dictated still grow it', async () => {
+  await page.viewport(390, 844)
+  document.documentElement.setAttribute('data-phone-shell', '')
+  harness = createReactHarness()
+  Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' })
+  await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider><ChatBottomDock reserve={false}>
+    <ChatMessageComposer isGroupChat onSend={vi.fn(async () => {})} />
+  </ChatBottomDock></LocalizationProvider></ThemeProvider>)
+  await until('mounted production editor', () => !!harness!.container.querySelector('[contenteditable]'))
+  await document.fonts.ready
+  const composer = harness.container.querySelector<HTMLElement>('[data-phone-capsule]')!
+  const editor = composer.querySelector<HTMLElement>('[contenteditable]')!
+  const ime = cdp() as unknown as { send: (method: string, params: unknown) => Promise<unknown> }
+  const compose = (text: string) => ime.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+  const painted = () => new Promise(resolve => setTimeout(resolve, 60))
+  await userEvent.click(editor)
+  await userEvent.keyboard('测试一下拼音到行尾')
+  await painted()
+  const height = composer.offsetHeight
+  const pinyin = 'zhongwen shurufa hen changde yiju'
+  for (const length of [8, 16, pinyin.length, 16, 8, pinyin.length]) {
+    await compose(pinyin.slice(0, length))
+    await painted()
+    expect([length, composer.offsetHeight, composer.hasAttribute('data-phone-multiline')]).toEqual([length, height, false])
+  }
+  await compose('这是一句很长的听写内容，说到一半还没有结束，输入框要跟着长高')
+  await until('dictated words take more lines', () => composer.hasAttribute('data-phone-multiline') && composer.offsetHeight > height)
+})

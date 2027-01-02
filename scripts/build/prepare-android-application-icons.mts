@@ -3,7 +3,7 @@ import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isApplicationIconCommand } from './application-icon-catalog.mts'
-import { mobileApplicationIcons } from './application-icons.mts'
+import { mobileApplicationIcons, opaqueIconPng } from './application-icons.mts'
 
 const activity = 'app.gugu.chat.MainActivity'
 const aliasTarget = 'app.gugu.chat.LauncherActivity'
@@ -48,11 +48,7 @@ function manifest(ids: string[]): string {
 
 async function render(input: string | Buffer, name: string, res: string) {
   const { default: sharp } = await import('sharp')
-  const source = sharp(input)
-  const { width, height, format, hasAlpha } = await source.metadata()
-  if (format !== 'png' || width !== 1024 || height !== 1024 || (hasAlpha && !(await source.stats()).isOpaque)) {
-    throw new Error(`Expected an opaque 1024 × 1024 PNG for ${name}`)
-  }
+  const source = sharp(await opaqueIconPng(input))
   const legacy = source.clone().resize(192, 192)
   await legacy.clone().png().toFile(path.join(res, 'mipmap-xxxhdpi', `${name}.png`))
   const disc = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192"><circle cx="96" cy="96" r="96"/></svg>')

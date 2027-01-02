@@ -159,7 +159,7 @@ describe('desktop file host wiring', () => {
     const f = loadFileWiring()
     f.subscribeBackendRecovered.mock.calls[0]![0]()
     expect(f.attachmentUploads.resume).toHaveBeenCalledOnce()
-    const progress = { messageId: 'message-1', sha256: 'a'.repeat(64), loaded: 1, total: 2, attempt: 1 }
+    const progress = { messageId: 'message-1', sha256: 'a'.repeat(64), name: 'notes.txt', loaded: 1, total: 2, attempt: 1 }
     f.uploads.progress(progress)
     expect(f.liveWindow.webContents.send).toHaveBeenCalledExactlyOnceWith('attachments:progress', progress)
     expect(f.closedWindow.webContents.send).not.toHaveBeenCalled()

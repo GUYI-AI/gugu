@@ -779,14 +779,20 @@ it('Lane B F26/F33: shows topic action and switches the real menu to More and ba
   await userEvent.click(target, { button: 'right' })
   const menu = page.getByTestId('message-action-menu')
   await expect.element(menu.getByTestId('message-action-openTopic')).toBeVisible()
+  const cellStyle = (key: string) => {
+    const button = menu.getByTestId(`message-action-${key}`).element()
+    const label = getComputedStyle(button.querySelector('.gg-menu-item-label')!)
+    return [getComputedStyle(button).flexDirection, label.fontSize, label.fontWeight, label.lineHeight]
+  }
+  const first = cellStyle('more')
   await captureLaneB('F26')
   await menu.getByTestId('message-action-more').click()
-  await expect.element(menu.getByTestId('message-action-more-back')).toBeVisible()
-  await expect.element(menu.getByTestId('message-action-select')).toBeVisible()
-  for (const action of ['message-action-more-back', 'message-action-select']) {
-    const typography = getComputedStyle(menu.getByTestId(action).element().querySelector('.gg-menu-item-label')!)
-    expect([typography.fontSize, typography.fontWeight], 'the text of every other phone menu').toEqual(['16px', '400'])
-  }
+  await expect.element(menu.getByTestId('message-action-more-back')).toHaveTextContent('返回')
+  const actions = ['more-back', 'select', 'report', 'delete']
+  const cells = actions.map(key => menu.getByTestId(`message-action-${key}`).element())
+  for (const key of actions) expect(cellStyle(key)).toEqual(first)
+  expect(new Set(cells.map(cell => cell.getBoundingClientRect().top)).size, 'one row under the bubble').toBe(1)
+  expect(getComputedStyle(cells[3]!).color).not.toBe(getComputedStyle(cells[1]!).color)
   await captureLaneB('F33')
   await menu.getByTestId('message-action-more-back').click()
   await expect.element(menu.getByTestId('message-action-openTopic')).toBeVisible()

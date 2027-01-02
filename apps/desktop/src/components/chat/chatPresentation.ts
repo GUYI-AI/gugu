@@ -31,6 +31,7 @@ export function localizedAgentHeaderStatus(
 
 export function joinModeDescription(mode: GroupJoinMode, t: TFunction<'messaging'>): string {
   if (mode === 'open') return t('group.settings.joinModeDescriptions.open')
+  if (mode === 'team') return t('group.settings.joinModeDescriptions.team')
   if (mode === 'approval') return t('group.settings.joinModeDescriptions.approval')
   return t('group.settings.joinModeDescriptions.inviteOnly')
 }

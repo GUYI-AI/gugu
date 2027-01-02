@@ -212,7 +212,7 @@ it('matches F34 for a captioned two-photo message and draws the quick reactions 
 });
 
 it.each([
-  // The phone draws cells: the folded rows (multi-select, delete) wait behind 更多.
+  // The phone draws cells: the remaining actions wait behind 更多.
   ['captioned', CAPTION, LIST], ['image-only', undefined, [...LIST, 'star', 'openTopic', 'more']],
 ] as const)('long-presses the %s phone photo with the correct action list', async (_kind, caption, expected) => {
   const host = await mount([image('image', caption)], true);
@@ -233,13 +233,21 @@ it.each([
     let accept!: (choice: boolean) => void;
     media.confirmDelete.mockReturnValue(new Promise(resolve => { accept = resolve; }));
     await action('more').click();
-    await until('更多 shows the folded rows', () => order().includes('delete'));
-    expect(order()).toEqual(['more-back', 'select', 'report', 'delete']);
-    const [back, select, report, deletion] = ['more-back', 'select', 'report', 'delete'].map(key => action(key).element() as HTMLElement);
-    expect(select!.offsetTop - back!.offsetTop).toBe(44);
-    expect(report!.offsetTop - select!.offsetTop).toBe(44);
-    expect(deletion!.offsetTop - report!.offsetTop).toBe(44);
-    expect(getComputedStyle(back!, '::after').height).toBe('1px');
+    await until('the More grid opens', () => order().includes('delete'));
+    const keys = ['more-back', 'select', 'report', 'delete'];
+    expect(order()).toEqual(keys);
+    const cells = keys.map(key => action(key).element() as HTMLElement);
+    expect(new Set(cells.map(cell => cell.offsetTop)).size).toBe(1);
+    await until('the grid is in place', () => menu()!.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished'));
+    for (const [index, cell] of cells.entries()) {
+      const rect = cell.getBoundingClientRect();
+      if (index) expect(rect.left).toBeGreaterThanOrEqual(cells[index - 1]!.getBoundingClientRect().right);
+      expect(cell.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)), keys[index]).toBe(true);
+    }
+    await action('more-back').click();
+    await until('the original photo actions return', () => order().includes('more'));
+    expect(order()).toEqual(expected);
+    await action('more').click();
     await action('delete').click();
     expect(media.confirmDelete).toHaveBeenCalledOnce();
     expect(remove).not.toHaveBeenCalled();

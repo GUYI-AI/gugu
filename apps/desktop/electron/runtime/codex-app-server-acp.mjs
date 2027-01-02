@@ -1019,9 +1019,7 @@ async function startAppAttempt(servers) {
   appServer = spawnOwnedChild(codexBin, [
     'app-server',
     '--stdio',
-    ...inheritedArgs,
-    ...appModelCatalog.args,
-    ...nativeCodexSessionArgs(childEnv, inheritedArgs),
+    ...nativeCodexSessionArgs(childEnv, [...inheritedArgs, ...appModelCatalog.args]),
   ], {
     stdio: ['pipe', 'pipe', 'pipe'],
     env: childEnv,

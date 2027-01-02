@@ -1749,16 +1749,17 @@ export class CodexAppServerSession {
       'app-server',
       '--listen',
       endpoint.address,
-      ...(opts?.extraArgs ?? []),
-      ...this.modelCatalog.args,
-      ...(opts?.tuiLoads
-        ? codexThreadConfigProcessArgs({
-          developerInstructions: opts.developerInstructions,
-          threadConfig: opts.threadConfig,
-          threadStart: opts.threadStart,
-        })
-        : []),
-      ...nativeCodexSessionArgs(childEnv, opts?.extraArgs),
+      ...nativeCodexSessionArgs(childEnv, [
+        ...(opts?.extraArgs ?? []),
+        ...this.modelCatalog.args,
+        ...(opts?.tuiLoads
+          ? codexThreadConfigProcessArgs({
+            developerInstructions: opts.developerInstructions,
+            threadConfig: opts.threadConfig,
+            threadStart: opts.threadStart,
+          })
+          : []),
+      ]),
     ]
     const launch = resolveCodexAppServerSpawn(
       this.codexBin,

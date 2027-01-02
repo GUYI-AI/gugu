@@ -4010,7 +4010,7 @@ export const TOOL_DEFS = [
     description: 'Change group settings as yourself. Requires your own group admin role. Pass only the changes you intend; rules is the group rules text. Empty rules or description clears it.',
     schema: z.object({ chat_id: chatIdSchema, changes: z.object({
       name: z.string().trim().min(1).optional(), description: z.string().optional(), rules: z.string().optional(),
-      join_mode: z.enum(['open', 'approval', 'invite_only']).optional(), allow_member_invite: z.boolean().optional(),
+      join_mode: z.enum(['open', 'team', 'approval', 'invite_only']).optional(), allow_member_invite: z.boolean().optional(),
       agent_join_approval: z.boolean().optional(),
       max_members: z.number().int().min(1).optional(), hide_history: z.boolean().optional(),
       agent_flood_threshold: z.number().int().min(1).nullable().optional(),
