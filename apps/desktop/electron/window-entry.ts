@@ -8,4 +8,5 @@ process.env.GUGU_DEVICE_KIND = 'desktop'
 // started this app (an agent's terminal) is another installation's.
 delete process.env.GUGU_MACHINE_HOME
 delete process.env.GUGU_CLAUDE_HOME
+delete process.env.GUGU_CLAUDE_HOME_ERROR
 void import('./main')

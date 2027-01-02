@@ -68,4 +68,6 @@ it('puts Claude alone in the root of a Gugu account that signs in to its own', (
     guguHome: '/machine', osHomeDir: '/user', sourceEnv: { GUGU_CLAUDE_HOME: '/account' } })!;
   expect(at('claude').configRoot).toBe(join('/account', 'agent-homes', 'claude', '.test'));
   expect(at('codex').configRoot).toBe(join('/machine', 'agent-homes', 'codex', '.test'));
+  expect(at('claude').sharedProjects).toBe(join('/machine', 'agent-homes', 'claude', '.test', 'projects'));
+  expect(at('codex').sharedProjects).toBeUndefined();
 });

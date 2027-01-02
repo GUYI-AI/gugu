@@ -141,7 +141,8 @@ export function resolveAgentHome(input: {
     );
   }
   // A Gugu account whose Claude root is its own, not the machine's (claude-home.ts @@@claude-account-home).
-  const guguHome = (input.providerId === 'claude' && input.sourceEnv?.GUGU_CLAUDE_HOME?.trim()) || input.guguHome;
+  const ownClaudeHome = input.providerId === 'claude' ? input.sourceEnv?.GUGU_CLAUDE_HOME?.trim() : undefined;
+  const guguHome = ownClaudeHome || input.guguHome;
   if (!guguHome.trim()) {
     // fail loud:静默退回用户那份 = 登录写一处、会话读另一处,而两边都不报错。
     throw new Error(
@@ -172,6 +173,9 @@ export function resolveAgentHome(input: {
     legacyCleanup: spec.legacyCleanup,
     seedFiles: (spec.seedFiles ?? []).map((seed) => ({ path: seed.path, content: seed.content })),
     firstRunState: spec.firstRunState ?? [],
+    // Its `projects` is a link to the machine's; history is published through that one link and no other.
+    sharedProjects: ownClaudeHome ? join(input.guguHome, ...segments, 'projects') : undefined,
+    unusable: input.providerId === 'claude' ? input.sourceEnv?.GUGU_CLAUDE_HOME_ERROR : undefined,
   };
   // @@@lazy-user-root - The person's root is resolved on first read: it may need the account's profile folder, and a
   // reader of Gugu's own root (session rows, record lookup, scans) must not fail when that folder is unavailable.
@@ -184,6 +188,7 @@ export function resolveAgentHome(input: {
 
 export type AgentHomeSeed = 'already-present';
 export async function ensureAgentHome(home: ResolvedAgentHome): Promise<AgentHomeSeed> {
+  if (home.unusable) throw new Error(home.unusable);
   await initializeManagedAgentHome(home);
   await writeSeedFiles(home);
   return 'already-present';

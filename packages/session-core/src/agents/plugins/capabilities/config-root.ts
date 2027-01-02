@@ -83,6 +83,10 @@ export type ResolvedAgentHome = {
    */
   seedFiles: readonly { path: string; content: string }[];
   firstRunState?: readonly AgentFirstRunState[];
+  /** The machine's `projects` that this root's `projects` links to (a Gugu account's own Claude root). */
+  sharedProjects?: string;
+  /** Why this root could not be set up: nothing is run in it or published into it. */
+  unusable?: string;
 };
 
 /**

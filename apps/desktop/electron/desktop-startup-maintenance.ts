@@ -50,6 +50,7 @@ export function sweepDesktopStartupSettings(reportError: StartupMaintenanceLog['
  * @@@claude-last-account - Claude's sign-in in use is one per computer, and earlier builds did not record whose it is. An
  * account claims it when it first uses Claude (claude-home.ts @@@claude-account-home), which may be after a switch: the account signed in
  * when this build first starts is kept here once, before the page signs anyone in, where that claim writes its record.
+ * Nobody signed in then is recorded too: that root has no known owner, and nobody takes it.
  */
 function keepLastAccountForClaude(lastAccount: string, warn: (message: string, fields?: object) => void): void {
   const home = homePath(agentHomesHome(process.env), AGENT_HOMES_DIRNAME, 'claude')

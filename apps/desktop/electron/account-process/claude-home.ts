@@ -1,35 +1,55 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { agentHomeSegments, AGENT_HOMES_DIRNAME } from '@gugu/session-core/agents/plugins'
 
 /**
  * @@@claude-account-home - Each Gugu account signs in to Claude in its own `CLAUDE_CONFIG_DIR`, and Claude keeps the
  * sign-in there. The machine's root (agent-homes/claude) stays the root of the account whose sign-in it holds
- * (`live-account.json`; the first to start when none is recorded): nothing is moved, nobody signs in again. Another
+ * (`live-account.json`): nothing is moved, that account does not sign in again. The first account to start takes it only
+ * while nothing was ever put in it; an older root whose owner nobody recorded is nobody's and stays as it is. Every other
  * account gets a root in its own home (`GUGU_CLAUDE_HOME`, read by `resolveAgentHome`) whose `projects` is the machine's,
- * so the conversations it already had continue.
+ * so the conversations it already had continue. Where that cannot be set up the account still starts, and Claude alone
+ * reports why (`GUGU_CLAUDE_HOME_ERROR`): ❌ never run it in the shared root instead.
  */
 export function giveOwnClaudeHome(env: NodeJS.ProcessEnv, accountId: string, platform: NodeJS.Platform = process.platform): void {
   const machine = env.GUGU_MACHINE_HOME, own = env.GUGU_HOME
   if (!machine || !own || path.resolve(machine) === path.resolve(own)) return
   const shared = path.join(machine, AGENT_HOMES_DIRNAME, 'claude')
-  if (claudeRootOwner(shared, accountId) === accountId) return
-  env.GUGU_CLAUDE_HOME = own
-  const segments = agentHomeSegments('claude', '.claude')
-  const history = path.join(machine, ...segments, 'projects'), root = path.join(own, ...segments), link = path.join(root, 'projects')
-  mkdirSync(history, { recursive: true, mode: 0o700 })
-  mkdirSync(root, { recursive: true, mode: 0o700 })
-  // A junction needs no privilege on Windows.
-  if (!lstatSync(link, { throwIfNoEntry: false })) symlinkSync(history, link, platform === 'win32' ? 'junction' : 'dir')
+  try {
+    if (claudeRootOwner(shared, accountId) === accountId) return
+    env.GUGU_CLAUDE_HOME = own
+    const segments = agentHomeSegments('claude', '.claude')
+    const history = path.join(machine, ...segments, 'projects'), root = path.join(own, ...segments), link = path.join(root, 'projects')
+    mkdirSync(history, { recursive: true, mode: 0o700 })
+    mkdirSync(root, { recursive: true, mode: 0o700 })
+    // A junction needs no privilege on Windows.
+    if (!lstatSync(link, { throwIfNoEntry: false })) symlinkSync(history, link, platform === 'win32' ? 'junction' : 'dir')
+  } catch (error) {
+    env.GUGU_CLAUDE_HOME = own
+    env.GUGU_CLAUDE_HOME_ERROR = `Claude's folder for this Gugu account could not be set up: ${error instanceof Error ? error.message : String(error)}`
+  }
 }
 
-/** `lastAccount` is what a computer kept before it recorded an owner (desktop-startup-maintenance.ts). */
+/**
+ * Whose the machine's root is; '' where it is nobody's. `lastAccount` is what a computer kept before it recorded an
+ * owner (desktop-startup-maintenance.ts), empty when nobody was signed in then.
+ */
 function claudeRootOwner(shared: string, accountId: string): string {
   const file = path.join(shared, 'live-account.json')
-  const kept = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as { account?: string, lastAccount?: string } : null
-  const owner = kept?.account || kept?.lastAccount
-  if (owner) return owner
+  if (existsSync(file)) {
+    const kept = readRecord(file)
+    return kept.account || kept.lastAccount || ''
+  }
+  if (existsSync(shared) && readdirSync(shared).length > 0) return ''
   mkdirSync(shared, { recursive: true, mode: 0o700 })
   writeFileSync(file, JSON.stringify({ account: accountId }), { mode: 0o600 })
   return accountId
+}
+
+function readRecord(file: string): { account?: string, lastAccount?: string } {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as { account?: string, lastAccount?: string }
+  } catch (error) {
+    throw new Error(`the sign-in record ${file} cannot be read (delete it and restart Gugu)`, { cause: error })
+  }
 }

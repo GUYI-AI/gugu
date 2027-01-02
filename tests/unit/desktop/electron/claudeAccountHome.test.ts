@@ -34,6 +34,36 @@ it('records the first account to start where none owns the machine root', () => 
   expect(start('bob')).toBe(path.join(root, 'bob'))
 })
 
+it('gives nobody an older root whose owner was not recorded, and leaves it as it is', () => {
+  const credentials = path.join(claudeRoot(machine), '.credentials.json')
+  mkdirSync(claudeRoot(machine), { recursive: true })
+  writeFileSync(credentials, 'someone')
+  expect(start('bob')).toBe(path.join(root, 'bob'))
+  mkdirSync(path.dirname(record()), { recursive: true })
+  writeFileSync(record(), JSON.stringify({ lastAccount: '' }))
+  expect(start('ann')).toBe(path.join(root, 'ann'))
+  expect(readFileSync(credentials, 'utf8')).toBe('someone')
+  expect(JSON.parse(readFileSync(record(), 'utf8'))).toEqual({ lastAccount: '' })
+})
+
+it('still starts the account where its Claude folder cannot be set up, outside the shared root, and says why', () => {
+  mkdirSync(path.dirname(record()), { recursive: true })
+  writeFileSync(record(), '{"account":"an')
+  const truncated: NodeJS.ProcessEnv = { GUGU_MACHINE_HOME: machine, GUGU_HOME: path.join(root, 'bob') }
+  giveOwnClaudeHome(truncated, 'bob')
+  expect(truncated.GUGU_CLAUDE_HOME).toBe(path.join(root, 'bob'))
+  expect(truncated.GUGU_CLAUDE_HOME_ERROR).toContain(record())
+
+  writeFileSync(record(), JSON.stringify({ account: 'ann' }))
+  // A file where the shared history folder belongs.
+  mkdirSync(claudeRoot(machine), { recursive: true })
+  writeFileSync(path.join(claudeRoot(machine), 'projects'), '')
+  const blocked: NodeJS.ProcessEnv = { GUGU_MACHINE_HOME: machine, GUGU_HOME: path.join(root, 'bob') }
+  giveOwnClaudeHome(blocked, 'bob')
+  expect(blocked.GUGU_CLAUDE_HOME).toBe(path.join(root, 'bob'))
+  expect(blocked.GUGU_CLAUDE_HOME_ERROR).toBeTruthy()
+})
+
 it('takes the owner a computer recorded only as the last account', () => {
   mkdirSync(path.dirname(record()), { recursive: true })
   writeFileSync(record(), JSON.stringify({ account: '', lastAccount: 'ann' }))

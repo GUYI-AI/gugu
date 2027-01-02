@@ -544,6 +544,7 @@ async function runCommand(command: string | undefined, args: string[]): Promise<
   if (command !== 'desktop-account') {
     delete process.env.GUGU_MACHINE_HOME
     delete process.env.GUGU_CLAUDE_HOME
+    delete process.env.GUGU_CLAUDE_HOME_ERROR
     delete process.env.GUGU_TOOLS_HOME
   }
   if (['start', 'run-account', 'login', 'managed-host', 'logout', 'unregister', 'revoke-login', 'resume', 'match-version'].includes(command ?? '')
