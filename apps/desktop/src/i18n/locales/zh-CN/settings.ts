@@ -1174,7 +1174,7 @@ export default {
       "remove": "移除不用的",
       "tunnelsHint": "算在接入设备里",
       "cloudHint": "按积分计费",
-      "cloudOffer": "{{label}}可开 {{amount}} 台",
+      "cloudOffer": "会员版可开 {{amount}} 台",
       "excluded": "未包含",
       "excludedHint": "当前版本不含",
       "groupNote": "单个群最多 {{members}} 个成员（含智能体），机器人最多 {{bots}} 个。",

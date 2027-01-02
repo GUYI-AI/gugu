@@ -57,7 +57,7 @@ function DeviceAdvice({ row, upgrade, near, full, excess }: ResourceAdviceProps)
   const { t } = useTranslation('settings')
   if (row.key === 'cloud_computers') {
     if (row.limit !== 0) return t('usage.resources.cloudHint')
-    return upgrade?.label && upgrade.cloud_computers ? t('usage.resources.cloudOffer', { label: upgrade.label, amount: upgrade.cloud_computers })
+    return upgrade?.cloud_computers ? t('usage.resources.cloudOffer', { amount: upgrade.cloud_computers })
       : t('usage.resources.excludedHint')
   }
   if (row.key === 'tunnels') return excess ? t('usage.resources.devicesOver', { amount: excess }) : t('usage.resources.tunnelsHint')
