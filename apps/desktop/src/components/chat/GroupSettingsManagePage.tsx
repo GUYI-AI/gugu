@@ -58,16 +58,19 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
     })
   }
 
+  // A group that has left its organization may still hold 'team'; the server admits it as 'approval' does.
+  const joinMode = settings.join_mode === 'team' && !settings.team_group ? 'approval' : settings.join_mode
   const joinModes = [
     ['open', t('group.settings.joinModeOptions.open')],
+    ...(settings.team_group ? [['team', t('group.settings.joinModeOptions.team')] as const] : []),
     ['approval', t('group.settings.joinModeOptions.approval')],
     ['invite_only', t('group.settings.joinModeOptions.inviteOnly')],
   ] as const
   const content = (
     <>
       <div className="gg-room-manage-section" style={firstSectionLabelStyle}>{t('group.settings.sectionJoin')}</div>
-      <SettingsSelectRow title={t('group.settings.joinMode')} description={joinModeDescription(settings.join_mode, t)}
-        value={settings.join_mode} options={joinModes} onChange={(next) => { void onUpdate({ join_mode: next }) }} />
+      <SettingsSelectRow title={t('group.settings.joinMode')} description={joinModeDescription(joinMode, t)}
+        value={joinMode} options={joinModes} onChange={(next) => { void onUpdate({ join_mode: next }) }} />
       <SettingsToggleRow
         title={t('group.settings.allowMemberInvite')}
         description={t('group.settings.allowMemberInviteDescription')}
