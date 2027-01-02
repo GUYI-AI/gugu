@@ -75,6 +75,9 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
       { request: {} as never, env: {}, publishEvent: () => {} });
     expect(await ask(relay)).toEqual({ result: { watching: true } });
     expect(admitted).toEqual([relay]);
+    // A watch over SSH whose desktop could not run the relay still says it came over SSH.
+    expect(await ask(null)).toEqual({ result: { watching: true } });
+    expect(admitted).toEqual([relay, null]);
     for (const bad of [{ ...relay, urls: 'turn:turn.example:3478?transport=tcp' }, { ...relay, credential: '' }, { ...relay, more: 1 }, 'x']) {
       expect(await ask(bad)).toMatchObject({ error: { code: 'invalid_payload' } });
     }

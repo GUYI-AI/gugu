@@ -40,7 +40,7 @@ export class AppProjectionBridge {
 
   /** A viewer on another of the person's computers, admitted by projection-remote-admit.ts (this machine's install and task). */
   deviceViewer(appId: string, sessionId: string, source: string, send: (packet: ProjectionHostPacket) => void, presentation = false,
-    relay?: ProjectionRelay) {
+    relay?: ProjectionRelay | null) {
     const viewer = this.resources.connect({ extensionId: appId, sessionId }, source, { transport: 'device', presentation, relay, send, onClose: () => () => {} });
     return { receive: viewer.receive, close: viewer.close };
   }

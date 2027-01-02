@@ -8,7 +8,10 @@ export const PROJECTION_REMOTE_RPC = {
 export const PROJECTION_REMOTE_PACKET = 'appProjection.packet';
 export const PROJECTION_REMOTE_PAGE_STATE = 'appProjection.pageState';
 
-/** The desktop's TURN relay as the computer it added over SSH reaches it: sent with a watch over that SSH link. */
+/**
+ * The desktop's TURN relay as the computer it added over SSH reaches it: sent with a watch over that SSH link, as null
+ * when the relay could not run.
+ */
 export type ProjectionRelay = { urls: string; username: string; credential: string };
 export function projectionRelay(value: unknown): ProjectionRelay | null {
   const { urls, username, credential, ...rest } = (value ?? {}) as Partial<Record<keyof ProjectionRelay, unknown>>;

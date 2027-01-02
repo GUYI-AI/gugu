@@ -14,11 +14,11 @@ import { openInWindow, windowResources, RESOURCE_GONE, type ResourceRequest } fr
 import { windowAsker } from '../../../../foundation/server/window-calls';
 import { ProjectionInputFailure } from '../app-pages/projection-input';
 
-type Watch = { sessionId: string; elsewhere?: { presentation: boolean; relay?: ProjectionRelay } };
+type Watch = { sessionId: string; elsewhere?: { presentation: boolean; relay?: ProjectionRelay | null } };
 export type TaskPageRequest = { op: 'title'; sessionId: string } | ResourceRequest<Watch>;
 /** What a viewer elsewhere is sent. */
 type Sent = { packet: ProjectionHostPacket } | { state: SessionAppPageState };
-type Elsewhere = { presentation: boolean; relay?: ProjectionRelay; send(packet: ProjectionHostPacket): void; state(state: SessionAppPageState): void };
+type Elsewhere = { presentation: boolean; relay?: ProjectionRelay | null; send(packet: ProjectionHostPacket): void; state(state: SessionAppPageState): void };
 type TaskPageWindow = (request: TaskPageRequest) => Promise<unknown>;
 /** An input the page did not take. Answered as a value: of a thrown error the link keeps only the code and the message. */
 type Failed = Pick<ProjectionInputFailure, 'message' | 'uncertain' | 'outcome'>;

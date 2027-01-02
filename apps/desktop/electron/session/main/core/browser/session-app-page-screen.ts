@@ -178,7 +178,7 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
 }
 
 type Watched = { send(packet: ProjectionHostPacket): void; state(state: SessionAppPageState): void; presentation: boolean;
-  relay?: ProjectionRelay;
+  relay?: ProjectionRelay | null;
   /** The size this watch gave its page: the next page it shows takes it too. */
   size?: Resize };
 
@@ -246,7 +246,7 @@ const noPage = () => Object.assign(new Error(NO_PAGE), { code: 'not-found' });
 export async function connectSessionAppPageScreen(sessionId: string,
   page: (shown?: object) => Promise<SessionAppPageScreenTarget | null>,
   send: (packet: ProjectionHostPacket) => void, state: (state: SessionAppPageState) => void = () => {}, presentation = false,
-  relay?: ProjectionRelay,
+  relay?: ProjectionRelay | null,
 ): Promise<{ receive(packet: unknown): Promise<void>; control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void | Promise<void> }> {
   const watch: Watched = { send, state, presentation, relay };
   let shown: Shown | null = null, closed = false;

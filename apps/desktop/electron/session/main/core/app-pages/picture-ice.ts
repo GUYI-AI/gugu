@@ -19,19 +19,27 @@ export async function accountIceServers(): Promise<RTCIceServer[]> {
   return (await response.json() as { iceServers: RTCIceServer[] }).iceServers;
 }
 
+/** The servers each end of one video connection is given: the source computer's and the viewer's. */
+export type PeerServers = { source: RTCIceServer[]; viewer: RTCIceServer[] };
+
 /**
- * The servers for one viewer. Video with a computer added over SSH never goes through the account's TURN servers: its
- * relay is the TURN server of the desktop that added it, which a watch over that SSH link brings (`relay`). The STUN
- * servers only help a direct connection, so a computer that cannot reach the account's backend goes on without them.
+ * Which servers, decided by the viewer. A viewer watching over its SSH link (`relay`, the TURN server of that desktop;
+ * null when it could not run) never uses the account's TURN servers: both ends get STUN and the relay. Every other viewer
+ * gets the account's STUN and TURN; a source added over SSH keeps to STUN itself and answers the viewer's TURN candidates
+ * from outside. STUN only helps a direct connection, so without the account's backend an SSH watch goes on with the relay.
  */
-export async function viewerIceServers(relay?: ProjectionRelay,
-  overSsh: boolean = readServerConnectVia(process.env.GUGU_TASK_HOST_USER_DATA)?.via === 'ssh',
-  account: () => Promise<RTCIceServer[]> = accountIceServers): Promise<RTCIceServer[]> {
-  if (!relay && !overSsh) return account();
+export async function peerServers(relay?: ProjectionRelay | null,
+  sourceOverSsh: boolean = readServerConnectVia(process.env.GUGU_TASK_HOST_USER_DATA)?.via === 'ssh',
+  account: () => Promise<RTCIceServer[]> = accountIceServers): Promise<PeerServers> {
+  const stunOnly = (servers: RTCIceServer[]) => servers.filter((server) => [server.urls].flat().every((url) => url.startsWith('stun:')));
+  if (relay === undefined) {
+    const servers = await account();
+    return { source: sourceOverSsh ? stunOnly(servers) : servers, viewer: servers };
+  }
   const servers = await account().catch((error: unknown) => {
-    log.warn('No STUN servers for a computer added over SSH', { error: String(error) });
+    log.warn('No STUN servers for a watch over SSH', { error: String(error) });
     return [] as RTCIceServer[];
   });
-  const stun = servers.filter((server) => [server.urls].flat().every((url) => url.startsWith('stun:')));
-  return relay ? [...stun, relay] : stun;
+  const both = relay ? [...stunOnly(servers), relay] : stunOnly(servers);
+  return { source: both, viewer: both };
 }

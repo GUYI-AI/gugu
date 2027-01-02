@@ -2,6 +2,7 @@ import type { ProjectionFrame, ProjectionHostPacket, ProjectionViewerPacket } fr
 import type { ProjectionPresentation } from '@shared/extensions/projection-presentation';
 import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 import type { PictureSender, PictureViewerLink } from './picture-sender';
+import type { PeerServers } from './picture-ice';
 
 /** A host-owned connection. App arguments must never choose its scope or transport. */
 import { log } from '@main/lib/logger';
@@ -11,7 +12,7 @@ export interface ProjectionConnection {
   /** local: a page on this computer; device: a page on another of the person's computers (projection-remote-host.ts). */
   transport: 'local' | 'device';
   /** The viewer watches over its SSH link: the relay that link forwards (projection-remote-rpc.ts). */
-  relay?: ProjectionRelay;
+  relay?: ProjectionRelay | null;
   /** Opt in before any new packet type is sent to an older viewer. */
   presentation?: boolean;
   /** Internal canonical resource identity, supplied by the source registry. */
@@ -40,10 +41,10 @@ export class ProjectionViewer {
   }
 
   /** Open this viewer's connection to the source's video. */
-  join(sender: PictureSender, source: string, servers: Promise<RTCIceServer[]>, shown: () => void): void {
+  join(sender: PictureSender, source: string, servers: Promise<PeerServers>, shown: () => void): void {
     const generation = this.generation;
     let iceServers: RTCIceServer[] = [];
-    this.link = servers.then(found => sender.join(source, generation, iceServers = found, event => {
+    this.link = servers.then(found => (iceServers = found.viewer, sender.join(source, generation, found.source, event => {
       // After the offer it belongs to: a browser can find a candidate before the offer is handed back.
       if ('candidate' in event) void this.link.then(link => { if (link) this.post({ type: 'peer', generation, candidate: event.candidate as { candidate: string } }); });
       else if ('shown' in event) {
@@ -58,7 +59,7 @@ export class ProjectionViewer {
         log.warn('Picture video failed', { viewer: this.connection.transport, overSsh: !!this.connection.relay });
         this.close('The picture connection failed');
       }
-    })).then(link => {
+    }))).then(link => {
       if (this.abort.signal.aborted) { link.leave(); return null; }
       this.post({ type: 'peer', generation, offer: link.offer, iceServers });
       return link;

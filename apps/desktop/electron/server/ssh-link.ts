@@ -136,8 +136,8 @@ type Link = {
   ready: Promise<LinkReady>
   open: boolean
   protocol: number | null
-  /** The TURN relay this link forwards to the other computer. */
-  relay?: TurnRelay
+  /** A computer added over SSH: the TURN relay this link forwards to it, null when the relay could not run. */
+  relay?: TurnRelay | null
 }
 
 export type SshLinkManager = {
@@ -275,7 +275,7 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
       }
       if (machine.deviceLinkPaused) return { ok: false, reason: 'disconnected', detail: 'device link paused on this computer' }
       // A remote-tunnel machine is not one added over SSH: its video uses the account's connection servers.
-      const relay = machine.via === 'tunnel' ? null : await options.relay?.()
+      const relay = machine.via === 'tunnel' || !options.relay ? undefined : await options.relay()
       // 等 machineFor 的时候别处可能已经开了一条。
       const raced = links.get(deviceId)
       if (raced) return raced.ready
@@ -291,7 +291,7 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
         return { ok: false, reason: 'unreachable', detail: (error as Error).message }
       }
       const link = start(deviceId, sshPipe(args), sshOpening)
-      if (relay) link.relay = relay
+      link.relay = relay
       return settleOpen(deviceId, link)
     },
     send(deviceId, message) {
@@ -307,7 +307,7 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
           return true
         }
       }
-      const frame = encodeJsonFrame(FRAME.message, link.relay && request?.type === PROJECTION_REMOTE_RPC.watch
+      const frame = encodeJsonFrame(FRAME.message, link.relay !== undefined && request?.type === PROJECTION_REMOTE_RPC.watch
         ? withRelay(message, link.relay)
         : message)
       if (!frameFits(frame)) return false
@@ -332,9 +332,9 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
 }
 
 /** A picture watch going over this link says how its video reaches this desktop's relay from there. */
-function withRelay(message: unknown, relay: TurnRelay): unknown {
+function withRelay(message: unknown, relay: TurnRelay | null): unknown {
   const envelope = unwrapPayload(message)
-  const asked = { ...envelope, payload: { ...(envelope.payload as object), relay: relay.server } }
+  const asked = { ...envelope, payload: { ...(envelope.payload as object), relay: relay?.server ?? null } }
   return envelope === message ? asked : { ...(message as object), payload: asked }
 }
 

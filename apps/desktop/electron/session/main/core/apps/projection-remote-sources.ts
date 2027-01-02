@@ -11,7 +11,7 @@ export const appProjectionSources: ProjectionRemoteSources = {
   page: async (session, send, state, presentation = false, relay) => {
     // A page the window of this computer holds is drawn there (task-page-window.ts).
     const { watchTaskPageInWindow } = await import('./task-page-window');
-    const inWindow = await watchTaskPageInWindow(randomUUID(), session, { send, state, presentation, ...(relay ? { relay } : {}) });
+    const inWindow = await watchTaskPageInWindow(randomUUID(), session, { send, state, presentation, ...(relay !== undefined ? { relay } : {}) });
     if (inWindow) return inWindow;
     const [{ connectSessionAppPageScreen }, { sessionAppPageForScreen }] = await Promise.all([
       nativeSessionScreenModule(), import('./session-app-page-host')]);
