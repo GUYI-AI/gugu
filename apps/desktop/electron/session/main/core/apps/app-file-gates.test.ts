@@ -1,3 +1,4 @@
+import type { Keeping } from '../../../../../shared/keeping';
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
@@ -50,6 +51,8 @@ vi.mock('@main/core/app/service', () => ({ appService: { openIn: f.openIn } }));
 vi.mock('./app-bridge-relay', () => ({ invokeInEmbedder: f.embedder }));
 vi.mock('@main/core/apps/apps-root', () => ({ windowAppSelection: () => selection, appsService: () => ({ hasCapability: (_app: string, cap: string) => f.capabilities.has(cap), get: () => ({ manifest: { id: 'reader' } }) }) }));
 vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: f.token, resolveAccountFile: vi.fn(), uploadAccountKeptFile: vi.fn(), publishAccountFile: vi.fn(), forgetAccountFile: vi.fn() }));
+// The window's answer is `keepInWindow`'s own test.
+vi.mock('@main/core/keep-in-window', () => ({ keepInWindow: (_files: unknown, run: (leave: unknown) => unknown) => run({}) }));
 vi.mock('@main/core/apps/file-sync', () => ({ fileSync: {}, localFileService: { removed() {}, renamed() {} }, fileServiceUrl: vi.fn() }));
 vi.mock('@main/core/apps/app-icon', () => ({ renderAppIcon: vi.fn() }));
 vi.mock('@main/core/sessions/session-family', () => ({ otherMachines: () => ({ isThisDevice: async (id: string) => id === 'dev-here' }) }));
@@ -313,6 +316,20 @@ describe('a name from elsewhere saved here', () => {
     expect(fs.existsSync(through)).toBe(false);
     expect(fs.readlinkSync(path.join(f.dialogDir, 'note.txt'))).toBe(through);
     expect(fs.readFileSync(path.join(f.dialogDir, 'note (2).txt'), 'utf8')).toBe('hello');
+  });
+
+  it('several files are one tap of one account: signed in as another, the rest is not saved', async () => {
+    f.capabilities.add('files:read');
+    for (const name of ['one.txt', 'two.txt']) fs.writeFileSync(path.join(f.root, name), name);
+    const token = (sub: string) => `h.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.s`;
+    // The switch happens once the first file is on disk.
+    f.token.mockImplementation(async () => token(fs.existsSync(path.join(f.dialogDir, 'one.txt')) ? 'second' : 'first'));
+    try {
+      await expect(downloadAppFile(page(), { refs: ['one.txt', 'two.txt'].map((id) => ({ workspace, id })) }, null)).resolves.toBe(1);
+      expect(fs.existsSync(path.join(f.dialogDir, 'two.txt'))).toBe(false);
+    } finally {
+      f.token.mockImplementation(async () => null);
+    }
   });
 
   it('a folder holding such names saves the rest under the folder chosen and says which were left out', async () => {
@@ -788,20 +805,20 @@ describe('watching through a link', () => {
 describe('saveBytesAs: bytes the window holds, saved where the person says', () => {
   it('writes the bytes at the path the save dialog returns', async () => {
     const bytes = new TextEncoder().encode('# dl-1127\nAttachment download repro.\n');
-    await expect(saveBytesAs(null, 'dl-1127.md', bytes)).resolves.toBe(f.dialogFile);
+    await expect(saveBytesAs({} as Keeping, null, 'dl-1127.md', bytes)).resolves.toBe(f.dialogFile);
     expect(new Uint8Array(fs.readFileSync(f.dialogFile))).toEqual(bytes);
     // A bare name opened in the app's data folder on Windows, and a plain Save hid the file there.
     expect(f.saveAskedAt).toBe(path.join('/downloads-of-downloads', 'dl-1127.md'));
   });
 
   it('keeps the dialog in Downloads when the name carries a path', async () => {
-    await saveBytesAs(null, '../../outside/dl-1127.md', new Uint8Array([1]));
+    await saveBytesAs({} as Keeping, null, '../../outside/dl-1127.md', new Uint8Array([1]));
     expect(f.saveAskedAt).toBe(path.join('/downloads-of-downloads', 'dl-1127.md'));
   });
 
   it('writes nothing and says null when the person cancels', async () => {
     f.cancelSave = true;
-    await expect(saveBytesAs(null, 'dl-1127.md', new Uint8Array([1, 2, 3]))).resolves.toBeNull();
+    await expect(saveBytesAs({} as Keeping, null, 'dl-1127.md', new Uint8Array([1, 2, 3]))).resolves.toBeNull();
     expect(fs.existsSync(f.dialogFile)).toBe(false);
   });
 });

@@ -16,6 +16,7 @@ import { useToast } from '@/components/toastContext'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/Menu'
 import { useExternalMenuTrigger } from '@/components/ui/externalMenuTrigger'
 import { Sheet } from '@/components/ui/Sheet'
+import { keepFile } from '@/lib/files/keepFile'
 import { saveWithFeedback } from '@/lib/files/saveFeedback'
 import { Button } from '@/components/ui/Button'
 import { messageActionItems } from '@/components/chat/messageActionItems'
@@ -118,10 +119,10 @@ export function useOpenedOutputOpener({ deviceId, sessionId, onQuote, readFileCh
    * (@@@save-feedback). `held`: the bytes the preview already read.
    */
   const download = useCallback((file: { path: string; name: string; mimeType: string; source?: FileOpenSource }, held?: Blob) => {
-    void saveWithFeedback(`opened:${sessionId}:${file.path}`, file.name, async ({ signal, progress, save }) => save(
+    void keepFile([], (leave) => saveWithFeedback(`opened:${sessionId}:${file.path}`, file.name, leave, async ({ signal, progress, save }) => save(
       held ?? await openedFileSource({ ...fileRead(file.path, file.source), signal, contentType: file.mimeType, onProgress: progress }),
       file.name,
-    )).catch((error: unknown) => {
+    ))).catch((error: unknown) => {
       log.error({ error, path: file.path }, 'opened file save failed')
       // Only a Gugu that still caps these reads says too_large: its computer needs the update.
       const reason = error instanceof SessionpageRpcError && error.code === 'too_large' ? t('agentWatch.output.computerOutdated')

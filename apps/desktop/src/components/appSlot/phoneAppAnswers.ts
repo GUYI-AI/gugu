@@ -1,6 +1,7 @@
 import { fileBlob } from '@gugu/core/shared/fileResolver'
 import { platform } from '../../platform'
 import { withHandoverNotice } from '../../lib/handover'
+import { keepFile } from '../../lib/files/keepFile'
 import { saveWithFeedback } from '../../lib/files/saveFeedback'
 import { notify } from '../../lib/notices'
 import { messageForUser } from '../../lib/userFacingError'
@@ -158,11 +159,18 @@ export async function answerPhoneAppDownload(args: Record<string, unknown>, surf
     const shared = await withHandoverNotice(i18n.t('forward.preparingShare', { ns: 'messaging' }), async (signal) => {
       const sources = await Promise.all(refs.map((ref) => files.downloadSource(surface(), { ref: chatRef(ref) })))
       handed = sources.length
-      await platform.shareToApps({
-        files: sources.flatMap((source) => (source.kind === 'file' ? [{ file: source.file, name: source.name }] : [])),
-        blobs: sources.flatMap((source) => (source.kind === 'text' ? [{ blob: new Blob([source.text], { type: 'text/plain;charset=utf-8' }), name: source.name }] : [])),
-        signal,
+      const { saved } = await keepFile(sources.map((source) => ({ ref: { item_id: source.id }, name: source.name, actor: source.actor })), async (leave) => {
+        await platform.shareToApps({
+          files: sources.flatMap((source) => (source.kind === 'file' ? [{ file: source.file, name: source.name }] : [])),
+          blobs: sources.flatMap((source) => (source.kind === 'text' ? [{ blob: new Blob([source.text], { type: 'text/plain;charset=utf-8' }), name: source.name }] : [])),
+          signal, leave,
+        })
+        return { saved: true }
       })
+      if (!saved) {
+        handed = 0
+        await Promise.all(sources.map((source) => (source.kind === 'file' ? source.file.dispose() : undefined)))
+      }
     })
     return shared ? handed : 0
   }
@@ -170,9 +178,13 @@ export async function answerPhoneAppDownload(args: Record<string, unknown>, surf
     // The one save every 「保存」 takes (platform.saveFile: the system's 「保存到…」 on the phone), under the file's
     // own name — a file in OSS has a link named by its hash (#7290). Cancelled in the system picker = false.
     try {
-      return (await saveWithFeedback(`app:${JSON.stringify(args.ref)}`, source.name, async (task) => task.save(
+      let ran = false
+      const { saved } = await keepFile([{ ref: { item_id: source.id }, name: source.name, actor: source.actor }], (leave) => { ran = true; return saveWithFeedback(`app:${JSON.stringify(args.ref)}`, source.name, leave, async (task) => task.save(
         source.kind === 'file' ? await fileBlob(source.file) : new Blob([source.text], { type: 'text/plain;charset=utf-8' }), source.name,
-      ))).saved
+      )) })
+      // Refused: nothing else gives the handle back.
+      if (!ran && source.kind === 'file') await source.file.dispose()
+      return saved
     } catch (error) {
       // The App hears the refusal; the person who tapped is told too.
       notify({ title: i18n.t('chatArea.downloadFailed', { ns: 'messaging' }), description: messageForUser(error), tier: 'error' })

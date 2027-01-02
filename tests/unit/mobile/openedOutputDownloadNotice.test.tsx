@@ -61,7 +61,7 @@ it('says the download at once, keeps it through a 60-second outage, then saves o
   await advance(59_999)
   expect(m.toast).not.toHaveBeenCalled(); expect(m.saveStream).not.toHaveBeenCalled()
   await advance(10_001)
-  expect(m.saveStream).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ size: 3 }), 'report.txt', expect.any(AbortSignal), expect.any(Function))
+  expect(m.saveStream).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ size: 3 }), 'report.txt', expect.anything(), expect.any(AbortSignal), expect.any(Function))
   expect(written).toBe(3)
   expect(last()).toMatchObject({ title: '已保存', description: 'report.txt', tier: 'success' })
   expect(m.toast).not.toHaveBeenCalled()
@@ -140,7 +140,7 @@ it('Cancel abandons the download without a save or a failure, and the next tap s
 
 it('offers no Cancel once the system has the bytes', async () => {
   let finish!: (value: { saved: boolean }) => void
-  m.saveStream.mockImplementation((_source, _name, _signal, handedOver: () => void) => { handedOver(); return new Promise(done => { finish = done }) })
+  m.saveStream.mockImplementation((_source, _name, _leave, _signal, handedOver: () => void) => { handedOver(); return new Promise(done => { finish = done }) })
   await render(); await download(); await advance(0)
   expect(last()).toMatchObject({ waiting: true, description: 'report.txt' })
   expect(last()!.action).toBeUndefined()

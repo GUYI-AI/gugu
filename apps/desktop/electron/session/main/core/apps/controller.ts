@@ -1,4 +1,5 @@
 import { liveWindowController } from './live-window-controller';
+import type { Keeping } from '../../../../../shared/keeping';
 import { commandAppPage, destroyAppPage, layoutAppPage, mountAppPage, snapshotAppPage, zoomAppPage } from '../app-pages/app-page-views';
 import { getMainWindow } from '../../../../foundation/main-window';
 import type { AppIdentity } from '@shared/extensions/app-identity';
@@ -495,7 +496,7 @@ export const appsController = createRPCController({
   /**
    * Bytes this window holds (a chat attachment, a preview, a session's output) saved where the person says: the save
    * dialog and write of an App's `files.download` (app-files.ts `saveBytesAs`), the desktop's one way to save a file.
-   * `target` null = cancelled. Electron's own download of an `<a download>` showed no dialog and wrote nothing (gugu-dev#1623).
+   * The window asked before it sent them (`platform.saveFile` takes its leave). `target` null = cancelled. Electron's own download of an `<a download>` showed no dialog and wrote nothing (gugu-dev#1623).
    */
   saveFile: async (args: { name?: unknown; bytes?: unknown }) => {
     const { saveBytesAs } = await import('@main/core/apps/app-files');
@@ -503,7 +504,7 @@ export const appsController = createRPCController({
       return { success: false as const, error: 'saveFile needs a file name and its bytes' };
     }
     try {
-      return { success: true as const, target: await saveBytesAs(getMainWindow()?.webContents ?? null, args.name, args.bytes) };
+      return { success: true as const, target: await saveBytesAs({} as Keeping, getMainWindow()?.webContents ?? null, args.name, args.bytes) };
     } catch (error) {
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
     }

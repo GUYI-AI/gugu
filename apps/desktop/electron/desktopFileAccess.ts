@@ -1,4 +1,5 @@
 import type { RuntimeAuth } from '@gugu/core'
+import type { Keeping } from '../shared/keeping'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -145,6 +146,7 @@ function createDesktopFileDownload(
    * saved, for the window to know next time.
    */
   const download = async (
+    _leave: Keeping,
     ref: FileRef, actor: FileActor, pick: (sha256?: string) => Promise<string | null>, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, signal?: AbortSignal, publish?: PublishFile,
   ): Promise<{ saved: boolean; revision?: FileRevision } | { status: Exclude<FileMetadata['status'], 'ready'> }> => {
     const write = async (copy: FileBytes & { path?: string }, target: string, sha: string) => {
@@ -160,7 +162,7 @@ function createDesktopFileDownload(
     try {
       const target = await pick(file.revision.sha256)
       if (!target) return { saved: false }
-      const context: FileContext = { ref, actor, save: true, ...(signal ? { signal } : {}) }, { revision } = file
+      const context: FileContext = { ref, actor, ...(signal ? { signal } : {}) }, { revision } = file
       if (!revision.sha256) await writeFileHandle(file, target, 0o644)
       else {
         const copy = await here(revision.sha256)
@@ -174,12 +176,12 @@ function createDesktopFileDownload(
    * Reopen the person's copy, including their edits. For another revision stage the bytes first: both the
    * destination and its provenance can change during a download. Only an explicit save dialog can clobber a name.
    */
-  const openWith = async (ref: FileRef, actor: FileActor, name: string, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, folder?: string, signal?: AbortSignal, handoff?: (path: string) => Promise<void>, expectedSha?: string) => {
+  const openWith = async (leave: Keeping, ref: FileRef, actor: FileActor, name: string, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, folder?: string, signal?: AbortSignal, handoff?: (path: string) => Promise<void>, expectedSha?: string) => {
     const directory = folder ? join(downloadsRoot, attachmentDownloadName(sanitizeRemoteFileName(folder))) : downloadsRoot
     // A second copy of the same name is numbered (openedFile.ts `names`).
     const path = join(directory, attachmentDownloadName(sanitizeRemoteFileName(name), nameRoom(directory) - ' (1000)'.length))
     let opened = { path, saved: false }, revision = ''
-    const saved = await download(ref, actor, async sha => {
+    const saved = await download(leave, ref, actor, async sha => {
       if (!sha) throw new Error('A file opened in its app needs its sha256')
       if (expectedSha && expectedSha !== sha) throw new Error('The file changed before it could be opened')
       revision = sha

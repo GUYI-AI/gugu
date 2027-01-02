@@ -11,6 +11,8 @@ import { createFileResolver, fileReadError, parseFileMetadata, requireFileRange,
 import { attachmentsEndpoint } from '../attachmentServer'
 import { budgetedCacheWriter } from '../attachmentCacheBudget'
 import { rendererLogger } from '../log'
+import type { Keeping } from '../../../shared/keeping'
+import { currentInteractionPolicy } from '../interactionPolicy'
 import { getRendererSession, observeRendererSession } from '../sessionPublication'
 
 const CACHE_NAME = 'gugu-attachments-v1'
@@ -248,9 +250,20 @@ export async function nativeLocalBytes(sha256: string, contentType = ''): Promis
  * `<Downloads>/咕咕/<folder>/` (`folder`: the chat it is in). Null where the page saves (the web, the phone).
  */
 type Unavailable = Exclude<FileMetadata['status'], 'ready'>
-export async function nativeDownload(ref: FileContext['ref'], actor: FileContext['actor'], fileName: string, sha256?: string | null, open?: { folder?: string }): Promise<{ saved: boolean; revision?: FileRevision } | { status: Unavailable } | null> {
+export async function nativeDownload(_leave: Keeping, ref: FileContext['ref'], actor: FileContext['actor'], fileName: string, sha256?: string | null, open?: { folder?: string }): Promise<{ saved: boolean; revision?: FileRevision } | { status: Unavailable } | null> {
   if (!mainKeepsFiles) return null
   return await mainRead(open ? 'open-with' : 'download', { ref, actor, signal: fileReadSignal() }, { name: fileName, ...(sha256 ? { sha256 } : {}), ...(open?.folder ? { folder: open.folder } : {}) }) as { saved: boolean; revision?: FileRevision } | { status: Unavailable }
+}
+
+/**
+ * @@@tell-saves - A person kept a copy of a chat file: saved on a device, opened in its app, or shared out. Said after it
+ * happened and apart from however its bytes came (most are already on this machine, so no request would carry it), and
+ * only where the account's organization records it; looking at a file says nothing.
+ */
+export function tellFileSaved(ref: FileContext['ref'], actor: FileContext['actor']): void {
+  if (!currentInteractionPolicy()?.recordsSaves) return
+  void endpoint({ ref, actor }).then(at => attachmentRequest(at, 'file-download', { ref, as: actor.actorId, request_id: crypto.randomUUID(), save: true }))
+    .catch((error: unknown) => log.warn({ error }, 'saved file not recorded'))
 }
 
 /** Where a chat file's bytes are kept, from the same metadata batch the resolver reads: no bytes, no transfer. */

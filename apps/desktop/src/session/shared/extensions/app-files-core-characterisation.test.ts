@@ -362,7 +362,7 @@ describe('App workspace file operations', () => {
     expect(await files.documentPlace(DOC)).toEqual({ chatId: CHAT, path: 'notes.md' });
     expect(await files.documentPlace(FOLDER)).toBeNull();
     expect(await files.payloadMetadata(surface, { ref: ref(DOC) })).toMatchObject({ id: DOC, chat: CHAT, updatedAt: AT, live: true });
-    expect(await files.downloadSource(surface, { ref: ref(DOC) })).toEqual({ name: 'notes.md', kind: 'text', text: 'note' });
+    expect(await files.downloadSource(surface, { ref: ref(DOC) })).toEqual({ id: DOC, name: 'notes.md', kind: 'text', text: 'note', actor: { accountId: PERSON, actorId: PERSON } });
     expect(await files.copy(surface, { ref: ref(DOC) })).toMatchObject({ id: COPY, name: 'notes (2).md', readOnly: false });
     expect(backend.rpc).toHaveBeenCalledWith('workspace_copy_as', { p_item_id: DOC, p_as_user_id: PERSON, p_name: null, p_folder: null });
   });

@@ -3,7 +3,7 @@ import { parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmen
 import type { ResolvedFile } from '@gugu/core/shared/fileResolver'
 import { normalizeMimeType } from '@gugu/core/shared/imageMime.mjs'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { ShareToAppsPayload } from '../../platform/types'
+import type { ShareContent } from '../../platform/types'
 
 type ShareMessage = Pick<MessageItem, 'content' | 'content_type' | 'file_item_id' | 'file_blob_id'> & { id?: string }
 
@@ -14,7 +14,7 @@ interface SharePlan {
 }
 
 /** 点下「分享」时把附件解析成可读的句柄;条目删了就抛(整组不分享,❌ 悄悄漏掉)。 */
-export async function resolveSharePlan(plan: SharePlan, resolve: (source: AttachmentSource) => Promise<ResolvedFile>): Promise<ShareToAppsPayload> {
+export async function resolveSharePlan(plan: SharePlan, resolve: (source: AttachmentSource) => Promise<ResolvedFile>): Promise<ShareContent> {
   const files = await Promise.all((plan.files ?? []).map(async ({ source, name, mimeType }) => {
     const link = await resolve(source)
     if (link.status !== 'ready') throw new Error(`${name} was deleted`)

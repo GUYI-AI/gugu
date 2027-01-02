@@ -31,6 +31,8 @@ import { startPhoneApplicationIcon } from './platform/capacitorApplicationIcon'
 import { installTextScale } from './mobile/textScale'
 import { BuildTagBadge } from './components/BuildTagBadge'
 import { startFirstRunApps } from './components/appSlot/firstRunApps'
+// Main asks this window before its menus or an App put a file outside gugu (@@@keeping).
+import './lib/files/keepFile'
 import './i18n/registerMainCatalog'
 import './i18n/registerSettingsCatalog'
 import './i18n/registerMessagingCatalog'

@@ -24,7 +24,11 @@ vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/host-action
   applyAppHostAction: applyHostAction,
 }))
 const auth = vi.hoisted(() => ({ token: `h.${Buffer.from(JSON.stringify({ sub: '0a000000-0000-4000-8000-0000000000aa' })).toString('base64url')}.s` }))
-vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ observeRendererSession: () => () => {}, getRendererAccessToken: () => auth.token }))
+const signedIn = vi.hoisted(() => ({ id: null as string | null }))
+const told = vi.hoisted(() => vi.fn())
+const reader = { accountId: 'first', actorId: 'first' }
+vi.mock('../../../../apps/desktop/src/lib/files/fileAccess', async (original) => ({ ...await original<object>(), tellFileSaved: told }))
+vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ observeRendererSession: () => () => {}, getRendererSession: () => signedIn.id ? { user: { id: signedIn.id } } : null, getRendererAccessToken: () => auth.token }))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: async () => [] }))
 vi.mock('@gugu/core/cloud/supabase', () => ({
   createGuguSupabaseClient: () => {
@@ -41,6 +45,7 @@ const peek = vi.fn()
 beforeEach(() => {
   followRendererSession('SIGNED_IN', 'me')
   applyHostAction.mockReset()
+  told.mockClear()
   openWith.mockReset()
   peek.mockReset()
   installedApps.set(['phone'], { extensions: [], invalid: [] } as never)
@@ -130,13 +135,54 @@ describe('what a phone does not do is refused in words the App can branch on', (
 
 describe('file actions from an App page in a phone chat', () => {
   it('saves a single text file under its own name and returns the save result', async () => {
-    const source = vi.spyOn(files, 'downloadSource').mockResolvedValue({ kind: 'text', name: 'notes.txt', text: 'hello' })
+    const source = vi.spyOn(files, 'downloadSource').mockResolvedValue({ id: 'item', kind: 'text', name: 'notes.txt', text: 'hello', actor: reader })
     const save = vi.spyOn(platform, 'saveFile').mockResolvedValueOnce({ saved: true }).mockResolvedValueOnce({ saved: false })
 
+    signedIn.id = 'first'
     expect(await call('filesDownload', { ref: REF }, true)).toMatchObject({ ok: true, value: true })
     expect(source).toHaveBeenCalledWith({ pageId: host.pageId, extensionId: 'notes', itemId: null }, { ref: REF })
-    expect(save).toHaveBeenCalledWith(new Blob(['hello'], { type: 'text/plain;charset=utf-8' }), 'notes.txt', expect.any(AbortSignal), expect.any(Function))
+    expect(save).toHaveBeenCalledWith(new Blob(['hello'], { type: 'text/plain;charset=utf-8' }), 'notes.txt', expect.anything(), expect.any(AbortSignal), expect.any(Function))
     expect(await call('filesDownload', { ref: REF }, true)).toMatchObject({ ok: true, value: false })
+    signedIn.id = null
+  })
+
+  it('saves a file only while the account that read it is the one signed in', async () => {
+    const text = { id: 'item', kind: 'text' as const, name: 'notes.txt', text: 'hello', actor: reader }
+    const source = vi.spyOn(files, 'downloadSource').mockResolvedValue(text)
+    const save = vi.spyOn(platform, 'saveFile').mockResolvedValue({ saved: true })
+    signedIn.id = 'first'
+    await call('filesDownload', { ref: REF }, true)
+    expect(told.mock.calls).toEqual([[{ item_id: 'item' }, reader]])
+    told.mockClear()
+    save.mockClear()
+    // Signed in as another one while the text is still being read.
+    source.mockImplementationOnce(async () => { signedIn.id = 'second'; return text })
+    expect(await call('filesDownload', { ref: REF }, true)).toMatchObject({ ok: true, value: false })
+    expect(save).not.toHaveBeenCalled()
+    expect(told).not.toHaveBeenCalled()
+    signedIn.id = null
+  })
+
+  it('does the same for several files handed to the share sheet', async () => {
+    const text = { id: 'item', kind: 'text' as const, name: 'notes.txt', text: 'hello', actor: reader }
+    const source = vi.spyOn(files, 'downloadSource').mockResolvedValue(text)
+    const share = vi.spyOn(platform, 'shareToApps').mockResolvedValue(undefined as never)
+    const before = platform.capabilities.shareToApps
+    Object.assign(platform.capabilities, { shareToApps: true })
+    try {
+      signedIn.id = 'first'
+      await call('filesDownload', { refs: [REF, REF] }, true)
+      expect(told.mock.calls).toEqual([[{ item_id: 'item' }, reader], [{ item_id: 'item' }, reader]])
+      told.mockClear()
+      share.mockClear()
+      source.mockImplementationOnce(async () => { signedIn.id = 'second'; return text })
+      expect(await call('filesDownload', { refs: [REF, REF] }, true)).toMatchObject({ ok: true, value: 0 })
+      expect(share).not.toHaveBeenCalled()
+      expect(told).not.toHaveBeenCalled()
+    } finally {
+      Object.assign(platform.capabilities, { shareToApps: before })
+      signedIn.id = null
+    }
   })
 
   it('refuses an empty bulk download before reading a file', async () => {

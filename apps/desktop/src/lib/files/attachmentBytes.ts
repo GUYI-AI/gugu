@@ -1,4 +1,3 @@
-import { currentInteractionPolicy } from '@/lib/interactionPolicy'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { sessionFileVideo } from './sessionFileVideo'
 import { videoFrame } from './video'
@@ -7,6 +6,8 @@ import { FileReadRevokedError, MissingFileObjectError, revisionSha, shownFileBlo
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { transferBudgetText } from './transferBudgetText'
 import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, matchAttachment, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
+import { keepFile } from './keepFile'
+import type { KeptFile, Keeping } from '../../../shared/keeping'
 import { fullKey, hasLocalAttachmentCopy, keptAttachmentCopy, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
 import { onAccountChange, replica } from '../replica'
 import { unreadableHolder, type UnreadableHolder } from '../fileHost'
@@ -34,7 +35,7 @@ const readerOf = (source: AttachmentSource) => fileReader(source.kind === 'messa
  * come. `lastKnown`: the revision the caller already holds (the resolver's).
  */
 export async function resolveAttachment(source: AttachmentSource, { exactStickerSha, ...options }: {
-  showFirst?: true; progress?: FileProgress; save?: true; lastKnown?: FileRevision; exactStickerSha?: string
+  showFirst?: true; progress?: FileProgress; lastKnown?: FileRevision; exactStickerSha?: string
 } = {}) {
   const ref = attachmentFileRef(source)
   const file = ref ? await resolveFile(ref, readerOf(source), { signal: fileReadSignal(), ...options }) : { status: 'gone' as const, sha256: null }
@@ -170,12 +171,12 @@ type ReadBytes = Exclude<AttachmentBytes, { status: 'unsent' }> | { status: 'fai
 
 /** Thumbnails only display; original blobs are created exclusively from a fully verified file handle. */
 /** `progress`: how far the original's bytes have come, while they are read (the file preview's bar). */
-export async function attachmentBytes(source: AttachmentSource, variant: AttachmentVariant | 'shown' = 'full', onLink?: (link: FileRevision) => void, metadata?: FileMetadata, progress?: FileProgress, save?: true): Promise<AttachmentBytes> {
-  try { const bytes = await readAttachmentBytes(source, variant, onLink, metadata, progress, undefined, save); return bytes.status === 'failed' ? { status: 'unsent' } : bytes }
+export async function attachmentBytes(source: AttachmentSource, variant: AttachmentVariant | 'shown' = 'full', onLink?: (link: FileRevision) => void, metadata?: FileMetadata, progress?: FileProgress): Promise<AttachmentBytes> {
+  try { const bytes = await readAttachmentBytes(source, variant, onLink, metadata, progress); return bytes.status === 'failed' ? { status: 'unsent' } : bytes }
   catch (error) { if (error instanceof MissingFileObjectError) return { status: 'missing' }; throw error }
 }
 
-async function readAttachmentBytes(source: AttachmentSource, variant: AttachmentVariant | 'shown', onLink?: (link: FileRevision) => void, metadata?: FileMetadata, progress?: FileProgress, exactSha?: string, save?: true): Promise<ReadBytes> {
+async function readAttachmentBytes(source: AttachmentSource, variant: AttachmentVariant | 'shown', onLink?: (link: FileRevision) => void, metadata?: FileMetadata, progress?: FileProgress, exactSha?: string): Promise<ReadBytes> {
   if (source.kind === 'session-file') return sessionFileBytes(source)
   if (variant === 'thumb') return readAttachmentThumbnail(source, metadata, onLink)
   // @@@local-first: bytes already known are shown without waiting for the server; only what is not here is authorized and
@@ -195,7 +196,7 @@ async function readAttachmentBytes(source: AttachmentSource, variant: Attachment
     reports.latest = at
     reports.listeners.forEach(listener => listener(...at))
   } : progress
-  const file = await resolveAttachment(source, { exactStickerSha: exactSha, ...(variant === 'shown' ? { showFirst: true as const } : {}), ...(told ? { progress: told } : {}), ...(save ? { save } : {}), ...(known ? { lastKnown: known } : {}) })
+  const file = await resolveAttachment(source, { exactStickerSha: exactSha, ...(variant === 'shown' ? { showFirst: true as const } : {}), ...(told ? { progress: told } : {}), ...(known ? { lastKnown: known } : {}) })
   if (file.status !== 'ready') return file
   return readResolvedBytes(source, file, reports, progress, onLink)
 }
@@ -785,38 +786,38 @@ export function workingCopyImageItem(name: string, read: (progress: FileProgress
 
 /**
  * Main saves (or opens, `open`) one attachment from this machine's copy on the desktop (`nativeDownload`); false where the
- * page does it. A deleted entry throws.
+ * page does it; `saved: false`: the person cancelled. A deleted entry throws.
  */
-async function savedByMain(source: AttachmentSource, fileName: string, open?: { folder?: string }): Promise<boolean> {
+async function savedByMain(source: AttachmentSource, fileName: string, leave: Keeping, open?: { folder?: string }): Promise<{ saved: boolean } | null> {
   const ref = attachmentFileRef(source)
   // @@@local-first: bytes already known are saved from this machine; only what is not here is asked for. A folder file is
   // written over: the server says what it is now.
   const known = source.kind === 'item' ? null : await knownFile(source)
-  const saved = ref ? await nativeDownload(ref, readerOf(source), fileName, known?.sha256, open).catch((error: unknown) => { if (error instanceof MissingFileObjectError) throw new Error('missing'); throw error }) : null
-  if (!saved) return false
+  const saved = ref ? await nativeDownload(leave, ref, readerOf(source), fileName, known?.sha256, open).catch((error: unknown) => { if (error instanceof MissingFileObjectError) throw new Error('missing'); throw error }) : null
+  if (!saved) return null
   if ('status' in saved) throw new Error(saved.status === 'failed' ? 'unsent' : saved.status)
   if (saved.revision) await rememberFile(source, saved.revision, true).catch((error: unknown) => log.warn({ error }, 'file not remembered'))
-  return true
+  return saved
+}
+
+/** An attachment on its way out (@@@keeping): a link or a session's output has a name and no ref. */
+export function keptFiles(source: AttachmentSource, name: string): KeptFile[] {
+  const ref = attachmentFileRef(source)
+  return [ref ? { ref, name, actor: readerOf(source) } : { name }]
 }
 
 /**
  * Save one attachment to this device, said from the tap to the end (@@@save-feedback): main does it on the desktop
  * (`nativeDownload`), the page elsewhere. A deleted entry throws.
  */
-async function maySaveAttachment(source:AttachmentSource,fileName:string) {
-  const policy = currentInteractionPolicy()
-  if (policy?.refuseDownload?.()) return false
-  return !policy?.checkDownload || (await policy.checkDownload(fileName,source.kind === 'message' ? source.messageId : null,source.kind === 'item' ? source.itemId : null) && policy === currentInteractionPolicy())
-}
-
 export async function downloadAttachment(source: AttachmentSource, fileName: string): Promise<void> {
-  if (!await maySaveAttachment(source,fileName)) return
-  await saveWithFeedback(sourceKeyOf(source), fileName, async (task) => {
-    if (await savedByMain(source, fileName)) return { saved: true, announced: true }
-    const bytes = await attachmentBytes(source, 'full', undefined, undefined, task.progress, true)
+  await keepFile(keptFiles(source, fileName), (leave) => saveWithFeedback(sourceKeyOf(source), fileName, leave, async (task) => {
+    const main = await savedByMain(source, fileName, leave)
+    if (main) return { saved: main.saved, announced: true }
+    const bytes = await attachmentBytes(source, 'full', undefined, undefined, task.progress)
     if (bytes.status !== 'ready') throw new Error(bytes.status)
     return task.save(bytes.blob, fileName)
-  })
+  }))
 }
 
 /**
@@ -825,17 +826,20 @@ export async function downloadAttachment(source: AttachmentSource, fileName: str
  */
 export async function openAttachmentInSystemApp(source: AttachmentSource, fileName: string, folder?: string | null): Promise<void> {
   if (!platform.capabilities.externalFileOpen) throw new Error('External file open is unavailable on this platform')
-  if (!await maySaveAttachment(source,fileName)) return
-  if (await savedByMain(source, fileName, folder ? { folder } : {})) return
-  await withHandoverNotice(i18n.t('forward.preparingOpen', { ns: 'messaging' }), async (signal, open) => {
-    const file = await open((progress) => resolveAttachment(source, { progress, save: true }))
-    if (file.status !== 'ready') throw new Error(file.status)
-    signal.addEventListener('abort', () => void file.dispose(), { once: true })
-    if (signal.aborted) await file.dispose()
-    signal.throwIfAborted()
-    await openFileHandle(file, fileName)
+  await keepFile(keptFiles(source, fileName), async (leave) => {
+    const main = await savedByMain(source, fileName, leave, folder ? { folder } : {})
+    // Main opened it, whether it wrote a copy or reopened the one it had (`saved: false`).
+    if (main) return { saved: true }
+    return { saved: await withHandoverNotice(i18n.t('forward.preparingOpen', { ns: 'messaging' }), async (signal, open) => {
+      const file = await open((progress) => resolveAttachment(source, { progress }))
+      if (file.status !== 'ready') throw new Error(file.status)
+      signal.addEventListener('abort', () => void file.dispose(), { once: true })
+      if (signal.aborted) await file.dispose()
+      signal.throwIfAborted()
+      await openFileHandle(file, fileName, leave)
+    }) }
   })
 }
-export const openFileHandle = (file: FileHandle, fileName: string) => platform.openRemoteFile(file, fileName)
+export const openFileHandle = (file: FileHandle, fileName: string, leave: Keeping) => platform.openRemoteFile(file, fileName, leave)
 
 export { keepSentAttachment, localAttachmentCopy } from '../attachmentLocalCopies'

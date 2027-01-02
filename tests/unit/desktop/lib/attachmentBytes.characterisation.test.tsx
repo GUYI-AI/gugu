@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FileReadRevokedError, MissingFileObjectError, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentEnvelope, attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
-import { attachmentBytes, previewText, resolveAttachment, useAttachmentObjectUrl, videoAddress, type AttachmentVariant } from '@/lib/attachmentBytes'
+import { attachmentBytes, downloadAttachment, previewText, resolveAttachment, useAttachmentObjectUrl, videoAddress, type AttachmentVariant } from '@/lib/attachmentBytes'
 import { followRendererSession } from '@/lib/replica'
 import { fullKey } from '@/lib/attachmentLocalCopies'
 import { lendSessionFileReader } from '@/lib/sessionFileReaders'
@@ -21,6 +21,8 @@ const files = vi.hoisted(() => ({
   kept: vi.fn(),
   shown: vi.fn(),
   own: vi.fn(),
+  told: vi.fn(),
+  save: vi.fn(),
 }))
 vi.mock('@/lib/fileAccess', async original => ({
   ...await original<object>(),
@@ -31,6 +33,15 @@ vi.mock('@/lib/fileAccess', async original => ({
   mainKeepsFiles: false,
   putAttachment: files.keep,
   resolveFile: files.resolve,
+  tellFileSaved: files.told,
+}))
+// Whoever reads is who is signed in: a save is recorded only while that account is still the one here.
+vi.mock('@/lib/sessionPublication', async original => ({
+  ...await original<object>(),
+  getRendererSession: () => ({ user: { id: files.reader()?.accountId } }),
+}))
+vi.mock('@/lib/files/saveFeedback', () => ({
+  saveWithFeedback: (_key: string, _name: string, _leave: object, run: (task: object) => Promise<unknown>) => run({ progress: () => {}, save: files.save }),
 }))
 vi.mock('@/lib/attachmentLocalCopies', async original => ({
   ...await original<object>(),
@@ -82,6 +93,19 @@ beforeEach(() => {
   files.localUrl.mockResolvedValue(null)
 })
 afterEach(() => vi.unstubAllGlobals())
+
+it('says a save made from bytes already here, and says nothing of a cancelled one or a look', async () => {
+  files.cache.match.mockResolvedValue(new Response(JSON.stringify(revision)))
+  files.kept.mockResolvedValue(blob)
+  await attachmentBytes(source)
+  expect(files.told).not.toHaveBeenCalled()
+  files.save.mockResolvedValueOnce({ saved: false }).mockResolvedValueOnce({ saved: true })
+  await downloadAttachment(source, 'photo.png')
+  expect(files.told).not.toHaveBeenCalled()
+  await downloadAttachment(source, 'photo.png')
+  expect(files.told.mock.calls).toEqual([[{ attachment_id: 'photo' }, files.reader()]])
+  expect(files.resolve).not.toHaveBeenCalled()
+})
 
 it('reads a session file through its lent reader even when asked for a thumbnail', async () => {
   const read = vi.fn(async () => blob)

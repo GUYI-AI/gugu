@@ -6,7 +6,7 @@ import { resolveFile } from '@/lib/fileAccess'
 
 const calls = vi.hoisted(() => {
   const invoke = vi.fn()
-  vi.stubGlobal('electronAPI', { invoke })
+  vi.stubGlobal('electronAPI', { invoke, eventOn: () => () => {} })
   return { invoke, metadata: vi.fn(), fetch: vi.fn() }
 })
 vi.mock('@gugu/core/cloud/fileMetadata', () => ({ createFileMetadataLoader: () => calls.metadata }))
