@@ -5,9 +5,10 @@ import type { ListenMode } from '@gugu/core/shared/types/chat'
 import { chatService } from '../../lib/chat'
 import { contactsService } from '../../lib/contacts'
 import { validateAgentAvatarFile } from '../../lib/agentAvatar'
+import { groupJoinError } from '../../lib/agents/groupAgentJoinService'
 import { createGroupBots, type MyBot } from '@gugu/core/cloud/groupBots'
 import { createThenDescribe, type GroupBot } from '../../lib/groups/groupBots'
-import { confirmNewBot } from '../../lib/groups/inviteConfirm'
+import { confirmInvite, confirmNewBot } from '../../lib/groups/inviteConfirm'
 import { chatDb, identityDb } from '../../lib/supabase'
 import { useChatStoreSelect } from '../../store/chatContext'
 import { refreshFailure, replica, useReplica, valueOf } from '../../lib/replica'
@@ -30,7 +31,7 @@ export const groupBotList = replica({
   read: async (_owner: string, chatId: string) => currentGroupBots().list(chatId),
 })
 
-/** The bots the viewer created, any group (contacts' 外部接入 group). */
+/** The viewer's own bots, each with the groups it is in (contacts' 外部接入 group, the market's 机器人). */
 export const myBotList = replica({
   name: 'myBots',
   scope: 'account',
@@ -38,14 +39,15 @@ export const myBotList = replica({
 })
 
 // A bot added, removed or approved anywhere (by anyone, or on the server) moves its group's seats: the held lists of that
-// group, and the viewer's own (seated), are read again. ❌ only after this viewer's own change.
+// group, and the viewer's own (its groups), are read again. ❌ only after this viewer's own change.
 subscribeRosterChanges((_viewer, changes) => {
   const rooms = new Set(changes.map((change) => change.chatId))
   for (const chatId of rooms) if (groupBotList.entries(chatId).length) void groupBotList.refresh(chatId)
-  if (myBotList.entries().length && [...rooms].some((chatId) => valueOf(myBotList.entries()[0]?.reading)?.some((bot) => bot.homeChatId === chatId))) void myBotList.refresh()
+  const [held] = myBotList.entries()
+  if (held && valueOf(held.reading)?.some((bot) => changes.some((change) => change.memberId === bot.id) || bot.groups.some((group) => rooms.has(group.chatId)))) void myBotList.refresh()
 })
 
-/** A bot sits in its group and that group's topics: a topic's bots are its group's list. A DM has none, and is not asked. */
+/** A topic's bots are its group's list. A DM has none, and is not asked. */
 function useBotHome(chatId: string | null | undefined): string | null {
   return useChatStoreSelect((store) => {
     if (!chatId) return null
@@ -133,57 +135,115 @@ async function deleteGroupBot(botId: string) {
   await permanentlyRemove({ agentId: botId, client: identityDb })
 }
 
-export type GroupBotsState = ReturnType<typeof useGroupBots>
+/** What a bot's own pages read of it, from either list. */
+export type BotIdentity = Pick<MyBot, 'id' | 'name' | 'avatar' | 'bio' | 'origin' | 'lastPolledAt' | 'disabled'>
 
-/** Every change reads the list again (what the database keeps is the answer); a failed change says why and keeps the list. */
-export function useGroupBots(chatId: string) {
-  const reading = useReplica(groupBotList, [chatId])
-  useReadAsShown(chatId)
+export type NewBot = { name: string; origin: string; bio: string; avatar: File | null }
+
+/**
+ * A bot is one in every group it sits in: after any change to it, the viewer's list and every group's held list are read
+ * again (those on screen now, the others when next shown).
+ */
+export const rereadBots = () => Promise.all([myBotList.refresh(), groupBotList.refresh()])
+
+/**
+ * The creator's changes to a bot, from wherever it is managed. Every change reads the lists again (what the database
+ * keeps is the answer); a failed change says why and keeps them.
+ */
+function useBotChanges() {
   const [changeError, setChangeError] = useState<string | null>(null)
-  const readError = refreshFailure(reading)
 
   const change = useCallback(async <T,>(run: () => Promise<T>): Promise<T | null> => {
     setChangeError(null)
     try {
       const result = await run()
-      await Promise.all([groupBotList.refresh(chatId), myBotList.refresh()])
+      await rereadBots()
       return result
     } catch (failure) {
       setChangeError(messageForUser(failure))
       return null
     }
-  }, [chatId])
+  }, [])
+
+  /** The key comes back here once; the caller shows it on the connect page and nowhere else. */
+  const createWith = async (input: NewBot, make: () => Promise<(() => Promise<{ id: string; token: string }>) | null>) => {
+    // A picture that would be refused is refused before the bot exists.
+    const refused = input.avatar ? validateAgentAvatarFile(input.avatar) : null
+    if (refused) { setChangeError(refused); return null }
+    const { avatar } = input
+    setChangeError(null)
+    const create = await make().catch((failure: unknown) => { setChangeError(messageForUser(failure)); return null })
+    if (!create) return null
+    const made = await change(() => createThenDescribe(create, [
+      ...(input.bio.trim() ? [(botId: string) => contactsService.updateOwnedAgentProfile(botId, { bio: input.bio })] : []),
+      ...(avatar ? [(botId: string) => contactsService.uploadOwnedAgentAvatar(botId, avatar)] : []),
+    ]))
+    // The bot is made and its key goes to the connect page; a failed bio or picture is said there.
+    if (made?.describeError) setChangeError(messageForUser(made.describeError))
+    return made?.bot ?? null
+  }
 
   return {
+    changeError,
+    change,
+    createWith,
+    actions: {
+      clearError: () => setChangeError(null),
+      rotate: (bot: BotIdentity) => change(() => currentGroupBots().rotate(bot.id)),
+      setOrigin: (bot: BotIdentity, origin: string) => change(() => currentGroupBots().setOrigin(bot.id, origin.trim() || null)),
+      setDisabled: (bot: BotIdentity, disabled: boolean) => change(() => currentGroupBots().setDisabled(bot.id, disabled)),
+      setProfile: (bot: BotIdentity, fields: { display_name?: string; bio?: string }) => change(() => contactsService.updateOwnedAgentProfile(bot.id, fields)),
+      setAvatar: (bot: BotIdentity, file: File) => change(() => contactsService.uploadOwnedAgentAvatar(bot.id, file)),
+      remove: (bot: BotIdentity) => change(() => deleteGroupBot(bot.id)),
+    },
+  }
+}
+
+export type BotActions = ReturnType<typeof useBotChanges>['actions']
+export type GroupBotsState = ReturnType<typeof useGroupBots>
+export type MyBotsState = ReturnType<typeof useMyBots>
+
+/** A group's bots, and what is done to them there. */
+export function useGroupBots(chatId: string) {
+  const reading = useReplica(groupBotList, [chatId])
+  useReadAsShown(chatId)
+  const { changeError, change, createWith, actions } = useBotChanges()
+  const readError = refreshFailure(reading)
+
+  return {
+    ...actions,
     bots: valueOf(reading) ?? null,
     error: changeError ?? (readError ? messageForUser(readError) : null),
-    clearError: () => setChangeError(null),
-    /** The key comes back here once; the caller shows it on the connect page and nowhere else. */
-    create: async (input: { name: string; origin: string; bio: string; avatar: File | null }) => {
-      // A picture that would be refused is refused before the bot exists.
-      const refused = input.avatar ? validateAgentAvatarFile(input.avatar) : null
-      if (refused) { setChangeError(refused); return null }
-      const { avatar } = input
-      setChangeError(null)
-      const go = await confirmNewBot(chatId).catch((failure: unknown) => { setChangeError(messageForUser(failure)); return null })
-      if (!go) return null
-      const made = await change(() => createThenDescribe(
-        () => currentGroupBots().create(chatId, input.name.trim(), input.origin.trim() || null, go.confirmed),
-        [
-          ...(input.bio.trim() ? [(botId: string) => contactsService.updateOwnedAgentProfile(botId, { bio: input.bio })] : []),
-          ...(avatar ? [(botId: string) => contactsService.uploadOwnedAgentAvatar(botId, avatar)] : []),
-        ]))
-      // The bot is made and its key goes to the connect page; a failed bio or picture is said there.
-      if (made?.describeError) setChangeError(messageForUser(made.describeError))
-      return made?.bot ?? null
-    },
-    rotate: (bot: GroupBot) => change(() => currentGroupBots().rotate(bot.id)),
-    setOrigin: (bot: GroupBot, origin: string) => change(() => currentGroupBots().setOrigin(bot.id, origin.trim() || null)),
-    setDisabled: (bot: GroupBot, disabled: boolean) => change(() => currentGroupBots().setDisabled(bot.id, disabled)),
-    setProfile: (bot: GroupBot, fields: { display_name?: string; bio?: string }) => change(() => contactsService.updateOwnedAgentProfile(bot.id, fields)),
-    setAvatar: (bot: GroupBot, file: File) => change(() => contactsService.uploadOwnedAgentAvatar(bot.id, file)),
+    /** Created in this group, and added to it. */
+    create: (input: NewBot) => createWith(input, async () => {
+      const go = await confirmNewBot(chatId)
+      return go && (() => currentGroupBots().create(chatId, input.name.trim(), input.origin.trim() || null, go.confirmed))
+    }),
     /** What it receives: the group managers' to change (the database refuses its creator otherwise). */
     setListenMode: (bot: GroupBot, mode: ListenMode) => change(() => chatService.setAgentListenMode(chatId, bot.id, mode)),
-    remove: (bot: GroupBot) => change(() => deleteGroupBot(bot.id)),
+  }
+}
+
+/** The viewer's own bots, managed from the market and from contacts. */
+export function useMyBots() {
+  const reading = useReplica(myBotList, [])
+  // A last poll moves with no seat change: read as the page opens.
+  useEffect(() => { void myBotList.refresh() }, [])
+  const { changeError, change, createWith, actions } = useBotChanges()
+  const readError = refreshFailure(reading)
+
+  return {
+    ...actions,
+    bots: valueOf(reading) ?? null,
+    error: changeError ?? (readError ? messageForUser(readError) : null),
+    /** In no group yet. */
+    create: (input: NewBot) => createWith(input, async () => () => currentGroupBots().createOwn(input.name.trim(), input.origin.trim() || null)),
+    /** The same addition as the group's 添加成员: null when the person says no to the sandbox question. */
+    addToGroup: (bot: BotIdentity, chatId: string) => change(async () => {
+      const go = await confirmInvite(chatId, [bot.id], 'add')
+      // Refusals read as they do from the group's 添加成员.
+      return go && chatService.inviteGroupMember(chatId, bot.id, go.confirmed).catch((failure: Error) => { throw groupJoinError(failure) })
+    }),
+    removeFromGroup: (bot: BotIdentity, chatId: string) => change(() => chatService.removeGroupMember(chatId, bot.id)),
   }
 }

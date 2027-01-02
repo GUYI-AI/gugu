@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { resolveRelayEndpoint } from '@gugu/core/cloud/remoteTunnel'
 import { siteOrigin } from '@gugu/core/shared/siteOrigin'
+import { backend } from '@gugu/core/cloud/backend'
 import { OWN_SERVER_ENV } from '@gugu/core/cloud/ownServer'
 import { faultOfNetworkError, typedAddress } from '../../../apps/desktop/shared/own-server'
 import { probeOwnServer } from '../../../apps/desktop/electron/own-server-host'
@@ -29,6 +30,16 @@ describe('the typed server replaces everything this build was compiled with', ()
     expect(getSupabaseAnonKey()).toBe('own-key')
     expect(siteOrigin()).toBeNull()
     expect(resolveRelayEndpoint()).toBeNull()
+  })
+
+  it('uses the site, relay and Google sign-in it declares', () => {
+    expect(backend().google).toBe(true)
+    vi.stubEnv(OWN_SERVER_ENV, JSON.stringify({ url: 'https://own.example', anonKey: 'own-key' }))
+    expect(backend().google).toBeUndefined()
+    vi.stubEnv(OWN_SERVER_ENV, JSON.stringify({ url: 'https://own.example', anonKey: 'own-key', site: 'https://site.example', relay: 'frp+wss://token@relay.example', google: true }))
+    expect(siteOrigin()).toBe('https://site.example')
+    expect(resolveRelayEndpoint()).toMatchObject({ serverAddr: 'relay.example', serverPort: 443 })
+    expect(backend()).toMatchObject({ google: true, siteSharesLogin: true })
   })
 
   it('is read from a phone’s storage by whoever asks first, with nothing published beforehand', () => {
@@ -76,6 +87,19 @@ describe('asking a server for its key', () => {
 
   it('keeps the origin and the key the server published', async () => {
     await expect(probe({ [info]: Response.json({ service: 'gugu', anonKey: 'k' }) })).resolves.toEqual({ ok: true, server: { url: 'https://own.example', anonKey: 'k' } })
+  })
+
+  it('keeps an https site, the relay, and Google where the server has it on', async () => {
+    const declared = (site: string, google: boolean) => probe({ [info]: Response.json({ service: 'gugu', anonKey: 'k', site, relay: 'frp+wss://t@relay.example' }),
+      '/auth/v1/settings': Response.json({ external: { google } }) })
+    await expect(declared('https://site.example/', true)).resolves.toEqual({ ok: true,
+      server: { url: 'https://own.example', anonKey: 'k', relay: 'frp+wss://t@relay.example', site: 'https://site.example', google: true } })
+    await expect(declared('https://site.example', false)).resolves.not.toHaveProperty('server.google')
+    await expect(declared('http://site.example', true)).resolves.not.toHaveProperty('server.site')
+  })
+
+  it('does not call a server usable while its sign-in settings cannot be read', async () => {
+    await expect(probe({ [info]: Response.json({ service: 'gugu', anonKey: 'k', site: 'https://site.example' }) })).resolves.toEqual({ ok: false, fault: 'broken' })
   })
 
   it('tells an old installation from an address with no Gugu and from a broken server', async () => {

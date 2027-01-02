@@ -5,5 +5,11 @@
   "androidStable": "https://download.gugu.nextmind.space/releases/latest.json",
   "androidStableRelease": "https://download.gugu.nextmind.space/releases/android/{version}/latest.json",
   "androidBeta": "https://download.gugu.nextmind.space/releases/android/beta/latest.json",
-  "market": "https://download.gugu.nextmind.space/market/"
+  "market": "https://download.gugu.nextmind.space/market/",
+  "global": {
+    "stable": "https://download.guguwork.ai/releases/desktop/latest/",
+    "stableRelease": "https://download.guguwork.ai/releases/{platform}/{version}/",
+    "androidStable": "https://download.guguwork.ai/releases/latest.json",
+    "androidStableRelease": "https://download.guguwork.ai/releases/android/{version}/latest.json"
+  }
 }

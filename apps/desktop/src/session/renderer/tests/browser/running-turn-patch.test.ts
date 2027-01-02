@@ -8,7 +8,7 @@ import { host, installAcpChatStoreHost } from '@renderer/features/sessions/acp/a
 import type { TimelineRuntime } from '@gugu/session-core/session-record/contract';
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 
-vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: () => {} }));
+vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: () => {}, dismissNotice: () => {} }));
 installAcpChatStoreHost();
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.

@@ -48,7 +48,7 @@ vi.mock('@renderer/lib/machine-clients', () => ({
   machineRuntime: () => { throw new Error('Runtime replicas are controlled at the service boundary'); },
   machineWireTransport: () => { throw new Error('Runtime replicas are controlled at the service boundary'); },
 }));
-vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: (value: unknown) => hostRpc.toast(value) }));
+vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: (value: unknown) => hostRpc.toast(value), dismissNotice: () => {} }));
 Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
   invoke: (...args: unknown[]) => hostRpc.invoke(...args), eventOn: (...args: unknown[]) => hostRpc.eventOn(...args),
   eventSend() {}, getPathForFile: () => '',

@@ -1,5 +1,5 @@
 import { resourceOfferLabel } from '@/lib/usage/resourceOffer'
-import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
+import { isFileLimit, resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { sitePage } from '@gugu/core/shared/siteOrigin'
 import { sizeLimitText } from '@gugu/core/cloud/attachmentsApi'
 import { formatAttachmentSize } from '@gugu/core/shared/ui/attachmentModels'
@@ -16,10 +16,6 @@ export function manageFilesAction() {
 // Collapse a repeated unit only when both amounts have the same unit.
 export function fileUsageRatio(text: string): string {
   return text.replace(/(\d+(?:\.\d+)?)\s*([KMGT]?B)\s*\/\s*(\d+(?:\.\d+)?)\s*\2(?!\w)/, '$1/$3 $2')
-}
-
-export function isFileLimit(line: string): boolean {
-  return /^(?:团队)?(?:文件 |单个文件|(?:你的|本群)?文件存储|本月下载)/.test(line)
 }
 
 /** The public sentence has already passed the same checks as an IPC or persisted refusal. */

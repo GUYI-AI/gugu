@@ -108,6 +108,9 @@ export interface EditionRequests {
   refresh: () => Promise<void>
 }
 
+/** One thing the person did, as `shell.noteUse` is told it. */
+export type ShellUse = { kind: 'read' } | { kind: 'app'; id: string; name: string }
+
 /**
  * What the product shell asks of an edition in the renderer, grouped by surface. The shell asks by capability and never
  * which edition it is. The `use…` members are hooks: the shell calls them unconditionally.
@@ -158,6 +161,11 @@ export interface RendererEdition {
     accountFrame: (user: AuthUser) => ComponentType<{ user: AuthUser; aside: ReactNode; children: ReactNode }> | null
     useNavigation: (input: { mobile: boolean; openPhoneTab: (linked?: boolean) => void }) => void
     phoneTab?: PhoneTeamTab
+    /**
+     * The person used something: messages came into view, or they opened an App. For an edition that reports such use
+     * to the organization; nothing of what was read or done is passed. Said as often as it happens. Absent: not kept.
+     */
+    noteUse?: (use: ShellUse) => void
   }
   login: {
     /**

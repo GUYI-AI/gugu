@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { replica, useReplica, useReplicas } from '@/lib/replica';
+import { replica, useReplicas } from '@/lib/replica';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { matchesSessionHistoryFilters, type SessionHistoryGuguRef, type SessionHistoryRow } from '@shared/core/session-history/session-history';
 import { remoteHostsStore } from '../remote-hosts/remote-hosts-store';
 import { importDeviceChoices, importDeviceState } from '../session-import/import-device';
+import { LOCAL_IMPORT_DEVICE } from '../session-import/import-source';
 import { machineArg } from './history-machine-arg';
 
-/** Listed from the cloud for an away computer: only the identity is known, its session is on that computer. */
+/** What an away computer's row is: the cloud knows the identity, its session is on that computer. */
 type IdentityOnly = { agentUserId: string; sessionId?: undefined; projectId?: undefined; runtime?: undefined };
 
 export type ArchivedAgent = (SessionHistoryGuguRef | IdentityOnly) & {
@@ -24,7 +25,8 @@ const batch = 80;
 const readPage = (machine: string, query: string, limit: number) =>
   rpcOn(machineArg(machine)).sessionHistory.list({ source: 'gugu', status: 'archived', mode: 'cached', query, limit });
 
-// One deduplicated, account-scoped snapshot per machine, independent of short-lived search/page keys.
+// What a present machine has answered so far, shown while it answers another search or a longer page, so the list
+// keeps its length. Never shown for a computer that is away: it cannot hear what was done to its agents since.
 // Compare request start order across query keys, but only within the same account and machine.
 let nextRevision = 0;
 const knownArchives = replica({
@@ -73,14 +75,26 @@ const archives = replica({
   },
 });
 
-// An archive or restore of a computer that is away happens in the cloud (sessions/listed-session-actions); its own list
-// only has what was read before it went.
+// A computer that is away is archived, restored and renamed in the cloud, so its archived agents are the cloud's list.
+// One entry per computer, cancelled and dropped once it is no longer away: one that leaves again is read anew.
 const cloudArchives = replica({
   name: 'cloudArchivedAgents',
   scope: 'account',
   fresh: 0,
-  read: async () => (await import('@/lib/agents/cloudArchival')).listArchivedAgentsInCloud(),
+  keep: 0,
+  // `networkRead`: a read nobody shows any more is cancelled, ❌ joined by the next one.
+  networkRead: async (_net, _owner, machine: string) => (await import('@/lib/agents/cloudArchival')).listArchivedAgentsInCloud(machine),
 });
+
+function useAwayArchives(machines: string[]) {
+  const readings = useReplicas(cloudArchives, machines.map(machine => [machine] as [string]));
+  return {
+    of: new Map(machines.map((machine, index) => [machine, readings[index]])),
+    loading: readings.some(read => read.state === 'unknown'),
+    failed: readings.some(read => read.state === 'error' || (read.state === 'value' && !!read.error)),
+    reread: () => Promise.all(machines.map(machine => cloudArchives.reread(machine))),
+  };
+}
 
 export function useArchivedAgents(localLabel: string, query: string) {
   const [limit, setLimit] = useState(batch);
@@ -112,26 +126,27 @@ export function useArchivedAgents(localLabel: string, query: string) {
     const live = byDevice.get(id);
     return !live || live.state === 'error' || (live.state === 'value' && !!live.error);
   };
-  const away = choices.some(({ id }) => isOffline(id));
-  const cloud = useReplica(cloudArchives, away ? [] : null);
+  const isAway = (id: string) => id !== LOCAL_IMPORT_DEVICE && isOffline(id);
+  const cloud = useAwayArchives(choices.map(({ id }) => id).filter(isAway));
   const rows = new Map<string, ArchivedAgent>();
   for (const { id, label } of choices) {
     const live = byDevice.get(id);
     const offline = isOffline(id);
-    const available = live?.state === 'value' && !live.error
-      ? live.value.rows
+    const away = isAway(id);
+    const available = away ? undefined
+      : live?.state === 'value' && !live.error ? live.value.rows
       : knownArchives.peekValue(id)?.rows.filter(row => matchesSessionHistoryFilters(row, { query }));
-    const listed = new Set<string>();
     for (const row of available ?? []) {
       if (!row.gugu || row.status !== 'archived' || row.archivedAt === null) continue;
       const key = id + '/' + row.key;
-      if (row.gugu.agentUserId) listed.add(row.gugu.agentUserId);
       rows.set(key, { ...row.gugu, key, title: row.title, machine: id, device: label,
         offline, archivedAt: row.archivedAt, updatedAt: row.updatedAt });
     }
-    if (!offline || cloud.state !== 'value') continue;
-    for (const { agentUserId, name, deviceId, archivedAt } of cloud.value) {
-      if (deviceId !== id || listed.has(agentUserId) || !name.toLowerCase().includes(query.toLowerCase())) continue;
+    if (!away) continue;
+    const held = cloud.of.get(id);
+    if (held?.state !== 'value') continue;
+    for (const { agentUserId, name, archivedAt } of held.value) {
+      if (!name.toLowerCase().includes(query.toLowerCase())) continue;
       const key = id + '/' + agentUserId;
       rows.set(key, { agentUserId, key, title: name, machine: id, device: label, offline, archivedAt: Date.parse(archivedAt), updatedAt: Date.parse(archivedAt) });
     }
@@ -142,12 +157,14 @@ export function useArchivedAgents(localLabel: string, query: string) {
     agents: [...rows.values()].sort((a, b) => b.archivedAt - a.archivedAt),
     total: unread ? Math.max(rows.size, counts.reduce((sum, count) => sum + count, 0)) : rows.size,
     loadTo: (index: number) => setLimit(current => Math.max(current, Math.ceil((index + batch / 2) / batch) * batch)),
-    loading: readings.some(read => read.state === 'unknown'),
-    failed: readings.some(read => read.state === 'error' || (read.state === 'value' && read.error)),
-    refresh: async () => { await Promise.all(reachable.map(machine => archives.reread(machine, query, limit))); },
+    loading: cloud.loading || readings.some(read => read.state === 'unknown'),
+    failed: cloud.failed || readings.some(read => read.state === 'error' || (read.state === 'value' && read.error)),
+    refresh: async () => {
+      await Promise.all([cloud.reread(), ...reachable.map(machine => archives.reread(machine, query, limit))]);
+    },
     afterRestore: ({ machine, sessionId, offline }: ArchivedAgent) => {
       if (sessionId) forgetRestored(machine, sessionId);
-      if (offline) return cloudArchives.reread();
+      if (offline) return cloudArchives.reread(machine);
       return archives.reread(machine, query, limit);
     },
   };

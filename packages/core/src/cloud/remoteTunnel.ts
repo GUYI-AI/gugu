@@ -1,4 +1,5 @@
 import { ownServer } from './ownServer'
+import { backend } from './backend'
 import { serverCommand } from './serverCommand'
 /**
  * 远程隧道(只经咕咕云连着、没从这台电脑经 SSH 装的机器)—— 开放。
@@ -50,13 +51,10 @@ export function parseRelayUrl(value: string | null | undefined): RelayEndpoint |
   return { serverAddr: host, serverPort: port, token, ...(wss ? { protocol: 'wss' as const } : {}) }
 }
 
-declare const __GUGU_RELAY_URL__: string | undefined
-
-/** 这个构建连哪个中转:环境变量优先(开发、测试),其次构建时烘进去的那一份;都没有 = 不开远程隧道的终端。 */
+/** 连着的后端用哪个中转(backend.ts);没有 = 不开远程隧道的终端。构建时烘的那一份,开发、测试可由环境变量覆盖。 */
 export function resolveRelayEndpoint(env: NodeJS.ProcessEnv = process.env): RelayEndpoint | null {
-  if (ownServer()) return null // the built relay belongs to the built backend (@@@own-server)
-  const baked = typeof __GUGU_RELAY_URL__ !== 'undefined' ? __GUGU_RELAY_URL__ : ''
-  return parseRelayUrl(env.GUGU_RELAY_URL || baked)
+  const record = backend()
+  return parseRelayUrl((!ownServer() && env.GUGU_RELAY_URL) || record.relay)
 }
 
 // ── 设备 RPC:tunnel.open ───────────────────────────────────────────────────────

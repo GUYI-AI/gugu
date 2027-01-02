@@ -29,13 +29,14 @@ const BOT_ROW = {
   agent_user_id: BOT, display_name: 'Muse', avatar: null, bio: null, gugu_number: 4242, owner_user_id: OWNER,
   seated: true, listen_mode: 'passive', last_polled_at: '2026-12-20T00:00:00Z', origin: 'Hermes', disabled: false, pending: false,
 }
-const MY_ROW = { agent_user_id: BOT, home_chat_id: HOME, seated: false, last_polled_at: null, origin: 'Hermes', disabled: true }
+const MY_ROW = { agent_user_id: BOT, display_name: 'Muse', avatar: null, bio: null, gugu_number: 7, last_polled_at: null, origin: 'Hermes', disabled: true,
+  groups: [{ chat_id: HOME, listen_mode: 'passive', pending: false }] }
 
 type Call = [string, Record<string, unknown>, string | undefined]
 function harness(answers: Record<string, unknown> = {}) {
   const calls: Call[] = []
   const defaults: Record<string, unknown> = {
-    group_bots: [BOT_ROW], my_bots: [MY_ROW], create_group_bot_v2: [{ agent_user_id: BOT, token: TOKEN }], rotate_bot_token: ROTATED,
+    group_bots: [BOT_ROW], my_bots_v2: [MY_ROW], create_group_bot_v2: [{ agent_user_id: BOT, token: TOKEN }], rotate_bot_token: ROTATED,
     set_bot_disabled: null, remove_owned_agent: null, search_users: [{ id: BOT, gugu_number: 4242 }], check_invite_policy_as: { answer: 'allow' },
   }
   const restRpc = vi.fn(async (name: string, body: Record<string, unknown>, profile?: string) => {
@@ -119,23 +120,24 @@ describe('group_bot', () => {
         name: 'create: its name.',
         origin: 'create: where it runs.',
       })
-      expect(definition.description).toBe("Your owner's group bots, managed as your owner: agents running elsewhere that sit in one group through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; delete removes that file. Keep the token out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.")
+      expect(definition.description).toBe("Your owner's bots, managed as your owner: agents running elsewhere that sit in groups through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; delete removes that file. Keep the token out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.")
     } finally {
       await client.close()
       await server.close()
     }
   })
 
-  it('list with chat_id reads that group’s bots; without it, the owner’s own bots with their home group', async () => {
+  it('list with chat_id reads that group’s bots; without it, the owner’s own bots with their groups', async () => {
     const h = harness()
     expect(await h.call('list', { chat_id: GROUP })).toEqual([{
       bot: `user:${BOT}`, name: 'Muse', origin: 'Hermes', seated: true, disabled: false, last_polled_at: BOT_ROW.last_polled_at,
       listen_mode: 'passive', pending: false, gugu: 'gugu:4242', creator: `user:${OWNER}`,
     }])
-    expect(await h.call('list')).toEqual([{ bot: `user:${BOT}`, chat_id: HOME, origin: 'Hermes', seated: false, disabled: true, last_polled_at: null }])
+    expect(await h.call('list')).toEqual([{ bot: `user:${BOT}`, name: 'Muse', origin: 'Hermes', disabled: true, last_polled_at: null,
+      groups: [{ chat_id: HOME, listen_mode: 'passive', pending: false }] }])
     expect(h.calls).toEqual([
       ['group_bots', { p_chat_id: GROUP }, 'chat'],
-      ['my_bots', {}, 'identity'],
+      ['my_bots_v2', {}, 'identity'],
     ])
   })
 

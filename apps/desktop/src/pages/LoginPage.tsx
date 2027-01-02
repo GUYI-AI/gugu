@@ -200,7 +200,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   </Fold>
   // The other ways in stand under the field's button.
   const otherWays = () => <Fold open={!own.addressing}>
-    <SignInChoices offersGoogle={!own.server && !registering && googleAvailable} others={others} busy={loading || otpRequestPending}
+    <SignInChoices offersGoogle={!registering && googleAvailable} others={others} busy={loading || otpRequestPending}
       disabled={loginInProgress} onGoogle={() => setError('')} onChoose={other => takeAddress(other.fieldId, () => choose(other.id))} />
   </Fold>
   const resendLabel = otpSend.countdown > 0 ? t('auth.resendCountdown', { seconds: otpSend.countdown }) : t('auth.resend')

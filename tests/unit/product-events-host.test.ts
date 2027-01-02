@@ -42,13 +42,14 @@ function start(build = PUBLISHED) {
 const signIn = (id: string | undefined) => { owner = id; consent.identityChanged() }
 const quit = () => { ipcMain.removeAllListeners(); app.removeAllListeners() }
 
+const EVENTS = { host: 'https://events.example.test', key: `phc_${'k'.repeat(40)}` }
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'gugu-product-events-'))
   vi.mocked(app.getPath).mockReturnValue(root)
   owner = 'u1'
   vi.stubGlobal('fetch', fetch)
-  vi.stubGlobal('__GUGU_PRODUCT_EVENTS_HOST__', 'https://events.example.test')
-  vi.stubGlobal('__GUGU_PRODUCT_EVENTS_KEY__', `phc_${'k'.repeat(40)}`)
+  vi.stubGlobal('__GUGU_BACKEND__', { productEvents: EVENTS })
 })
 afterEach(() => {
   quit()
@@ -61,14 +62,14 @@ afterEach(() => {
 
 describe('product events host', () => {
   it.each([
-    ['no address', { empty: '__GUGU_PRODUCT_EVENTS_HOST__' }],
-    ['no key', { empty: '__GUGU_PRODUCT_EVENTS_KEY__' }],
+    ['no address', { events: { ...EVENTS, host: '' } }],
+    ['no key', { events: { ...EVENTS, key: '' } }],
     ['a local build', { build: { ...PUBLISHED, distribution: 'local' } }],
     ['a server', { build: { ...PUBLISHED, serverMode: true } }],
     ['a test tier', { build: { ...PUBLISHED, tier: 'acceptance-test' } }],
     ['an app connected to a person\'s own server', { own: true }],
-  ] as [string, { empty?: string; build?: typeof PUBLISHED; own?: boolean }][])('starts nothing and sends nothing with %s', async (_name, { empty, build, own }) => {
-    if (empty) vi.stubGlobal(empty, '')
+  ] as [string, { events?: typeof EVENTS; build?: typeof PUBLISHED; own?: boolean }][])('starts nothing and sends nothing with %s', async (_name, { events, build, own }) => {
+    if (events) vi.stubGlobal('__GUGU_BACKEND__', { productEvents: events })
     if (own) vi.stubEnv(OWN_SERVER_ENV, JSON.stringify({ url: 'https://own.example', anonKey: 'own-key' }))
     start(build)
     expect([ipcMain.listenerCount('product-event:report'), ipcMain.listenerCount('error-summary:consent-changed'), app.listenerCount('browser-window-focus')]).toEqual([0, 0, 0])

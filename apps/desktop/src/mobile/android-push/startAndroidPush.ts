@@ -44,7 +44,7 @@ function scopedClient(scope: PushScope, schema: 'identity' | 'chat') {
 function binding(value: PushBinding, scope: PushScope): PushBinding {
   if (value.ownerId !== scope.ownerId || !UUID.test(value.installationId)
     || value.deviceId !== `phone-${value.installationId}-${scope.ownerId}`
-    || !['app.gugu.chat', 'app.gugu.chat.beta'].includes(value.topic) || value.environment !== 'production'
+    || !['app.gugu.chat', 'app.gugu.chat.beta', 'app.gugu.chat.global'].includes(value.topic) || value.environment !== 'production'
     || (value.provider !== null && value.provider !== 'fcm') || typeof value.allowed !== 'boolean') throw new Error('Invalid Android push binding')
   return value
 }

@@ -118,6 +118,10 @@ export async function confirmRejoinedView(viewerId: string, chatId: string, sign
 /** How long Android's WebView keeps a CORS preflight: the API's max-age, which is also Chromium's ceiling. */
 const PREFLIGHT_KEPT_MS = 2 * 60 * 60 * 1000
 
+/** A call made to be refused, for its CORS preflight alone: no argument, although open_chat requires one. The release
+ * contract gate knows this one call by this function's name; any other call that leaves the argument out fails it. */
+const probeOpenPreflight = () => chatDb.rpc('open_chat', {})
+
 /** @@@open-preflight - The app's pages are another origin than the API, so the first open_chat of a process waits a
  * whole extra round trip for its preflight. Ask once with no arguments at sign-in, and again on a return to the front
  * after the WebView has forgotten it: the API refuses that from its function list, before the database, and the request
@@ -127,7 +131,7 @@ export function keepOpenPreflighted(): () => void {
   const ask = () => {
     if (asking || document.visibilityState === 'hidden' || Date.now() - answered < PREFLIGHT_KEPT_MS) return
     asking = true
-    void chatDb.rpc('open_chat', {}).then(({ status }) => { asking = false; if (status) answered = Date.now() })
+    void probeOpenPreflight().then(({ status }) => { asking = false; if (status) answered = Date.now() })
   }
   ask()
   document.addEventListener('visibilitychange', ask)

@@ -11,8 +11,6 @@ import '@/styles/tokens.css'
 vi.mock('@/lib/auth', () => ({ authService: {} }))
 vi.mock('@/lib/phoneAuth', () => ({ requestPhoneOtp: vi.fn(), verifyPhoneOtp: vi.fn() }))
 vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: {} }))
-vi.mock('@/lib/googleLogin', () => ({ googleLogin: { available: true, subscribe: () => () => {}, getSnapshot: () => idle } }))
-const idle = { phase: 'idle', busy: false }
 // The page was restarted against a self-hosted server.
 const host = globalThis as { guguOwnServer?: object; guguOwnServerHost?: object }
 host.guguOwnServer = { url: 'https://gugu.example.com', anonKey: 'key' }

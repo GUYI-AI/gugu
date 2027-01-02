@@ -6,6 +6,7 @@ import { attachmentRequest, AttachmentsError, retryableAttachmentError } from '@
 import { transferRefusalCode, transferRefusalReason } from '@gugu/core/cloud/transferBudget'
 import { fileReadError, fileReadFailure } from '@gugu/core/shared/fileResolver'
 import { messageForUser } from '@/lib/userFacingError'
+import { fileLimitNotice } from '@/lib/files/fileLimitNotice'
 import { chatSendFailureReason } from '@/components/chat/chatSendFailureNotice'
 import { uploadFailureReason } from '@/components/chat/uploadFailureReason'
 import { bridgeFailure } from '@/session/shared/extensions/bridge-protocol'
@@ -47,6 +48,11 @@ it.each(['群主是 Pro 会员及以上时不限。', '付费团队版不限。'
   expect(messageForUser({ hint: 'resource_limit', message, code: '23514' }, { fallback })).toBe(message)
   expect(resourceLimitMessage(`Error invoking remote method 'invite': Error: ${message}`)).toBe(message)
   expect(resourceLimitMessage(message + 'https://example.invalid。')).toBeNull()
+})
+
+it('treats a full department storage as a file refusal, like every other storage', () => {
+  const line = '部门文件存储已用 13 GB，上限 13 GB。已有文件可以继续查看。请联系团队管理员。'
+  expect(fileLimitNotice('send', 'a.txt', line)).not.toBeNull()
 })
 
 it('only accepts the public refusal grammar and bounds cyclic causes', () => {

@@ -3,10 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ContactGroupChat, ContactWithProfile } from '@gugu/core/shared/types/contacts'
-import { agentHomeGroup } from '@renderer/features/sidebar/inner-sidebar-scope'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { chatService } from '../../lib/chat'
-import { readChatSummaries } from '../../lib/chatSummariesBridge'
 import { confirmDanger } from '../../lib/confirmDanger'
 import { followLink } from '../../lib/guguLinks'
 import { rendererLogger } from '../../lib/log'
@@ -24,6 +22,7 @@ import { Button } from '../ui/Button'
 import { ReadFailed } from '../ui/ReadFailed'
 import { groupRoster } from '../../hooks/useRoomCollab'
 import { Unknown } from '../ui/Unknown'
+import { useAgentRemovalPrompt } from './useAgentRemovalPrompt'
 
 const log = rendererLogger('agents/groups')
 
@@ -40,6 +39,7 @@ export function AgentGroupsPage({ agent, onBack, onOpened }: {
   const { t } = useTranslation('agents')
   const { t: messaging } = useTranslation('messaging')
   const { toast } = useToast()
+  const removalPrompt = useAgentRemovalPrompt()
   const mobile = useMobileShell()
   const { groupChats } = useContactsStore()
   const { refreshChats } = useChatStore('refreshChats')
@@ -85,14 +85,8 @@ export function AgentGroupsPage({ agent, onBack, onOpened }: {
     (chatId) => chatService.setAgentListenMode(chatId, agent.id, nextMode))
 
   const remove = async () => {
-    const only = picked.length === 1 ? picked[0]! : null
-    const home = only ? agentHomeGroup(agent.id, readChatSummaries() ?? new Map()) : null
-    const confirmed = await confirmDanger({
-      title: only ? t('details.groups.removeOne', { name: agent.display_name, group: groupDisplayName(only) })
-        : t('details.groups.removeMany', { name: agent.display_name, count: picked.length }),
-      description: only && home && home.chatId !== only.id ? messaging('group.memberList.removeOwnAgentStays', { group: home.name }) : undefined,
-      confirmLabel: messaging('group.memberList.removeOwnAgentConfirm'),
-    })
+    const confirmed = await confirmDanger(removalPrompt({ id: agent.id, name: agent.display_name },
+      picked.map((group) => ({ id: group.id, name: groupDisplayName(group) }))))
     if (confirmed) await run(picked, (chatId) => chatService.removeGroupMember(chatId, agent.id))
   }
 

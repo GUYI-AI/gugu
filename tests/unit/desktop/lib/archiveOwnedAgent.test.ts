@@ -64,6 +64,7 @@ const { archiveOwnedAgent, archiveServerBoundAgent, confirmOwnedAgentArchive, co
 
 beforeEach(() => {
   vi.resetAllMocks()
+  mocks.readCloudSnapshotNow.mockResolvedValue(null)
   mocks.agent = { device_id: 'retired-host', removed_at: null, session_archived_at: null, session_lifecycle_revision: 3 }
   mocks.registered = true
   mocks.directoryError = null
@@ -125,6 +126,25 @@ describe('owned agent cloud removal', () => {
     expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ identity: 'choice', irreversible: false, description: 'confirmations.archiveAgent' }))
     expect(mocks.rpc).toHaveBeenCalledWith('archive_agent_detached', expect.anything())
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
+  })
+
+  // The cloud computer manager only adds that a computer is asleep: not hearing from it must not stop the others.
+  it('asks an online computer itself when the cloud computer state cannot be read', async () => {
+    mocks.device.is_online = true
+    mocks.readCloudSnapshotNow.mockRejectedValue(new Error('cloud computer manager unreachable'))
+    mocks.sessionOfAgent.mockResolvedValue({ projectId: 'project', sessionId: 'session' })
+    mocks.archiveRetainingIdentity.mockResolvedValue({ archived: [], unreached: [] })
+    mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true))
+    await confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)
+    expect(mocks.archiveRetainingIdentity).toHaveBeenCalledWith('project', 'session', { withChildren: false })
+  })
+
+  it('writes the cloud for an offline computer when the cloud computer state cannot be read', async () => {
+    mocks.readCloudSnapshotNow.mockRejectedValue(new Error('cloud computer manager unreachable'))
+    mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true))
+    await confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)
+    expect(mocks.rpc).toHaveBeenCalledWith('archive_agent_detached', expect.anything())
+    expect(mocks.sessionOfAgent).not.toHaveBeenCalled()
   })
 
   it('archives in the cloud when the computer goes offline after the confirmation', async () => {

@@ -50,7 +50,8 @@ async function agentHostDevice(agentUserId: string): Promise<Device | null> {
 async function archiveHostDevice(agentUserId: string): Promise<Device | null> {
   const device = await agentHostDevice(agentUserId)
   if (!device || device.is_current_device || isPhoneDevice(device)) return device
-  return withCloudComputerPresence([device], await readCloudSnapshotNow())[0]!
+  // The manager only adds that a computer is asleep. Unheard from, the heartbeat stands: it must not stop an online one.
+  return withCloudComputerPresence([device], await readCloudSnapshotNow().catch(() => null))[0]!
 }
 
 /** A computer that cannot be asked to archive now: the archive is written to the cloud for it to adopt. */

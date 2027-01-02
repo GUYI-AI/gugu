@@ -415,6 +415,18 @@ export function createAccountList(at: {
     if (gonePeople.length) await repository.putIdentities(gonePeople)
   }
 
+  /**
+   * What the log said meanwhile is not known (@@@told-again), and the rows of my agents are kept across runs: they are read
+   * again, as the host reconciles its tasks. A kept "archived" would hold one restored elsewhere out of the list for good.
+   */
+  const agentsAgain = (): void => {
+    ownedAgentsChanged()
+    for (const person of Object.values(imSelectors.identitiesById(repository.snapshot()))) {
+      if (person.type === 'agent' && person.owner_user_id === viewerId && !person.removed_at) owed.add(person.id)
+    }
+    readOwed()
+  }
+
   const hint = (said: unknown): void => {
     const { accountId } = said as { accountId?: unknown }
     if (accountId === viewerId) accountLog.wake(headOf(said))
@@ -438,7 +450,7 @@ export function createAccountList(at: {
         if (c.base || c.tail.length) conversationBehind(viewerId, key, lineOf(c).latest_seq)
       }
     }),
-    at.listeners.subscribe(['agent_changed', 'friendship_changed', 'chat_meta_changed'], names, ownedAgentsChanged),
+    at.listeners.subscribe(['agent_changed', 'friendship_changed', 'chat_meta_changed'], names, agentsAgain),
     at.listeners.subscribe('message_file_changed', (operations) => {
       for (const { payload } of operations) { const id = readRevisionResourceKey(payload, 'message_file_changed').entityId; if (id) noteAttachmentChanged(id, 'account') }
     }, noteAttachmentChangesSkipped),

@@ -170,7 +170,15 @@ function traceRpcFlows({ program, repoRoot: repoRoot2, sites, keysOf, add, revie
     if (!name || !args) return unreadable.add(`${where(call)} \u2014 the RPC ${!name ? "name" : "argument"} is not readable${from}`);
     const added = [...flow.added ?? [], ...args.added ?? []];
     if (name.values && args.keys) {
-      for (const value of name.values) add(value, [...args.keys.args, ...added], args.keys.optionalArgs, site ?? where(call));
+      for (const value of name.values) {
+        add(
+          value,
+          [...args.keys.args, ...added],
+          args.keys.optionalArgs,
+          site ?? where(call),
+          (args.keys.shapes ?? [args.keys.args]).map((shape) => [...shape, ...added])
+        );
+      }
       return;
     }
     const owner = (name.parameter ?? args.parameter).parent;
@@ -423,122 +431,58 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve2(process.argv[1
 
 // client-rpc-contract.mjs
 var RPC_CALL = /\.rpc\(\s*(['"`])([A-Za-z0-9_]+)\1\s*(,|\))/g;
-function readOptionalRpcSpread(text, openBraceIndex, spreadIndex, file) {
-  const source = ts5.createSourceFile(file, text, ts5.ScriptTarget.Latest, true);
+var parsed = /* @__PURE__ */ new Map();
+function objectLiteralAt(text, openBraceIndex, file) {
+  let source = parsed.get(file);
+  if (source?.text !== text) parsed.set(file, source = ts5.createSourceFile(file, text, ts5.ScriptTarget.Latest, true));
   let object;
   const visit = (node) => {
     if (ts5.isObjectLiteralExpression(node) && node.getStart(source) === openBraceIndex) object = node;
     else if (node.pos <= openBraceIndex && node.end > openBraceIndex) ts5.forEachChild(node, visit);
   };
   visit(source);
-  const spread = object?.properties.find((node) => ts5.isSpreadAssignment(node) && node.getStart(source) === spreadIndex);
-  if (!spread) return null;
-  const unwrap2 = (node) => {
-    while (ts5.isParenthesizedExpression(node)) node = node.expression;
-    return node;
-  };
-  const expression = unwrap2(spread.expression);
+  return object;
+}
+var unparenthesized = (node) => {
+  while (node && ts5.isParenthesizedExpression(node)) node = node.expression;
+  return node;
+};
+var keyName = (property2) => (ts5.isPropertyAssignment(property2) || ts5.isShorthandPropertyAssignment(property2)) && (ts5.isIdentifier(property2.name) || ts5.isStringLiteral(property2.name)) ? property2.name.text : null;
+function readOptionalSpreadKeys(spread) {
+  const expression = unparenthesized(spread.expression);
   let branch;
   if (ts5.isConditionalExpression(expression)) {
-    const empty = unwrap2(expression.whenFalse);
+    const empty = unparenthesized(expression.whenFalse);
     if (!ts5.isObjectLiteralExpression(empty) || empty.properties.length !== 0) return null;
-    branch = unwrap2(expression.whenTrue);
+    branch = unparenthesized(expression.whenTrue);
   } else if (ts5.isBinaryExpression(expression) && expression.operatorToken.kind === ts5.SyntaxKind.AmpersandAmpersandToken) {
-    branch = unwrap2(expression.right);
+    branch = unparenthesized(expression.right);
   } else return null;
   if (!ts5.isObjectLiteralExpression(branch)) return null;
-  const keys = [];
-  for (const property2 of branch.properties) {
-    if (!ts5.isPropertyAssignment(property2) || !ts5.isIdentifier(property2.name)) return null;
-    keys.push(property2.name.text);
-  }
-  return { keys, end: spread.end };
+  const keys = branch.properties.map((property2) => ts5.isPropertyAssignment(property2) && ts5.isIdentifier(property2.name) ? property2.name.text : null);
+  return keys.includes(null) ? null : keys;
 }
 function readTopLevelKeys(text, openBraceIndex, file) {
-  const keys = [];
+  const object = objectLiteralAt(text, openBraceIndex, file);
+  if (!object) return null;
+  const args = [];
   const optionalArgs = [];
-  let depth = 0;
-  let i = openBraceIndex;
-  let pendingKey = null;
-  let atKeyPosition = true;
-  while (i < text.length) {
-    const ch = text[i];
-    if (depth === 1 && atKeyPosition && text.startsWith("...", i)) {
-      const spread = readOptionalRpcSpread(text, openBraceIndex, i, file);
-      if (!spread) return null;
-      keys.push(...spread.keys);
-      optionalArgs.push(...spread.keys);
-      i = spread.end;
-      atKeyPosition = false;
-      pendingKey = null;
-      continue;
+  let shapes = [[]];
+  for (const property2 of object.properties) {
+    if (ts5.isSpreadAssignment(property2)) {
+      const keys = readOptionalSpreadKeys(property2);
+      if (!keys) return null;
+      args.push(...keys);
+      optionalArgs.push(...keys);
+      shapes = shapes.flatMap((shape) => [shape, [...shape, ...keys]]);
+    } else {
+      const key = keyName(property2);
+      if (key === null) return null;
+      args.push(key);
+      shapes = shapes.map((shape) => [...shape, key]);
     }
-    if (ch === "/" && text[i + 1] === "/") {
-      i = text.indexOf("\n", i);
-      if (i === -1) return null;
-      continue;
-    }
-    if (ch === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2);
-      if (end === -1) return null;
-      i = end + 2;
-      continue;
-    }
-    if (ch === "'" || ch === '"' || ch === "`") {
-      const quote = ch;
-      i += 1;
-      while (i < text.length) {
-        if (text[i] === "\\") i += 2;
-        else if (text[i] === quote) break;
-        else i += 1;
-      }
-      if (i >= text.length) return null;
-      i += 1;
-      atKeyPosition = false;
-      pendingKey = null;
-      continue;
-    }
-    if (ch === "{" || ch === "(" || ch === "[") {
-      depth += 1;
-      i += 1;
-      if (depth === 1) atKeyPosition = true;
-      continue;
-    }
-    if (ch === "}" || ch === ")" || ch === "]") {
-      depth -= 1;
-      i += 1;
-      if (depth === 0) return { args: keys, optionalArgs };
-      continue;
-    }
-    if (depth === 1) {
-      if (ch === ",") {
-        atKeyPosition = true;
-        pendingKey = null;
-        i += 1;
-        continue;
-      }
-      if (ch === ":" && pendingKey) {
-        keys.push(pendingKey);
-        pendingKey = null;
-        atKeyPosition = false;
-        i += 1;
-        continue;
-      }
-      if (atKeyPosition && /[A-Za-z_$]/.test(ch)) {
-        let j = i;
-        while (j < text.length && /[A-Za-z0-9_$]/.test(text[j])) j += 1;
-        pendingKey = text.slice(i, j);
-        i = j;
-        continue;
-      }
-      if (!/\s/.test(ch)) {
-        if (atKeyPosition) return null;
-        pendingKey = null;
-      }
-    }
-    i += 1;
   }
-  return null;
+  return { args, optionalArgs, shapes };
 }
 function findLocalHelperObjectLiteral(text, helperName) {
   const declared = new RegExp(
@@ -578,8 +522,15 @@ function readConditionalRpcArgument(text, argumentStart, file) {
     return true;
   };
   if (!collect(argument)) return null;
+  return mergeBranches(branches);
+}
+function mergeBranches(branches) {
   const args = [...new Set(branches.flatMap((branch) => branch.args))];
-  return { args, optionalArgs: args.filter((key) => branches.some((branch) => !branch.args.includes(key) || branch.optionalArgs.includes(key))) };
+  return {
+    args,
+    optionalArgs: args.filter((key) => branches.some((branch) => !branch.args.includes(key) || branch.optionalArgs.includes(key))),
+    shapes: branches.flatMap((branch) => branch.shapes)
+  };
 }
 function keysOfArgument(node) {
   const value = unwrap(node);
@@ -594,9 +545,7 @@ function keysOfArgument(node) {
     if (keys) branches.push(keys);
     return Boolean(keys);
   };
-  if (!collect(value)) return null;
-  const args = [...new Set(branches.flatMap((branch) => branch.args))];
-  return { args, optionalArgs: args.filter((key) => branches.some((branch) => !branch.args.includes(key) || branch.optionalArgs.includes(key))) };
+  return collect(value) ? mergeBranches(branches) : null;
 }
 function extractClientRpcContract(rootDirs, repoRoot2, includeSite = () => true, options = {}) {
   const unreadList = options.unread ?? UNREAD_RPC;
@@ -604,7 +553,13 @@ function extractClientRpcContract(rootDirs, repoRoot2, includeSite = () => true,
   const contract = /* @__PURE__ */ new Map();
   const unreadable = [];
   const literalCalls = /* @__PURE__ */ new Set();
-  const add = (name, args, optionalArgs, site) => {
+  const shapesOf = /* @__PURE__ */ new Map();
+  const add = (name, args, optionalArgs, site, shapes = [args]) => {
+    if (!shapesOf.has(name)) shapesOf.set(name, /* @__PURE__ */ new Map());
+    for (const shape of shapes) {
+      const keys = [...new Set(shape)].sort();
+      shapesOf.get(name).set(keys.join(), keys);
+    }
     const existing = contract.get(name);
     if (existing) {
       for (const a of args) if (!existing.args.includes(a)) existing.args.push(a);
@@ -626,6 +581,7 @@ function extractClientRpcContract(rootDirs, repoRoot2, includeSite = () => true,
       const site = `${relative4(repoRoot2, file)}:${text.slice(0, match.index).split("\n").length}`;
       let args = [];
       let optionalArgs = [];
+      let shapes;
       if (terminator === ",") {
         let k = RPC_CALL.lastIndex;
         while (k < text.length && /\s/.test(text[k])) k += 1;
@@ -649,8 +605,9 @@ function extractClientRpcContract(rootDirs, repoRoot2, includeSite = () => true,
         }
         args = keys.args;
         optionalArgs = keys.optionalArgs;
+        shapes = keys.shapes;
       }
-      add(name, args, optionalArgs, site);
+      add(name, args, optionalArgs, site, shapes);
     }
   }
   const program = options.program ?? clientProgram(repoRoot2, files);
@@ -706,7 +663,9 @@ A call that is not PostgREST or whose name an installed App supplies goes in unr
   if (contract.size === 0) {
     throw new Error("release-contract-gate found zero client .rpc() call sites \u2014 the scan roots are wrong");
   }
-  for (const entry of contract.values()) {
+  for (const [name, entry] of contract) {
+    const shapes = shapesOf.get(name);
+    if (shapes.size > 1) entry.shapes = [...shapes.keys()].sort().map((key) => shapes.get(key));
     entry.args.sort();
     entry.optionalArgs?.sort();
   }

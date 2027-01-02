@@ -95,7 +95,14 @@ export function faultOfNetworkError(reason: string, url: string): OwnServerFault
 }
 
 const PROBE_TIMEOUT_MS = 8_000
-export type ProbeFetch = (url: string, init: { signal: AbortSignal; cache: 'no-store'; redirect: 'error' }) => Promise<Response>
+export type ProbeFetch = (url: string, init: { signal: AbortSignal; cache: 'no-store'; redirect: 'error'; headers?: Record<string, string> }) => Promise<Response>
+
+/** The website a server declares, as an origin. Links, sign-ins and account hand-offs go there, so https only. */
+function declaredSite(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !URL.canParse(value)) return undefined
+  const url = new URL(value)
+  return url.protocol === 'https:' ? url.origin : undefined
+}
 
 function serverUrl(input: string): string {
   const url = new URL(input)
@@ -103,12 +110,13 @@ function serverUrl(input: string): string {
   return url.origin
 }
 
-/** Asks the address for its public key; anything else it answers says why it cannot be used. */
+/** Asks the address for its public key and what it declares; anything else it answers says why it cannot be used. */
 export async function probeServer(
   input: string, fetchImpl: ProbeFetch, causeOf: (error: unknown) => unknown = () => undefined,
 ): Promise<OwnServerProbe> {
   const url = serverUrl(input)
-  const ask = (path: string) => fetchImpl(`${url}${path}`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS), cache: 'no-store', redirect: 'error' })
+  const ask = (path: string, headers?: Record<string, string>) => fetchImpl(`${url}${path}`,
+    { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS), cache: 'no-store', redirect: 'error', ...(headers ? { headers } : {}) })
   let response: Response
   try {
     response = await ask('/functions/v1/server-info')
@@ -117,9 +125,21 @@ export async function probeServer(
     return { ok: false, fault: faultOfNetworkError(reason, url) }
   }
   if (response.status >= 500) return { ok: false, fault: 'broken' }
-  const body = (await response.json().catch(() => null)) as { service?: unknown; anonKey?: unknown } | null
+  const body = (await response.json().catch(() => null)) as { service?: unknown; anonKey?: unknown; site?: unknown; relay?: unknown; serverDownload?: unknown } | null
   if (response.ok && body?.service === 'gugu' && typeof body.anonKey === 'string' && body.anonKey) {
-    return { ok: true, server: { url, anonKey: body.anonKey } }
+    const server: OwnServer = { url, anonKey: body.anonKey }
+    if (typeof body.relay === 'string' && body.relay) server.relay = body.relay
+    if (typeof body.serverDownload === 'string' && body.serverDownload.startsWith('https://')) server.serverDownload = body.serverDownload
+    const site = declaredSite(body.site)
+    if (!site) return { ok: true, server }
+    server.site = site
+    // Google sign-in returns through the site, so it is asked about only where there is one.
+    const settings = await ask('/auth/v1/settings', { apikey: body.anonKey })
+      .then(async answer => answer.ok ? await answer.json() as { external?: { google?: unknown } } : null, () => null)
+      .catch(() => null)
+    if (!settings) return { ok: false, fault: 'broken' }
+    if (settings.external?.google === true) server.google = true
+    return { ok: true, server }
   }
   // A Supabase project without the function is a Gugu that has not been upgraded, or not one at all. Auth answers
   // there either way, with 401 for the missing key.

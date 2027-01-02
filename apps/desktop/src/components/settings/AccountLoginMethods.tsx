@@ -13,7 +13,7 @@ import { RefreshFailed } from '../ui/RefreshFailed'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { messageForUser } from '@/lib/userFacingError'
 import { useCapability } from '@/lib/installationCapabilities'
-import { ownServer } from '@gugu/core/cloud/ownServer'
+import { backend } from '@gugu/core/cloud/backend'
 import { SmsRefused } from '@/lib/phoneAuth'
 import { isPhoneAccount } from '@gugu/core/shared/accountEmail'
 import { displayPhone, isMainlandMobile, phoneDigits, spacedPhone } from '@/lib/phoneNumber'
@@ -65,7 +65,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   const [phone, setPhone] = useState('')
   const phoneOffered = useCapability('phone_sign_in')
   // As on the sign-in screen: a server the person typed has no Google, so only an identity already linked is shown.
-  const googleOffered = !ownServer()
+  const googleOffered = backend().google === true
   const [confirmation, setConfirmation] = useState<'new' | 'current'>('new')
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
